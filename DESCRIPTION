@@ -31,6 +31,7 @@ Imports:
   data.table,
   digest,
   dplyr,
+  digest,
   DT,
   fst,
   GenomeInfoDb,
@@ -64,6 +65,10 @@ Imports:
   writexl
 Suggests:
   base64enc,
+  DESeq2,
+  future,
+  promises,
+  SummarizedExperiment,
   DBI,
   RSQLite,
   profvis,

@@ -127,12 +127,14 @@ observatory_browser_library_selections <- function(library_selections,
 observatory_browser_main_controller <- function(input, tx, cds, df,
                                                 library_selections,
                                                 library_selection_labels,
-                                                user_info = observatory_browser_cache_user_info) {
+                                                user_info = observatory_browser_cache_user_info,
+                                                explorer_dataset = NULL, explorer_cache = NULL) {
   click_plot_browser_main_controller(
     input = input, tx = tx, cds = cds, libs = NULL, df = df,
     user_info = user_info,
     library_selections = library_selections,
-    library_selection_labels = library_selection_labels
+    library_selection_labels = library_selection_labels,
+    explorer_dataset = explorer_dataset, explorer_cache = explorer_cache
   )
 }
 
@@ -185,7 +187,8 @@ observatory_browser_server <- function(
   active_selection_id = shiny::reactive(NULL),
   selected_experiment = shiny::reactive(NULL),
   color_by = shiny::reactive(NULL),
-  observatory_url_state = shiny::reactiveVal(NULL)
+  observatory_url_state = shiny::reactiveVal(NULL),
+  explorer_dataset = shiny::reactive(NULL)
 ) {
   shiny::moduleServer(id, function(input, output, session) {
     # -- Gene / transcript input wiring ------------------------------------
@@ -199,11 +202,14 @@ observatory_browser_server <- function(
       library_selection_labels, selection_index
     )
 
+    explorer_cache <- new.env(parent = emptyenv())
     main_plot_controls <- shiny::reactive({
       shiny::req(input$tx)
       observatory_browser_main_controller(
         input, tx, cds, df, resolved_library_selections,
-        library_selection_labels, user_info = cache_user_info
+        library_selection_labels, user_info = cache_user_info,
+        explorer_dataset = if (isTRUE(getOption("RiboCrypt.explorer", FALSE))) explorer_dataset() else NULL,
+        explorer_cache = explorer_cache
       )
     }) |>
       shiny::bindCache(
@@ -213,7 +219,7 @@ observatory_browser_server <- function(
           library_selections(),
           if (is.null(library_selection_labels)) NULL else library_selection_labels()
         ),
-        selected_experiment()
+        selected_experiment(), if (isTRUE(getOption("RiboCrypt.explorer", FALSE))) explorer_dataset()$hash else NULL
       ) |>
       shiny::bindEvent(list(input$go, kickoff(), input$dynamic_view), ignoreNULL = TRUE, ignoreInit = TRUE)
 

@@ -33,7 +33,7 @@ explorer_groups <- function(metadata, split = "INHIBITOR", classes = "fig2_prior
   }
   if (!length(group)) return(setNames(list(), character()))
   counts <- table(group)
-  group[group %in% names(counts)[counts < min_libs]] <- "other"
+  group[group %in% names(counts)[counts < min_libs]] <- "Other"
   result <- split(as.character(metadata$Run), group)
   lapply(result, sort, method = "radix")
 }

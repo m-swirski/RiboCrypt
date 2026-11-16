@@ -71,7 +71,8 @@ get_zoom_range_controller <- function(zoom_range, display_region, max_size,
 
 click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_info,
                                                library_selections = NULL,
-                                               library_selection_labels = NULL) {
+                                               library_selection_labels = NULL,
+                                               explorer_dataset = NULL, explorer_cache = NULL) {
   {
     time_before <- controller_init(input, id = "Browser")
     y_range <- browser_validate_y_range(input$y_range)
@@ -122,7 +123,10 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
     reads_all <- NULL
     if (is_observatory) {
       lib_labels <- if (is.null(library_selection_labels)) NULL else library_selection_labels()
-      collection_data <- browser_collection_controller_data(
+      collection_data <- if (!is.null(explorer_dataset)) explorer_browser_controller_data(
+        input, isolate(input$tx), display_region, df(), tx, explorer_dataset,
+        explorer_cache, if (dynamic$active && isTRUE(input$withFrames) && !isTRUE(input$summary_track)) 1L else dynamic$kmer
+      ) else browser_collection_controller_data(
         input = input,
         selected_tx = isolate(input$tx),
         display_region = display_region,

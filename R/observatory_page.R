@@ -70,7 +70,8 @@ observatory_server <- function(
         active_selection_id = shiny::reactive(selections$selected_libraries_snapshot()$active_selection_id),
         selected_experiment = selections$selected_experiment,
         color_by = selections$color_by,
-        observatory_url_state = observatory_url_state
+        observatory_url_state = observatory_url_state,
+        explorer_dataset = selections$dataset
       )
     }, ignoreInit=FALSE)
     return(rv)

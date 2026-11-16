@@ -13,7 +13,7 @@ test_that("priority and raw splits merge rare groups", {
   g <- RiboCrypt:::explorer_groups(m, min_libs = 1)
   expect_equal(g$Lactimidomycin, "r1"); expect_equal(g$Harringtonine, "r2")
   expect_equal(g$`No drug / frozen`, "r3"); expect_equal(g$Unspecified, "r4")
-  expect_equal(RiboCrypt:::explorer_groups(m, classes = "raw", min_libs = 2)$other, paste0("r", 1:4))
+  expect_equal(RiboCrypt:::explorer_groups(m, classes = "raw", min_libs = 2)$Other, paste0("r", 1:4))
 })
 
 test_that("human collection matches the paper Figure 2 classification", {
@@ -28,4 +28,11 @@ test_that("human collection matches the paper Figure 2 classification", {
   expected <- ifelse(grepl("ltm|lactim", drug), "Lactimidomycin", ifelse(grepl("harr", drug), "Harringtonine", ifelse(grepl("chx", drug), "Cycloheximide", ifelse(grepl("frozen|none|no_drug", drug), "No drug / frozen", ifelse(drug == "" | grepl("not.?stated|unknown", drug), "Unspecified", "Other")))))
   actual <- RiboCrypt:::explorer_groups(m, min_libs = 1)
   expect_equal(actual, lapply(split(runs, expected), sort, method = "radix"))
+})
+
+test_that("unmatched and small classes share Other", {
+  m <- data.frame(Run = paste0("r", 1:4), INHIBITOR = c("weird", "weird", "chx", "none"))
+  g <- RiboCrypt:::explorer_groups(m, min_libs = 2)
+  expect_named(g, "Other")
+  expect_equal(g$Other, paste0("r", 1:4))
 })

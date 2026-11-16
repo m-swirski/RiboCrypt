@@ -68,6 +68,21 @@ observatory_selector_ui <- function(id, meta_experiment_list, browser_options) {
   shiny::tabPanel(
     "Select libraries",
     observatory_selector_dt_style(),
+    if (isTRUE(getOption("RiboCrypt.explorer", FALSE))) shiny::tagList(
+      shiny::h4("Explorer dataset"),
+      shiny::fluidRow(
+        shiny::column(3, shiny::selectInput(ns("explorer_split"), "Split by", choices = NULL)),
+        shiny::column(3, shiny::selectInput(ns("explorer_classes"), "Classes", c("Figure 2 priority" = "fig2_priority", "Raw terms" = "raw"))),
+        shiny::column(2, shiny::numericInput(ns("explorer_min"), "Minimum libraries", 5, min = 1, step = 1))
+      ),
+      shiny::fluidRow(
+        shiny::column(3, shiny::selectInput(ns("explorer_filter_column"), "Filter column", choices = c("None" = ""))),
+        shiny::column(4, shiny::selectizeInput(ns("explorer_filter_values"), "Filter values", choices = NULL, multiple = TRUE))
+      ),
+      shiny::verbatimTextOutput(ns("explorer_groups")),
+      shiny::tags$p("Share recipe:"),
+      shiny::textOutput(ns("explorer_link"))
+    ),
     shiny::fluidRow(
       shiny::column(
         2,
@@ -1100,6 +1115,56 @@ observatory_selector_server <- function(
       observatory_module()$get_libraries_data()
     })
 
+    if (isTRUE(getOption("RiboCrypt.explorer", FALSE))) {
+      initial_recipe <- explorer_recipe_from_hash(shiny::isolate(session$clientData$url_hash))
+      shiny::observe({
+        cols <- names(libraries_df())
+        default <- intersect(c("INHIBITOR", "inhibitors"), cols)
+        selected <- if (!is.null(initial_recipe$split) && initial_recipe$split %in% cols) initial_recipe$split else if (length(default)) default[1] else cols[1]
+        shiny::updateSelectInput(session, "explorer_split", choices = cols, selected = selected)
+        filter_col <- if (length(initial_recipe$filters)) names(initial_recipe$filters)[1] else ""
+        if (!filter_col %in% cols) filter_col <- ""
+        shiny::updateSelectInput(session, "explorer_filter_column", choices = c("None" = "", stats::setNames(cols, cols)), selected = filter_col)
+      }) |> shiny::bindEvent(libraries_df(), ignoreInit = FALSE)
+      shiny::observe({
+        col <- input$explorer_filter_column
+        if (is.null(col) || !nzchar(col) || !col %in% names(libraries_df())) return()
+        values <- sort(unique(as.character(libraries_df()[[col]])))
+        selected <- if (length(initial_recipe$filters) && identical(col, names(initial_recipe$filters)[1])) initial_recipe$filters[[1]] else character()
+        shiny::updateSelectizeInput(session, "explorer_filter_values", choices = values, selected = selected, server = TRUE)
+      }) |> shiny::bindEvent(input$explorer_filter_column, libraries_df())
+      shiny::observeEvent(input$explorer_split, {
+        if (!tolower(input$explorer_split) %in% c("inhibitor", "inhibitors")) shiny::updateSelectInput(session, "explorer_classes", selected = "raw")
+      }, ignoreInit = TRUE)
+      if (!is.null(initial_recipe)) {
+        shiny::updateSelectInput(session, "explorer_classes", selected = initial_recipe$classes)
+        shiny::updateNumericInput(session, "explorer_min", value = initial_recipe$min_libs)
+      }
+      explorer_recipe <- shiny::reactive({
+        shiny::req(input$explorer_split, input$explorer_classes, input$explorer_min)
+        filters <- list()
+        if (!is.null(input$explorer_filter_column) && nzchar(input$explorer_filter_column) && length(input$explorer_filter_values)) filters[[input$explorer_filter_column]] <- input$explorer_filter_values
+        list(exp = input$dff, split = input$explorer_split, classes = input$explorer_classes,
+             min_libs = input$explorer_min, filters = filters)
+      })
+      explorer_dataset_reactive <- shiny::reactive({
+        r <- explorer_recipe()
+        groups <- explorer_groups(libraries_df(), r$split, r$classes, r$min_libs, r$filters)
+        explorer_dataset(as.character(BiocGenerics::organism(meta_experiment_df())), "RFP", groups, r)
+      })
+      output$explorer_groups <- shiny::renderPrint({
+        d <- explorer_dataset_reactive()
+        m <- libraries_df()
+        study <- intersect(c("BioProject", "study_accession"), names(m))
+        nstudies <- if (length(study)) vapply(d$groups, function(runs) length(unique(stats::na.omit(m[[study[1]]][m$Run %in% runs]))), integer(1)) else rep(NA_integer_, length(d$groups))
+        data.frame(group = names(d$groups), libraries = lengths(d$groups), studies = nstudies,
+                   warning = ifelse(!is.na(nstudies) & nstudies == 1, "Single study", ""), row.names = NULL)
+      })
+      output$explorer_link <- shiny::renderText({
+        paste0(getHostFromURL(session), "/", explorer_recipe_hash(explorer_recipe()))
+      })
+    } else explorer_dataset_reactive <- shiny::reactive(NULL)
+
     displayed_libraries_df <- shiny::reactive({
       observatory_format_libraries_df(libraries_df())
     })
@@ -1293,6 +1358,7 @@ observatory_selector_server <- function(
     )
 
     list(
+      dataset = explorer_dataset_reactive,
       meta_experiment_df = meta_experiment_df,
       selected_libraries = selected_libraries$all_selections,
       selected_libraries_snapshot = selected_libraries_snapshot,

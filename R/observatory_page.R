@@ -25,6 +25,10 @@ observatory_server <- function(
         hash = shiny::isolate(session$clientData$url_hash)
       )
     )
+    if (isTRUE(getOption("RiboCrypt.explorer", FALSE))) {
+      recipe <- explorer_recipe_from_hash(shiny::isolate(session$clientData$url_hash))
+      if (!is.null(recipe$exp)) observatory_url_state(list(exp = recipe$exp, view = "umap"))
+    }
     browser_options <- observatory_browser_url_defaults(
       browser_options,
       shiny::isolate(observatory_url_state()),

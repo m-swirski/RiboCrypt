@@ -29,6 +29,7 @@ Imports:
   cowplot,
   crosstalk,
   data.table,
+  digest,
   dplyr,
   DT,
   fst,

@@ -1,3 +1,19 @@
+# RiboCrypt (development, unreleased)
+
+## Mappability shading and unique + all mappers (both off by default)
+
+* Browser setting "Shade low-mappability regions" (Settings tab; `options(RiboCrypt.mappability_shading = TRUE)`
+  for default on; `multiOmicsPlot_ORFikExp(mappability_shading = TRUE)`): light grey rectangles behind the
+  coverage tracks where fewer than 50% of the 28-mer P-site positions are uniquely mappable
+  (`RiboCrypt.mappability_shading_threshold`). Source: the species mappability store (exact track, then
+  <=2 mismatches; `RiboCrypt.mappability_shading_track`), else `mapability/28mers_mappability.bw` read for the
+  viewed window only; species without either get no shading.
+* Browser switch "Unique + all mappers" (Browser tab, under "Unique alignments"; URL `dual_mappers=TRUE`;
+  `multiOmicsPlot_ORFikExp(reads_all = )`): unique mappers drawn as usual (frame colours), all mappers as a
+  light grey area behind them in the same track. The y axis stays scaled to the unique mappers (repeat sinks
+  run into the top; hover shows the all-mapper value); `options(RiboCrypt.dual_mapper_y = "all")` scales to
+  all mappers. Regular browser only (collections in the observatory have no unique-mapper tracks).
+
 # RiboCrypt 1.15.5
 
 ## Experimental feature unlock (`experimental_feature_password`)

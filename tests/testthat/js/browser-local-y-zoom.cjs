@@ -89,3 +89,11 @@ test('guide lines cannot inflate local limits and stacked totals are not clipped
   f.elem.calcdata = [[{x: 1, y: 10}, {x: 2, y: 20}, {x: 3, y: 30}, {x: 4, y: 40}]];
   f.zoom([2, 3]); assert.equal(f.elem._fullLayout.yaxis.range[1], 31.5);
 });
+
+test('overlays marked rc_y_ignore (all-mapper area) do not drive the local y scale', () => {
+  const f = fixture({traces: [
+    {x: [1, 2, 3, 4], y: [1e6, 1e6, 1e6, 1e6], fill: 'tozeroy', meta: {rc_dual: 'all_mappers', rc_y_ignore: true}},
+    {x: [1, 2, 3, 4], y: [1000, 10, 5, 0], mode: 'lines'}
+  ]});
+  f.zoom([2, 3]); assert.equal(f.elem._fullLayout.yaxis.range[1], 10.5);
+});

@@ -260,7 +260,10 @@ multiOmicsPlot_internal <- function(display_range, df, annotation = "cds", refer
                                     input_id = "", summary_track = FALSE,
                                     summary_track_type = frames_type, export.format = "svg", frames_subset = "all",
                                     zoom_range = NULL, tx_annotation = NULL, collapse_intron_flank = 100,
-                                    frame_colors = "R", phyloP = FALSE, mapability = FALSE) {
+                                    frame_colors = "R", phyloP = FALSE, mapability = FALSE,
+                                    mappability_shading = FALSE,
+                                    mappability_shading_threshold = rc_mappability_shading_threshold(),
+                                    reads_all = NULL) {
 
   multiOmicsController()
   # Get Bottom annotation and sequence panels
@@ -289,6 +292,16 @@ multiOmicsPlot_internal <- function(display_range, df, annotation = "cds", refer
                                           frames_type,
                                           summary_track, summary_track_type,
                                           BPPARAM)
+  if (!is.null(reads_all)) {
+    if (!is(reads_all, "list")) reads_all <- list(reads_all)
+    profiles_all <- browser_dual_mapper_profiles(display_range, reads_all, kmers, kmers_type,
+                                                 frames_subset, log_scale, BPPARAM)
+    track_panel$plots <- browser_add_dual_mapper_traces(track_panel$plots, profiles_all,
+                                                        summary_track, frames_type)
+  }
+  track_panel$plots <- mappability_shade_track_plots(
+    track_panel$plots,
+    mappability_shading_controller(mappability_shading, df, display_range, mappability_shading_threshold))
   return(multiOmicsPlot_complete_plot(track_panel, bottom_panel, display_range,
                                       proportions, seq_render_dist,
                                       display_sequence,
@@ -466,6 +479,7 @@ hash_strings_browser <- function(input, dff, ciw = input$collapsed_introns_width
                        browser_input_or_default(input, "phyloP", FALSE),
                        browser_input_or_default(input, "mapability", FALSE),
                        browser_input_or_default(input, "exon_strip", FALSE),
+                       browser_mappability_shading_hash(input),
                        explain_hash(input),
                        isTRUE(is_cellphone),
                        collapse = "|_|")
@@ -483,6 +497,7 @@ hash_strings_browser <- function(input, dff, ciw = input$collapsed_introns_width
                         browser_input_or_default(input, "y_range", "auto"),
                         browser_input_or_default(input, "frames_subset", "all"),
                         browser_input_or_default(input, "unique_align", FALSE),
+                        browser_dual_mappers_hash(input),
                         collapse = "|_|")
   hash_expression <- paste(full_names,
                            browser_input_or_default(input, "tx", ""),

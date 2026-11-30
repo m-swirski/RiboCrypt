@@ -53,6 +53,7 @@ make_url_from_inputs_parameters <-function(input, go = TRUE, settings = "/?",
         paste("tx", input$tx, sep = "="),
         paste("library", paste(library, collapse = ","), sep = "="),
         paste("unique_align", paste(input$unique_align, collapse = ","), sep = "="),
+        if (isTRUE(input$dual_mappers)) paste("dual_mappers", TRUE, sep = "="),
         paste("display_mode", input$display_mode %||% "manual", sep = "="),
         paste("frames_type", input$frames_type, sep = "="),
         paste("kmer", input$kmer, sep = "="),
@@ -72,6 +73,7 @@ make_url_from_inputs_parameters <-function(input, go = TRUE, settings = "/?",
         paste("customSequence", input$customSequence, sep = "="),
         paste("phyloP", input$phyloP, sep = "="),
         paste("mapability", input$mapability, sep = "="),
+        if (isTRUE(input$mappability_shading)) paste("mappability_shading", TRUE, sep = "="),
         if (isTRUE(input$exon_strip)) paste("exon_strip", TRUE, sep = "="),
         if (isTRUE(input$explain_mode) && experimental_feature_enabled(feature = "explain"))
           paste("explain_mode", TRUE, sep = "="),
@@ -498,7 +500,8 @@ browser_specific_url_checker <- function(target = c("auto", "browser", "observat
         for (tag in c("viewMode", "other_tx", "add_uorfs", "add_translon",
                       "add_translons_transcode", "summary_track",
                       "log_scale", "log_scale_protein","phyloP", "mapability", "exon_strip",
-                      "collapsed_introns", "unique_align", "local_y_max", "explain_mode")) {
+                      "collapsed_introns", "unique_align", "local_y_max", "explain_mode",
+                      "mappability_shading", "dual_mappers")) {
           value <- query[tag][[1]]
           if (!is.null(value)) {
             updateCheckboxInput(inputId = tag, value = as.logical(value))

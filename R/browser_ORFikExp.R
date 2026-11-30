@@ -18,6 +18,16 @@
 #' @param plot_name character, default "default" (will create name from display_range name).
 #' @param input_id character path, default: "", id for shiny to disply structures,
 #'  should be "" for local users.
+#' @param mappability_shading logical, default
+#' \code{getOption("RiboCrypt.mappability_shading", FALSE)}. If TRUE, shade (light grey, behind
+#' the coverage) regions where fewer than \code{mappability_shading_threshold} of the 28-mer
+#' P-site positions are uniquely mappable. Uses the species mappability store or the
+#' 28mers_mappability.bw track next to the genome; species without one get no shading.
+#' @param mappability_shading_threshold numeric in 0..1, default
+#' \code{getOption("RiboCrypt.mappability_shading_threshold", 0.5)}.
+#' @param reads_all NULL (default) or all-mapper reads in the same layout as \code{reads}
+#' (usually \code{reads} are then unique mappers). If given, all-mapper coverage is drawn as a
+#' light grey area behind each track (NULL list elements skip a library).
 #' @return the plot object
 #' @importFrom GenomicFeatures extractTranscriptSeqs seqlevels<-
 #' @importFrom GenomeInfoDb seqlevels
@@ -53,7 +63,10 @@ multiOmicsPlot_ORFikExp <- function(display_range, df, annotation = "cds",refere
                                 input_id = "", summary_track = FALSE,
                                 summary_track_type = frames_type, export.format = "svg", frames_subset = "all",
                                 zoom_range = NULL, tx_annotation = NULL, collapse_intron_flank = 100,
-                                frame_colors = "R") {
+                                frame_colors = "R",
+                                mappability_shading = rc_mappability_shading_default(),
+                                mappability_shading_threshold = rc_mappability_shading_threshold(),
+                                reads_all = NULL) {
 
   multiOmicsPlot_internal(display_range, df, annotation,reference_sequence,
                           reads,
@@ -70,6 +83,9 @@ multiOmicsPlot_ORFikExp <- function(display_range, df, annotation = "cds",refere
                           annotation_names, start_codons, stop_codons,
                           custom_motif, log_scale, BPPARAM, input_id,
                           summary_track, summary_track_type, export.format, frames_subset,
-                          zoom_range, tx_annotation, collapse_intron_flank, frame_colors)
+                          zoom_range, tx_annotation, collapse_intron_flank, frame_colors,
+                          mappability_shading = mappability_shading,
+                          mappability_shading_threshold = mappability_shading_threshold,
+                          reads_all = reads_all)
 
 }

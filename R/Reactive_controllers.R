@@ -119,6 +119,7 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
     dynamic <- browser_dynamic_settings(input, display_region, zoom_range)
     profiles <- NULL
     selected_library_groups <- NULL
+    reads_all <- NULL
     if (is_observatory) {
       lib_labels <- if (is.null(library_selection_labels)) NULL else library_selection_labels()
       collection_data <- browser_collection_controller_data(
@@ -139,8 +140,17 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
       dff <- observed_exp_subset(isolate(input$library), libs, df)
       if (nrow(dff) > 200) stop("Browser only supports up to 200 libraries for now,
                                 use Observatory Browser / Megabrowser")
-      if (input$unique_align) uniqueMappers(dff) <- TRUE
-      reads <- get_track_paths(dff)
+      reads_all <- NULL
+      if (isTRUE(input$dual_mappers)) {
+        # unique mappers as the main (frame coloured) tracks, all mappers as a grey area behind
+        dual_reads <- browser_dual_mapper_reads(dff)
+        uniqueMappers(dff) <- TRUE
+        reads <- dual_reads$unique
+        reads_all <- dual_reads$all
+      } else {
+        if (input$unique_align) uniqueMappers(dff) <- TRUE
+        reads <- get_track_paths(dff)
+      }
       if (isolate(input$withFrames)) {
         withFrames <- libraryTypes(dff, uniqueTypes = FALSE) %in% c("RFP", "RPF", "LSU", "TI")
       } else withFrames <- rep(FALSE, nrow(dff))
@@ -195,6 +205,9 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
                    zoom_range = zoom_range,
                    frames_subset = frames_subset,
                    mapability = input$mapability,
+                   mappability_shading = isTRUE(input$mappability_shading),
+                   mappability_shading_threshold = rc_mappability_shading_threshold(),
+                   reads_all = reads_all,
                    explain = explain,
                    exon_strip = exon_strip_controller(input, tx(), explain, collapsed_introns_width),
                    frame_colors = frame_colors,

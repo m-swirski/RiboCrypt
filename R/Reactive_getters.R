@@ -81,6 +81,10 @@ bottom_panel_shiny <- function(mainPlotControls, templates = NULL) {
     ncustom = length(custom_bigwig_panels[[1]])
   )
   bottom_panel$explain_expected <- explain_data$expected
+  bottom_panel$mappability_shading <- mappability_shading_controller(
+    controls$mappability_shading, df, annotation_list$display_range,
+    controls$mappability_shading_threshold %||% rc_mappability_shading_threshold()
+  )
 
   bottom_panel$bottom_plots <- bottom_plots_to_plotly(bottom_panel, is_cellphone)
 
@@ -330,6 +334,19 @@ browser_track_panel_shiny <- function(mainPlotControls, bottom_panel, session,
     track_panel$plots, bottom_panel$explain_expected, profiles, withFrames,
     log_scale, summary_track, frames_type
   )
+  if (!is.null(controls$reads_all) && !use_fst) {
+    # dynamic client mode draws raw columns for unique mappers but swaps to smoothed
+    # (k = 9) lines/areas for wide views: smooth the all-mapper area like the initial view
+    kmers_all <- if (client_dynamic) (controls$kmerLength %||% 1L) else kmers
+    profiles_all <- browser_dual_mapper_profiles(
+      bottom_panel$display_range, controls$reads_all, kmers_all, kmers_type,
+      frames_subset, log_scale, BPPARAM
+    )
+    track_panel$plots <- browser_add_dual_mapper_traces(
+      track_panel$plots, profiles_all, summary_track, frames_type
+    )
+  }
+  track_panel$plots <- mappability_shade_track_plots(track_panel$plots, bottom_panel$mappability_shading)
   timing_phase("track plots")
   timer_done_nice_print("Done (track panel):", time_before)
   time_before <- Sys.time()

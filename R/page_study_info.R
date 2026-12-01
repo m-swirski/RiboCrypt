@@ -22,7 +22,7 @@ study_info_server <- function(id, all_exp, metadata = NULL, request = shiny::rea
       output$metadata <- DT::renderDT(all_exp,
                                       extensions = 'Buttons',
                                       filter = "top",
-                                      options = list(dom = 'Bfrtip', search = list(search = init),
+                                      options = list(dom = 'Bfrtip', scrollX = TRUE, search = list(search = init),
                                                      buttons = rc_access_export_buttons(c('csv', 'excel'))))
       shiny::observeEvent(request(), {
         r <- request()

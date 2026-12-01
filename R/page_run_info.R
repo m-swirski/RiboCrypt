@@ -25,6 +25,8 @@ sample_info_server <- function(id, metadata, search_on_init = "", request = shin
                                          filter = "top",
                                          options = list(dom = 'Bfrtip',
                                                         buttons = NULL,
+                                                        # wide table scrolls in its own box (was: page 3,000 px wide)
+                                                        scrollX = TRUE,
                                                         search = list(search = as.character(search_on_init))))
       shiny::observeEvent(request(), {
         r <- request()

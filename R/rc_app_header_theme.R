@@ -32,6 +32,8 @@ rc_header_styling <- function() {
   /* app v2: keep the search box on the menu row (right) */
   .navbar-nav .nav-link { white-space: nowrap; }
   .navbar .rc-app-search { margin-top: 2px; }
+  /* app v2: long DataTables page lists wrap instead of widening the page (phones) */
+  .dataTables_wrapper .pagination { flex-wrap: wrap; }
 
   .navbar-brand {
     padding-top: 5px !important;

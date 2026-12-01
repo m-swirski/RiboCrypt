@@ -1,4 +1,10 @@
 # Subset builder (Observatory selector) and level chooser of app v2.
+
+#' Wide content scrolls inside its own box, so it cannot widen the page (phones: a page wider than the
+#' screen is zoomed out and scrolls sideways)
+#' @keywords internal
+rc_scroll_x <- function(...) shiny::div(class = "rc-scroll-x", style = "max-width:100%;overflow-x:auto;", ...)
+
 # The builder turns metadata filters, named UMAP / table selections, megabrowser clusters,
 # pasted / uploaded Run lists or a saved JSON file into one rc_subset (R/rc_subset.R).
 # Nothing changes in the Observatory until the user presses one of the "Use" buttons.
@@ -61,8 +67,9 @@ rc_subset_builder_ui <- function(id) {
             shiny::column(5, shiny::selectInput(ns("classes"), "Group classes", rc_subset_class_choices())),
             shiny::column(3, shiny::numericInput(ns("min_libs"), "Min. libraries / group", 5, min = 1, step = 1)),
             shiny::column(4, shiny::br(), shiny::actionButton(ns("use_metadata"), "Use as subset", class = "btn-primary"))),
-          shiny::tableOutput(ns("metadata_preview")),
-          shiny::tags$small("Share this recipe: "), shiny::textOutput(ns("recipe_link"), inline = TRUE)),
+          rc_scroll_x(shiny::tableOutput(ns("metadata_preview"))),
+          shiny::div(style = "overflow-wrap:anywhere;",
+            shiny::tags$small("Share this recipe: "), shiny::textOutput(ns("recipe_link"), inline = TRUE))),
       tab("Selections",
           shiny::checkboxGroupInput(ns("selection_ids"), "Named UMAP / table selections (each becomes a group)", choices = NULL),
           shiny::tags$small("A library in several selections is put in the smallest one."),
@@ -226,7 +233,7 @@ rc_subset_builder_server <- function(id, libraries_df, organism,
       shiny::tagList(
         shiny::tags$p(shiny::tags$b("Active subset: "), sprintf("%s (%s): %d libraries in %d group(s)",
                       x$label, x$source, length(rc_subset_runs(x)), length(x$groups))),
-        shiny::tableOutput(session$ns("summary_table")))
+        rc_scroll_x(shiny::tableOutput(session$ns("summary_table"))))
     })
     output$summary_table <- shiny::renderTable(rc_subset_summary(shiny::req(active()), libraries_df()))
     output$levels <- shiny::renderUI({

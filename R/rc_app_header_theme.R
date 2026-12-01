@@ -6,10 +6,14 @@ rc_header_image <- function() {
 }
 
 rc_theme <- function() {
+  # App v2 phase 3: one palette with the Home atlas (teal accent), calmer secondary, slightly
+  # denser type; system font stack (no font download).
   bslib::bs_theme(
     version = 5,
-    primary = "#6dbaff", secondary = "#ff7e7e",
-    success = "#c0ffa4", font_scale = 1.2, bootswatch = "zephyr")
+    primary = "#218477", secondary = "#5b7280",
+    success = "#5cb85c", font_scale = 1.1, bootswatch = "zephyr",
+    base_font = "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
+    "border-radius" = "0.6rem", "link-color" = "#1b6f64")
 }
 
 rc_title <- function(home_enabled = FALSE) {
@@ -28,6 +32,19 @@ rc_header_styling <- function() {
     padding-top: 5px !important;
     padding-bottom: 5px !important;
   }
+  /* app v2 phase 3: quiet white navbar, teal active tab */
+  .navbar { background: #fff !important; border-bottom: 1px solid #e2ebe8; box-shadow: none !important; }
+  .navbar .nav-link { color: #3c5157 !important; border-radius: 8px; transition: background .15s, color .15s; }
+  .navbar .nav-link:hover { background: #f2f8f6; color: #1b6f64 !important; }
+  .navbar .nav-link.active, .navbar .show > .nav-link { color: #1b6f64 !important; font-weight: 600;
+    box-shadow: inset 0 -2px 0 #218477; }
+  .navbar .dropdown-menu { border: 1px solid #e2ebe8; border-radius: 12px; box-shadow: 0 10px 30px rgba(30,71,67,.12);
+    padding: 6px; }
+  .navbar .dropdown-item { border-radius: 8px; }
+  .navbar .dropdown-item.active, .navbar .dropdown-item:active { background: #e3f1ed; color: #1b6f64; }
+  body { background: #fff; color: #253f47; }
+  .btn { border-radius: 10px; }
+  .nav-tabs .nav-link.active { color: #1b6f64; border-bottom-color: #218477; }
 
   /* app v2: keep the search box on the menu row (right) */
   .navbar-nav .nav-link { white-space: nowrap; }

@@ -32,6 +32,49 @@ rc_header_styling <- function() {
   /* app v2: keep the search box on the menu row (right) */
   .navbar-nav .nav-link { white-space: nowrap; }
   .navbar .rc-app-search { margin-top: 2px; }
+  /* row 2: context bar (rc_context_bar.R) */
+  :root { --rc-ink: #253f47; --rc-muted: #74888a; --rc-accent: #218477; --rc-surface: #f6faf8;
+          --rc-border: #e2ebe8; --rc-radius: 14px; }
+  .rc-context-bar { position: sticky; top: 0; z-index: 1010; display: flex; align-items: center;
+    justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 -12px 8px; padding: 6px 16px;
+    min-height: 44px; background: rgba(255,255,255,.92); backdrop-filter: saturate(1.4) blur(8px);
+    -webkit-backdrop-filter: saturate(1.4) blur(8px); border-bottom: 1px solid var(--rc-border);
+    font-size: 14px; color: var(--rc-ink); }
+  body[data-rc-tab='home'] .rc-context-bar { display: none; }
+  .rc-ctx-left, .rc-ctx-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .rc-ctx-left { flex: 1 1 auto; overflow-x: auto; scrollbar-width: none; }
+  .rc-ctx-left > .shiny-html-output { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .rc-ctx-species em { font-weight: 600; font-size: 15px; white-space: nowrap; }
+  .rc-ctx-empty { color: var(--rc-muted); font-style: italic; }
+  .rc-ctx-sep { color: var(--rc-muted); }
+  .rc-ctx-groups { display: inline-flex; gap: 6px; flex-wrap: nowrap; }
+  .rc-ctx-chip { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; padding: 2px 10px;
+    border-radius: 999px; background: var(--rc-surface); border: 1px solid var(--rc-border); font-size: 13px;
+    cursor: default; }
+  .rc-ctx-chip-n { font-variant-numeric: tabular-nums; color: var(--rc-accent); font-weight: 600; font-size: 12px; }
+  .rc-ctx-more { color: var(--rc-muted); }
+  .rc-ctx-desc { color: var(--rc-muted); font-size: 12px; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; max-width: 32vw; }
+  .rc-ctx-edit { font-size: 13px; white-space: nowrap; color: var(--rc-accent) !important; text-decoration: none; }
+  .rc-ctx-edit:hover { text-decoration: underline; }
+  .rc-ctx-gene { display: none; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px;
+    background: #eef7f5; color: var(--rc-accent); white-space: nowrap; font-size: 13px; }
+  body.rc-tab-gene .rc-ctx-gene { display: inline-flex; }
+  .rc-context-bar .rc-app-search { margin: 0 !important; width: 240px !important; }
+  @media (max-width: 768px) {
+    .rc-context-bar { position: static; }
+    .rc-ctx-desc { display: none; }
+    .rc-ctx-right { flex: 1 1 100%; }
+    .rc-context-bar .rc-app-search { width: 100% !important; }
+  }
+  /* page settings drawer (rc_page_settings) */
+  .rc-page-settings { margin: 0 0 8px; }
+  .rc-page-settings > summary { list-style: none; cursor: pointer; display: inline-flex; gap: 6px; align-items: center;
+    font-size: 13px; color: var(--rc-muted); padding: 3px 10px; border: 1px solid var(--rc-border); border-radius: 999px; }
+  .rc-page-settings > summary::-webkit-details-marker { display: none; }
+  .rc-page-settings[open] > summary { color: var(--rc-accent); border-color: var(--rc-accent); }
+  .rc-page-settings-body { margin-top: 8px; padding: 14px; border: 1px solid var(--rc-border);
+    border-radius: var(--rc-radius); background: #fff; box-shadow: 0 6px 24px rgba(30,71,67,.07); }
   /* private pages while locked (rc_locked_page_ui) */
   .rc-locked-page { display: flex; justify-content: center; padding: 72px 16px; }
   .rc-locked-card { max-width: 460px; text-align: center; padding: 32px 28px; border: 1px solid #e2ebe8;

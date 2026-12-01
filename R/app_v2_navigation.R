@@ -89,7 +89,8 @@ rc_app_v2_state <- function() {
   list(subset = shiny::reactiveVal(NULL), collection = shiny::reactiveVal(NULL),
        subset_back = shiny::reactiveVal(NULL), clusters = shiny::reactiveVal(NULL),
        request = shiny::reactiveVal(NULL), metrics = shiny::reactiveVal(NULL),
-       collection_request = shiny::reactiveVal(NULL), views = shiny::reactiveValues())
+       collection_request = shiny::reactiveVal(NULL), views = shiny::reactiveValues(),
+       gene = shiny::reactiveVal(NULL))  # gene: NULL or list(id, label, input), rc_context_bar.R
 }
 
 #' Apply a view request: share its subset, remember it for the target module and switch tab

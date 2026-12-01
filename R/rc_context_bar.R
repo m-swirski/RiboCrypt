@@ -1,0 +1,158 @@
+# App v2 phase 3: the context bar (row 2 under the navbar, every tab except Home).
+#
+#   [species]  :  [group · n] [group · n] ... [Edit]                 [gene: ATF4]  [search box]
+#
+# It shows the one active selection that all levels read (v2$collection + v2$subset, rc_subset.R)
+# and the current gene (v2$gene), and holds the app search box (gene / translon / study / Run),
+# which is the app's gene box: a gene opens the single-locus page. Layout contract for page
+# bodies: phase3/COORD.md (Lead A).
+
+#' Gene inputs of the pages, by tab value: the bar shows the gene last chosen on any of them
+#' @noRd
+rc_context_gene_inputs <- function() {
+  c(browser = "browser-gene", MegaBrowser = "browser_allsamp-gene", ortholog = "ortholog-gene",
+    Observatory = "observatory-browser_obs-gene", `Motif metaplot` = "Heatmap-gene",
+    `Codon dwell time` = "Codon-gene")
+}
+
+#' Tabs whose page shows one gene (the bar shows the gene chip there)
+#' @noRd
+rc_context_gene_tabs <- function() names(rc_context_gene_inputs())
+
+#' Label of a gene input value ("ATF4-ENSG00000128272" -> "ATF4")
+#' @noRd
+rc_context_gene_label <- function(x) {
+  if (!is.character(x) || length(x) != 1L || is.na(x) || !nzchar(x)) return(NULL)
+  sub("-(ENS[A-Z]*G|FBgn|WBGene|Y[A-P][LR])[0-9A-Za-z.]*$", "", x)
+}
+
+#' Source of a subset in words
+#' @noRd
+rc_subset_source_label <- function(source) {
+  labels <- c(metadata = "Metadata filter", umap = "UMAP selection", cluster = "Clusters", saved = "Saved subset",
+              upload = "Uploaded list", manual = "Manual selection", all = "All libraries")
+  if (is.null(source) || !source %in% names(labels)) "Selection" else unname(labels[[source]])
+}
+
+#' One-line description of how a subset was made (bar tooltip)
+#' @param x rc_subset
+#' @return character(1)
+#' @noRd
+rc_subset_describe <- function(x) {
+  r <- x$recipe
+  parts <- character()
+  if (length(r$filters)) {
+    f <- r$filters[lengths(r$filters) > 0L]
+    if (length(f)) parts <- c(parts, paste(vapply(names(f), function(n) {
+      v <- as.character(unlist(f[[n]]))
+      paste0(n, " = ", paste(utils::head(v, 3L), collapse = ", "), if (length(v) > 3L) paste0(" +", length(v) - 3L))
+    }, character(1)), collapse = "; "))
+  }
+  if (is.character(r$split) && length(r$split) == 1L && nzchar(r$split)) parts <- c(parts, paste("split by", r$split))
+  if (is.character(r$level) && length(r$level) == 1L) parts <- c(parts, paste("lasso on", r$level))
+  if (is.numeric(r$n_input)) parts <- c(parts, paste(r$n_input, "lines uploaded"))
+  paste0(rc_subset_source_label(x$source), if (length(parts)) paste0(": ", paste(parts, collapse = "; ")) else "")
+}
+
+#' Display model of the bar (pure; tested)
+#' @param collection ORFik experiment or NULL
+#' @param subset rc_subset or NULL
+#' @param max_groups groups shown as chips; the rest are summarised as "+k more"
+#' @return list(species, collection, total, groups = data.frame(name, n, description), more, description)
+#' @noRd
+rc_context_model <- function(collection, subset, max_groups = 4L) {
+  species <- if (is.null(collection)) NA_character_ else
+    tryCatch(as.character(BiocGenerics::organism(collection)), error = function(e) NA_character_)
+  total <- if (is.null(collection)) NA_integer_ else tryCatch(nrow(collection), error = function(e) NA_integer_)
+  if (is.null(subset)) {
+    groups <- data.frame(name = "All libraries", n = total, stringsAsFactors = FALSE)
+    description <- "No selection yet: every library of the collection. Make one in Select."
+  } else {
+    g <- rc_subset_group_names(subset)
+    groups <- data.frame(name = g, n = lengths(subset$groups[g]), stringsAsFactors = FALSE)
+    description <- rc_subset_describe(subset)
+  }
+  more <- max(0L, nrow(groups) - max_groups)
+  list(species = species, collection = if (is.null(collection)) NA_character_ else ORFik::name(collection),
+       total = total, groups = utils::head(groups, max_groups), more = more, description = description,
+       label = if (is.null(subset)) "All" else subset$label)
+}
+
+#' Bar HTML from the model
+#' @noRd
+rc_context_bar_content <- function(m) {
+  chip <- function(name, n, title, cls = "") tags$span(class = paste("rc-ctx-chip", cls), title = title,
+    tags$span(class = "rc-ctx-chip-name", name), if (!is.na(n)) tags$span(class = "rc-ctx-chip-n", format(n, big.mark = ",")))
+  species <- if (is.na(m$species)) tags$span(class = "rc-ctx-species rc-ctx-empty", "No species selected") else
+    tags$span(class = "rc-ctx-species", title = paste("Collection:", m$collection), tags$em(m$species))
+  tagList(
+    species,
+    tags$span(class = "rc-ctx-sep", ":"),
+    tags$span(class = "rc-ctx-groups", `aria-label` = "Active selection",
+      lapply(seq_len(nrow(m$groups)), function(i) chip(m$groups$name[i], m$groups$n[i], m$description)),
+      if (m$more > 0L) tags$span(class = "rc-ctx-chip rc-ctx-more", title = m$description, paste0("+", m$more, " more"))),
+    tags$span(class = "rc-ctx-desc", m$description))
+}
+
+#' Context bar UI (navbarPage(header = ...)); `search` is the app search box
+#' @noRd
+rc_context_bar_ui <- function(search = NULL) {
+  tags$div(id = "rc-context-bar", class = "rc-context-bar", role = "region", `aria-label` = "Active selection",
+    tags$div(class = "rc-ctx-left", shiny::uiOutput("rc_ctx_selection", inline = TRUE),
+      shiny::actionLink("rc_ctx_edit", tagList(shiny::icon("sliders"), "Edit"), class = "rc-ctx-edit",
+                        title = "Change the species or selection (Select)")),
+    tags$div(class = "rc-ctx-right",
+      shiny::uiOutput("rc_ctx_gene", inline = TRUE),
+      search),
+    tags$script(HTML(rc_context_bar_js())))
+}
+
+#' Client: tag <body> with the active tab (CSS hides the bar on Home, the gene chip on gene-free tabs)
+#' @noRd
+rc_context_bar_js <- function() {
+  sprintf("(function(){
+  var geneTabs = %s;
+  function mark(v){ if(!v) return; document.body.setAttribute('data-rc-tab', v);
+    document.body.classList.toggle('rc-tab-gene', geneTabs.indexOf(v) >= 0); }
+  function current(){ var a = document.querySelector('#navbarID .nav-link.active[data-value], #navbarID .dropdown-item.active[data-value]');
+    return a ? a.getAttribute('data-value') : null; }
+  document.addEventListener('shown.bs.tab', function(e){ var v = e.target && e.target.getAttribute('data-value');
+    if (v && e.target.closest('#navbarID')) mark(v); });
+  document.addEventListener('DOMContentLoaded', function(){ mark(current()); });
+  $(document).on('shiny:inputchanged', function(e){ if (e.name === 'navbarID') mark(e.value); });
+})();", jsonlite::toJSON(rc_context_gene_tabs()))
+}
+
+#' Context bar server
+#' @param input,output,session root session
+#' @param v2 rc_app_v2_state() (collection, subset, gene)
+#' @noRd
+rc_context_bar_server <- function(input, output, session, v2) {
+  output$rc_ctx_selection <- shiny::renderUI(rc_context_bar_content(rc_context_model(v2$collection(), v2$subset())))
+  # the gene last chosen on any gene page
+  for (inp in rc_context_gene_inputs()) local({
+    id <- inp
+    shiny::observeEvent(input[[id]], {
+      label <- rc_context_gene_label(input[[id]])
+      if (!is.null(label)) v2$gene(list(id = input[[id]], label = label, input = id))
+    }, ignoreInit = TRUE)
+  })
+  output$rc_ctx_gene <- shiny::renderUI({
+    g <- v2$gene()
+    if (is.null(g)) return(NULL)
+    tags$span(class = "rc-ctx-gene", title = paste("Current gene:", g$id), shiny::icon("dna"), tags$strong(g$label))
+  })
+  shiny::observeEvent(input$rc_ctx_edit, rc_switch_tab(session, "Observatory"))
+  invisible(NULL)
+}
+
+#' Page settings drawer (contract item 4): a gear button that opens a panel with page options.
+#' @param id namespaced id of the drawer
+#' @param ... controls
+#' @param title drawer title
+#' @noRd
+rc_page_settings <- function(id, ..., title = "Settings") {
+  tags$details(class = "rc-page-settings", id = id,
+    tags$summary(class = "rc-page-settings-toggle", title = title, shiny::icon("gear"), tags$span(title)),
+    tags$div(class = "rc-page-settings-body", ...))
+}

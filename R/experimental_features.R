@@ -26,7 +26,7 @@
 
 #' Registered experimental features (unlocked together by the code).
 #' @noRd
-rc_experimental_features <- function() c("explain")
+rc_experimental_features <- function() c("explain", track_ext_feature())
 
 #' Experimental unlock code from a file
 #'
@@ -226,7 +226,8 @@ experimental_unlock_ui <- function(ns, configured = experimental_unlock_configur
 #' gated feature settings).
 #' @noRd
 experimental_settings_ui <- function(ns) {
-  tagList(experimental_unlock_ui(ns), uiOutput(ns("explain_settings")))
+  tagList(experimental_unlock_ui(ns), uiOutput(ns("explain_settings")),
+          uiOutput(ns("track_ext_settings")))
 }
 
 #' Whether the app being built has an unlock configured (set by RiboCrypt_app).
@@ -251,5 +252,10 @@ experimental_unlock_server <- function(input, output, session) {
     explain_settings_ui(session$ns)
   })
   shiny::outputOptions(output, "explain_settings", suspendWhenHidden = FALSE)
+  output$track_ext_settings <- shiny::renderUI({
+    shiny::req(experimental_feature_enabled(session, track_ext_feature()))
+    track_ext_settings_ui(session$ns)
+  })
+  shiny::outputOptions(output, "track_ext_settings", suspendWhenHidden = FALSE)
   invisible(status)
 }

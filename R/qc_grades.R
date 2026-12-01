@@ -94,7 +94,8 @@ qc_grade_help <- function(thresholds = qc_grade_thresholds()) {
                 qc_format_count(D$psites)),
     `not graded` = sprintf("Not graded: library types other than %s, or no stored frame table",
                            paste(thresholds$graded_types, collapse = " / ")),
-    note = paste("P-sites are score-weighted (collapsed reads expanded). TIS peak = P-sites within 2 nt of",
+    note = paste("P-sites are score-weighted (collapsed reads expanded) and counted once per CDS isoform they fall in,",
+                 "so a gene with several isoforms counts several times (human: about 3 times the per-gene count). TIS peak = P-sites within 2 nt of",
                  "the start codon relative to the same width of CDS 16-55 nt downstream (1 = no peak; QC table). The codon register flag marks libraries",
                  "whose P-site offsets put the TIS / TTS peaks out of codon register."))
 }

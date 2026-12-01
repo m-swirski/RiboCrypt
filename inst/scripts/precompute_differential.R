@@ -66,6 +66,7 @@ status <- data.table(study = studies, status = "todo", reason = "", n_contrasts 
 stab_file <- arg("stability")
 if (!is.null(stab_file)) {
   stab <- fread(stab_file)
+  stab[, study := sub("_(RNA-seq|disome|SSU)$", "", study)]  # companions carry the study name + suffix
   # every modality of the study must be stable
   bad <- stab[, .(stable = all(stable), reasons = paste(unique(reasons[!stable]), collapse = "; ")), by = study][stable == FALSE]
   known <- unique(stab$study)

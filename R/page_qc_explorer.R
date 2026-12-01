@@ -102,7 +102,8 @@ qc_explorer_ui <- function(id, label = "QC") {
       shiny::selectizeInput(ns("run"), "Library (Run)", choices = NULL, width = "100%",
                             options = list(placeholder = "Search a Run, study or grade")),
       shiny::div(shiny::br(), shiny::actionButton(ns("open_browser"), "Open in browser", icon = shiny::icon("chart-line"))),
-      shiny::div(shiny::br(), shiny::actionButton(ns("show_study"), "Show its study", icon = shiny::icon("table")))),
+      shiny::div(shiny::br(), shiny::actionButton(ns("show_study"), "Show its study", icon = shiny::icon("table"))),
+      shiny::div(shiny::br(), shiny::actionButton(ns("open_codon_atlas"), "Codon dwell", icon = shiny::icon("layer-group")))),
     shiny::uiOutput(ns("library_card")),
     bslib::layout_columns(col_widths = c(6, 6),
       card("Frame usage per read length", mapper("lib_mapper"), spin(plotly::plotlyOutput(ns("lib_frames"), height = "340px")),
@@ -328,6 +329,7 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
       view_request(rc_view_request("single_locus", rc_subset(list(Library = run()), data()$organism, label = run()),
                                    locus = browse_gene, target = "browser"))
     })
+    shiny::observeEvent(input$open_codon_atlas, view_request(rc_view_request("codon_atlas", run = run())))
     shiny::observeEvent(input$show_study, {
       shiny::updateSelectizeInput(session, "study", choices = qc_study_choices(tab()), selected = lib_study(), server = TRUE)
       bslib::nav_select("tabs", "study", session = session)

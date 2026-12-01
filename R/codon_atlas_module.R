@@ -1,0 +1,424 @@
+# Codon atlas (app v2 phase 3): page module. Relative codon dwell times of the active collection's organism
+# from the canonical per-library atlas (R/codon_atlas_data.R), shown for the shared subset (v2$subset):
+# genetic-code grid, synonymous codons, group comparison with study-aware intervals, cross-species agreement,
+# position profile, one library against the collection, and a clustered heatmap. No inputs of its own for
+# species / collection / subset: those come from the app's shared state.
+
+#' One line saying what the page plots
+#' @keywords internal
+codon_atlas_what_text <- function() {
+  paste("Log2 relative dwell time per codon: P-site density where the codon sits in the ribosome's A, P or E site,",
+        "relative to the average sense codon of the same library (0 = average, +1 = twice as long).",
+        "Per-library profiled-gene quasi-Poisson model, E / P / A fitted jointly, unique-mapper P-sites;",
+        "values are medians over studies.")
+}
+
+#' Page styles
+#' @keywords internal
+codon_atlas_css <- function() {
+  shiny::tags$style(shiny::HTML("
+.ca-page{max-width:1280px;margin:0 auto;padding:4px 16px 40px;color:#1f1f1d}
+.ca-head h2{font-size:1.5rem;font-weight:650;margin:6px 0 2px;letter-spacing:-0.01em}
+.ca-sub{color:#5d5c58;font-size:0.86rem;max-width:920px;margin:0 0 10px;line-height:1.4}
+.ca-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.ca-chip{font-size:0.78rem;padding:3px 10px;border-radius:999px;background:#f1f0ed;color:#3b3a37;white-space:nowrap}
+.ca-chip b{font-weight:650}
+.ca-chip.ca-main{background:#e4eefb;color:#12407a}
+.ca-chip.ca-out{background:#fbece5;color:#7a2a0e}
+.ca-controls{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:flex-end;margin-bottom:8px}
+.ca-controls .form-group{margin-bottom:0}
+.ca-controls label.control-label{font-size:0.76rem;color:#5d5c58;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:2px}
+.ca-controls .btn-group .btn{padding:3px 16px;font-size:0.9rem}
+.ca-controls .selectize-input,.ca-row .selectize-input{min-height:34px;padding:5px 10px;font-size:0.9rem}
+.ca-page .nav-pills{gap:4px;margin:10px 0 12px;border-bottom:1px solid #e7e6e2;padding-bottom:8px;flex-wrap:wrap}
+.ca-page .nav-pills .nav-link{padding:4px 12px;font-size:0.9rem;border-radius:999px;color:#3b3a37}
+.ca-page .nav-pills .nav-link.active{background:#1f1f1d;color:#fff}
+.ca-note{color:#5d5c58;font-size:0.82rem;margin:4px 0 8px;max-width:920px;line-height:1.4}
+.ca-design{background:#f6f5f2;border-left:3px solid #2a78d6;padding:8px 12px;font-size:0.86rem;margin:6px 0 10px;max-width:920px}
+.ca-row{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:flex-end;margin-bottom:6px}
+.ca-row .form-group{margin-bottom:0}
+.ca-row .checkbox{margin:0 0 6px}
+.ca-split{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:16px}
+.ca-card{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
+.ca-tile{background:#f6f5f2;border-radius:8px;padding:8px 14px;min-width:120px}
+.ca-tile .k{font-size:0.7rem;color:#5d5c58;text-transform:uppercase;letter-spacing:0.04em}
+.ca-tile .v{font-size:1.15rem;font-weight:650}
+.ca-tile.bad{background:#fbece5}.ca-tile.bad .v{color:#7a2a0e}
+.ca-tile.good .v{color:#12407a}
+.ca-foot{margin-top:18px;font-size:0.82rem;color:#5d5c58;max-width:920px}
+.ca-foot summary{cursor:pointer;color:#3b3a37;font-weight:600}
+.ca-grid-narrow{max-width:760px}
+.ca-dl{margin-top:10px}
+@media (max-width: 760px){
+ .ca-page{padding:2px 16px 32px}.ca-split{grid-template-columns:minmax(0,1fr)}
+ .ca-head h2{font-size:1.25rem}.ca-controls{gap:8px 12px}
+ .ca-page .nav-pills .nav-link{padding:4px 10px;font-size:0.84rem}
+}"))
+}
+
+#' Codon atlas page: UI
+#' @param id module id (also the navbar tab value)
+#' @param label tab title
+#' @return a tabPanel
+#' @keywords internal
+codon_atlas_ui <- function(id = "codon_atlas", label = "Codon atlas") {
+  ns <- shiny::NS(id)
+  views <- shiny::tabsetPanel(
+    id = ns("view"), type = "pills",
+    shiny::tabPanel("Genetic code", value = "code",
+      shiny::div(class = "ca-row", shiny::checkboxInput(ns("all_sites"), "E, P and A sites side by side", TRUE)),
+      shiny::uiOutput(ns("grid_ui"))),
+    shiny::tabPanel("Synonymous codons", value = "synonymous",
+      shiny::div(class = "ca-row", shiny::checkboxInput(ns("by_group"), "Subset groups side by side (first four)", TRUE)),
+      shiny::div(class = "ca-note", "Dot: median over studies. Thick line: middle half of the studies. Thin line: 5 to 95 % of the studies.",
+                 "Codons of one amino acid sit together; differences inside an amino acid are free of amino acid effects."),
+      shiny::uiOutput(ns("syn_ui"))),
+    shiny::tabPanel("Compare groups", value = "compare",
+      shiny::uiOutput(ns("compare_ui"))),
+    shiny::tabPanel("Species", value = "species",
+      shiny::uiOutput(ns("species_ui"))),
+    shiny::tabPanel("Positions", value = "positions",
+      shiny::div(class = "ca-note", "A second model per library with the codons at 10 positions upstream to 5 downstream of the A site, fitted jointly.",
+                 "Bars: spread of the codon effects at each position, i.e. where codon identity matters. Effects far from E / P / A",
+                 "include footprint-end sequence bias of the library protocol, not only dwell."),
+      shiny::uiOutput(ns("pos_ui"))),
+    shiny::tabPanel("Library", value = "library",
+      shiny::div(class = "ca-row", shiny::selectizeInput(ns("run"), "Library (Run)", choices = NULL, width = "260px",
+                                                         options = list(placeholder = "type a Run accession"))),
+      shiny::uiOutput(ns("library_ui"))),
+    shiny::tabPanel("Heatmap", value = "heatmap",
+      shiny::uiOutput(ns("heat_note")),
+      shiny::uiOutput(ns("heat_ui"))))
+  shiny::tabPanel(
+    label, value = id, codon_atlas_css(),
+    shiny::div(class = "ca-page",
+      shiny::div(class = "ca-head", shiny::h2(shiny::textOutput(ns("title"), inline = TRUE)),
+                 shiny::p(class = "ca-sub", codon_atlas_what_text())),
+      shiny::uiOutput(ns("status")),
+      shiny::div(class = "ca-controls",
+        shinyWidgets::radioGroupButtons(ns("site"), "Ribosome site", choices = c("A", "P", "E"), selected = "A", size = "sm"),
+        shiny::selectInput(ns("group"), "Libraries", choices = c(`All selected libraries` = "__all__"), width = "260px"),
+        shiny::checkboxInput(ns("elongation_only"), "Elongating ribosomes only (no initiation inhibitors, mito, disome)", TRUE)),
+      views,
+      shiny::div(class = "ca-dl", shiny::downloadButton(ns("download"), "Download the shown table (csv)", class = "btn-sm btn-outline-secondary")),
+      shiny::tags$details(class = "ca-foot", shiny::tags$summary("Method and exclusions"),
+        shiny::p("Model: for every library, P-site counts per codon position are fitted with a log-linear quasi-Poisson model in which",
+                 "each gene has its own level (profiled out), so only the distribution of ribosomes inside genes is used. Genes with at least",
+                 "100 CDS P-sites, codons 21 to 10 before the stop, unique mappers. Coefficients sum to zero over the 61 sense codons per",
+                 "site: they are relative, a global slow-down is invisible. Standard errors are gene-clustered."),
+        shiny::p("Excluded libraries: wrong P-site codon register (register flag table), failed fits (not converged or absurd",
+                 "coefficients) and low depth (fewer than 1,000 fitted genes; their coefficient noise is a third of the codon signal).",
+                 "They stay visible in the Library view, marked."),
+        shiny::p("The study is the unit: libraries of one study share protocol, nuclease and inhibitor, which shape these estimates more",
+                 "than most biology. Cycloheximide pre-treatment distorts A-site dwell: compare within a study or within an inhibitor class.",
+                 "A codon effect is not a tRNA effect without tRNA data."))))
+}
+
+#' Plot output with a height that depends on the device
+#' @keywords internal
+codon_atlas_plot_output <- function(id, height, class = NULL) {
+  shiny::div(class = class, shinycssloaders::withSpinner(plotly::plotlyOutput(id, height = paste0(height, "px")), color = "#2a78d6", type = 7,
+                                                         size = 0.6))
+}
+
+#' Status chips of a selection
+#' @keywords internal
+codon_atlas_status_ui <- function(counts, organism, n_groups = 1L) {
+  chip <- function(n, text, class = NULL) shiny::span(class = paste("ca-chip", class), shiny::tags$b(format(n, big.mark = ",")), " ", text)
+  n <- as.list(counts)
+  shiny::div(class = "ca-chips",
+    chip(n$used, sprintf("libraries from %s studies used", format(n$studies, big.mark = ",")), "ca-main"),
+    if (n_groups > 1L) chip(n_groups, "subset groups"),
+    if (!is.na(n$selected) && n$selected > n$fitted) chip(n$selected - n$fitted, "of the subset without a dwell fit"),
+    if (n$register > 0) chip(n$register, "excluded: P-site register flag", "ca-out"),
+    if (n$low_depth > 0) chip(n$low_depth, "excluded: low depth", "ca-out"),
+    if (n$fit > 0) chip(n$fit, "excluded: failed fit", "ca-out"),
+    if (n$not_elongation > 0) chip(n$not_elongation, "left out: not elongating ribosomes"))
+}
+
+#' Codon atlas page: server
+#'
+#' @param id module id
+#' @param subset reactive, rc_subset or NULL (all libraries, one group)
+#' @param collection reactive, ORFik experiment of the active collection (gives the organism)
+#' @param metadata data.frame or reactive (Run, BioProject, ...; used only by the fallback reader)
+#' @param request reactive rc_view_request or NULL: level "codon_atlas" with `run` opens the Library view
+#' @param browser_options unused (module contract)
+#' @return list(current_view = reactive rc_view_request)
+#' @keywords internal
+codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL), collection, metadata = NULL,
+                               request = shiny::reactive(NULL), browser_options = NULL) {
+  shiny::moduleServer(id, function(input, output, session) {
+    ns <- session$ns
+    is_phone <- rc_session_is_cellphone(session)
+    meta <- shiny::reactive(if (shiny::is.reactive(metadata)) metadata() else metadata)
+    organism <- shiny::reactive({
+      shiny::req(collection())
+      as.character(BiocGenerics::organism(collection()))
+    })
+    atlas <- shiny::reactive({
+      codon_atlas_load(organism(), rc_collection_dir(collection()), ORFik::name(collection()), meta())
+    })
+    output$title <- shiny::renderText(paste0("Codon atlas", if (!is.null(collection())) paste0(" · ", organism()) else ""))
+    have <- shiny::reactive({
+      a <- atlas()
+      shiny::validate(shiny::need(!is.null(a), "No codon dwell atlas for this organism."))
+      a
+    })
+    site <- shiny::reactive(if (isTRUE(input$site %in% c("A", "P", "E"))) input$site else "A")
+    selection <- shiny::reactive(codon_atlas_selection(have(), subset(), isTRUE(input$elongation_only)))
+    groups <- shiny::reactive(levels(droplevels(selection()[used == TRUE]$group)))
+    shiny::observeEvent(groups(), {
+      g <- groups()
+      choices <- c(`All selected libraries` = "__all__", if (length(g) > 1L) stats::setNames(g, g))
+      shiny::updateSelectInput(session, "group", choices = choices,
+                               selected = if (isTRUE(input$group %in% choices)) input$group else "__all__")
+    })
+    if (is_phone) shiny::updateCheckboxInput(session, "all_sites", value = FALSE)
+    runs_of <- function(group = input$group) {
+      s <- selection()[used == TRUE]
+      if (!is.null(group) && !identical(group, "__all__") && group %in% s$group) s <- s[s$group == group]
+      s$Run
+    }
+    output$status <- shiny::renderUI({
+      if (is.null(collection())) return(NULL)
+      if (is.null(atlas())) {
+        return(shiny::div(class = "alert alert-secondary", "No codon dwell atlas for ", shiny::tags$i(organism()), ". ",
+                          "Point options(RiboCrypt.codon_atlas = <directory>) at the codon atlas product or build it into ",
+                          "<collection>/app_products/ (codon_atlas_*.fst)."))
+      }
+      n_sub <- if (is.null(subset())) NA_integer_ else length(unique(unlist(subset()$groups)))
+      shiny::tagList(
+        codon_atlas_status_ui(codon_atlas_selection_counts(selection(), n_sub), organism(), length(groups())),
+        if (identical(atlas()$source, "long")) shiny::div(class = "ca-note", "Reading the long coefficient table (no compact product):",
+                                                          "depth filter, positions and species views are not available."))
+    })
+    need_runs <- function(runs) shiny::validate(shiny::need(length(runs) > 0, "No usable library in this selection."))
+
+    # Genetic code
+    grid_sites <- shiny::reactive(if (isTRUE(input$all_sites)) c("E", "P", "A") else site())
+    output$grid_ui <- shiny::renderUI({
+      n <- length(grid_sites())
+      h <- if (is_phone) 560 * n else 640
+      codon_atlas_plot_output(ns("grid"), h, class = if (n == 1L && !is_phone) "ca-grid-narrow")
+    })
+    code_summaries <- shiny::reactive({
+      runs <- runs_of(); need_runs(runs)
+      stats::setNames(lapply(grid_sites(), function(s) codon_atlas_summary(have(), runs, s)), grid_sites())
+    })
+    output$grid <- plotly::renderPlotly(codon_atlas_grid_plot(code_summaries(), have()$code, is_phone))
+
+    # Synonymous codons
+    syn_summaries <- shiny::reactive({
+      g <- groups()
+      if (isTRUE(input$by_group) && length(g) > 1L && identical(input$group, "__all__")) {
+        g <- utils::head(g, 4L)
+        return(stats::setNames(lapply(g, function(x) codon_atlas_summary(have(), runs_of(x), site())), g))
+      }
+      runs <- runs_of(); need_runs(runs)
+      label <- if (identical(input$group, "__all__")) "All selected libraries" else input$group
+      stats::setNames(list(codon_atlas_summary(have(), runs, site())), label)
+    })
+    output$syn_ui <- shiny::renderUI(codon_atlas_plot_output(ns("syn"), if (is_phone) 1350 else 520))
+    output$syn <- plotly::renderPlotly(codon_atlas_synonymous_plot(syn_summaries(), site(), have()$code, is_phone))
+
+    # Compare groups
+    output$compare_ui <- shiny::renderUI({
+      g <- groups()
+      if (length(g) < 2L) {
+        return(shiny::div(class = "alert alert-info", "Comparisons need a subset with at least two groups that have usable libraries:",
+                          "build one in Select (for example split by INHIBITOR, CONDITION or TISSUE)."))
+      }
+      keep <- function(x, default) if (isTRUE(x %in% g)) x else default
+      shiny::tagList(
+        shiny::div(class = "ca-row",
+          shiny::selectInput(ns("ref"), "Reference group", choices = g, selected = keep(shiny::isolate(input$ref), g[1]), width = "240px"),
+          shiny::selectInput(ns("cmp"), "Comparison group", choices = g, selected = keep(shiny::isolate(input$cmp), g[2]), width = "240px")),
+        shiny::uiOutput(ns("design")),
+        codon_atlas_plot_output(ns("compare_plot"), if (is_phone) 1250 else 440),
+        shiny::tags$h5("Difference at the E, P and A sites", style = "margin-top:14px;font-size:1rem"),
+        codon_atlas_plot_output(ns("compare_grid"), if (is_phone) 1680 else 640),
+        DT::DTOutput(ns("compare_table")))
+    })
+    comparison <- shiny::reactive({
+      g <- groups()
+      shiny::req(length(g) >= 2L, input$ref %in% g, input$cmp %in% g)
+      shiny::validate(shiny::need(input$ref != input$cmp, "Choose two different groups."))
+      codon_atlas_compare(have(), selection()[used == TRUE], input$ref, input$cmp)
+    })
+    output$design <- shiny::renderUI(shiny::div(class = "ca-design", codon_atlas_design_text(comparison()),
+      " Values are differences of relative dwell: a codon changes relative to the other codons."))
+    output$compare_plot <- plotly::renderPlotly(codon_atlas_compare_plot(comparison(), site(), input$ref, input$cmp, is_phone))
+    output$compare_grid <- plotly::renderPlotly({
+      res <- comparison()
+      s <- stats::setNames(lapply(c("E", "P", "A"), function(x) res[as.character(res$site) == x]), c("E", "P", "A"))
+      codon_atlas_grid_plot(s, have()$code, is_phone, value_label = "log2 dwell difference", column = "difference")
+    })
+    compare_table <- shiny::reactive({
+      d <- data.table::copy(comparison())
+      d[, .(site, codon = label, aa, difference = round(difference, 3), lo = round(lo, 3), hi = round(hi, 3),
+            p_value = signif(p_value, 2), fdr = signif(fdr, 2), flag)][order(fdr, -abs(difference))]
+    })
+    output$compare_table <- DT::renderDT(DT::datatable(compare_table(), rownames = FALSE,
+      colnames = c("Site", "Codon", "Amino acid", "Difference (log2)", "95 % low", "95 % high", "P", "FDR", "FDR < 5 %"),
+      options = list(pageLength = 10, scrollX = TRUE, dom = "tp")))
+
+    # Species
+    cons <- shiny::reactive(codon_atlas_consensus(have()$dir))
+    org_key <- shiny::reactive(codon_atlas_org_key(organism()))
+    species_cor <- shiny::reactive({
+      shiny::req(cons())
+      codon_atlas_species_cor(cons(), org_key(), site())
+    })
+    output$species_ui <- shiny::renderUI({
+      if (is.null(cons()) || is.null(shiny::isolate(species_cor())) || !nrow(shiny::isolate(species_cor()))) {
+        return(shiny::div(class = "alert alert-secondary", "The cross-species consensus table is not available."))
+      }
+      ct <- shiny::isolate(species_cor())
+      ch <- stats::setNames(ct$organism, ct$label)
+      default <- intersect(c("mus_musculus", "homo_sapiens", "saccharomyces_cerevisiae"), ct$organism)
+      shiny::tagList(
+        shiny::div(class = "ca-note", "Collection-wide values of each organism (median over studies of elongation libraries passing the filters;",
+                   "the subset is not applied here). Correlations are over the 61 sense codons, so they are descriptive:",
+                   "hollow dots are organisms with fewer than three studies."),
+        shiny::div(class = "ca-row", shiny::selectInput(ns("other"), "Compare with", choices = ch[order(names(ch))],
+                                                        selected = if (length(default)) default[1] else ct$organism[1], width = "280px")),
+        shiny::div(class = "ca-split",
+          codon_atlas_plot_output(ns("species_rank"), max(260, 40 + 20 * nrow(ct))),
+          codon_atlas_plot_output(ns("species_scatter"), if (is_phone) 380 else 560)))
+    })
+    output$species_rank <- plotly::renderPlotly(codon_atlas_species_rank_plot(species_cor(), input$other, is_phone, source = ns("species")))
+    species_click <- shiny::reactive(suppressWarnings(plotly::event_data("plotly_click", source = ns("species"))))
+    shiny::observeEvent(species_click(), {
+      e <- species_click()
+      org <- as.character(unlist(e$customdata))
+      if (length(org) == 1L && !is.na(org)) shiny::updateSelectInput(session, "other", selected = org)
+    })
+    output$species_scatter <- plotly::renderPlotly({
+      shiny::req(cons(), input$other)
+      codon_atlas_species_scatter(cons(), org_key(), input$other, site(), have()$code, is_phone)
+    })
+
+    # Positions
+    positions <- shiny::reactive({
+      a <- have()
+      pos <- codon_atlas_read_positions(a$dir, organism())
+      s <- selection()[used == TRUE]
+      if (!identical(input$group, "__all__") && isTRUE(input$group %in% s$group)) s <- s[s$group == input$group]
+      z <- codon_atlas_position_matrix(pos, s$Run, s$study)
+      if (is.null(z) && !is.null(cons())) z <- codon_atlas_position_consensus(cons(), org_key())
+      shiny::validate(shiny::need(!is.null(z), "The wide-window coefficients are not available for this organism."))
+      z
+    })
+    output$pos_ui <- shiny::renderUI(codon_atlas_plot_output(ns("pos"), if (is_phone) 980 else 900,
+                                                             class = if (!is_phone) "ca-grid-narrow"))
+    output$pos <- plotly::renderPlotly(codon_atlas_position_plot(positions(), have()$code, is_phone))
+
+    # Library
+    shiny::observeEvent(atlas(), {
+      a <- atlas(); if (is.null(a)) return()
+      shiny::updateSelectizeInput(session, "run", choices = a$libs$Run, server = TRUE,
+                                  selected = shiny::isolate(pending_run()) %||% character())
+    })
+    pending_run <- shiny::reactiveVal(NULL)
+    shiny::observe({
+      r <- request()
+      if (!is_rc_view_request(r) || !identical(r$level, "codon_atlas") || is.null(r$run)) return()
+      pending_run(r$run)
+      a <- atlas()
+      if (!is.null(a)) shiny::updateSelectizeInput(session, "run", choices = a$libs$Run, server = TRUE, selected = r$run)
+      shiny::updateTabsetPanel(session, "view", selected = "library")
+    })
+    library_data <- shiny::reactive({
+      shiny::req(input$run)
+      a <- have()
+      shiny::validate(shiny::need(input$run %in% a$libs$Run, "This library has no codon dwell fit (too few genes with 100 CDS P-sites, or not processed)."))
+      codon_atlas_library(a, input$run, site())
+    })
+    output$library_ui <- shiny::renderUI({
+      if (!isTruthy(input$run)) return(shiny::div(class = "ca-note", "Choose a library to see it against the collection."))
+      shiny::tagList(shiny::uiOutput(ns("library_card")), codon_atlas_plot_output(ns("library_plot"), if (is_phone) 1380 else 520))
+    })
+    output$library_card <- shiny::renderUI({
+      lib <- library_data()
+      l <- have()$libs[Run == input$run]
+      tile <- function(k, v, class = NULL) shiny::div(class = paste("ca-tile", class), shiny::div(class = "k", k), shiny::div(class = "v", v))
+      q <- c(ok = "Used", register = "Excluded: P-site register flag", fit = "Excluded: failed fit", low_depth = "Excluded: low depth")[[l$quality]]
+      num <- function(x) if (is.na(x)) "n/a" else format(x, big.mark = ",")
+      rq <- attr(lib, "r_quantile")
+      shiny::tagList(
+        shiny::div(class = "ca-card",
+          tile("Status", q, if (l$quality == "ok") "good" else "bad"),
+          tile("Study", l$study),
+          tile("Fitted genes", num(l$genes)),
+          tile("CDS P-sites (unique)", num(l$cds_psites)),
+          tile("Held-out deviance explained", if (is.na(l$heldout_EPA)) "n/a" else sprintf("%.1f %%", 100 * l$heldout_EPA)),
+          tile("r with collection median", sprintf("%.2f", attr(lib, "r"))),
+          tile("Register test", c(ok = "passed", bad = "failed", untested = "not tested")[[l$register]], if (l$register == "bad") "bad"),
+          if (!isTRUE(l$elongation)) tile("Ribosomes", paste("not elongation:", paste(c(l$inhibitor, l$fraction)[nzchar(c(l$inhibitor, l$fraction))], collapse = " ")), "bad")),
+        shiny::div(class = "ca-note", sprintf("Blue: this library with 95 %% intervals (gene-clustered SE). Grey: reference libraries of the collection. %s",
+          if (is.na(rq)) "" else sprintf("Its profile agrees with the collection median better than %.0f %% of the reference libraries.", 100 * rq))))
+    })
+    output$library_plot <- plotly::renderPlotly(codon_atlas_library_plot(library_data(), input$run, site(), have()$code, is_phone))
+
+    # Heatmap
+    heat <- shiny::reactive({
+      s <- selection()
+      if (!identical(input$group, "__all__") && isTRUE(input$group %in% s$group)) s <- s[s$group == input$group]
+      hm <- codon_atlas_heatmap_matrix(have(), s, site())
+      shiny::validate(shiny::need(!is.null(hm), "No usable library in this selection."))
+      hm
+    })
+    output$heat_note <- shiny::renderUI({
+      hm <- heat()
+      shiny::div(class = "ca-note", if (hm$unit == "study")
+        sprintf("More than 300 libraries: one row per study and group (median of its libraries, number in brackets on hover); %d rows.", nrow(hm$z))
+        else sprintf("One row per library; %d rows.", nrow(hm$z)),
+        "Rows are ordered inside each group by hierarchical clustering (average linkage, 1 - Pearson correlation of the codon profiles).")
+    })
+    output$heat_ui <- shiny::renderUI({
+      n <- nrow(heat()$z)
+      codon_atlas_plot_output(ns("heat"), min(max(320, 90 + n * if (n <= 50) 14 else 3), 1100))
+    })
+    output$heat <- plotly::renderPlotly(codon_atlas_heatmap_plot(heat(), is_phone))
+
+    # Download of the table behind the shown view
+    shown_table <- shiny::reactive({
+      long <- function(l, name) data.table::rbindlist(lapply(names(l), function(n) data.table::data.table(x = n, l[[n]])) ) |>
+        data.table::setnames("x", name)
+      switch(input$view %||% "code",
+        code = long(code_summaries(), "site"),
+        synonymous = data.table::data.table(site = site(), long(syn_summaries(), "group")),
+        compare = data.table::data.table(reference = input$ref, comparison = input$cmp, design = attr(comparison(), "design"), comparison()),
+        species = {
+          x <- cons(); o <- codon_atlas_sites()[[site()]]
+          x[x$window == "EPA" & x$offset == o & x$organism %in% c(org_key(), input$other),
+            .(organism, site = site(), codon, log2_relative_dwell = round(beta / log(2), 4), q25 = round(q25 / log(2), 4),
+              q75 = round(q75 / log(2), 4), n_studies, n_libs)]
+        },
+        positions = {
+          z <- positions()
+          data.table::data.table(codon = rep(rownames(z), ncol(z)), position = rep(as.integer(colnames(z)), each = nrow(z)),
+                                 log2_relative_dwell = round(as.numeric(z), 4))
+        },
+        library = data.table::data.table(Run = input$run, site = site(), library_data()),
+        heatmap = {
+          hm <- heat()
+          data.table::data.table(hm$rows, round(hm$z, 4))
+        })
+    })
+    output$download <- shiny::downloadHandler(
+      filename = function() sprintf("RC_codon_atlas_%s_%s_%s.csv", codon_atlas_org_key(organism()), input$view %||% "code", site()),
+      content = function(file) {
+        d <- shown_table()
+        num <- vapply(d, is.double, logical(1))
+        for (j in names(d)[num]) data.table::set(d, j = j, value = signif(d[[j]], 5))
+        data.table::fwrite(d, file)
+      })
+
+    list(current_view = shiny::reactive({
+      run <- if (identical(input$view, "library") && isTruthy(input$run)) input$run
+      rc_view_request("codon_atlas", subset(), run = run)
+    }), shown_table = shown_table)
+  })
+}

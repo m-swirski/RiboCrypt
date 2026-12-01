@@ -5,7 +5,8 @@
 #' Navbar tab values of the app v2 levels (existing tab values are kept for old URLs)
 #' @keywords internal
 rc_level_tabs <- function() c(single_locus = "MegaBrowser", meta_loci = "metalocus", global = "global",
-                              translons = "Predicted Translons", qc = "qc", data = "Studies")
+                              translons = "Predicted Translons", qc = "qc", data = "Studies",
+                              codon_atlas = "codon_atlas")
 
 #' Navbar tab of a view request
 #' @param r rc_view_request
@@ -34,7 +35,9 @@ rc_legacy_tab_redirects <- function() {
     `Frame bias` = "qc", quality = "qc", QC = "qc",
     `QC / metadata` = "Studies", metadata = "Studies", Metadata = "Studies",
     Translons = "Predicted Translons", predicted_translons = "Predicted Translons",
-    Tutorial = "tutorial", Select = "Observatory", Home = "home")
+    Tutorial = "tutorial", Select = "Observatory", Home = "home",
+    # phase 3: the per-experiment codon page is replaced by the Codon atlas
+    `Codon dwell time` = "codon_atlas", codon = "codon_atlas", Codon = "codon_atlas", `Codon atlas` = "codon_atlas")
 }
 
 #' Redirect an old tab value (rc_legacy_tab_redirects()); other values are returned unchanged
@@ -232,6 +235,7 @@ rc_level_current_views <- function(input, state) {
     }),
     global = shiny::reactive(rc_view_request("global", state$subset())),
     translons = shiny::reactive(state$views$translons %||% rc_view_request("translons")),
+    codon_atlas = shiny::reactive(state$views$codon_atlas %||% rc_view_request("codon_atlas", state$subset())),
     qc = shiny::reactive({
       if (identical(input[["qc-tabs"]], "study") && ok(input[["qc-study"]])) return(rc_view_request("qc", study = input[["qc-study"]]))
       if (identical(input[["qc-tabs"]], "collection")) return(rc_view_request("qc"))

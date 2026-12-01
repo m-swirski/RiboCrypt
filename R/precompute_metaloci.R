@@ -222,16 +222,11 @@ metalocus_stored_loci_get <- function(collection_dir, motif_dir, anchor, n_loci,
   if (!all(groups$Run %in% p$runs)) return(tag_live(info, "libraries missing in the table"))
   n_use <- min(n_loci, p$n_loci)
   t0 <- proc.time()[["elapsed"]]
-  # the loci must be the ones the live path would read (same stored sample, same order)
-  if (is.null(loci())) return(NULL)
-  w <- loci()
-  if (length(w) != n_use || !identical(names(w), p$locus_ids[seq_len(n_use)]) ||
-      !identical(as.integer(attr(w, "positions")), p$positions)) {
-    return(tag_live(info, "stored loci changed"))
-  }
-  first <- p$row_start; last <- p$row_end
-  if (length(first) != p$n_loci || length(last) != p$n_loci) return(tag_live(info, "no row index in the manifest"))
-  to <- max(last[seq_len(n_use)], 0)
+  # The loci are the first n of the stored sample, as the live path reads them: motif_regions.qs is
+  # an input of the manifest (unchanged since the build, else the status is stale), so the stored
+  # ids and positions are used and the region file is not read.
+  if (length(p$row_end) != p$n_loci) return(tag_live(info, "no row index in the manifest"))
+  to <- max(p$row_end[seq_len(n_use)], 0)
   tab <- tryCatch(if (to > 0) fst::read_fst(st$path, from = 1L, to = to, as.data.table = TRUE) else
     data.table::data.table(locus = integer(), pos = integer(), run = integer(), count = numeric()),
     error = function(e) e)
@@ -239,32 +234,34 @@ metalocus_stored_loci_get <- function(collection_dir, motif_dir, anchor, n_loci,
   if (!all(c("locus", "pos", "run", "count") %in% names(tab))) {
     info$status <- "schema"; info$reason <- "missing column(s)"; return(tag_live(info))
   }
-  value <- metalocus_aggregate_sparse(tab, w, p$runs, p$complete[seq_len(n_use)], groups)
+  value <- metalocus_aggregate_sparse(tab, p$locus_ids[seq_len(n_use)], p$positions, p$runs,
+                                      p$complete[seq_len(n_use)], groups)
   info$seconds <- proc.time()[["elapsed"]] - t0
   rc_product_tag(value, info)
 }
 
 #' metalocus_aggregate() from the sparse per-locus table
 #' @param tab data.table(locus, pos, run, count) of the first loci
-#' @param windows GRangesList, those loci (names, attribute "positions")
+#' @param locus_ids character, names of those loci (in stored order)
+#' @param positions integer, position of each `pos` index
 #' @param runs character, Run of each `run` index
 #' @param complete logical per locus
 #' @param groups data.table(Run, group)
 #' @return list as metalocus_aggregate()
 #' @keywords internal
-metalocus_aggregate_sparse <- function(tab, windows, runs, complete, groups) {
-  positions <- attr(windows, "positions")
+metalocus_aggregate_sparse <- function(tab, locus_ids, positions, runs, complete, groups) {
   width <- length(positions)
+  n_loci <- length(locus_ids)
   g <- droplevels(groups$group)
   sel <- match(tab$run, match(groups$Run, runs))   # row of `groups` per cell (NA: not requested)
   keep <- !is.na(sel)
   locus <- tab$locus[keep]; pos <- tab$pos[keep]; count <- tab$count[keep]; sel <- sel[keep]
   acc <- matrix(0, width, nrow(groups))
-  per_locus <- array(0, c(length(windows), width, nlevels(g)))
+  per_locus <- array(0, c(n_loci, width, nlevels(g)))
   if (length(count)) {
     # counts are whole numbers, so the order of summation cannot change the result
     cells <- data.table::data.table(lib = (sel - 1) * width + pos,
-                                    loc = ((as.integer(g)[sel] - 1) * width + (pos - 1)) * length(windows) + locus,
+                                    loc = ((as.integer(g)[sel] - 1) * width + (pos - 1)) * n_loci + locus,
                                     count = count)
     s <- cells[, list(s = sum(count)), by = lib]
     acc[s$lib] <- s$s
@@ -274,8 +271,8 @@ metalocus_aggregate_sparse <- function(tab, windows, runs, complete, groups) {
   counts <- t(acc)
   dimnames(counts) <- list(groups$Run, as.character(positions))
   per_locus <- per_locus[complete, , , drop = FALSE]
-  dimnames(per_locus) <- list(names(windows)[complete], as.character(positions), levels(g))
-  list(counts = counts, loci = per_locus, locus_ids = names(windows)[complete], positions = positions,
+  dimnames(per_locus) <- list(locus_ids[complete], as.character(positions), levels(g))
+  list(counts = counts, loci = per_locus, locus_ids = locus_ids[complete], positions = positions,
        incomplete = sum(!complete))
 }
 

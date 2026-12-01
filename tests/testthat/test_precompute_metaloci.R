@@ -278,3 +278,39 @@ test_that("stored loci-as-rows: precomputed aggregate identical to metalocus_agg
   expect_equal(rc_product_info(got)$source, "live")
   expect_identical(pm_strip(got), live_of("TIS", 5L, g_all))
 })
+
+test_that("Meta-loci page: stored source goes through the contract, same result with and without the product", {
+  toy <- pm_toy()
+  df <- ORFik::ORFik.template.experiment()
+  df@resultFolder <- toy$coll
+  skip_if_not(identical(ORFik::resFolder(df), toy$coll))
+  # the template organism has no predicted translon table (metalocus_annotation_choices(character())
+  # fails on zero types: reported to the lead, not part of this test)
+  testthat::local_mocked_bindings(metalocus_annotation_choices = function(...) c(`Annotated CDS` = "CDS"))
+  run_page <- function() {
+    out <- NULL
+    suppressWarnings(shiny::testServer(metalocus_server, args = list(subset = shiny::reactive(NULL), collection = shiny::reactive(df)), {
+      session$setInputs(source = "stored", motif = "TTS", window = c(-6L, 11L), normalise = "share", order_by = "anchor",
+                        min_psites = 100, heatmap_mode = "frame", anchor = "start", max_loci = 500)
+      res <- result()
+      out <<- list(result = res, summary = paste(as.character(output$summary$html), collapse = ""),
+                   peaks = session$returned$metrics_out())
+    }))  # warnings of the mock session and of plots that are not part of this test
+    out
+  }
+  live <- run_page()
+  expect_equal(live$result$product$source, "live")
+  expect_match(live$summary, "8 libraries in 1 group")
+  expect_match(live$summary, "computed live: no precomputed table")
+  metalocus_products_build(toy$coll, toy$stage)
+  pre <- run_page()
+  expect_equal(pre$result$product$source, "precomputed")
+  expect_match(pre$summary, "rc-product-precomputed")
+  expect_match(pre$summary, "8 libraries in 1 group")
+  strip <- function(r) { r$product <- NULL; r }
+  expect_identical(strip(pre$result), strip(live$result))
+  expect_identical(pre$peaks, live$peaks)
+  groups <- metalocus_groups(NULL, toy$runs)
+  expect_identical(strip(pre$result), metalocus_view(metalocus_read(toy$files[["TTS"]], toy$runs, c(-6L, 11L), "TTS"),
+                                                     groups, "share", "anchor", "TTS", 100))
+})

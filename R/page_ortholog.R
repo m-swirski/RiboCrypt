@@ -1,0 +1,166 @@
+# Ortholog view (app v2, single-locus level): a gene of a reference organism and its orthologs in
+# other organisms, merged-track signal per codon on the reference codon axis (paper Fig. 2E).
+# Helpers: R/ortholog_helpers.R. The view reads the merged tracks of all public libraries per
+# organism (all_merged-<Organism>[_disome|_RNA|_SSU]); the library subset is not applied.
+
+#' Ortholog view UI
+#' @param id module id
+#' @param label tab label
+#' @keywords internal
+ortholog_ui <- function(id, label = "Ortholog") {
+  ns <- NS(id)
+  tabPanel(label, value = id, sidebarLayout(
+    sidebarPanel(width = 3,
+      selectizeInput(ns("ref_organism"), "Reference organism", choices = NULL),
+      selectizeInput(ns("gene"), "Gene", choices = NULL,
+                     options = list(placeholder = "Type a gene symbol or id")),
+      selectInput(ns("ref_tx"), "Reference isoform", choices = NULL),
+      selectizeInput(ns("targets"), "Compare with", choices = NULL, multiple = TRUE),
+      uiOutput(ns("target_choices")),
+      checkboxGroupInput(ns("modalities"), "Tracks", inline = TRUE,
+                         choices = names(ortholog_modality_suffix),
+                         selected = c("disome", "RFP", "RNA")),
+      numericInput(ns("flank"), "Leader / trailer codons", value = 20, min = 0, max = 200, step = 5),
+      numericInput(ns("retain_introns"), "Retain introns up to (nt; 0 = annotation)", value = 0,
+                   min = 0, max = 100, step = 1),
+      checkboxInput(ns("frames"), "Frame-coloured RFP tracks", value = FALSE),
+      actionButton(ns("go"), "Plot", class = "btn-primary")
+    ),
+    mainPanel(width = 9,
+      uiOutput(ns("notice")),
+      shinycssloaders::withSpinner(uiOutput(ns("plot_ui"))),
+      tableOutput(ns("summary")),
+      downloadButton(ns("download"), "Codon table (csv)")
+    )
+  ))
+}
+
+#' Ortholog view server
+#'
+#' @param id module id
+#' @param subset reactive rc_subset or NULL (not applied: merged tracks of all libraries are used)
+#' @param collection reactive ORFik experiment of the all_samples collection (sets the default
+#'  reference organism)
+#' @param metadata,browser_options module contract arguments (unused)
+#' @param all_exp data.table of experiments (columns name, organism)
+#' @param exps_dir directory of the experiment csv files
+#' @return list(subset_out = reactive(NULL))
+#' @keywords internal
+ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(NULL), metadata = NULL,
+                            browser_options = NULL, all_exp, exps_dir = ORFik::config()["exp"]) {
+  moduleServer(id, function(input, output, session) {
+    blocked <- !is.null(rc_access_context())
+    species <- ortholog_species_table(all_exp$name, all_exp$organism)
+    organisms <- unique(species$organism)
+    is_cellphone <- isTRUE(grepl("Android|iPhone|iPad|iPod", session$request$HTTP_USER_AGENT,
+                                 ignore.case = TRUE))
+
+    observe({
+      col <- tryCatch(ORFik::organism(collection()), error = function(e) NULL)
+      default <- if (length(col) && col %in% organisms) col else intersect(c("Homo sapiens", organisms), organisms)[1]
+      updateSelectizeInput(session, "ref_organism", choices = organisms, selected = default)
+    })
+    retain <- reactive(as.integer(max(0, input$retain_introns %||% 0, na.rm = TRUE)))
+    flank <- reactive(as.integer(min(200, max(0, input$flank %||% 0, na.rm = TRUE))))
+    ref_res <- reactive({
+      req(!blocked, input$ref_organism %in% organisms)
+      ortholog_species_resources(input$ref_organism, species, exps_dir)
+    })
+
+    observeEvent(ref_res(), {
+      g <- unique(ref_res()$genes[, .(gene_id, symbol)])
+      choices <- stats::setNames(g$gene_id, ifelse(is.na(g$symbol), g$gene_id, paste0(g$symbol, " (", g$gene_id, ")")))
+      default <- g$gene_id[which(toupper(g$symbol) == "XBP1")[1]]
+      if (is.na(default)) default <- g$gene_id[1]
+      updateSelectizeInput(session, "gene", choices = choices, selected = default, server = TRUE)
+      others <- setdiff(organisms, ref_res()$organism)
+      preferred <- getOption("RiboCrypt.ortholog_default_species",
+                             c("Homo sapiens", "Mus musculus", "Rattus norvegicus"))
+      updateSelectizeInput(session, "targets", choices = others,
+                           selected = utils::head(intersect(preferred, others), 2))
+    })
+
+    ref_loci <- reactive({
+      req(input$gene)
+      ortholog_gene_loci(ref_res(), input$gene, retain())
+    })
+    observeEvent(ref_loci(), {
+      loci <- ref_loci()
+      labels <- vapply(loci, function(l) sprintf("%s (%d aa%s)", l$tx_id, nchar(l$protein),
+                                                 if (l$primary) ", primary" else ""), character(1))
+      updateSelectInput(session, "ref_tx", choices = stats::setNames(names(loci), labels),
+                        selected = ortholog_default_isoform(loci))
+    })
+    ref_locus <- reactive({
+      req(input$ref_tx %in% names(ref_loci()))
+      ref_loci()[[input$ref_tx]]
+    })
+
+    target_res <- reactive({
+      targets <- intersect(input$targets, organisms)
+      stats::setNames(lapply(targets, ortholog_species_resources, species = species, exps_dir = exps_dir), targets)
+    })
+    candidates <- reactive({
+      lapply(target_res(), ortholog_target_candidates, ref_locus = ref_locus(),
+             ref_gene_ids = input$gene, retain_introns = retain())
+    })
+    output$target_choices <- renderUI({
+      cand <- candidates()
+      tagList(lapply(names(cand), function(o) {
+        cd <- cand[[o]]
+        if (!nrow(cd)) return(helpText(o, ": no ortholog candidate found"))
+        labels <- sprintf("%s %s (%d aa, score %.0f, %s)", cd$symbol, cd$tx_id, cd$aa, cd$score, cd$source)
+        selectInput(session$ns(paste0("cand_", make.names(o))), paste(o, "ortholog / isoform"),
+                    choices = stats::setNames(cd$tx_id, labels), selected = cd$tx_id[1])
+      }))
+    })
+    chosen_targets <- reactive({
+      cand <- candidates()
+      tx <- vapply(names(cand), function(o) {
+        cd <- cand[[o]]
+        if (!nrow(cd)) return(NA_character_)
+        x <- input[[paste0("cand_", make.names(o))]]
+        if (!is.null(x) && x %in% cd$tx_id) x else cd$tx_id[1]
+      }, character(1))
+      tx[!is.na(tx)]
+    })
+
+    view_data <- reactive({
+      ref <- ref_locus(); tx <- chosen_targets(); res <- target_res()
+      req(length(input$modalities) > 0)
+      targets <- lapply(names(tx), function(o) {
+        cand <- candidates()[[o]]
+        locus <- ortholog_gene_loci(res[[o]], cand[tx_id == tx[[o]]]$gene_id, retain())[[tx[[o]]]]
+        list(res = res[[o]], locus = locus)
+      })
+      ortholog_view_data(ref_res(), ref, targets, input$modalities, flank())
+    }) %>%
+      bindCache(input$ref_organism, input$ref_tx, chosen_targets(), input$modalities, flank(), retain(),
+                ortholog_table_key()) %>%
+      bindEvent(input$go, ignoreNULL = FALSE, ignoreInit = FALSE)
+
+    output$notice <- renderUI({
+      msgs <- c(
+        if (blocked) "The ortholog view uses pooled merged tracks, which are disabled in authenticated sessions.",
+        if (!is.null(subset())) "The ortholog view shows the merged tracks of all libraries per organism; the library subset is not applied.",
+        if (!requireNamespace("pwalign", quietly = TRUE)) "The ortholog view needs the Bioconductor package 'pwalign'."
+      )
+      if (length(msgs)) div(class = "alert alert-info", lapply(msgs, p))
+    })
+    plot_obj <- reactive(ortholog_plot(view_data(), frames = isTRUE(input$frames), is_cellphone = is_cellphone))
+    output$plot_ui <- renderUI(plotly::plotlyOutput(session$ns("plot"), height = paste0(plot_obj()$height, "px")))
+    output$plot <- plotly::renderPlotly(plot_obj())
+    output$summary <- renderTable({
+      a <- view_data()$alignments
+      if (!length(a)) return(NULL)
+      s <- data.table::rbindlist(lapply(a, `[[`, "summary"))
+      s[, `:=`(identity = sprintf("%.0f%%", 100 * identity), ref_coverage = sprintf("%.0f%%", 100 * ref_coverage),
+               weak = ifelse(weak, "weak alignment", ""))]
+      s
+    })
+    output$download <- downloadHandler(
+      filename = function() paste0("ortholog_view_", input$ref_tx, ".csv"),
+      content = function(file) data.table::fwrite(view_data()$tracks, file))
+    list(subset_out = reactive(NULL))
+  })
+}

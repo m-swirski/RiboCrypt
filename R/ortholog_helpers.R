@@ -1,0 +1,530 @@
+# Ortholog view (app v2, single-locus level): one gene of a reference organism next to its
+# orthologs in other organisms that have merged tracks (all_merged-<Organism>[_disome|_RNA|_SSU]).
+# Signal per codon is placed on the codon axis of the reference protein through a global protein
+# alignment (BLOSUM62, gap opening 10, extension 0.5; paper Fig. 2E, Methods "XBP1u heatmap").
+# Pure helpers first (tested in test_ortholog.R), then the I/O layer (annotation, sequences,
+# bigWig coverage) with a bounded in-memory cache, then the plotly figure.
+
+# Suffix of the merged experiment of each modality, in display order
+ortholog_modality_suffix <- c(disome = "_disome", RFP = "", RNA = "_RNA", SSU = "_SSU")
+
+#' Merged-track experiments per organism and modality
+#' @param exp_names character, experiment names (all_exp$name)
+#' @param organisms character, organisms (scientific names, all_exp$organism)
+#' @return data.table(organism, modality, experiment); only organisms with an RFP track
+#' @keywords internal
+ortholog_species_table <- function(exp_names, organisms) {
+  organisms <- sort(unique(organisms[!is.na(organisms) & nzchar(organisms)]))
+  dt <- data.table::CJ(organism = organisms, modality = names(ortholog_modality_suffix),
+                       sorted = FALSE)
+  dt[, experiment := paste0("all_merged-", gsub(" ", "_", organism),
+                            ortholog_modality_suffix[modality])]
+  dt <- dt[experiment %in% exp_names]
+  dt[organism %in% dt[modality == "RFP"]$organism]
+}
+
+ortholog_norm_organism <- function(x) tolower(gsub("[ _]+", "_", trimws(x)))
+
+#' Read an ortholog table (options(RiboCrypt.ortholog_table =))
+#'
+#' Columns organism_1, gene_1, organism_2, gene_2 (gene = gene id or symbol), optional type.
+#' Returned symmetric (both directions) with normalised organism names.
+#' @param x data.frame, or path to a csv/tsv/fst file, or NULL
+#' @return data.table(organism_a, gene_a, organism_b, gene_b, type) or NULL
+#' @keywords internal
+ortholog_read_table <- function(x) {
+  if (is.null(x)) return(NULL)
+  if (is.character(x)) {
+    x <- if (grepl("\\.fst$", x)) fst::read_fst(x, as.data.table = TRUE) else data.table::fread(x)
+  }
+  x <- data.table::as.data.table(x)
+  need <- c("organism_1", "gene_1", "organism_2", "gene_2")
+  if (!all(need %in% names(x))) stop("Ortholog table needs columns: ", paste(need, collapse = ", "))
+  type <- if ("type" %in% names(x)) as.character(x$type) else NA_character_
+  both <- data.table::data.table(
+    organism_a = ortholog_norm_organism(c(x$organism_1, x$organism_2)),
+    gene_a = toupper(c(x$gene_1, x$gene_2)),
+    organism_b = ortholog_norm_organism(c(x$organism_2, x$organism_1)),
+    gene_b = toupper(c(x$gene_2, x$gene_1)), type = rep_len(type, nrow(x)))
+  unique(both)
+}
+
+#' Candidate ortholog genes in a target organism
+#'
+#' First from the ortholog table (if given and it has hits), else the same gene symbol
+#' (case-insensitive).
+#' @param gene_ids character, gene id(s) of the reference gene
+#' @param ref_symbol character, symbol of the reference gene (may be NA)
+#' @param ref_organism,target_organism character, scientific names
+#' @param target_genes data.table(gene_id, symbol), unique genes of the target organism
+#' @param table output of ortholog_read_table or NULL
+#' @return data.table(gene_id, symbol, source, type)
+#' @keywords internal
+ortholog_candidate_genes <- function(gene_ids, ref_symbol, ref_organism, target_organism,
+                                     target_genes, table = NULL) {
+  hits <- target_genes[0, .(gene_id, symbol)][, `:=`(source = character(), type = character())]
+  if (!is.null(table)) {
+    keys <- toupper(stats::na.omit(c(gene_ids, ref_symbol)))
+    t <- table[organism_a == ortholog_norm_organism(ref_organism) &
+                 organism_b == ortholog_norm_organism(target_organism) & gene_a %in% keys]
+    if (nrow(t)) {
+      hit_id <- match(toupper(target_genes$gene_id), t$gene_b)
+      hit_sym <- match(toupper(target_genes$symbol), t$gene_b)
+      hit <- data.table::fcoalesce(hit_id, hit_sym)
+      hits <- target_genes[!is.na(hit), .(gene_id, symbol)][, `:=`(source = "ortholog table",
+                                                                    type = t$type[hit[!is.na(hit)]])]
+    }
+  }
+  if (!nrow(hits) && !is.na(ref_symbol) && nzchar(ref_symbol)) {
+    hits <- target_genes[!is.na(symbol) & toupper(symbol) == toupper(ref_symbol), .(gene_id, symbol)]
+    hits[, `:=`(source = "same symbol", type = NA_character_)]
+  }
+  hits[order(gene_id)]
+}
+
+#' Merge exons separated by introns of at most max_gap nt (e.g. the 26-nt IRE1 intron of XBP1)
+#' @param grl GRangesList with one transcript
+#' @param max_gap integer, 0 = unchanged
+#' @return GRangesList with one element, exons in transcript order
+#' @keywords internal
+ortholog_merge_short_introns <- function(grl, max_gap = 0L) {
+  if (max_gap <= 0L) return(grl)
+  gr <- grl[[1]]
+  minus <- as.character(GenomicRanges::strand(gr))[1] == "-"
+  red <- GenomicRanges::reduce(gr, min.gapwidth = as.integer(max_gap) + 1L)
+  red <- red[order(GenomicRanges::start(red), decreasing = minus)]
+  out <- GenomicRanges::GRangesList(red)
+  names(out) <- names(grl)
+  out
+}
+
+#' End (tx coordinate, last nt of the stop codon) of the ORF starting at cds_start
+#'
+#' Standard genetic code; without a stop the last complete codon is the end.
+#' @param tx_seq character, transcript sequence
+#' @param cds_start integer, tx coordinate of the first start codon nt
+#' @keywords internal
+ortholog_orf_end <- function(tx_seq, cds_start) {
+  n <- (nchar(tx_seq) - cds_start + 1L) %/% 3L
+  starts <- cds_start + 3L * (seq_len(n) - 1L)
+  codons <- substring(tx_seq, starts, starts + 2L)
+  stop <- which(codons %in% c("TAA", "TAG", "TGA"))[1]
+  if (is.na(stop)) stop <- n
+  cds_start + 3L * stop - 1L
+}
+
+#' Protein of an ORF on a transcript sequence (without the trailing stop)
+#' @keywords internal
+ortholog_translate <- function(tx_seq, cds_start, cds_end) {
+  cds_end <- cds_start + 3L * ((cds_end - cds_start + 1L) %/% 3L) - 1L
+  dna <- Biostrings::DNAString(substr(tx_seq, cds_start, cds_end))
+  sub("\\*$", "", as.character(suppressWarnings(Biostrings::translate(dna, if.fuzzy.codon = "X"))))
+}
+
+ortholog_require_pwalign <- function() {
+  if (!requireNamespace("pwalign", quietly = TRUE)) {
+    stop("The ortholog view needs the Bioconductor package 'pwalign': BiocManager::install('pwalign')",
+         call. = FALSE)
+  }
+}
+
+ortholog_blosum62 <- function() {
+  ortholog_require_pwalign()
+  e <- new.env()
+  utils::data("BLOSUM62", package = "pwalign", envir = e)
+  e$BLOSUM62
+}
+
+#' Column table of a pairwise alignment
+#' @param a,b character vectors (one residue or "-" per alignment column), reference and target
+#' @param blosum substitution matrix (similar = positive score)
+#' @return data.table(col, ref_aa, target_aa, ref_codon, target_codon, class); class is
+#'  identical / similar / different / gap
+#' @keywords internal
+ortholog_alignment_map <- function(a, b, blosum) {
+  map <- data.table::data.table(col = seq_along(a), ref_aa = a, target_aa = b)
+  map[, ref_codon := ifelse(ref_aa == "-", NA_integer_, cumsum(ref_aa != "-"))]
+  map[, target_codon := ifelse(target_aa == "-", NA_integer_, cumsum(target_aa != "-"))]
+  pair <- map$ref_aa != "-" & map$target_aa != "-"
+  ra <- ifelse(map$ref_aa %in% rownames(blosum), map$ref_aa, "X")
+  ta <- ifelse(map$target_aa %in% colnames(blosum), map$target_aa, "X")
+  sc <- rep(NA_real_, nrow(map))
+  sc[pair] <- blosum[cbind(ra[pair], ta[pair])]
+  map[, class := data.table::fifelse(!pair, "gap", data.table::fifelse(
+    ref_aa == target_aa, "identical", data.table::fifelse(sc > 0, "similar", "different")))]
+  map[]
+}
+
+#' Global protein alignment (BLOSUM62, gap opening 10, extension 0.5), cached per sequence pair
+#' @param ref,target character, protein sequences without stop
+#' @return list(map = ortholog_alignment_map(), score)
+#' @keywords internal
+ortholog_align <- function(ref, target, gap_opening = 10, gap_extension = 0.5) {
+  ortholog_require_pwalign()
+  ortholog_cached(list("align", ref, target, gap_opening, gap_extension), function() {
+    al <- pwalign::pairwiseAlignment(ref, target, type = "global", substitutionMatrix = "BLOSUM62",
+                                     gapOpening = gap_opening, gapExtension = gap_extension)
+    a <- strsplit(as.character(pwalign::alignedPattern(al)), "")[[1]]
+    b <- strsplit(as.character(pwalign::alignedSubject(al)), "")[[1]]
+    list(map = ortholog_alignment_map(a, b, ortholog_blosum62()), score = pwalign::score(al))
+  })
+}
+
+#' Alignment scores of one reference protein against several target proteins (choose isoform)
+#' @keywords internal
+ortholog_align_scores <- function(ref, targets, gap_opening = 10, gap_extension = 0.5) {
+  ortholog_require_pwalign()
+  if (!length(targets)) return(numeric())
+  pwalign::pairwiseAlignment(targets, ref, type = "global", substitutionMatrix = "BLOSUM62",
+                             gapOpening = gap_opening, gapExtension = gap_extension, scoreOnly = TRUE)
+}
+
+#' Summary of an alignment: identity, coverage, dropped insertions, weak flag
+#' @param map ortholog_alignment_map() table
+#' @param min_identity,min_coverage thresholds below which the alignment is marked weak
+#' @keywords internal
+ortholog_alignment_summary <- function(map, min_identity = 0.3, min_coverage = 0.5) {
+  pairs <- map[class != "gap"]
+  n_ref <- sum(map$ref_aa != "-"); n_target <- sum(map$target_aa != "-")
+  first <- if (nrow(pairs)) min(pairs$col) else 0L
+  last <- if (nrow(pairs)) max(pairs$col) else 0L
+  identity <- if (nrow(pairs)) mean(pairs$class == "identical") else 0
+  coverage <- if (n_ref) nrow(pairs) / n_ref else 0
+  data.table::data.table(
+    ref_aa = n_ref, target_aa = n_target, aligned = nrow(pairs), identity = identity,
+    ref_coverage = coverage,
+    insertions_dropped = map[ref_aa == "-" & col > first & col < last, .N],
+    weak = identity < min_identity || coverage < min_coverage)
+}
+
+#' Position of reference codons on the reference axis (x = codon), with flanks
+#' @keywords internal
+ortholog_ref_axis <- function(n_codons, flank = 0L) {
+  codon <- seq.int(1L - flank, n_codons + flank)
+  data.table::data.table(x = codon, codon = codon, aligned = TRUE)
+}
+
+#' Position of target codons on the reference codon axis
+#'
+#' Aligned codons take the reference codon index; codons before the first and after the last
+#' aligned pair (leader, unaligned N/C-termini, stop, trailer) are placed by distance to it
+#' (codons beyond the reference stop are appended); internal insertions relative to the
+#' reference are dropped.
+#' @param map ortholog_alignment_map() table
+#' @param n_codons integer, number of target codons including the stop
+#' @param flank integer, codons of leader / trailer shown
+#' @return data.table(x, codon, aligned)
+#' @keywords internal
+ortholog_target_axis <- function(map, n_codons, flank = 0L) {
+  al <- map[class != "gap", .(x = ref_codon, codon = target_codon, aligned = TRUE)]
+  if (!nrow(al)) return(data.table::data.table(x = integer(), codon = integer(), aligned = logical()))
+  first <- al[1]; last <- al[.N]
+  lead <- data.table::data.table(codon = seq.int(1L - flank, length.out = max(0L, first$codon - 1L + flank)))
+  lead[, `:=`(x = first$x - (first$codon - codon), aligned = FALSE)]
+  tail <- data.table::data.table(codon = seq.int(last$codon + 1L, length.out = max(0L, n_codons + flank - last$codon)))
+  tail[, `:=`(x = last$x + (codon - last$codon), aligned = FALSE)]
+  rbind(lead, al, tail, use.names = TRUE)[order(x)]
+}
+
+#' Signal per codon from a per-nucleotide transcript coverage vector
+#'
+#' Codon k covers tx nt cds_start + 3(k - 1) + 0:2; f0..f2 = signal per codon nucleotide
+#' (reading frame relative to the CDS start); NA outside the transcript.
+#' @keywords internal
+ortholog_codon_counts <- function(cov, cds_start, codons) {
+  pos <- cds_start + 3L * (codons - 1L)
+  f <- vapply(0:2, function(o) {
+    p <- pos + o
+    v <- rep(NA_real_, length(p))
+    ok <- p >= 1L & p <= length(cov)
+    v[ok] <- cov[p[ok]]
+    v
+  }, numeric(length(codons)))
+  f <- matrix(f, ncol = 3L)
+  data.table::data.table(codon = codons, f0 = f[, 1], f1 = f[, 2], f2 = f[, 3], total = rowSums(f))
+}
+
+#' Per-codon track of one species and modality on the reference axis, scaled to its max CDS codon
+#' @param axis ortholog_ref_axis() / ortholog_target_axis() table
+#' @param counts ortholog_codon_counts() table
+#' @param n_codons integer, CDS codons including the stop (scaling range)
+#' @return data.table(species, modality, x, codon, aligned, f0, f1, f2, total, scaled, value);
+#'  value = sqrt(scaled) (colour scale)
+#' @keywords internal
+ortholog_track <- function(axis, counts, n_codons, species, modality) {
+  dt <- merge(axis, counts, by = "codon", all.x = TRUE, sort = FALSE)
+  cds_max <- suppressWarnings(max(dt[codon >= 1L & codon <= n_codons]$total, na.rm = TRUE))
+  if (!is.finite(cds_max) || cds_max <= 0) cds_max <- 1
+  dt[, `:=`(species = species, modality = modality, scaled = total / cds_max)]
+  dt[, value := sqrt(scaled)]
+  data.table::setcolorder(dt, c("species", "modality", "x", "codon", "aligned"))
+  dt[order(x)]
+}
+
+# ---- I/O layer ---------------------------------------------------------------------------------
+
+ortholog_cache_env <- new.env(parent = emptyenv())
+
+#' Bounded in-memory cache (FIFO, at most max_items entries) shared by all sessions
+#' @keywords internal
+ortholog_cached <- function(key, compute, max_items = 400L) {
+  key <- digest::digest(key, algo = "xxhash64")
+  if (exists(key, envir = ortholog_cache_env, inherits = FALSE)) return(get(key, envir = ortholog_cache_env))
+  value <- compute()
+  keys <- c(attr(ortholog_cache_env, "order"), key)
+  if (length(keys) > max_items) {
+    rm(list = intersect(keys[seq_len(length(keys) - max_items)], ls(ortholog_cache_env)),
+       envir = ortholog_cache_env)
+    keys <- utils::tail(keys, max_items)
+  }
+  attr(ortholog_cache_env, "order") <- keys
+  assign(key, value, envir = ortholog_cache_env)
+  value
+}
+
+# Cache key of options(RiboCrypt.ortholog_table =): path + mtime, or a digest of a data.frame
+ortholog_table_key <- function() {
+  x <- getOption("RiboCrypt.ortholog_table")
+  if (is.null(x)) return(NULL)
+  if (is.character(x)) list(x, file.mtime(x)) else digest::digest(x, algo = "xxhash64")
+}
+
+ortholog_table_option <- function() {
+  x <- getOption("RiboCrypt.ortholog_table")
+  if (is.null(x)) return(NULL)
+  ortholog_cached(list("table", ortholog_table_key()), function() ortholog_read_table(x))
+}
+
+#' Experiments, gene symbols and primary isoforms of one organism (cached)
+#' @keywords internal
+ortholog_species_resources <- function(organism, species, exps_dir) {
+  org <- organism
+  rows <- species[species$organism == org]
+  if (!nrow(rows)) stop("No merged tracks for ", organism)
+  ortholog_cached(list("resources", organism, rows$experiment, exps_dir), function() {
+    dfs <- lapply(rows$experiment, function(x) rc_read_experiment(x, in.dir = exps_dir, validate = FALSE,
+                                                                   output.env = new.env()))
+    names(dfs) <- rows$modality
+    s <- suppressMessages(ORFik::symbols(dfs$RFP))
+    genes <- if (nrow(s)) {
+      unique(data.table::data.table(gene_id = s$ensembl_gene_id, symbol = s$external_gene_name,
+                                    tx = s$ensembl_tx_name))
+    } else {
+      tx <- GenomicFeatures::transcripts(ORFik::loadTxdb(dfs$RFP), columns = c("gene_id", "tx_name"))
+      data.table::data.table(gene_id = unlist(tx$gene_id), symbol = NA_character_, tx = tx$tx_name)
+    }
+    primary_file <- file.path(dirname(dfs$RFP@txdb), "primary_isoforms.csv")
+    primary <- if (file.exists(primary_file)) data.table::fread(primary_file, select = "tx_name")$tx_name else character()
+    list(organism = organism, experiments = dfs, genes = genes,
+         gene_table = unique(genes[, .(gene_id, symbol)]), primary = primary)
+  })
+}
+
+#' Coding isoforms of genes as loci (tx ranges, CDS start/end in tx coordinates, protein)
+#' @param res ortholog_species_resources()
+#' @param gene_ids character
+#' @param retain_introns integer, merge introns of at most this many nt (0 = annotation); the ORF
+#'  then runs from the annotated start to the first in-frame stop
+#' @return named list of loci (one per coding transcript)
+#' @keywords internal
+ortholog_gene_loci <- function(res, gene_ids, retain_introns = 0L) {
+  txs <- sort(unique(res$genes[gene_id %in% gene_ids]$tx))
+  if (!length(txs)) return(list())
+  ortholog_cached(list("loci", res$organism, txs, retain_introns), function() {
+    df <- res$experiments$RFP
+    cds <- ORFik::loadRegion(df, "cds", names.keep = txs)
+    if (!length(cds)) return(list())
+    mrna <- ORFik::loadRegion(df, "mrna", names.keep = names(cds))[names(cds)]
+    start_gr <- ORFik::startSites(cds, asGR = TRUE, is.sorted = TRUE)
+    loci <- lapply(seq_along(cds), function(i) {
+      tx <- ortholog_merge_short_introns(mrna[i], retain_introns)
+      cds_start <- GenomicRanges::start(ORFik::pmapToTranscriptF(start_gr[i], tx))
+      seq <- as.character(ORFik::txSeqsFromFa(tx, df, is.sorted = TRUE)[[1]])
+      cds_end <- if (retain_introns > 0L) ortholog_orf_end(seq, cds_start) else cds_start + sum(BiocGenerics::width(cds[[i]])) - 1L
+      list(organism = res$organism, tx_id = names(cds)[i],
+           gene_id = res$genes[tx == names(cds)[i]]$gene_id[1],
+           symbol = res$genes[tx == names(cds)[i]]$symbol[1], tx = tx,
+           cds_start = cds_start, cds_end = cds_end, n_codons = (cds_end - cds_start + 1L) %/% 3L,
+           protein = ortholog_translate(seq, cds_start, cds_end),
+           primary = names(cds)[i] %in% res$primary)
+    })
+    names(loci) <- names(cds)
+    loci
+  })
+}
+
+#' Default reference isoform: primary isoform, else the longest CDS
+#' @keywords internal
+ortholog_default_isoform <- function(loci) {
+  if (!length(loci)) return(NULL)
+  primary <- names(loci)[vapply(loci, `[[`, logical(1), "primary")]
+  if (length(primary)) return(primary[1])
+  names(loci)[which.max(vapply(loci, `[[`, numeric(1), "n_codons"))]
+}
+
+#' Candidate ortholog isoforms in a target organism, ranked by alignment score to the reference
+#' @return data.table(tx_id, gene_id, symbol, source, aa, score), best first
+#' @keywords internal
+ortholog_target_candidates <- function(ref_locus, ref_gene_ids, target_res, retain_introns = 0L) {
+  key <- list("candidates", ref_gene_ids, ref_locus$protein, ref_locus$symbol, ref_locus$organism,
+              target_res$organism, retain_introns, ortholog_table_key())
+  ortholog_cached(key, function() {
+    genes <- ortholog_candidate_genes(ref_gene_ids, ref_locus$symbol, ref_locus$organism,
+                                      target_res$organism, target_res$gene_table, ortholog_table_option())
+    if (!nrow(genes)) return(data.table::data.table())
+    loci <- ortholog_gene_loci(target_res, genes$gene_id, retain_introns)
+    if (!length(loci)) return(data.table::data.table())
+    prot <- vapply(loci, `[[`, character(1), "protein")
+    dt <- data.table::data.table(tx_id = names(loci), gene_id = vapply(loci, `[[`, character(1), "gene_id"),
+                                 aa = nchar(prot), score = ortholog_align_scores(ref_locus$protein, unname(prot)))
+    dt <- merge(dt, genes[, .(gene_id, symbol, source)], by = "gene_id", sort = FALSE)
+    dt[order(-score)]
+  })
+}
+
+#' Per-nucleotide coverage of a merged track over one transcript (cached)
+#' @keywords internal
+ortholog_tx_coverage <- function(df, tx) {
+  key <- list("coverage", ORFik::name(df), as.character(tx[[1]]))
+  ortholog_cached(key, function() {
+    paths <- ORFik::filepath(df, "bigwig", suffix_stem = c("_pshifted", ""))[[1]]
+    as.numeric(ORFik::coveragePerTiling(tx, paths, as.data.table = TRUE)$count)
+  })
+}
+
+#' All per-codon tracks of one species on the reference axis
+#' @keywords internal
+ortholog_species_tracks <- function(res, locus, axis, modalities) {
+  modalities <- intersect(modalities, names(res$experiments))
+  data.table::rbindlist(lapply(modalities, function(m) {
+    cov <- ortholog_tx_coverage(res$experiments[[m]], locus$tx)
+    counts <- ortholog_codon_counts(cov, locus$cds_start, axis$codon)
+    ortholog_track(axis, counts, locus$n_codons, res$organism, m)
+  }))
+}
+
+#' Data of the ortholog view: reference + targets on the reference codon axis
+#' @param ref_res,ref_locus reference resources and locus
+#' @param targets list of list(res = ortholog_species_resources(), locus = locus)
+#' @param modalities character, subset of names(ortholog_modality_suffix)
+#' @param flank integer, leader / trailer codons shown
+#' @return list(tracks, alignments (per target: map + summary), species, stops (x of each stop))
+#' @keywords internal
+ortholog_view_data <- function(ref_res, ref_locus, targets, modalities, flank = 20L) {
+  ref_axis <- ortholog_ref_axis(ref_locus$n_codons, flank)
+  tracks <- list(ortholog_species_tracks(ref_res, ref_locus, ref_axis, modalities))
+  stops <- c(ref_locus$n_codons); alignments <- list()
+  for (t in targets) {
+    al <- ortholog_align(ref_locus$protein, t$locus$protein)
+    axis <- ortholog_target_axis(al$map, t$locus$n_codons, flank)
+    tracks[[length(tracks) + 1L]] <- ortholog_species_tracks(t$res, t$locus, axis, modalities)
+    stops <- c(stops, axis[codon == t$locus$n_codons]$x)
+    alignments[[t$res$organism]] <- list(map = al$map, summary = cbind(
+      data.table::data.table(organism = t$res$organism, tx_id = t$locus$tx_id, symbol = t$locus$symbol,
+                             score = al$score), ortholog_alignment_summary(al$map)))
+  }
+  species <- c(ref_locus$organism, vapply(targets, function(t) t$res$organism, character(1)))
+  names(stops) <- species
+  list(tracks = data.table::rbindlist(tracks), alignments = alignments, species = species,
+       stops = stops, ref = ref_locus)
+}
+
+# ---- plot --------------------------------------------------------------------------------------
+
+#' Matrix (rows = modalities of one species, columns = reference axis) for the heatmap
+#' @keywords internal
+ortholog_heatmap_matrix <- function(tracks, species, xs) {
+  sp <- species
+  d <- tracks[tracks$species == sp]
+  mods <- intersect(names(ortholog_modality_suffix), unique(d$modality))
+  z <- matrix(NA_real_, nrow = length(mods), ncol = length(xs), dimnames = list(mods, xs))
+  text <- matrix("no aligned residue", nrow = length(mods), ncol = length(xs), dimnames = dimnames(z))
+  for (i in seq_along(mods)) {
+    r <- d[modality == mods[i] & !is.na(total)]
+    j <- match(r$x, xs)
+    z[i, j] <- r$value
+    text[i, j] <- sprintf("%s %s<br>codon %d%s<br>signal %s (%.0f%% of max CDS codon)",
+                          species, mods[i], r$codon, ifelse(r$aligned, "", " (not aligned)"),
+                          format(r$total, big.mark = ","), 100 * r$scaled)
+  }
+  list(z = z, text = text)
+}
+
+#' Identity strip matrix: rows = target species, columns = reference codons
+#' @keywords internal
+ortholog_identity_matrix <- function(alignments, xs) {
+  classes <- c(gap = 0, different = 1, similar = 2, identical = 3)
+  z <- matrix(NA_real_, nrow = length(alignments), ncol = length(xs),
+              dimnames = list(names(alignments), xs))
+  for (i in seq_along(alignments)) {
+    m <- alignments[[i]]$map[!is.na(ref_codon)]
+    z[i, match(m$ref_codon, xs)] <- classes[m$class]
+  }
+  z
+}
+
+#' Plotly figure of the ortholog view
+#' @param data ortholog_view_data()
+#' @param frames logical, add frame-coloured stacked RFP bars per species
+#' @param is_cellphone logical, smaller figure on phones (all traces are SVG, no WebGL)
+#' @return plotly figure; its height (px) is in fig$height
+#' @keywords internal
+ortholog_plot <- function(data, frames = FALSE, is_cellphone = FALSE) {
+  tracks <- data$tracks
+  xs <- seq.int(min(tracks$x), max(tracks$x))
+  colorscale <- list(c(0, "#ffffff"), c(1, "#0b2559"))
+  label <- function(x) sub("^(\\w)\\w* (\\w+)$", "\\1. \\2", x)
+  panels <- list(); heights <- numeric()
+  for (s in data$species) {
+    h <- ortholog_heatmap_matrix(tracks, s, xs)
+    k <- nrow(h$z)
+    p <- plotly::plot_ly(x = xs, y = seq_len(k) - 1L, z = h$z, text = h$text, type = "heatmap",
+                         hoverinfo = "text", colorscale = colorscale, zmin = 0, zmax = 1,
+                         showscale = s == data$species[1],
+                         colorbar = list(title = "sqrt(signal / max)", len = 0.3, y = 1, yanchor = "top"))
+    stop_x <- data$stops[[s]] + 0.5
+    p <- plotly::add_trace(p, x = c(0.5, NA, stop_x, stop_x), y = c(-0.5, NA, -0.5, k - 0.5),
+                           type = "scatter", mode = "lines", inherit = FALSE, hoverinfo = "skip",
+                           showlegend = FALSE, line = list(color = "black", width = 1.5))
+    p <- plotly::add_trace(p, x = c(0.5, 0.5), y = c(-0.5, k - 0.5), type = "scatter", mode = "lines",
+                           inherit = FALSE, hoverinfo = "skip", showlegend = FALSE,
+                           line = list(color = "black", width = 1, dash = "dot"))
+    p <- plotly::layout(p, yaxis = list(tickvals = seq_len(k) - 1L, ticktext = rownames(h$z),
+                                        title = list(text = label(s)), zeroline = FALSE, showgrid = FALSE,
+                                        autorange = "reversed"))
+    panels[[length(panels) + 1L]] <- p; heights <- c(heights, k)
+    if (frames && "RFP" %in% rownames(h$z)) {
+      d <- tracks[species == s & modality == "RFP" & !is.na(total)]
+      cds_max <- max(d[codon >= 1 & codon <= max(1, data$stops[[s]])]$total, 1)
+      cols <- frame_color_themes("R")
+      f <- plotly::plot_ly()
+      for (fr in 0:2) {
+        f <- plotly::add_bars(f, x = d$x, y = d[[paste0("f", fr)]] / cds_max, marker = list(color = cols[fr + 1L]),
+                              name = paste0("frame ", fr), legendgroup = paste0("frame", fr),
+                              showlegend = s == data$species[1], hoverinfo = "x+y")
+      }
+      f <- plotly::layout(f, yaxis = list(title = list(text = paste(label(s), "RFP")), showgrid = FALSE))
+      panels[[length(panels) + 1L]] <- f; heights <- c(heights, 2)
+    }
+  }
+  if (length(data$alignments)) {
+    z <- ortholog_identity_matrix(data$alignments, xs)
+    strip <- plotly::plot_ly(x = xs, y = seq_len(nrow(z)) - 1L, z = z, type = "heatmap", showscale = FALSE,
+                             zmin = 0, zmax = 3, hovertemplate = "codon %{x}: %{z}<extra></extra>",
+                             colorscale = list(c(0, "#ffffff"), c(0.33, "#ffffff"), c(0.34, "#d9d9d9"),
+                                               c(0.66, "#9e9e9e"), c(0.67, "#9e9e9e"), c(1, "#252525")))
+    strip <- plotly::layout(strip, yaxis = list(tickvals = seq_len(nrow(z)) - 1L, autorange = "reversed",
+                                                ticktext = paste(label(rownames(z)), "identity"), showgrid = FALSE))
+    panels[[length(panels) + 1L]] <- strip; heights <- c(heights, 0.4 * nrow(z) + 0.3)
+  }
+  fig <- plotly::subplot(panels, nrows = length(panels), shareX = TRUE, titleY = TRUE,
+                         heights = heights / sum(heights), margin = 0.012)
+  ref_label <- paste0("Codon of ", label(data$species[1]), " ", data$ref$tx_id,
+                      " (leader and trailer not aligned)")
+  fig <- plotly::layout(fig, barmode = "stack", bargap = 0, plot_bgcolor = "#e6e6e6",
+                 xaxis = list(title = ref_label, zeroline = FALSE, showgrid = FALSE),
+                 legend = list(orientation = "h", y = -0.15),
+                 margin = list(l = 10, r = 10, t = 30, b = 40))
+  fig$height <- round(if (is_cellphone) 120 + 45 * sum(heights) else 160 + 60 * sum(heights))
+  fig
+}

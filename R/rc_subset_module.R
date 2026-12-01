@@ -49,14 +49,12 @@ rc_subset_from_upload <- function(path, name, organism, known_runs) {
 }
 
 #' @keywords internal
-rc_subset_builder_ui <- function(id) {
+rc_subset_builder_ui <- function(id, groups = FALSE) {
   ns <- shiny::NS(id)
   tab <- function(title, ...) shiny::tabPanel(title, shiny::div(style = "padding-top:8px;", ...))
-  shiny::wellPanel(
-    style = "padding:10px;",
-    shiny::h4("Library subset for analysis", style = "margin-top:0;"),
-    shiny::tags$small("Optional. Without a subset every level uses all libraries of the organism as one group."),
-    shiny::tabsetPanel(
+  # groups = TRUE (Select page, phase 3): the subset is the selection groups (R/selection_groups.R), so the
+  # sources below create groups and the "Selections" tab of the old named selections is not shown.
+  panels <- list(
       id = ns("source"),
       tab("Metadata",
           shiny::fluidRow(
@@ -66,11 +64,12 @@ rc_subset_builder_ui <- function(id) {
           shiny::fluidRow(
             shiny::column(5, shiny::selectInput(ns("classes"), "Group classes", rc_subset_class_choices())),
             shiny::column(3, shiny::numericInput(ns("min_libs"), "Min. libraries / group", 5, min = 1, step = 1)),
-            shiny::column(4, shiny::br(), shiny::actionButton(ns("use_metadata"), "Use as subset", class = "btn-primary"))),
+            shiny::column(4, shiny::br(), shiny::actionButton(ns("use_metadata"), if (groups) "Replace groups" else "Use as subset", class = "btn-primary"),
+                          if (groups) shiny::actionButton(ns("add_metadata"), "Add as groups", title = "Keep the existing groups and add these"))),
           rc_scroll_x(shiny::tableOutput(ns("metadata_preview"))),
           shiny::div(style = "overflow-wrap:anywhere;",
             shiny::tags$small("Share this recipe: "), shiny::textOutput(ns("recipe_link"), inline = TRUE))),
-      tab("Selections",
+      if (!groups) tab("Selections",
           shiny::checkboxGroupInput(ns("selection_ids"), "Named UMAP / table selections (each becomes a group)", choices = NULL),
           shiny::tags$small("A library in several selections is put in the smallest one."),
           shiny::br(), shiny::actionButton(ns("use_selections"), "Use as subset", class = "btn-primary")),
@@ -87,7 +86,13 @@ rc_subset_builder_ui <- function(id) {
           shiny::tags$p("Download the active subset as JSON and upload it later (Paste / upload tab)."),
           shiny::downloadButton(ns("download_json"), "Download subset (JSON)"),
           shiny::downloadButton(ns("download_csv"), "Download Run / group table (CSV)"))
-    ),
+    )
+  shiny::wellPanel(
+    style = "padding:10px;",
+    shiny::h4(if (groups) "Groups from metadata, clusters or files; analysis level" else "Library subset for analysis", style = "margin-top:0;"),
+    shiny::tags$small(if (groups) "Optional. These sources create selection groups; without groups every level uses all libraries as one group." else
+      "Optional. Without a subset every level uses all libraries of the organism as one group."),
+    do.call(shiny::tabsetPanel, Filter(Negate(is.null), panels)),
     shiny::hr(style = "margin:8px 0;"),
     shiny::fluidRow(
       shiny::column(4, shiny::textInput(ns("label"), "Subset name", value = "")),
@@ -122,9 +127,15 @@ rc_subset_builder_server <- function(id, libraries_df, organism,
                                      clusters = shiny::reactive(NULL),
                                      subset_in = shiny::reactive(NULL),
                                      initial_recipe = NULL,
-                                     collection_dir = shiny::reactive(NULL)) {
+                                     collection_dir = shiny::reactive(NULL), groups = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
-    active <- shiny::reactiveVal(NULL)
+    # With `groups` (rc_selgroups_server(), Select page) the selection groups are the one source of the
+    # subset: reading active() gives their subset, writing it replaces the groups.
+    active_value <- shiny::reactiveVal(NULL)
+    active <- function(x) {
+      if (missing(x)) return(if (is.null(groups)) active_value() else groups$subset())
+      if (is.null(groups)) active_value(x) else if (is.null(x)) groups$clear() else groups$import(x)
+    }
     level <- shiny::reactiveVal(NULL)
     known_runs <- shiny::reactive(as.character(libraries_df()$Run))
 
@@ -177,6 +188,7 @@ rc_subset_builder_server <- function(id, libraries_df, organism,
       paste0(getHostFromURL(session), "/", explorer_recipe_hash(c(list(exp = initial_recipe$exp), recipe())))
     })
     shiny::observeEvent(input$use_metadata, set_active(candidate(), "Metadata subset"))
+    shiny::observeEvent(input$add_metadata, if (!is.null(groups) && !is.null(candidate())) groups$import(candidate(), append = TRUE))
 
     shiny::observe({
       s <- selections()
@@ -239,7 +251,9 @@ rc_subset_builder_server <- function(id, libraries_df, organism,
     output$levels <- shiny::renderUI({
       ns <- session$ns
       shiny::div(class = "rc-level-chooser", style = "display:flex;gap:10px;flex-wrap:wrap;",
-        shiny::tags$b(if (is.null(active())) "Analyse all libraries:" else "Analyse this subset:",
+        shiny::tags$b(if (!is.null(active())) "Analyse this subset:" else if (!is.null(groups) &&
+            length(groups$target_runs()) < length(known_runs())) sprintf("Analyse the %s selected libraries:",
+              format(length(groups$target_runs()), big.mark = ",")) else "Analyse all libraries:",
                       style = "align-self:center;"),
         shiny::actionButton(ns("level_single"), "Single locus", icon = shiny::icon("dna")),
         shiny::actionButton(ns("level_meta"), "Meta-loci", icon = shiny::icon("layer-group")),
@@ -249,11 +263,15 @@ rc_subset_builder_server <- function(id, libraries_df, organism,
     })
     subset_index <- shiny::reactive(rc_subset_index(collection_dir()))
     output$level_coverage <- shiny::renderText({
-      runs <- if (is.null(active())) known_runs() else rc_subset_runs(active())
+      runs <- if (!is.null(active())) rc_subset_runs(active()) else if (!is.null(groups)) groups$target_runs() else known_runs()
       rc_subset_level_coverage(subset_index(), runs) %||% ""
     })
     n <- 0L
-    choose <- function(x) { n <<- n + 1L; level(list(level = x, n = n)) }
+    choose <- function(x) {
+      # a selection that is not a group yet becomes one, so the level gets what the button promised
+      if (!is.null(groups)) groups$commit_selection()
+      n <<- n + 1L; level(list(level = x, n = n))
+    }
     shiny::observeEvent(input$level_single, choose("single_locus"))
     shiny::observeEvent(input$level_meta, choose("meta_loci"))
     shiny::observeEvent(input$level_global, choose("global"))

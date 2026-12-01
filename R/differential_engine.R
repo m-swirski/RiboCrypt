@@ -71,6 +71,22 @@ differential_deseq <- function(dds, fit_type = "parametric") {
   stop("DESeq2 failed: ", conditionMessage(err))
 }
 
+#' Backend of the differential models
+#'
+#' One interface, several engines: a backend `x` is a pair of functions
+#' `differential_backend_fit_x(counts, cd, design, size_factors, fit_type)` (returns the model
+#' object) and `differential_backend_test_x(fit, w, alpha, shrink)` (returns
+#' differential_result_table() for the numeric contrast `w` over `fit$coef`). The default is
+#' options(RiboCrypt.differential_method =), "deseq2"; the method is stored in every index row
+#' and in the product manifest (parameters), and shown next to the provenance badge.
+#' @return character(1)
+#' @keywords internal
+differential_method <- function() {
+  m <- getOption("RiboCrypt.differential_method", "deseq2")
+  if (is.null(get0(paste0("differential_backend_fit_", m), mode = "function"))) stop("Unknown differential backend '", m, "'")
+  m
+}
+
 #' Fit the model of one modality (or of a pooled ratio model)
 #'
 #' @param counts integer matrix genes x libraries (raw counts)
@@ -79,13 +95,13 @@ differential_deseq <- function(dds, fit_type = "parametric") {
 #' @param batch character or NULL; added as `+ batch` when it has >= 2 levels and the design stays
 #'  full rank
 #' @param size_factors named numeric or NULL (estimated on the modelled libraries)
-#' @param fit_type DESeq2 dispersion trend ("parametric"; "local" for pooled ratio models)
-#' @return list(dds, groups (named: cell -> coefficient), batch, design, fit_type, size_factors,
-#'  n_genes) or NULL when fewer than two replicated cells exist
+#' @param fit_type dispersion trend ("parametric"; "local" for pooled ratio models; DESeq2 backends)
+#' @param method backend, see differential_method()
+#' @return list(model, method, groups (named: cell -> coefficient), coef, runs, cd, batch, design,
+#'  fit_type, size_factors, n_genes) or NULL when fewer than two replicated cells exist
 #' @keywords internal
 differential_fit <- function(counts, group, batch = NULL, size_factors = NULL, fit_type = "parametric",
-                             min_count = 10L) {
-  differential_need_deseq()
+                             min_count = 10L, method = differential_method()) {
   stopifnot(length(group) == ncol(counts))
   n <- table(group)
   ok <- group %in% names(n)[n >= 2L]
@@ -110,11 +126,11 @@ differential_fit <- function(counts, group, batch = NULL, size_factors = NULL, f
   }
   if (nrow(cd) <= length(levels) + (if (batch_used) nlevels(cd$batch) - 1L else 0L)) return(NULL)
   storage.mode(counts) <- "integer"
-  dds <- DESeq2::DESeqDataSetFromMatrix(counts, cd, design)
-  DESeq2::sizeFactors(dds) <- as.numeric(size_factors)
-  dds <- differential_deseq(dds, fit_type)
-  list(dds = dds, groups = stats::setNames(paste0("group", levels(cd$group)), levels), batch = batch_used,
-       design = paste(deparse(design), collapse = ""), fit_type = attr(dds, "fit_type"), size_factors = size_factors,
+  model <- get(paste0("differential_backend_fit_", method), mode = "function")(counts, cd, design, size_factors, fit_type)
+  list(model = model, method = method, groups = stats::setNames(paste0("group", levels(cd$group)), levels),
+       coef = colnames(stats::model.matrix(design, cd)), runs = colnames(counts), cd = cd, batch = batch_used,
+       design = paste(deparse(design), collapse = ""),
+       fit_type = if (is.null(attr(model, "fit_type"))) method else attr(model, "fit_type"), size_factors = size_factors,
        n_genes = nrow(counts))
 }
 
@@ -125,7 +141,7 @@ differential_result_table <- function(ids, mean = NA_real_, lfc = NA_real_, se =
                          padj = as.numeric(padj))
 }
 
-#' Wald test of a weighted sum of cell coefficients
+#' Test of a weighted sum of cell coefficients
 #'
 #' @param fit list from differential_fit()
 #' @param weights named numeric, cell -> weight (cmp +1, ref -1; interaction: +1, -1, -1, +1)
@@ -136,20 +152,44 @@ differential_result_table <- function(ids, mean = NA_real_, lfc = NA_real_, se =
 #' @keywords internal
 differential_test <- function(fit, weights, alpha = 0.05, shrink = TRUE) {
   if (!all(names(weights) %in% names(fit$groups))) stop("Contrast cell not in the model")
-  rn <- DESeq2::resultsNames(fit$dds)
-  w <- stats::setNames(numeric(length(rn)), rn)
+  w <- stats::setNames(numeric(length(fit$coef)), fit$coef)
   w[fit$groups[names(weights)]] <- weights
-  res <- DESeq2::results(fit$dds, contrast = w, alpha = alpha, independentFiltering = TRUE)
+  tab <- get(paste0("differential_backend_test_", fit$method), mode = "function")(fit, w, alpha, shrink)
+  cols <- as.character(fit$cd$group) %in% sub("^group", "", fit$groups[names(weights)])
+  norm <- differential_backend_norm(fit)
+  tab[, mean := rowMeans(norm[, cols, drop = FALSE])[match(id, rownames(norm))]]
+  tab[]
+}
+
+# Normalised counts of the modelled libraries (size-factor scaled), any backend
+differential_backend_norm <- function(fit) {
+  if (is.null(fit$norm)) sweep(differential_backend_counts(fit), 2L, fit$size_factors, "/") else fit$norm
+}
+differential_backend_counts <- function(fit) {
+  if (methods::is(fit$model, "DESeqDataSet")) DESeq2::counts(fit$model) else fit$model$counts
+}
+
+# DESeq2 backend: Wald test, independent filtering, ashr shrinkage of single-modality contrasts.
+# lfcShrink types "normal" / "apeglm" are NOT used: they refit on the original counts while
+# dispersions and p-values come from the outlier-replaced fit (thelovelab/DESeq2 issue 136, cells
+# with >= 7 replicates); ashr works on the reported estimate and standard error only, which are
+# consistent with each other.
+differential_backend_fit_deseq2 <- function(counts, cd, design, size_factors, fit_type) {
+  differential_need_deseq()
+  dds <- DESeq2::DESeqDataSetFromMatrix(counts, cd, design)
+  DESeq2::sizeFactors(dds) <- as.numeric(size_factors)
+  differential_deseq(dds, fit_type)
+}
+
+differential_backend_test_deseq2 <- function(fit, w, alpha, shrink) {
+  res <- DESeq2::results(fit$model, contrast = w, alpha = alpha, independentFiltering = TRUE)
   shrunk <- rep(NA_real_, nrow(res))
   if (shrink && differential_shrink_type() == "ashr") {
-    sh <- tryCatch(suppressMessages(DESeq2::lfcShrink(fit$dds, contrast = w, res = res, type = "ashr", quiet = TRUE)),
+    sh <- tryCatch(suppressMessages(DESeq2::lfcShrink(fit$model, contrast = w, res = res, type = "ashr", quiet = TRUE)),
                    error = function(e) NULL)
     if (!is.null(sh)) shrunk <- sh$log2FoldChange
   }
-  cells <- sub("^group", "", fit$groups[names(weights)])
-  cols <- as.character(SummarizedExperiment::colData(fit$dds)$group) %in% cells
-  mean <- rowMeans(DESeq2::counts(fit$dds, normalized = TRUE)[, cols, drop = FALSE])
-  differential_result_table(rownames(res), mean, res$log2FoldChange, res$lfcSE, shrunk, res$stat, res$pvalue, res$padj)
+  differential_result_table(rownames(res), NA_real_, res$log2FoldChange, res$lfcSE, shrunk, res$stat, res$pvalue, res$padj)
 }
 
 #' Effect size without a test (an arm has no replicates)
@@ -266,7 +306,8 @@ differential_sample_qc <- function(counts, size_factors, top = 500L, max_cor = 8
 #' @return data.table(mean, gene_median, gene_q10, gene_q90, trend, final_median, n)
 #' @keywords internal
 differential_dispersion_summary <- function(fit, bins = 40L) {
-  md <- S4Vectors::mcols(fit$dds)
+  if (!methods::is(fit$model, "DESeqDataSet")) return(NULL)
+  md <- S4Vectors::mcols(fit$model)
   d <- data.table::data.table(mean = md$baseMean, gene = md$dispGeneEst, trend = md$dispFit, final = md$dispersion)
   d <- d[is.finite(mean) & mean > 0 & is.finite(gene) & gene > 1e-7]
   if (!nrow(d)) return(NULL)

@@ -182,7 +182,7 @@ differential_study_inputs <- function(study, exp_dir = NULL, available = NULL,
 differential_params <- function(alpha = 0.05, max_contrasts = 40L, min_count = 10L) {
   list(alpha = alpha, max_contrasts = as.integer(max_contrasts), min_count = as.integer(min_count),
        regions = differential_count_regions(), ratios = names(differential_ratios()),
-       isoform = "canonical_isoforms.txt, else highest count", shrink = "ashr (modalities only)",
+       method = differential_method(), isoform = "canonical_isoforms.txt, else highest count", shrink = "ashr (modalities only)",
        ratio_fit = "local", size_factors = "median of ratios per modality")
 }
 
@@ -215,7 +215,7 @@ differential_study_compute <- function(samples, counts, genes = NULL, study = ""
       contrast_id = cid, measure = measure, kind = kind, n_cmp = as.integer(n_cmp), n_ref = as.integer(n_ref),
       tested = tested, n_genes = nrow(tab), n_sig = if (tested) sum(tab$padj < alpha, na.rm = TRUE) else NA_integer_,
       design = if (is.null(fit)) "none (no replicates: effect sizes only, no p-values)" else fit$design,
-      batch = if (is.null(fit)) FALSE else fit$batch, fit_type = if (is.null(fit)) "none" else fit$fit_type,
+      batch = if (is.null(fit)) FALSE else fit$batch, fit_type = if (is.null(fit)) "none" else paste0(fit$method, ":", fit$fit_type),
       shrink = shrink, stat_scale = stat_scale, note = note)
   }
   mods <- intersect(names(labels), unique(arms$modality))
@@ -323,7 +323,7 @@ differential_study_compute <- function(samples, counts, genes = NULL, study = ""
     qs[[m]] <- data.table::data.table(Run = runs, modality = m, cell = differential_cell_label(sm$cell), batch = sm$BATCH,
                                       replicate = sm$REPLICATE, counts = as.numeric(colSums(cm)), size_factor = unname(sf[[m]][runs]),
                                       genes_detected = as.integer(colSums(cm >= min_count)),
-                                      in_model = if (is.null(fits[[m]])) FALSE else runs %in% colnames(fits[[m]]$dds),
+                                      in_model = if (is.null(fits[[m]])) FALSE else runs %in% fits[[m]]$runs,
                                       PC1 = q$pca$PC1, PC2 = q$pca$PC2)
     cors[[m]] <- q$cor; pvar[[m]] <- q$var
   }

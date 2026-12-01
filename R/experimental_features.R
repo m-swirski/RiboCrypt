@@ -26,7 +26,7 @@
 
 #' Registered experimental features (unlocked together by the code).
 #' @noRd
-rc_experimental_features <- function() c("explain", track_ext_feature())
+rc_experimental_features <- function() c("explain", track_ext_feature(), "translation")
 
 #' Experimental unlock code from a file
 #'
@@ -208,10 +208,30 @@ experimental_features_key <- function(session = shiny::getDefaultReactiveDomain(
   paste(feats[on], collapse = ",")
 }
 
-#' Unlock box for the browser / observatory settings (NULL when not configured).
+#' Unlock box (NULL when not configured).
+#'
+#' variant "home": a discreet "Collaborator access" disclosure at the foot of the Home page (the
+#' default place); "settings": the old row in the browser settings, used only when the app has no
+#' Home page.
 #' @noRd
-experimental_unlock_ui <- function(ns, configured = experimental_unlock_configured()) {
+experimental_unlock_ui <- function(ns, configured = experimental_unlock_configured(),
+                                   variant = c("settings", "home")) {
   if (!isTRUE(configured)) return(NULL)
+  variant <- match.arg(variant)
+  if (variant == "home") {
+    return(tags$details(class = "rc-unlock", id = ns("experimental_unlock"),
+      tags$summary(icon("key"), tags$span("Collaborator access")),
+      tags$div(class = "rc-unlock-body",
+        tags$div(class = "rc-unlock-row",
+          passwordInput(ns("experimental_unlock_code"), NULL, placeholder = "Access code", width = "220px"),
+          actionButton(ns("experimental_unlock_go"), "Unlock", class = "btn-sm btn-outline-secondary")),
+        tags$div(class = "rc-unlock-status", textOutput(ns("experimental_unlock_status"), inline = TRUE)),
+        tags$div(class = "rc-unlock-note", "Unlocks unpublished pages for this browser tab until it is reloaded.")),
+      # Enter in the box presses Unlock
+      tags$script(HTML(sprintf(
+        "document.addEventListener('keydown',function(e){if(e.key==='Enter'&&e.target&&e.target.id==='%s'){e.preventDefault();if(window.Shiny)Shiny.setInputValue(e.target.id,e.target.value);var b=document.getElementById('%s');if(b)setTimeout(function(){b.click();},0);}});",
+        ns("experimental_unlock_code"), ns("experimental_unlock_go"))))))
+  }
   fluidRow(
     column(4, passwordInput(ns("experimental_unlock_code"), "Experimental features (code)",
                             placeholder = "Unlock code")),
@@ -225,8 +245,8 @@ experimental_unlock_ui <- function(ns, configured = experimental_unlock_configur
 #' Settings rows of the experimental features (unlock box + server-rendered,
 #' gated feature settings).
 #' @noRd
-experimental_settings_ui <- function(ns) {
-  tagList(experimental_unlock_ui(ns), uiOutput(ns("explain_settings")),
+experimental_settings_ui <- function(ns, unlock = !experimental_unlock_on_home()) {
+  tagList(if (isTRUE(unlock)) experimental_unlock_ui(ns), uiOutput(ns("explain_settings")),
           uiOutput(ns("track_ext_settings")))
 }
 
@@ -234,11 +254,27 @@ experimental_settings_ui <- function(ns) {
 #' @noRd
 experimental_unlock_configured <- function() isTRUE(.rc_experimental_env$configured)
 
+#' Whether the unlock box lives on the Home page (set by RiboCrypt_app when Home is enabled).
+#' @noRd
+experimental_unlock_on_home <- function() isTRUE(.rc_experimental_env$unlock_on_home)
+
+#' Locked-session notice of a private page (where to unlock depends on the app layout).
+#' @noRd
+rc_locked_page_ui <- function(title = "Custom access only") {
+  where <- if (experimental_unlock_on_home()) "on the Home page (Collaborator access, at the bottom)" else
+    "in the Browser settings"
+  shiny::div(class = "rc-locked-page",
+    shiny::div(class = "rc-locked-card", shiny::icon("lock"), shiny::h3(title),
+      shiny::p(paste0("This page is for collaborators with an access code. Unlock it ", where, "."))))
+}
+
 #' Module server part: unlock box handling and gated settings rendering.
 #' @noRd
-experimental_unlock_server <- function(input, output, session) {
+experimental_unlock_server <- function(input, output, session, settings = TRUE) {
   status <- shiny::reactiveVal("")
   output$experimental_unlock_status <- shiny::renderText(status())
+  # the Home box is a closed <details>: keep the status live while hidden
+  shiny::outputOptions(output, "experimental_unlock_status", suspendWhenHidden = FALSE)
   shiny::observeEvent(input$experimental_unlock_go, {
     code <- input$experimental_unlock_code
     res <- experimental_try_unlock(session, code)
@@ -247,6 +283,7 @@ experimental_unlock_server <- function(input, output, session) {
     status(switch(res, unlocked = "Unlocked", wait = "Too many attempts, try again in a minute",
                   "Wrong code"))
   }, ignoreInit = TRUE)
+  if (!isTRUE(settings)) return(invisible(status))
   output$explain_settings <- shiny::renderUI({
     shiny::req(experimental_feature_enabled(session, "explain"))
     explain_settings_ui(session$ns)

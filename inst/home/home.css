@@ -29,3 +29,15 @@
 .rc-home-credits{font-size:11px;color:#8a9a97;margin-top:10px}.rc-home-credits summary{cursor:pointer}
 .rc-home .selectize-control,.rc-home .shiny-input-container{width:100%!important;max-width:100%}
 .rc-home .selectize-input .item,.rc-home .selectize-dropdown .option{white-space:normal;overflow-wrap:anywhere}
+/* collaborator unlock: a quiet disclosure at the foot of Home */
+.rc-home-foot{display:flex;justify-content:flex-end;margin-top:4px;min-height:24px}
+.rc-unlock{font-size:12px;color:#9aaba8}
+.rc-unlock>summary{list-style:none;cursor:pointer;opacity:.55;transition:opacity .2s;user-select:none;text-align:right}
+.rc-unlock>summary::-webkit-details-marker{display:none}
+.rc-unlock>summary:hover,.rc-unlock>summary:focus-visible,.rc-unlock[open]>summary{opacity:1;color:#2c5952}
+.rc-unlock>summary .fa,.rc-unlock>summary svg{margin-right:6px}
+.rc-unlock-body{margin-top:8px;padding:12px 14px;border:1px solid #e2ebe8;border-radius:12px;background:#f8fbfa;box-shadow:0 4px 16px rgba(30,71,67,.08)}
+.rc-unlock-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rc-unlock-row .shiny-input-container{margin:0!important;width:220px!important}
+.rc-unlock-status{min-height:16px;margin-top:6px;color:#2c5952;font-weight:600}
+.rc-unlock-note{color:#9aaba8;font-size:11px}

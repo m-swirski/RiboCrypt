@@ -129,6 +129,7 @@ RiboCrypt_app <- function(
   .rc_experimental_env$configured <- !is.null(experimental_unlock)
   home_enabled <- is.character(home_html) && length(home_html)==1L && !is.na(home_html) && file.exists(home_html)
   if (!home_enabled && identical(init_tab_focus,"home")) init_tab_focus <- "browser"
+  .rc_experimental_env$unlock_on_home <- home_enabled
   rc_parameter_setup()
   rc_app_cache_setup()
   if (home_enabled) shiny::addResourcePath("rc-home",system.file("home",package="RiboCrypt"))
@@ -148,6 +149,8 @@ RiboCrypt_app <- function(
       title = rc_title(home_enabled),
       theme = rc_theme(),
       selected = init_tab_focus,
+      # row 2: active species / selection / gene + app search (rc_context_bar.R); hidden on Home
+      header = rc_context_bar_ui(app_search_ui("app_search")),
       if (home_enabled) rc_home_ui(home_html, all_exp, metadata),
       # App v2 (PLAN.md, PLAN_PHASE2.md section 1): Select -> levels. Tab values are unchanged (old URLs);
       # removed pages redirect (rc_legacy_tab_redirects()).
@@ -171,7 +174,6 @@ RiboCrypt_app <- function(
       metadata_ui("metadata", all_exp, all_exp_meta, title = "Data"),
       tutorial_ui("tutorial"),
       bslib::nav_spacer(),
-      bslib::nav_item(app_search_ui("app_search")),
       rc_access_account_tab()
     )
   )
@@ -190,6 +192,7 @@ RiboCrypt_app <- function(
     )
     # App v2 shared state: one rc_subset for every level, view requests between tabs.
     v2 <- rc_app_v2_state()
+    rc_context_bar_server(input, output, session, v2)
     url_query <- shiny::isolate(shiny::getQueryString())
     url_request <- rc_view_request_from_url(url_query, shiny::isolate(session$clientData$url_hash))
     url_collection <- rc_url_collection(url_query, all_exp_meta$name)
@@ -204,6 +207,7 @@ RiboCrypt_app <- function(
     # Home: a species click opens its collection in Select (UMAP drawn); species without a
     # collection open their merged track in the Browser.
     if (home_enabled) {
+      experimental_unlock_server(input, output, session, settings = FALSE)
       home_sel <- rc_home_server(input, output, session, all_exp, metadata, rv, collections = all_exp_meta$name)
       shiny::observeEvent(home_sel(), {
         t <- home_sel()

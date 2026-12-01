@@ -1,6 +1,15 @@
+# Private feature (experimental_features.R): the tab is public, its content is not. The page body
+# is rendered by the server only for unlocked sessions; locked sessions get a short notice and no
+# data is read, rendered or downloadable (translation_server()).
 translation_ui <- function(id) {
   ns<-shiny::NS(id)
   shiny::tabPanel('Translation',icon=shiny::icon('layer-group'),
+    shiny::uiOutput(ns('gate')))
+}
+
+translation_body_ui <- function(id) {
+  ns<-shiny::NS(id)
+  shiny::tagList(
     shiny::tags$style('.translation-unit-picker .selectize-input, .translation-context-picker .selectize-input {max-height:160px; overflow-y:auto;} .translation-unit-picker .selectize-dropdown-content {max-height:220px;} .translation-overview-cards {display:flex;flex-wrap:wrap;gap:12px;margin:12px 0;} .translation-overview-card {padding:12px 18px;border:1px solid #ddd;border-radius:6px;min-width:150px;} .translation-overview-card strong {display:block;font-size:25px;}'),
     shiny::sidebarLayout(shiny::sidebarPanel(
       shiny::selectInput(ns('species'),'Species',choices=NULL),
@@ -62,8 +71,26 @@ translation_cached_read <- function(path) {
   get(key,.translation_cache,inherits=FALSE)
 }
 
-translation_server <- function(id, browser_options=NULL, all_experiments=NULL) {
+# Private feature: locked sessions get the notice only; the data server (every output, download
+# and file read) starts once, after the session unlocked 'translation'. gate = FALSE only for the
+# standalone local app (ribocrypt_translation_app()).
+translation_server <- function(id, browser_options=NULL, all_experiments=NULL, gate=TRUE) {
   shiny::moduleServer(id,function(input,output,session) {
+    enabled<-shiny::reactive(!isTRUE(gate)||experimental_feature_enabled(session,'translation'))
+    output$gate<-shiny::renderUI(if(enabled()) translation_body_ui(id) else rc_locked_page_ui())
+    started<-FALSE
+    shiny::observe({
+      if(started||!enabled())return()
+      started<<-TRUE
+      # after the body is on the page, so input updates reach its controls
+      session$onFlushed(function() shiny::withReactiveDomain(session, shiny::isolate(
+        translation_data_server(input,output,session,browser_options,all_experiments,gate))),once=TRUE)
+    })
+  })
+}
+
+translation_data_server <- function(input, output, session, browser_options=NULL, all_experiments=NULL, gate=TRUE) {
+    if(isTRUE(gate)&&!experimental_feature_enabled(session,'translation'))return(invisible(NULL))
     directory<-translation_data_dir(browser_options)
     # Resolve a moving `current` alias once per session, before any lazy reads.
     if(dir.exists(directory))directory<-normalizePath(directory,mustWork=TRUE)
@@ -290,7 +317,7 @@ translation_server <- function(id, browser_options=NULL, all_experiments=NULL) {
       if(is.null(term)||!nzchar(term)){z<-candidates();shiny::validate(shiny::need(nrow(z)>0,'No candidate rows for this gene in the selected evidence set. Choose a pathway or include exploratory candidates.'));term<-z$GO_ID[1]}
       m<-b$memberships[b$memberships$GO_ID==term,];m$status<-'Known GO member';DT::datatable(m,rownames=FALSE,options=list(pageLength=10,scrollX=TRUE))
     },server=TRUE)
-  })
+    invisible(list(base=base))
 }
 
 #' Preview the Translation analysis page
@@ -304,5 +331,5 @@ translation_server <- function(id, browser_options=NULL, all_experiments=NULL) {
 ribocrypt_translation_app <- function(data_dir=Sys.getenv('RIBOCRYPT_TRANSLATION_DIR'),options=list(), paired_counts_file=NULL) {
   shiny::shinyApp(shiny::fluidPage(shiny::titlePanel('RiboCrypt · Translation'),
     shiny::tabsetPanel(translation_ui('translation'))),
-    function(input,output,session)translation_server('translation',c(translation_data_dir=data_dir,translation_pairs_file=if(is.null(paired_counts_file))'' else paired_counts_file)),options=options)
+    function(input,output,session){translation_server('translation',c(translation_data_dir=data_dir,translation_pairs_file=if(is.null(paired_counts_file))'' else paired_counts_file),gate=FALSE)},options=options)
 }

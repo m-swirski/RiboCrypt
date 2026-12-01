@@ -595,6 +595,9 @@ test_that("get_meta_browser_plot reuses shared heatmap template", {
   expect_identical(p$x$data[[1]]$type, "heatmap")
   expect_equal(unname(p$x$data[[1]]$x), 1:5)
   expect_equal(dim(p$x$data[[1]]$z), c(4, 5))
+  # clicks on the heatmap must reach the server (library -> track browser): plotly emits no
+  # plotly_click for traces with hoverinfo "skip"
+  expect_false(identical(plotly::plotly_build(p)$x$data[[1]]$hoverinfo, "skip"))
 })
 
 test_that("get_meta_browser_plot plotly row order matches reversed sidebar order", {

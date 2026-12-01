@@ -680,7 +680,9 @@ megabrowserHeatmapPlotlyTemplate <- function() {
       z = matrix(0, nrow = 1),
       type = "heatmapgl",
       showscale = FALSE,
-      hoverinfo = "skip"
+      # "none", not "skip": no hover label, but plotly still emits plotly_click, which the
+      # library click (open in the track browser) and the cell details need
+      hoverinfo = "none"
     ) %>%
       plotly::layout(
         margin = margin_megabrowser(),

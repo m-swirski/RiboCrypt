@@ -231,6 +231,8 @@ test_that("clipboard_url_text supports browser libraries and observatory run sel
   expected_browser <- input[setdiff(names(input), c("dff", "library", "unique_align"))]
   expected_browser$frames_subset <- character()
   expected_browser$go <- TRUE
+  # frames_type / kmer without display_mode imply the manual mode (observatory_url_settings.R)
+  expected_browser$display_mode <- "manual"
   expect_equal(parsed$browser[sort(names(parsed$browser))],
                expected_browser[sort(names(expected_browser))])
 })

@@ -38,6 +38,11 @@ codon_atlas_css <- function() {
 .ca-row{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:flex-end;margin-bottom:6px}
 .ca-row .form-group{margin-bottom:0}
 .ca-row .checkbox{margin:0 0 6px}
+.ca-page .checkbox label,.ca-page .form-check-label,.ca-page .checkbox span{font-size:0.88rem;color:#3b3a37}
+.ca-page .ca-row label.control-label{font-size:0.76rem;color:#5d5c58;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:2px}
+.ca-dl .btn{font-size:0.84rem;border:1px solid #c9c8c3 !important;color:#3b3a37 !important;background:#fff;box-shadow:none;border-radius:8px;padding:5px 12px}
+.ca-dl .btn:hover{background:#f1f0ed;color:#1f1f1d}
+.ca-controls .shiny-input-container{width:auto}
 .ca-split{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:16px}
 .ca-card{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
 .ca-tile{background:#f6f5f2;border-radius:8px;padding:8px 14px;min-width:120px}
@@ -100,7 +105,7 @@ codon_atlas_ui <- function(id = "codon_atlas", label = "Codon atlas") {
         shiny::selectInput(ns("group"), "Libraries", choices = c(`All selected libraries` = "__all__"), width = "260px"),
         shiny::checkboxInput(ns("elongation_only"), "Elongating ribosomes only (no initiation inhibitors, mito, disome)", TRUE)),
       views,
-      shiny::div(class = "ca-dl", shiny::downloadButton(ns("download"), "Download the shown table (csv)", class = "btn-sm btn-outline-secondary")),
+      shiny::div(class = "ca-dl", shiny::downloadButton(ns("download"), "Download the shown table (csv)")),
       shiny::tags$details(class = "ca-foot", shiny::tags$summary("Method and exclusions"),
         shiny::p("Model: for every library, P-site counts per codon position are fitted with a log-linear quasi-Poisson model in which",
                  "each gene has its own level (profiled out), so only the distribution of ribosomes inside genes is used. Genes with at least",
@@ -199,7 +204,7 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
     grid_sites <- shiny::reactive(if (isTRUE(input$all_sites)) c("E", "P", "A") else site())
     output$grid_ui <- shiny::renderUI({
       n <- length(grid_sites())
-      h <- if (is_phone) 560 * n else 640
+      h <- if (is_phone) 620 * n else if (n == 1L) 640 else 780
       codon_atlas_plot_output(ns("grid"), h, class = if (n == 1L && !is_phone) "ca-grid-narrow")
     })
     code_summaries <- shiny::reactive({
@@ -237,7 +242,7 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
         shiny::uiOutput(ns("design")),
         codon_atlas_plot_output(ns("compare_plot"), if (is_phone) 1250 else 440),
         shiny::tags$h5("Difference at the E, P and A sites", style = "margin-top:14px;font-size:1rem"),
-        codon_atlas_plot_output(ns("compare_grid"), if (is_phone) 1680 else 640),
+        codon_atlas_plot_output(ns("compare_grid"), if (is_phone) 1860 else 780),
         DT::DTOutput(ns("compare_table")))
     })
     comparison <- shiny::reactive({
@@ -257,7 +262,7 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
     compare_table <- shiny::reactive({
       d <- data.table::copy(comparison())
       d[, .(site, codon = label, aa, difference = round(difference, 3), lo = round(lo, 3), hi = round(hi, 3),
-            p_value = signif(p_value, 2), fdr = signif(fdr, 2), flag)][order(fdr, -abs(difference))]
+            p_value = signif(p_value, 2), fdr = signif(fdr, 2), flag = ifelse(flag, "yes", ""))][order(fdr, -abs(difference))]
     })
     output$compare_table <- DT::renderDT(DT::datatable(compare_table(), rownames = FALSE,
       colnames = c("Site", "Codon", "Amino acid", "Difference (log2)", "95 % low", "95 % high", "P", "FDR", "FDR < 5 %"),
@@ -302,8 +307,14 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
     # Positions
     positions <- shiny::reactive({
       a <- have()
-      pos <- codon_atlas_read_positions(a$dir, organism())
       s <- selection()[used == TRUE]
+      # all usable elongation libraries of the collection: the stored consensus is the same summary
+      whole <- is.null(subset()) && identical(input$group, "__all__") && isTRUE(input$elongation_only)
+      if (whole && !is.null(cons())) {
+        z <- codon_atlas_position_consensus(cons(), org_key())
+        if (!is.null(z)) return(z)
+      }
+      pos <- codon_atlas_read_positions(a$dir, organism())
       if (!identical(input$group, "__all__") && isTRUE(input$group %in% s$group)) s <- s[s$group == input$group]
       z <- codon_atlas_position_matrix(pos, s$Run, s$study)
       if (is.null(z) && !is.null(cons())) z <- codon_atlas_position_consensus(cons(), org_key())

@@ -95,7 +95,7 @@ codon_atlas_grid_plot <- function(summaries, code = codon_atlas_code(), is_phone
     zs <- matrix(NA_real_, 16, 4); zs[cbind(row_of, col_of)] <- ifelse(code$stop, 0, NA_real_)
     txt <- matrix("", 16, 4)
     txt[cbind(row_of, col_of)] <- ifelse(code$stop, paste0(code$label, " <i>stop</i>"),
-                                         paste0("<b>", code$label, "</b> ", code$aa, "  ", codon_atlas_fmt(v)))
+                                         paste0("<b>", code$label, "</b> ", code$aa, if (n == 1L && !is_phone) "  " else "<br>", codon_atlas_fmt(v)))
     hov <- matrix("", 16, 4)
     extra <- if (all(c("q25", "q75", "n_studies") %in% names(s))) {
       i <- match(code$codon, s$codon)
@@ -238,8 +238,8 @@ codon_atlas_synonymous_plot <- function(summaries, site = "A", code = codon_atla
   if (is_phone) {
     p <- plotly::layout(p, yaxis = codon_atlas_codon_axis(ax, TRUE, TRUE), xaxis = c(codon_atlas_value_axis(title), list(side = "top", fixedrange = TRUE)),
                         shapes = dec$shapes, annotations = dec$annotations,
-                        legend = list(orientation = "h", y = 1.04, yanchor = "bottom", x = 0))
-    return(codon_atlas_finish(p, TRUE, "RC_codon_atlas_synonymous", margin = list(l = 44, r = 40, t = 56, b = 16)))
+                        legend = list(orientation = "h", y = 1.035, yanchor = "bottom", x = 0))
+    return(codon_atlas_finish(p, TRUE, "RC_codon_atlas_synonymous", margin = list(l = 44, r = 40, t = 84, b = 16)))
   }
   p <- plotly::layout(p, xaxis = codon_atlas_codon_axis(ax), yaxis = codon_atlas_value_axis(title), shapes = dec$shapes,
                       annotations = dec$annotations, legend = list(orientation = "h", y = -0.16, x = 0))
@@ -329,7 +329,7 @@ codon_atlas_species_scatter <- function(cons, org_x, org_y, site = "A", code = c
                           list(fixedrange = is_phone))
   ya <- axis(org_y); ya$scaleanchor <- "x"
   p <- plotly::layout(p, xaxis = axis(org_x), yaxis = ya,
-                      annotations = list(list(text = sprintf("Pearson r = %.2f · Spearman = %.2f · 61 codons, %s site", r, rho, site),
+                      annotations = list(list(text = sprintf(if (is_phone) "Pearson r = %.2f · Spearman %.2f · %s site" else "Pearson r = %.2f · Spearman = %.2f · 61 codons, %s site", r, rho, site),
                                               x = 0, xref = "paper", y = 1, yref = "paper", yanchor = "bottom", xanchor = "left",
                                               showarrow = FALSE, font = list(size = 12, color = ink$secondary))))
   codon_atlas_finish(p, is_phone, "RC_codon_atlas_species", margin = list(l = 60, r = 16, t = 34, b = 52))
@@ -359,9 +359,9 @@ codon_atlas_species_rank_plot <- function(cor_table, selected = NULL, is_phone =
   p <- plotly::layout(p, yaxis = list(tickmode = "array", tickvals = d$pos, ticktext = d$label, showgrid = FALSE, zeroline = FALSE,
                                       tickfont = list(size = 11), title = list(text = ""), fixedrange = TRUE,
                                       range = c(0.3, nrow(d) + 0.7)),
-                      xaxis = c(codon_atlas_value_axis("Pearson r with this organism (61 codons)", c(min(-0.05, min(d$r) - 0.05), 1)),
+                      xaxis = c(codon_atlas_value_axis(if (is_phone) "Pearson r (61 codons)" else "Pearson r with this organism (61 codons)", c(min(-0.05, min(d$r) - 0.05), 1)),
                                 list(fixedrange = TRUE)))
-  p <- codon_atlas_finish(p, is_phone, "RC_codon_atlas_species_rank", margin = list(l = 170, r = 12, t = 12, b = 48))
+  p <- codon_atlas_finish(p, is_phone, "RC_codon_atlas_species_rank", margin = list(l = if (is_phone) 150 else 170, r = 12, t = 12, b = 48))
   plotly::event_register(p, "plotly_click")
 }
 
@@ -467,7 +467,7 @@ codon_atlas_heatmap_plot <- function(hm, is_phone = FALSE) {
   shapes <- list(); ann <- list()
   runs <- rle(as.character(rows$group)); end <- cumsum(runs$lengths); start <- end - runs$lengths + 1L
   for (i in seq_along(runs$values)) {
-    shapes[[length(shapes) + 1L]] <- list(type = "rect", xref = "paper", x0 = -0.012, x1 = -0.004, yref = "y", y0 = start[i] - 0.5,
+    if (length(groups) > 1L) shapes[[length(shapes) + 1L]] <- list(type = "rect", xref = "paper", x0 = -0.012, x1 = -0.004, yref = "y", y0 = start[i] - 0.5,
                                           y1 = end[i] + 0.5, fillcolor = gcol[[runs$values[i]]], line = list(width = 0))
     if (length(groups) > 1L) ann[[length(ann) + 1L]] <- list(
       text = sprintf("%s (%d)", runs$values[i], runs$lengths[i]), xref = "paper", x = -0.018, xanchor = "right", yref = "y",

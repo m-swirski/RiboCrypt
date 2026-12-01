@@ -1,0 +1,107 @@
+# "Copy link" for the app v2 levels: the current rc_view_request (level, locus / locus set, target,
+# page fields such as run / study / translon) plus the active subset recipe and the collection are
+# written to a URL query; opening the URL restores the view through rc_view_request_from_url() at
+# app start. The same format is used by the tutorial links (relative, "?level=...", so they work on
+# any host). Format:
+#   ?level=<single_locus|meta_loci|global|translons|qc|data>
+#    [&target=browser|megabrowser] [&locus=<transcript / gene>] [&locus_set=<source>:<id>] [&anchor=start|stop]
+#    [&run=<Run>] [&study=<accession>] [&translon=<id>] [&organism=<Genus species>]
+#    [&subset=<gzip+base64url rc_subset JSON> | &subset_hash=<hash>] [&collection=<experiment name>]
+
+#' Query parameters of a share link
+#'
+#' @param request rc_view_request
+#' @param collection character, name of the active collection (e.g. "all_samples-Homo_sapiens") or NULL
+#' @param max_subset_chars integer, larger packed subsets travel as their hash only
+#' @return named character
+#' @keywords internal
+app_share_link_query <- function(request, collection = NULL, max_subset_chars = 4000L) {
+  q <- rc_view_request_to_query(request, max_subset_chars = max_subset_chars)
+  if (length(collection) == 1L && !is.na(collection) && nzchar(collection)) q["collection"] <- collection
+  q
+}
+
+#' Share link of a view
+#'
+#' @inheritParams app_share_link_query
+#' @param base character, URL before the query ("" = relative link, as in the tutorial)
+#' @return character URL
+#' @keywords internal
+app_share_link_url <- function(request, base = "", collection = NULL, max_subset_chars = 4000L) {
+  q <- app_share_link_query(request, collection, max_subset_chars)
+  paste0(sub("[?#].*$", "", base), "?",
+         paste(names(q), vapply(q, utils::URLencode, character(1), reserved = TRUE), sep = "=", collapse = "&"))
+}
+
+#' Read a share link
+#'
+#' @param url character, a full or relative URL ("?level=..."), query in the search part or in the
+#'  hash ("#tab?level=...")
+#' @param known_runs character or NULL, Runs of the collection (subset runs outside it are dropped)
+#' @return list(request = rc_view_request or NULL, collection = character or NULL)
+#' @keywords internal
+app_share_link_parse <- function(url, known_runs = NULL) {
+  url <- as.character(url)[1]
+  hash <- if (grepl("#", url, fixed = TRUE)) sub("^[^#]*", "", url) else NULL
+  search <- sub("#.*$", "", url)
+  query <- if (grepl("?", search, fixed = TRUE)) shiny::parseQueryString(sub("^[^?]*\\?", "", search)) else list()
+  if (!is.null(hash) && grepl("?", hash, fixed = TRUE)) {
+    from_hash <- shiny::parseQueryString(sub("^[^?]*\\?", "", hash))
+    query[names(from_hash)] <- from_hash
+  }
+  collection <- query$collection
+  list(request = rc_view_request_from_url(query, NULL, known_runs),
+       collection = if (length(collection) && nzchar(collection[1])) collection[1] else NULL)
+}
+
+#' "Copy link" button
+#' @param id module id
+#' @param label character
+#' @keywords internal
+app_share_link_ui <- function(id, label = "Copy link") {
+  ns <- shiny::NS(id)
+  tags$div(class = "rc-share-link d-inline-block",
+           clipboard_copy_handler(),
+           shiny::actionButton(ns("copy"), label, icon = shiny::icon("link"),
+                               class = "btn btn-outline-primary btn-sm",
+                               title = "Copy a link that reopens this view (level, locus and subset)"),
+           shiny::uiOutput(ns("link"), inline = TRUE))
+}
+
+#' "Copy link" server
+#'
+#' @param id module id
+#' @param request reactive returning the view to share (rc_view_request) or NULL
+#' @param collection reactive returning the active collection (ORFik experiment or its name) or NULL
+#' @return reactive with the last copied URL (NULL before the first click)
+#' @keywords internal
+app_share_link_server <- function(id, request, collection = shiny::reactive(NULL)) {
+  shiny::moduleServer(id, function(input, output, session) {
+    last <- shiny::reactiveVal(NULL)
+    shiny::observeEvent(input$copy, {
+      r <- request()
+      if (!is_rc_view_request(r)) {
+        shiny::showNotification("Nothing to share yet: open a view first.", type = "warning", duration = 3)
+        return()
+      }
+      col <- collection()
+      if (!is.null(col) && !is.character(col)) col <- name(col)
+      url <- app_share_link_url(r, base = getHostFromURL(session), collection = col)
+      last(url)
+      session$sendCustomMessage("ribocrypt-copy-url",
+                                list(text = url, resultInputId = session$ns("copy_result")))
+    })
+    shiny::observeEvent(input$copy_result, {
+      ok <- isTRUE(input$copy_result$ok)
+      shiny::showNotification(if (ok) "Link copied" else "Copy blocked by the browser: select the link next to the button",
+                              type = if (ok) "message" else "warning", duration = 3)
+    })
+    # The link stays visible (selectable) for browsers that block the clipboard (phones, http).
+    output$link <- shiny::renderUI({
+      shiny::req(last())
+      tags$input(type = "text", readonly = NA, value = last(), class = "form-control form-control-sm d-inline-block ms-1",
+                 style = "width:16em; font-size:11px;", onclick = "this.select();", `aria-label` = "Share link")
+    })
+    last
+  })
+}

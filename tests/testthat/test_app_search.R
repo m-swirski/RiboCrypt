@@ -1,0 +1,100 @@
+context("app search box: classify, resolve, suggest")
+library(RiboCrypt)
+
+genes <- data.table::data.table(
+  value = c("ENST00000337304", "ENST00000396680", "ENST00000216037", "ENST00000000001"),
+  label = c("ATF4-ENSG00000128272", "ATF4-ENSG00000128272", "XBP1-ENSG00000100219", "ENSG00000999999"))
+meta <- data.table::data.table(Run = c("SRR1049093", "SRR5090936"), study_accession = c("PRJNA231536", "GSE91068"),
+                               BioProject = c("PRJNA231536", "PRJNA356775"),
+                               ScientificName = "Saccharomyces cerevisiae")
+new_levels <- function() all(c("translons", "qc", "data") %in% rc_view_levels())
+
+test_that("classifier recognises Runs, studies, translons, Ensembl ids and symbols", {
+  expect_equal(app_search_classify(" srr1049093 ")[c("type", "value")], list(type = "run", value = "SRR1049093"))
+  expect_equal(app_search_classify("ERR12345")$type, "run")
+  expect_equal(app_search_classify("gse91068")$kind, "geo")
+  expect_equal(app_search_classify("PRJNA231536")$kind, "bioproject")
+  expect_equal(app_search_classify("PRJEB1234")$kind, "bioproject")
+  expect_equal(app_search_classify("SRP033885")$kind, "sra")
+  expect_equal(app_search_classify("TC123")$type, "translon")
+  expect_equal(app_search_classify("t42")$value, "T42")
+  expect_equal(app_search_classify("ENSG00000128272.12")[c("type", "value")], list(type = "ensembl", value = "ENSG00000128272"))
+  expect_equal(app_search_classify("ENSMUST00000012345")$type, "ensembl")
+  expect_equal(app_search_classify("ATF4")$type, "gene")
+  expect_equal(app_search_classify("YAL001C")$type, "gene")
+  expect_equal(app_search_classify("")$type, "empty")
+  expect_equal(app_search_classify(NULL)$type, "empty")
+  expect_equal(app_search_classify("<script>")$type, "invalid")
+})
+
+test_that("gene matches: exact symbol / gene id / transcript first, one row per gene", {
+  m <- app_search_gene_matches("atf4", genes)
+  expect_equal(nrow(m), 1L); expect_true(m$exact); expect_equal(m$value, "ENST00000337304")
+  expect_equal(app_search_gene_matches("ENSG00000100219", genes)$value, "ENST00000216037")
+  expect_equal(app_search_gene_matches("ENST00000396680.3", genes)$label, "ATF4-ENSG00000128272")
+  expect_equal(app_search_gene_matches("ENSG00000999999", genes)$symbol, "")
+  p <- app_search_gene_matches("XB", genes); expect_false(p$exact)
+  expect_equal(nrow(app_search_gene_matches("A", genes)), 0L)  # one letter: no prefix search
+  expect_equal(nrow(app_search_gene_matches("ATF4", NULL)), 0L)
+  prepared <- app_search_gene_table(genes)
+  expect_identical(app_search_gene_table(prepared), prepared)
+  expect_equal(app_search_gene_matches("atf4", prepared)$value, "ENST00000337304")
+  expect_equal(colnames(app_search_gene_matches("atf4", prepared)), c("value", "label", "symbol", "gene_id", "exact"))
+})
+
+test_that("gene query becomes a track-browser request at the gene's first transcript", {
+  res <- app_search_request("ATF4", genes, meta, "Homo sapiens")
+  expect_s3_class(res$request, "rc_view_request")
+  expect_equal(res$request$level, "single_locus"); expect_equal(res$request$target, "browser")
+  expect_equal(res$request$locus$id, "ENST00000337304")
+  expect_match(app_search_request("NOPE1", genes, meta, "Homo sapiens")$message, "not found in Homo sapiens")
+  expect_match(app_search_request("XB", genes)$message, "not found")  # prefix only: no jump
+  expect_match(app_search_request("ATF4", NULL)$message, "Open a collection")
+  expect_null(app_search_request("", genes)$request)
+  expect_match(app_search_request("a b", genes)$message, "Not a gene")
+})
+
+test_that("Run, study and translon queries become QC / Data / Translons requests", {
+  skip_if_not(new_levels(), "rc_view_request levels translons / qc / data not wired yet (integrator patch)")
+  r <- app_search_request("srr1049093", genes, meta)$request
+  expect_equal(r$level, "qc"); expect_equal(r$run, "SRR1049093"); expect_equal(r$organism, "Saccharomyces cerevisiae")
+  s <- app_search_request("GSE91068", genes, meta)$request
+  expect_equal(s$level, "data"); expect_equal(s$study, "GSE91068")
+  expect_equal(app_search_request("PRJNA356775", genes, meta)$request$study, "PRJNA356775")
+  expect_equal(app_search_request("PRJNA999", genes, meta, experiments = "PRJNA999-homo_sapiens")$request$level, "data")
+  t <- app_search_request("TC12", genes, meta, "Homo sapiens")$request
+  expect_equal(t$level, "translons"); expect_equal(t$translon, "TC12"); expect_equal(t$organism, "Homo sapiens")
+})
+
+test_that("unknown Runs and studies give a message, not a request", {
+  expect_match(app_search_request("SRR0000001", genes, meta)$message, "not in this app")
+  expect_match(app_search_request("GSE1", genes, meta)$message, "not in this app")
+})
+
+test_that("suggestions: genes by prefix, Runs and studies from metadata", {
+  s <- app_search_suggestions("AT", genes, meta)
+  expect_equal(s$type, "gene"); expect_equal(s$label, "ATF4 (ENSG00000128272)")
+  expect_equal(app_search_suggestions("SRR50", genes, meta)$value, "SRR5090936")
+  st <- app_search_suggestions("PRJNA", genes, meta)
+  expect_setequal(st$value, c("PRJNA231536", "PRJNA356775"))
+  expect_equal(app_search_suggestions("TC9", genes, meta)$type, "translon")
+  expect_equal(nrow(app_search_suggestions("A", genes, meta)), 0L)
+  expect_equal(nrow(app_search_suggestions("<<", genes, meta)), 0L)
+})
+
+test_that("UI and server: submit emits the request, misses notify", {
+  html <- as.character(app_search_ui("search"))
+  expect_match(html, "search-query", fixed = TRUE)
+  expect_match(html, "search-submit", fixed = TRUE)
+  shiny::testServer(app_search_server, args = list(all_exp = data.table::data.table(name = "x"), metadata = meta,
+                                                  gene_index = shiny::reactive(genes)), {
+    session$setInputs(submit = "XBP1")
+    r <- session$returned$view_request()
+    expect_equal(r$locus$id, "ENST00000216037")
+    session$setInputs(pick = "ENST00000337304")
+    expect_equal(session$returned$view_request()$locus$id, "ENST00000337304")
+    session$setInputs(query = "AT")
+    session$elapse(300)
+    expect_match(as.character(output$suggest$html), "ATF4 (ENSG00000128272)", fixed = TRUE)
+  })
+})

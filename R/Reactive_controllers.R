@@ -220,6 +220,7 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
                    explain = explain,
                    track_ext = track_ext,
                    exon_strip = exon_strip_controller(input, tx(), explain, collapsed_introns_width),
+                   sequence_flags = sequence_flags_controller(input, dff),
                    frame_colors = frame_colors,
                    colors = colors,
                    library_selections = selected_library_groups,

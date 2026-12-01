@@ -243,8 +243,10 @@ allsamples_meta_stats <- function(meta, attr_xlab = attr(meta, "xlab"), attr_yla
   res[, grouping := as.character(grouping)]
 
   clustering_was_done <- !is.null(res$cluster)
+  study_table <- NULL
   if (clustering_was_done) {
     concat_table <- table(res$grouping, res$cluster)
+    study_table <- megabrowser_enrichment_studies(res, attr(meta, "runIDs"), concat_table)
     res <- if (all(dim(concat_table) > 1L) && all(rowSums(concat_table) > 0) &&
                all(colSums(concat_table) > 0)) suppressWarnings(chisq.test(concat_table))$stdres else
       matrix(0, nrow(concat_table), ncol(concat_table), dimnames = dimnames(concat_table))
@@ -262,10 +264,33 @@ allsamples_meta_stats <- function(meta, attr_xlab = attr(meta, "xlab"), attr_yla
   attr(res, "ylab") <- attr_ylab
   attr(res, "tooltip") <- tooltipe
   attr(res, "concat_table") <- concat_table
+  attr(res, "study_table") <- study_table
 
   timer_done_nice_print("-- metabrowser statistics done: ", time_before)
   return(res)
 }
+
+#' Studies behind each cell of the enrichment table
+#'
+#' The enrichment counts libraries, and the libraries of one study are not independent (same
+#' cells, protocol and batch), so a bar can rest on a single study. This counts the distinct
+#' studies (BioProjects) per metadata term x cluster, shown next to the library counts.
+#' @param res data.table with Run, grouping and cluster (as tabulated)
+#' @param run_ids data.table(Run, BioProject) or NULL
+#' @param concat_table the library count table (its dimnames give the layout)
+#' @return integer table of the same shape, or NULL without study ids
+#' @keywords internal
+megabrowser_enrichment_studies <- function(res, run_ids, concat_table) {
+  if (is.null(run_ids) || !all(c("Run", "BioProject") %in% names(run_ids)) || is.null(res$Run)) return(NULL)
+  study <- as.character(run_ids$BioProject[match(res$Run, run_ids$Run)])
+  if (all(is.na(study))) return(NULL)
+  cells <- unique(data.frame(study = study, grouping = as.character(res$grouping), cluster = as.character(res$cluster))[!is.na(study), ])
+  table(factor(cells$grouping, levels = rownames(concat_table)), factor(cells$cluster, levels = colnames(concat_table)))
+}
+
+#' Axis title of the enrichment bars: what the number is and what it counts
+#' @keywords internal
+megabrowser_enrichment_axis_title <- function() "Std. residual (chi-squared, libraries)"
 
 allsamples_enrich_bar_plotly <- function(enrich) {
   stopifnot(!is.null(enrich))
@@ -277,6 +302,9 @@ allsamples_enrich_bar_plotly <- function(enrich) {
   enrich_dt[, variable := factor(as.character(variable))]
   enrich_dt[, N := as.data.table(attr(enrich, "concat_table"))$N]
   enrich_dt[, N_total := sum(N), by = rn]
+  study_table <- attr(enrich, "study_table")
+  has_studies <- !is.null(study_table) && length(study_table) == nrow(enrich_dt)
+  if (has_studies) enrich_dt[, Studies := as.data.table(study_table)$N]
   enrich_dt <- enrich_dt[rn != "", ]
   did_enrichment_test <- all(as.character(enrich_dt$variable) != "counts")
   # Tooltips (match your HTML line breaks)
@@ -288,13 +316,17 @@ allsamples_enrich_bar_plotly <- function(enrich) {
 
   ylab_attr <- attr(enrich, "ylab")
   if (is.null(ylab_attr)) ylab_attr <- "Value"
+  # "Enrichment" alone does not say what is plotted: name the statistic and its unit of counting.
+  if (did_enrichment_test) ylab_attr <- megabrowser_enrichment_axis_title()
 
   enrich_dt[, tooltip_text := paste0(
     "Category : ", rn, "<br>",
     tip_prefix, round(value, 2), "<br>",
     if (did_enrichment_test) {
       paste0(sub("s \\(K-means\\)", "", xlab_attr), ": ", as.character(variable), "<br>",
-             "Samples: ", N, "/", N_total)
+             "Samples: ", N, "/", N_total,
+             if (has_studies) paste0("<br>Studies: ", Studies,
+                                     ifelse(Studies < 3L, " (few studies: not a general effect)", "")) else "")
     } else {
       ""
     }

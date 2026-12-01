@@ -77,6 +77,8 @@ bottom_panel_shiny <- function(mainPlotControls, templates = NULL) {
     custom_bigwig_panels$custom_bigwig_panels,
     exon_strip_track_panel(controls$exon_strip, annotation_list$display_range)
   )
+  custom_bigwig_panels$custom_bigwig_panels$track_ext <- track_ext_track_panel(
+    controls$track_ext, annotation_list$display_range, controls$frame_colors, is_cellphone)
   bottom_panel <- c(bottom_panel, annotation_list, custom_bigwig_panels,
     ncustom = length(custom_bigwig_panels[[1]])
   )
@@ -103,14 +105,14 @@ bottom_plots_to_plotly <- function(bottom_panel, is_cellphone = FALSE) {
   )
 }
 
-#' Axis polish of custom bottom tracks; explainability, mappability and exon strip panels keep their hover.
+#' Axis polish of custom bottom tracks; explainability, mappability, exon strip and extra track panels keep their hover.
 #' @noRd
 custom_panels_to_plotly <- function(panels) {
   if (!length(panels)) return(list())
   nms <- names(panels)
   if (is.null(nms)) nms <- rep("", length(panels))
   out <- lapply(seq_along(panels), function(i) {
-    if (startsWith(nms[i], "explain") || nms[i] %in% c("mappability_strip", "exon_strip")) automateTicksExplainTrack(panels[[i]])
+    if (startsWith(nms[i], "explain") || nms[i] %in% c("mappability_strip", "exon_strip", "track_ext")) automateTicksExplainTrack(panels[[i]])
     else automateTicksCustomTrack(panels[[i]])
   })
   names(out) <- names(panels)

@@ -162,6 +162,9 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
 
     dynamic$client <- browser_dynamic_client_supported(dynamic$active, withFrames, input$summary_track)
     explain <- explain_controller(input, dff, tx(), display_region)
+    track_ext <- track_ext_controller(
+      input, dff, if (is_observatory) unlist(selected_library_groups, use.names = FALSE) else runIDs(dff),
+      isolate(input$tx))
 
     # Hash strings for cache
     hash_strings <- hash_strings_browser(
@@ -174,6 +177,8 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
                              paste(selected_library_groups, collapse = "|sel|"),
                              sep = "|obs|")
     }
+    hash_strings[c("hash_bottom", "hash_browser")] <- lapply(
+      hash_strings[c("hash_bottom", "hash_browser")], paste, track_ext_hash(track_ext), sep = "|ext|")
 
 
     frames_subset <- input$frames_subset
@@ -213,6 +218,7 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
                    mappability_shading_threshold = rc_mappability_shading_threshold(),
                    reads_all = reads_all,
                    explain = explain,
+                   track_ext = track_ext,
                    exon_strip = exon_strip_controller(input, tx(), explain, collapsed_introns_width),
                    frame_colors = frame_colors,
                    colors = colors,

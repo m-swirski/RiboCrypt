@@ -29,19 +29,59 @@ test_that("table controls use post-link column indices and preserve ID clicks an
   expect_identical(data, before)
 })
 
-test_that("the toolbar includes all controls above the full-width table", {
+test_that("the page is a tabset with the species toolbar on top and downloads in their own tab", {
   html <- htmltools::renderTags(predicted_translons_ui("p", data.table::data.table(name = "exp")))$html
   expect_match(html, 'class="rc-translon-toolbar"', fixed = TRUE)
   for (group in c("study-group", "simplified", "downloads")) {
     expect_match(html, paste0('class="rc-translon-', group, '"'), fixed = TRUE)
   }
   expect_match(html, "rc-translon-excel", fixed = TRUE)
-  for (id in c("dff", "go", "simplified", "trigger_download_csv", "trigger_download_excel")) {
+  for (tab in c("atlas", "table", "card", "downloads")) expect_match(html, sprintf('data-value="%s"', tab), fixed = TRUE)
+  for (id in c("dff", "go", "simplified")) {
     expect_lt(regexpr(paste0('id="p-', id, '"'), html, fixed = TRUE)[1],
               regexpr('id="p-translon_table"', html, fixed = TRUE)[1])
   }
-  expect_false(grepl('class="well"', html, fixed = TRUE))
+  for (id in c("trigger_download_csv", "trigger_download_excel", "download_filtered_csv", "download_filtered_excel",
+               "download_atlas", "atlas_plot", "filters", "plot_classes", "plot_position", "plot_score", "card")) {
+    expect_match(html, paste0('id="p-', id, '"'), fixed = TRUE)
+  }
   expect_match(html, 'id="p-simplified" type="checkbox"', fixed = TRUE)
+})
+
+test_that("download names carry species, date and suffix; display drops derived columns", {
+  dir <- withr::local_tempdir()
+  ref <- file.path(dir, "homo_sapiens"); dir.create(file.path(ref, "predicted_translons"), recursive = TRUE)
+  fst::write_fst(data.frame(a = 1), file.path(ref, "predicted_translons", "predicted_translons_with_sequence.fst"))
+  testthat::local_mocked_bindings(refFolder = function(df) ref, organism = function(df) "Homo sapiens", .package = "RiboCrypt")
+  date <- format(file.mtime(file.path(ref, "predicted_translons", "predicted_translons_with_sequence.fst")), "%Y-%m-%d")
+  expect_equal(generate_filename(NULL, "csv", FALSE), paste0("Homo_sapiens_predicted_translons_RiboCrypt_", date, ".csv"))
+  expect_equal(generate_filename(NULL, "xlsx", FALSE, "_filtered"),
+               paste0("Homo_sapiens_predicted_translons_RiboCrypt_filtered_", date, ".xlsx"))
+  x <- translon_prepare_table(data.table::data.table(type = "uORF", coordinates = "1:1-9:+"))
+  data.table::setattr(x, "exp", "e")
+  expect_equal(names(translon_display_columns(x)), c("type", "coordinates"))
+  expect_equal(attr(translon_display_columns(x), "exp"), "e")
+  expect_null(attr(translon_display_columns(x, link = FALSE), "exp"))
+  f <- file.path(dir, "t.csv"); translon_write_table(translon_display_columns(x, FALSE), f, "csv")
+  expect_equal(names(data.table::fread(f)), c("type", "coordinates"))
+  expect_error(translon_write_table(x, f, "pdf"))
+  expect_equal(translon_experiment_of_species("homo_sapiens", c("all_merged-Homo_sapiens", "x")), "all_merged-Homo_sapiens")
+  expect_true(is.na(translon_experiment_of_species("mus_musculus", "x")))
+  expect_equal(translon_structure_ids(file.path(dir, "none")), character())
+  pep <- file.path(dir, "pep", "1", "predictions"); dir.create(pep, recursive = TRUE)
+  file.create(file.path(pep, c("pep7_unrelaxed_rank_001_alphafold2_ptm_model_1_seed_000.pdb", "pep8_other.pdb")))
+  expect_equal(translon_structure_ids(file.path(dir, "pep")), "pep7")
+})
+
+test_that("table widget supports single-row selection for the card", {
+  data <- data.table::data.table(ensembl_gene_id = "GENE", ensembl_tx_name = "TX", type = "uORF", ID = "pep1",
+                                 coordinates = "1:1-9:+")
+  data.table::setattr(data, "exp", "experiment")
+  session <- list(ns = shiny::NS("predicted_translons"), clientData = list(
+    url_hostname = "localhost", url_port = "7821", url_pathname = "/", url_protocol = "http:"))
+  widget <- render_translon_datatable(data, session, selection = "single")
+  expect_equal(widget$x$selection$mode, "single")
+  expect_equal(render_translon_datatable(data, session)$x$selection$mode, "none")
 })
 
 test_that("the shipped column toggle preserves table state and rebinds safely", {

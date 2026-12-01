@@ -134,6 +134,7 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
                                                  mappability_shading_legend_ui()),
                                 fluidRow(column(4, checkboxInput(ns("exon_strip"), "Exons (alternating)", FALSE))),
                                 conditionalPanel(sprintf("input['%s'] == true", ns("exon_strip")), exon_strip_legend_ui()),
+                                sequence_flags_setting_ui(ns),
                                 experimental_settings_ui(ns),
                                 fluidRow(
                                   column(4, checkboxInput(ns("withFrames"), "Split color Frames", TRUE)),

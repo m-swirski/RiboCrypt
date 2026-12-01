@@ -264,11 +264,30 @@ observatory_browser_server <- function(
         shiny::req(FALSE)
       }
       gene_update_select(gene_name_list, selected = locus$gene)
-      # the gene observer resets the isoform after the gene round trip: set it (and plot) afterwards
+      # The gene observers (and, on the first Browse open, the init round) reset the isoform after
+      # the gene round trip, at a time that depends on the client: keep the requested isoform
+      # pending, re-apply it whenever it is overwritten, and plot once it is selected.
+      locus$until <- Sys.time() + 15
+      pending_locus(locus)
       genes <- gene_name_list()
       shinyjs::delay(400, tx_update_select_isolated(locus$gene, genes, selected = locus$tx, page = id))
-      shinyjs::delay(900, shinyjs::click("go"))
+      shinyjs::delay(900, shiny::isolate({
+        p <- pending_locus()
+        if (!is.null(p) && identical(input$tx, p$tx)) { pending_locus(NULL); shinyjs::click("go") }
+      }))
     })
+    pending_locus <- shiny::reactiveVal(NULL)
+    shiny::observeEvent(list(input$gene, input$tx), {
+      p <- pending_locus()
+      shiny::req(p)
+      if (Sys.time() > p$until) return(pending_locus(NULL))
+      if (identical(input$tx, p$tx)) {
+        pending_locus(NULL)
+        shinyjs::delay(300, shinyjs::click("go"))
+      } else if (identical(input$gene, p$gene)) {
+        tx_update_select_isolated(p$gene, gene_name_list(), selected = p$tx, page = id)
+      }
+    }, ignoreInit = TRUE)
 
     browser_coverage_download(output, main_plot_controls, browser_plot, input)
     module_additional_browser(input, output, session,

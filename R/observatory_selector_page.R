@@ -1326,7 +1326,8 @@ observatory_selector_server <- function(
       organism = shiny::reactive(as.character(BiocGenerics::organism(meta_experiment_df()))),
       selections = shiny::reactive(observatory_named_selections(selected_libraries_snapshot())),
       clusters = clusters, subset_in = subset_in,
-      initial_recipe = explorer_recipe_from_hash(shiny::isolate(session$clientData$url_hash))
+      initial_recipe = explorer_recipe_from_hash(shiny::isolate(session$clientData$url_hash)),
+      collection_dir = shiny::reactive(rc_collection_dir(meta_experiment_df()))
     )
 
     list(

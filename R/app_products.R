@@ -47,3 +47,37 @@ rc_missing_product_message <- function(product, option) {
                 "massiveNGSpipe::collection_products_update(<collection>, products = \"%s\")",
                 "or point options(%s = <file>) at a staged copy."), product, product, option)
 }
+
+#' Library availability index of a collection (product `subset_index`)
+#'
+#' One row per Run: collection index, study, and whether the library is in the megabrowser fst
+#' (`in_megafst`), the meta-loci motif tables (`in_motif`), the stored frame table (`in_frames`) and
+#' the count tables (`in_counts`). Read from `<collection>/app_products/subset_index.fst`, else the
+#' option `RiboCrypt.subset_index` (file or folder); NULL when neither exists.
+#' @param collection_dir character or NULL, the collection directory
+#' @param option see rc_collection_product_path()
+#' @return data.table or NULL
+#' @keywords internal
+rc_subset_index <- function(collection_dir, option = getOption("RiboCrypt.subset_index")) {
+  path <- rc_collection_product_path(collection_dir, "subset_index.fst", option)
+  if (is.null(path)) return(NULL)
+  tryCatch(data.table::as.data.table(fst::read_fst(path)), error = function(e) NULL)
+}
+
+#' How many libraries of a subset each level can show (from the subset_index product)
+#' @param index data.table from rc_subset_index() or NULL
+#' @param runs character, Runs of the subset (all libraries when no subset is active)
+#' @return character(1) for the level chooser, or NULL without an index
+#' @keywords internal
+rc_subset_level_coverage <- function(index, runs) {
+  if (is.null(index) || !nrow(index) || !length(runs) || !"Run" %in% names(index)) return(NULL)
+  rows <- index[match(unique(as.character(runs)), as.character(index$Run))]
+  n <- length(unique(runs))
+  count <- function(col) if (col %in% names(rows)) sum(rows[[col]] %in% TRUE) else NA_integer_
+  parts <- c(`Single locus (MegaBrowser)` = count("in_megafst"), `Meta-loci` = count("in_motif"),
+             `Global (counts)` = count("in_counts"), `QC frames` = count("in_frames"))
+  parts <- parts[!is.na(parts)]
+  if (!length(parts)) return(NULL)
+  txt <- sprintf("%s %s", names(parts), ifelse(parts == n, "all", sprintf("%s of %s", prettyNum(parts, big.mark = ","), prettyNum(n, big.mark = ","))))
+  paste0("Libraries with data: ", paste(txt, collapse = " | "))
+}

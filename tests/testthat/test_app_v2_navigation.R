@@ -217,3 +217,25 @@ test_that("app cache option and share-link tab wrapper", {
   expect_match(html, 'id="share_x-copy"', fixed = TRUE)
   expect_lt(regexpr("share_x-copy", html), regexpr("zzbodymarker", html))
 })
+
+test_that("subset_index product gives per-level library coverage for the level chooser", {
+  dir <- file.path(tempfile("coll"), "all_samples-Test")
+  dir.create(file.path(dir, "app_products"), recursive = TRUE)
+  expect_null(rc_subset_index(dir, option = NULL))
+  idx <- data.frame(Run = c("R1", "R2", "R3"), collection_index = 1:3, study = "S", study_libraries = 3L,
+                    in_megafst = c(TRUE, TRUE, FALSE), in_motif = TRUE, in_frames = c(TRUE, FALSE, FALSE),
+                    in_counts = TRUE)
+  fst::write_fst(idx, file.path(dir, "app_products", "subset_index.fst"))
+  index <- rc_subset_index(dir, option = NULL)
+  expect_equal(nrow(index), 3L)
+  txt <- rc_subset_level_coverage(index, c("R1", "R2", "R3"))
+  expect_match(txt, "Single locus (MegaBrowser) 2 of 3", fixed = TRUE)
+  expect_match(txt, "Meta-loci all", fixed = TRUE)
+  expect_match(txt, "QC frames 1 of 3", fixed = TRUE)
+  # runs missing from the index count as unavailable
+  expect_match(rc_subset_level_coverage(index, c("R1", "X")), "Meta-loci 1 of 2", fixed = TRUE)
+  expect_null(rc_subset_level_coverage(NULL, "R1"))
+  # option fallback (folder) when the collection has no product
+  other <- file.path(tempfile("coll"), "all_samples-Other")
+  expect_equal(nrow(rc_subset_index(other, option = file.path(dir, "app_products"))), 3L)
+})

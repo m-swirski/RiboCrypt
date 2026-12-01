@@ -106,13 +106,16 @@ rc_subset_replaced_text <- function(x) {
 #' @param clusters reactive rc_subset or NULL (megabrowser k-means clusters)
 #' @param subset_in reactive rc_subset or NULL sent back from an analysis level
 #' @param initial_recipe list from the URL (explorer_recipe_from_hash) or NULL
+#' @param collection_dir reactive collection directory or NULL (level chooser: libraries with data
+#' per level from the subset_index product, when it exists)
 #' @return list(subset = reactive(rc_subset or NULL), level = reactive(NULL or list(level, n)))
 #' @keywords internal
 rc_subset_builder_server <- function(id, libraries_df, organism,
                                      selections = shiny::reactive(list()),
                                      clusters = shiny::reactive(NULL),
                                      subset_in = shiny::reactive(NULL),
-                                     initial_recipe = NULL) {
+                                     initial_recipe = NULL,
+                                     collection_dir = shiny::reactive(NULL)) {
   shiny::moduleServer(id, function(input, output, session) {
     active <- shiny::reactiveVal(NULL)
     level <- shiny::reactiveVal(NULL)
@@ -233,7 +236,14 @@ rc_subset_builder_server <- function(id, libraries_df, organism,
                       style = "align-self:center;"),
         shiny::actionButton(ns("level_single"), "Single locus", icon = shiny::icon("dna")),
         shiny::actionButton(ns("level_meta"), "Meta-loci", icon = shiny::icon("layer-group")),
-        shiny::actionButton(ns("level_global"), "Global / differential", icon = shiny::icon("globe")))
+        shiny::actionButton(ns("level_global"), "Global / differential", icon = shiny::icon("globe")),
+        shiny::tags$small(shiny::textOutput(ns("level_coverage"), inline = TRUE),
+                          style = "flex-basis:100%;color:#6c757d;"))
+    })
+    subset_index <- shiny::reactive(rc_subset_index(collection_dir()))
+    output$level_coverage <- shiny::renderText({
+      runs <- if (is.null(active())) known_runs() else rc_subset_runs(active())
+      rc_subset_level_coverage(subset_index(), runs) %||% ""
     })
     n <- 0L
     choose <- function(x) { n <<- n + 1L; level(list(level = x, n = n)) }

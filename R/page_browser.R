@@ -34,9 +34,6 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
   full_annotation <- isTRUE(as.logical(browser_option("full_annotation", "FALSE")))
   translons <- isTRUE(as.logical(browser_option("translons", "FALSE")))
   translons_transcode <- isTRUE(as.logical(browser_option("translons_transcode", "FALSE")))
-  panel_hidden_or_not_class <- ifelse(browser_option("hide_settings", "TRUE") == "TRUE",
-                                      "floating_settings_panel hidden",
-                                      "floating_settings_panel")
   browser_tab_children <- list(
     if (include_global_init) shinyjs::useShinyjs(),
     if (include_global_init) rclipboardSetup(),
@@ -53,125 +50,82 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
     ", ns("js_user_agent")))),
     # ---- HEAD with floating settings style ----
     browser_ui_settings_style(),
-    # ---- Floating Settings Panel ----
-    fluidRow(
-      column(1, div(style = "position: relative;",
-        actionButton(ns("toggle_settings"), "", icon = icon("sliders-h"),
-                     style = "color: #fff; background-color: rgba(0,123,255,0.6); border-color: rgba(0,123,255,1); font-weight: bold;"),
-
-        # Floating settings panel overlays and drops down
-        div(id = ns("floating_settings"),
-            class = panel_hidden_or_not_class,  # Add a custom class
-            style = "position: absolute; top: 100%; left: 0; z-index: 10; background-color: white; padding: 10px; border: 1px solid #ddd; border-radius: 6px; width: max-content; min-width: 300px; box-shadow: 0px 4px 10px rgba(0,0,0,0.1);",
-            tabsetPanel(
-              tabPanel("Browser",
-                       if (include_browser_sources) {
-                         fluidRow(
-                           column(6, organism_input_select(c("ALL", genomes), ns)),
-                           column(6, experiment_input_select(experiments, ns, browser_options))
-                         )
-                       },
-                       if (include_library_controls) {
-                         fluidRow(
-                           column(11, library_input_select(ns, TRUE, libs, init_libs)),
-                           column(1, actionButton(ns("select_all_btn"), "", icon = icon("check"),
-                                                  class = "btn btn-sm btn-primary", title = "Select all"))
-                         )
-                       },
-                       if (include_library_controls) {
-                         fluidRow(prettySwitch(ns("unique_align"), "Unique alignments", value = FALSE,
-                                      status = "success", fill = TRUE, bigger = TRUE),
-                                  prettySwitch(ns("dual_mappers"), "Unique + all mappers",
-                                      value = FALSE, status = "success", fill = TRUE, bigger = TRUE))
-                       },
-                       radioButtons(ns("display_mode"), "Frame display and smoothing",
-                         choices = c("Dynamic" = "dynamic", "User-defined" = "manual"),
-                         selected = browser_option("default_display_mode", "dynamic"), inline = TRUE),
-                       conditionalPanel(sprintf("input['%s'] == 'dynamic'", ns("display_mode")),
-                         tags$small("Automatically adapts to the visible region: >10,000 nt: lines, k=9; 501–10,000 nt: area, k=9; ≤500 nt: columns, k=1."),
-                         textOutput(ns("dynamic_display_status"))),
-                       conditionalPanel(sprintf("input['%s'] == 'manual'", ns("display_mode")),
-                         fluidRow(
-                           column(6, frame_type_select(ns, label = "Frame display", selected = browser_option("default_frame_type", "columns"))),
-                           column(6, sliderInput(ns("kmer"), "K-mer length", min = 1, max = 20,
-                                                 value = as.numeric(browser_option("default_kmer", "1")))))),
-                       tags$hr(style = "padding-top: 50px; padding-bottom: 50px;")
-              ),
-              tabPanel("Settings",
-                                fluidRow(
-                                  numericInput(ns("extendLeaders"), "5' extension", 0),
-                                  numericInput(ns("extendTrailers"), "3' extension", 0),
-                                  numericInput(ns("collapsed_introns_width"), "Collapse Introns (nt flanks)",
-                                               introns_width)
-                                ),
-                                fluidRow(textInput(ns("genomic_region"), "Genomic region", ""),
-                                         textInput(ns("zoom_range"), "Zoom interval", ""),
-                                         textInput(ns("customSequence"), "Custom sequences highlight", "")
-                                ),
-                                fluidRow(textInput(ns("y_range"),
-                                  "Y-axis range (auto, max or min:max)", "auto")),
-                                fluidRow(checkboxInput(ns("local_y_max"), "Local Y max on zoom", TRUE)),
-                                fluidRow(checkboxInput(ns("add_uorfs"), tagList("uORF annotation", tags$br(), "(all candidates)"), FALSE)),
-                                fluidRow(
-                                  column(4, checkboxInput(ns("add_translon"), "Predicted translons (Our all-merged: T)", translons)),
-                                  column(4, checkboxInput(ns("add_translons_transcode"), "Predicted translons (TransCode: TC)",
-                                                          translons_transcode))
-                                  ),
-                                fluidRow(
-                                  column(4, checkboxInput(ns("log_scale"), "Log scale", FALSE)),
-                                  column(4, checkboxInput(ns("log_scale_protein"), "Log scale Protein", FALSE))
-                                ),
-                                fluidRow(
-                                  column(4, checkboxInput(ns("expression_plot"), "Gene expression plot", FALSE)),
-                                  column(4, checkboxInput(ns("useCustomRegions"), "Protein structures", TRUE)),
-                                ),
-                                fluidRow(column(4, checkboxInput(ns("phyloP"), "Conservation (phyloP)", FALSE)),
-                                         column(4, checkboxInput(ns("mapability"), "Mappability (28-mers: unique / \u22642 mm)", FALSE)),
-                                         column(4, checkboxInput(ns("mappability_shading"),
-                                           "Shade low-mappability regions", rc_mappability_shading_default()))),
-                                conditionalPanel(sprintf("input['%s'] == true", ns("mapability")), mappability_legend_ui()),
-                                conditionalPanel(sprintf("input['%s'] == true", ns("mappability_shading")),
-                                                 mappability_shading_legend_ui()),
-                                fluidRow(column(4, checkboxInput(ns("exon_strip"), "Exons (alternating)", FALSE))),
-                                conditionalPanel(sprintf("input['%s'] == true", ns("exon_strip")), exon_strip_legend_ui()),
-                                sequence_flags_setting_ui(ns),
-                                experimental_settings_ui(ns),
-                                fluidRow(
-                                  column(4, checkboxInput(ns("withFrames"), "Split color Frames", TRUE)),
-                                  column(4, selectizeInput(
-                                    inputId = ns("colors"),
-                                    label = "Frame Color theme",
-                                    choices = c("R", "Color_blind")
-                                  )),
-                                  column(4, frame_subsetter_select(ns))
-                                ),
-                                fluidRow(
-                                  column(4, checkboxInput(ns("summary_track"), "Summary top track", FALSE)),
-                                  column(4, NULL),
-                                  column(4, frame_type_select(ns, "summary_track_type", "Summary display type"))
-                                ),
-                                fluidRow(
-                                  column(3, if (include_download_button) {
-                                    downloadButton(ns("download_plot_html"), "Download HTML",
-                                                   style = "width: 100%; font-size: 14px; font-weight: bold; background-color: #007bff; color: white; border-color: white !important;")
-                                  }),
-                                  column(3, export_format_of_plot(ns)),
-                                  column(3, downloadButton(ns("download_coverage"), "Download coverage",
-                                    title = "Displayed coverage values for the last generated plot",
-                                    style = "white-space: normal;")),
-                                  column(3, uiOutput(ns("clip"))))
-              )
-            )
-      ))),
-      column(2, gene_input_select(ns, FALSE, browser_options)),
-      column(2, tx_input_select(ns, FALSE, all_isoforms, browser_options["default_isoform"])),
-      column(1, NULL, plot_button(ns("go"))),
-      column(1, prettySwitch(ns("viewMode"), "Genomic View", value = viewMode,
-                             status = "success", fill = TRUE, bigger = TRUE),
-                prettySwitch(ns("other_tx"), "Full annotation", value = full_annotation,
-                              status = "success", fill = TRUE, bigger = TRUE),
-                prettySwitch(ns("collapsed_introns"), "Collapse introns", value = FALSE,
-                             status = "success", fill = TRUE, bigger = TRUE))
+    rc_settings_style(),
+    # ---- Locus toolbar + floating settings (sections, rc_settings_layout.R; ids unchanged) ----
+    div(class = "rc-locus-toolbar",
+      div(class = "rc-tool rc-settings-anchor",
+        rc_settings_button(ns),
+        rc_settings_panel(ns, hidden = browser_option("hide_settings", "TRUE") == "TRUE",
+          if (include_browser_sources || include_library_controls) rc_settings_section("Data", icon_name = "database",
+            if (include_browser_sources) rc_settings_pair(organism_input_select(c("ALL", genomes), ns),
+                                                          experiment_input_select(experiments, ns, browser_options)),
+            if (include_library_controls) tags$div(class = "rc-settings-libs",
+              library_input_select(ns, TRUE, libs, init_libs),
+              actionButton(ns("select_all_btn"), "All libraries", icon = icon("check"),
+                           class = "btn btn-sm btn-outline-secondary", title = "Select all libraries")),
+            if (include_library_controls) tagList(
+              prettySwitch(ns("unique_align"), "Unique mappers only", value = FALSE, status = "success", fill = TRUE),
+              prettySwitch(ns("dual_mappers"), "Unique + all mappers (both)", value = FALSE, status = "success", fill = TRUE))),
+          rc_settings_section("Coverage display", icon_name = "chart-column",
+            radioButtons(ns("display_mode"), "Frames and smoothing",
+              choices = c("Automatic" = "dynamic", "Manual" = "manual"),
+              selected = browser_option("default_display_mode", "dynamic"), inline = TRUE),
+            conditionalPanel(sprintf("input['%s'] == 'dynamic'", ns("display_mode")),
+              tags$small("Adapts to the visible region: > 10,000 nt lines (k = 9), 501-10,000 nt area (k = 9), ≤ 500 nt columns (k = 1)."),
+              textOutput(ns("dynamic_display_status"))),
+            conditionalPanel(sprintf("input['%s'] == 'manual'", ns("display_mode")),
+              frame_type_select(ns, label = "Track style", selected = browser_option("default_frame_type", "columns")),
+              sliderInput(ns("kmer"), "Smoothing window (k-mer, nt)", min = 1, max = 20,
+                          value = as.numeric(browser_option("default_kmer", "1")))),
+            checkboxInput(ns("withFrames"), "Colour by reading frame", TRUE),
+            rc_settings_pair(
+              selectizeInput(ns("colors"), "Frame colours", choices = c("Default" = "R", "Colour-blind safe" = "Color_blind")),
+              frame_subsetter_select(ns, label = "Show frames")),
+            checkboxInput(ns("summary_track"), "Summary track on top (all libraries)", FALSE),
+            conditionalPanel(sprintf("input['%s'] == true", ns("summary_track")),
+              frame_type_select(ns, "summary_track_type", "Summary track style"))),
+          rc_settings_section("Y axis", icon_name = "arrows-up-down",
+            textInput(ns("y_range"), "Range (auto, max or min:max)", "auto"),
+            checkboxInput(ns("local_y_max"), "Rescale to the visible region on zoom", TRUE),
+            checkboxInput(ns("log_scale"), "Log scale (coverage)", FALSE),
+            checkboxInput(ns("log_scale_protein"), "Log scale (protein structure track)", FALSE)),
+          rc_settings_section("Region", icon_name = "ruler-horizontal",
+            rc_settings_pair(numericInput(ns("extendLeaders"), "Extend 5' (nt)", 0),
+                             numericInput(ns("extendTrailers"), "Extend 3' (nt)", 0)),
+            numericInput(ns("collapsed_introns_width"), "Intron flank kept when collapsed (nt)", introns_width),
+            textInput(ns("genomic_region"), "Genomic region (chr:start-end:strand)", ""),
+            textInput(ns("zoom_range"), "Zoom to (start:end)", ""),
+            textInput(ns("customSequence"), "Highlight sequence (e.g. ATG, motif)", "")),
+          rc_settings_section("Annotation tracks", icon_name = "layer-group",
+            checkboxInput(ns("add_uorfs"), "uORFs (all candidates)", FALSE),
+            checkboxInput(ns("add_translon"), "Predicted translons: RiboCrypt (T)", translons),
+            checkboxInput(ns("add_translons_transcode"), "Predicted translons: TransCode (TC)", translons_transcode),
+            checkboxInput(ns("useCustomRegions"), "Protein structures", TRUE),
+            checkboxInput(ns("exon_strip"), "Exons (alternating shading)", FALSE),
+            conditionalPanel(sprintf("input['%s'] == true", ns("exon_strip")), exon_strip_legend_ui()),
+            checkboxInput(ns("expression_plot"), "Gene expression panel", FALSE)),
+          rc_settings_section("Sequence context", icon_name = "dna",
+            checkboxInput(ns("phyloP"), "Conservation (phyloP)", FALSE),
+            checkboxInput(ns("mapability"), "Mappability (28-mers: unique / ≤2 mismatches)", FALSE),
+            conditionalPanel(sprintf("input['%s'] == true", ns("mapability")), mappability_legend_ui()),
+            checkboxInput(ns("mappability_shading"), "Shade low-mappability regions", rc_mappability_shading_default()),
+            conditionalPanel(sprintf("input['%s'] == true", ns("mappability_shading")), mappability_shading_legend_ui()),
+            sequence_flags_setting_ui(ns)),
+          rc_settings_section("Export", icon_name = "download",
+            if (include_download_button) downloadButton(ns("download_plot_html"), "Interactive HTML",
+                                                        class = "btn-sm btn-outline-secondary"),
+            downloadButton(ns("download_coverage"), "Coverage table", class = "btn-sm btn-outline-secondary",
+                           title = "Displayed coverage values for the last generated plot"),
+            export_format_of_plot(ns),
+            uiOutput(ns("clip"))),
+          experimental_settings_ui(ns))),
+      div(class = "rc-tool rc-tool-select", gene_input_select(ns, FALSE, browser_options)),
+      div(class = "rc-tool rc-tool-select", tx_input_select(ns, FALSE, all_isoforms, browser_options["default_isoform"])),
+      div(class = "rc-tool", plot_button(ns("go"))),
+      div(class = "rc-tool rc-tool-switches",
+        prettySwitch(ns("viewMode"), "Genomic view", value = viewMode, status = "success", fill = TRUE),
+        prettySwitch(ns("other_tx"), "All isoforms", value = full_annotation, status = "success", fill = TRUE),
+        prettySwitch(ns("collapsed_introns"), "Collapse introns", value = FALSE, status = "success", fill = TRUE))
     ),
     tags$hr(),
     # ---- Full Width Main Panel ----

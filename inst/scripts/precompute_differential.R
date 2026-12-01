@@ -67,6 +67,16 @@ stab_file <- arg("stability")
 if (!is.null(stab_file)) {
   stab <- fread(stab_file)
   stab[, study := sub("_(RNA-seq|disome|SSU)$", "", study)]  # companions carry the study name + suffix
+  # Reasons that cannot change a per-study gene count table are ignored for THIS product: membership
+  # of the collection / done-metadata csv (both lag behind the studies), collection-level staleness,
+  # and codon register flags (reading frame only).
+  ignore <- strsplit(arg("ignore_reasons", "not in collection,not in done metadata,downstream stale,codon register flag"), ",")[[1]]
+  relevant <- function(r) {
+    p <- trimws(gsub(" \\([0-9]+\\)", "", strsplit(r, ";")[[1]]))
+    paste(setdiff(p[nzchar(p)], ignore), collapse = "; ")
+  }
+  stab[, reasons := vapply(as.character(reasons), relevant, character(1))]
+  stab[, stable := stable | !nzchar(reasons)]
   # every modality of the study must be stable
   bad <- stab[, .(stable = all(stable), reasons = paste(unique(reasons[!stable]), collapse = "; ")), by = study][stable == FALSE]
   known <- unique(stab$study)

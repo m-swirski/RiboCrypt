@@ -326,7 +326,7 @@ allsamples_enrich_bar_plotly <- function(enrich) {
       paste0(sub("s \\(K-means\\)", "", xlab_attr), ": ", as.character(variable), "<br>",
              "Samples: ", N, "/", N_total,
              if (has_studies) paste0("<br>Studies: ", Studies,
-                                     ifelse(Studies < 3L, " (few studies: not a general effect)", "")) else "")
+                                     ifelse(Studies < 3L, " (fewer than 3)", "")) else "")
     } else {
       ""
     }

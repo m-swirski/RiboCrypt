@@ -34,7 +34,7 @@ test_that("enrichment bars name the statistic and show studies next to libraries
   expect_match(RiboCrypt:::megabrowser_enrichment_axis_title(), "chi-squared, libraries")
   text <- unlist(lapply(p$x$data, `[[`, "text"))
   hela <- grep("Category : HeLa", text, value = TRUE)
-  expect_true(any(grepl("Samples: 8/8<br>Studies: 1 \\(few studies", hela)))
+  expect_true(any(grepl("Samples: 8/8<br>Studies: 1 \\(fewer than 3\\)", hela)))
   hek <- grep("Category : HEK293", text, value = TRUE)
   expect_true(any(grepl("Samples: 4/8<br>Studies: 4$", hek)))
 })

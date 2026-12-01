@@ -1,4 +1,4 @@
-# Run after devtools::load_all() on the home-selector branch.
+# Run after devtools::load_all() on the app v2 branch: Home = interactive atlas tree (inst/home/atlas_tree.json).
 # These are local-server paths and can be adjusted for another installation.
 library(data.table)
 all_exp <- ORFik::list.experiments(validate = FALSE)

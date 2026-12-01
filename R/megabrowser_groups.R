@@ -1,10 +1,22 @@
 #' Stable bins, including constant or missing numeric metadata.
+#'
+#' `method = "width"` (numeric metadata: equal-width intervals) or `"quantile"` (expression and
+#' ratio values: equal-sized groups). Signal values are heavy-tailed, so equal-width intervals put
+#' nearly every library in the first bin (ATF4 CPM of 4,385 human libraries: 4365 / 17 / 1 / 1 / 1)
+#' and an enrichment over such bins says nothing; quantile bins hold about the same number each.
 #' @noRd
-megabrowser_numeric_bins <- function(values, bins = 5L) {
+megabrowser_numeric_bins <- function(values, bins = 5L, method = c("width", "quantile")) {
+  method <- match.arg(method)
   finite <- is.finite(values)
   result <- rep("(Missing)", length(values))
-  if (any(finite)) result[finite] <- if (length(unique(values[finite])) == 1L) "All" else
-    as.character(cut(values[finite], breaks = bins, include.lowest = TRUE))
+  if (any(finite)) result[finite] <- if (length(unique(values[finite])) == 1L) "All" else {
+    breaks <- bins
+    if (method == "quantile") {
+      q <- unique(stats::quantile(values[finite], seq(0, 1, length.out = bins + 1L), names = FALSE))
+      if (length(q) > 2L) breaks <- q   # ties can merge quantiles; with fewer than two bins fall back to width
+    }
+    as.character(cut(values[finite], breaks = breaks, include.lowest = TRUE))
+  }
   factor(result, levels = unique(result[order(values, na.last = TRUE)]))
 }
 
@@ -35,7 +47,7 @@ megabrowser_sample_metadata <- function(table, enrichment_test_on, numeric_bins 
 megabrowser_metadata_groups <- function(meta, values, term, bins) {
   numeric_group <- is.numeric(meta$grouping)
   if (term %in% c("Ratio bins", "Other gene expression bins")) {
-    meta[, cluster := megabrowser_numeric_bins(grouping, bins)]
+    meta[, cluster := megabrowser_numeric_bins(grouping, bins, method = "quantile")]
     other <- attr(values, "other_columns")
     field <- setdiff(names(other), "Run")[1L]
     meta[, grouping := other[[field]][match(Run, other$Run)]]

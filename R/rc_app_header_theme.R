@@ -32,6 +32,13 @@ rc_header_styling <- function() {
   /* app v2: keep the search box on the menu row (right) */
   .navbar-nav .nav-link { white-space: nowrap; }
   .navbar .rc-app-search { margin-top: 2px; }
+  /* private pages while locked (rc_locked_page_ui) */
+  .rc-locked-page { display: flex; justify-content: center; padding: 72px 16px; }
+  .rc-locked-card { max-width: 460px; text-align: center; padding: 32px 28px; border: 1px solid #e2ebe8;
+    border-radius: 16px; background: #fbfdfc; color: #4b6360; box-shadow: 0 6px 24px rgba(30,71,67,.06); }
+  .rc-locked-card > .fa, .rc-locked-card > svg { font-size: 28px; color: #9aaba8; margin-bottom: 10px; }
+  .rc-locked-card h3 { font-size: 22px; margin: 4px 0 8px; color: #253f47; }
+  .rc-locked-card p { font-size: 15px; margin: 0; }
   /* app v2: long DataTables page lists wrap instead of widening the page (phones) */
   .dataTables_wrapper .pagination { flex-wrap: wrap; }
 

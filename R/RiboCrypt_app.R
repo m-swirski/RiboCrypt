@@ -129,6 +129,7 @@ RiboCrypt_app <- function(
   .rc_experimental_env$configured <- !is.null(experimental_unlock)
   home_enabled <- is.character(home_html) && length(home_html)==1L && !is.na(home_html) && file.exists(home_html)
   if (!home_enabled && identical(init_tab_focus,"home")) init_tab_focus <- "browser"
+  .rc_experimental_env$unlock_on_home <- home_enabled
   rc_parameter_setup()
   rc_app_cache_setup()
   if (home_enabled) shiny::addResourcePath("rc-home",system.file("home",package="RiboCrypt"))
@@ -204,6 +205,7 @@ RiboCrypt_app <- function(
     # Home: a species click opens its collection in Select (UMAP drawn); species without a
     # collection open their merged track in the Browser.
     if (home_enabled) {
+      experimental_unlock_server(input, output, session, settings = FALSE)
       home_sel <- rc_home_server(input, output, session, all_exp, metadata, rv, collections = all_exp_meta$name)
       shiny::observeEvent(home_sel(), {
         t <- home_sel()

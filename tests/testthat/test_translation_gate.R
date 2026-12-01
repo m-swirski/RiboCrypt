@@ -64,6 +64,47 @@ test_that("unlocked session: full page without reload", {
     gate <- paste(unlist(output$`translation-gate`), collapse = " ")
     expect_false(grepl("Custom access only", gate, fixed = TRUE))
     expect_match(gate, 'id="translation-species"', fixed = TRUE)
+    session$flushReact()   # the data server starts after the body flush (outside a reactive context)
+    msg <- tryCatch({output$`translation-status`; ""}, error = function(e) conditionMessage(e))
+    expect_false(grepl("hasn't been defined", msg, fixed = TRUE))
+  })
+  assign("wrong", numeric(), envir = .rc_experimental_env)
+})
+
+test_that("the unlock box sits on Home (discreet disclosure), not in the browser settings", {
+  old <- .rc_experimental_env$unlock_on_home; oldc <- .rc_experimental_env$configured
+  on.exit({assign("unlock_on_home", old, envir = .rc_experimental_env)
+           assign("configured", oldc, envir = .rc_experimental_env)})
+  assign("configured", TRUE, envir = .rc_experimental_env)
+  html <- as.character(experimental_unlock_ui(shiny::NS(NULL), configured = TRUE, variant = "home"))
+  expect_match(html, "<details class=\"rc-unlock\"", fixed = TRUE)
+  expect_match(html, 'id="experimental_unlock_code" type="password"', fixed = TRUE)
+  expect_false(grepl(gate_dummy, html, fixed = TRUE))
+  expect_null(experimental_unlock_ui(shiny::NS(NULL), configured = FALSE, variant = "home"))
+  assign("unlock_on_home", TRUE, envir = .rc_experimental_env)
+  s <- as.character(experimental_settings_ui(shiny::NS("browser")))
+  expect_false(grepl("experimental_unlock_code", s, fixed = TRUE))
+  expect_match(as.character(rc_locked_page_ui()), "Home page", fixed = TRUE)
+  assign("unlock_on_home", FALSE, envir = .rc_experimental_env)
+  expect_match(as.character(experimental_settings_ui(shiny::NS("browser"), unlock = TRUE)),
+               "browser-experimental_unlock_code", fixed = TRUE)
+})
+
+test_that("Home unlock (root session) reveals the Translation page without reload", {
+  withr::local_options(RiboCrypt.experimental_unlock = NULL, RiboCrypt.experimental_unlock_file = NULL)
+  d <- translation_gate_dir()
+  v <- experimental_unlock_setup(gate_dummy)
+  shiny::testServer(function(input, output, session) {
+    experimental_session_init(session, v, now = function() 1e6)
+    experimental_unlock_server(input, output, session, settings = FALSE)
+    translation_server("translation", c(translation_data_dir = d))
+  }, {
+    session$flushReact()
+    expect_match(paste(unlist(output$`translation-gate`), collapse = " "), "Custom access only", fixed = TRUE)
+    session$setInputs(experimental_unlock_code = gate_dummy, experimental_unlock_go = 1)
+    expect_identical(output$experimental_unlock_status, "Unlocked")
+    gate <- paste(unlist(output$`translation-gate`), collapse = " ")
+    expect_match(gate, 'id="translation-species"', fixed = TRUE)
   })
   assign("wrong", numeric(), envir = .rc_experimental_env)
 })

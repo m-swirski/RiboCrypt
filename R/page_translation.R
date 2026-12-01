@@ -7,15 +7,6 @@ translation_ui <- function(id) {
     shiny::uiOutput(ns('gate')))
 }
 
-#' Locked-session notice of a private page.
-#' @noRd
-rc_locked_page_ui <- function(title = 'Custom access only') {
-  shiny::div(class='rc-locked-page',
-    shiny::div(class='rc-locked-card', shiny::icon('lock'),
-      shiny::h3(title),
-      shiny::p('This page is available to collaborators with an access code. Unlock it on the Home page.')))
-}
-
 translation_body_ui <- function(id) {
   ns<-shiny::NS(id)
   shiny::tagList(
@@ -92,8 +83,8 @@ translation_server <- function(id, browser_options=NULL, all_experiments=NULL, g
       if(started||!enabled())return()
       started<<-TRUE
       # after the body is on the page, so input updates reach its controls
-      session$onFlushed(function() shiny::withReactiveDomain(session,
-        translation_data_server(input,output,session,browser_options,all_experiments,gate)),once=TRUE)
+      session$onFlushed(function() shiny::withReactiveDomain(session, shiny::isolate(
+        translation_data_server(input,output,session,browser_options,all_experiments,gate))),once=TRUE)
     })
   })
 }

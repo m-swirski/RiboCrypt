@@ -89,7 +89,7 @@ test_that("metrics merge, groups, values and colours follow the subset", {
   pal <- global_palette(c("a", "Other"))
   expect_equal(unname(pal["Other"]), "#BBBBBB")
   expect_equal(unname(global_metric_labels(c("pause_PP", "zzz"))), c("pause_PP", "zzz"))
-  expect_equal(names(global_metric_labels("pause_PP")), "Pro-Pro pause (log2)")
+  expect_equal(names(global_metric_labels("pause_PP")), "Pro-Pro pause (log2 vs flank)")
 })
 
 test_that("library metrics path option accepts a file, a directory or a named vector", {

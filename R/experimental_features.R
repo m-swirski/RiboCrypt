@@ -26,7 +26,7 @@
 
 #' Registered experimental features (unlocked together by the code).
 #' @noRd
-rc_experimental_features <- function() c("explain", track_ext_feature())
+rc_experimental_features <- function() c("explain", track_ext_feature(), "translation")
 
 #' Experimental unlock code from a file
 #'

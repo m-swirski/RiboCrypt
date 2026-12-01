@@ -66,7 +66,7 @@ test_that('differential interaction detects a Ribo-specific spike and reverses w
 })
 
 test_that('Translation UI is explicit about contrast and is wired to lazy startup',{
-  html<-as.character(translation_ui('te'))
+  html<-as.character(translation_body_ui('te'))
   expect_match(html,'Reference (Group 1)',fixed=TRUE);expect_match(html,'Which genes move together?',fixed=TRUE)
   expect_match(paste(deparse(body(analysis_ui)),collapse=' '),'translation_ui',fixed=TRUE)
   expect_match(paste(deparse(body(RiboCrypt_app)),collapse=' '),'Translation',fixed=TRUE)
@@ -107,8 +107,8 @@ test_that('optional Translation settings accept the main launcher character vect
 
 test_that('an unconfigured Translation module does not break another analysis tab',{
   withr::local_envvar(c(RIBOCRYPT_TRANSLATION_DIR=''))
-  shiny::testServer(translation_server,args=list(browser_options=c(default_experiment='example')),
-    {expect_match(output$status$html,'No Translation dataset configured',fixed=TRUE)})
+  shiny::testServer(translation_server,args=list(browser_options=c(default_experiment='example'),gate=FALSE),
+    {session$flushReact();expect_match(output$status$html,'No Translation dataset configured',fixed=TRUE)})
 })
 
 test_that('pair QC is calculated on keyed CLR components and missing scores stay missing',{
@@ -142,8 +142,8 @@ test_that('overview startup reads no atlas matrices, counts, neighbour graph or 
   saveRDS(list(),file.path(dir,'atlas.rds')) # legacy marker: must not be deserialized
   saveRDS(list(species='Homo sapiens',counts=c(curated_pairs=2,count_ready_pairs=1,atlas_pairs=1,contexts=1,studies=1),source_experiments=character(),reference_cutoff=.188),file.path(dir,'overview.rds'))
   rm(list=ls(.translation_cache),envir=.translation_cache)
-  shiny::testServer(translation_server,args=list(browser_options=c(translation_data_dir=dir)),{
-    session$setInputs(species='Homo sapiens',mode='Species overview');session$flushReact()
+  shiny::testServer(translation_server,args=list(browser_options=c(translation_data_dir=dir),gate=FALSE),{
+    session$flushReact();session$setInputs(species='Homo sapiens',mode='Species overview');session$flushReact()
     expect_match(output$status$html,'1 genes',fixed=TRUE)
     expect_match(output$overview_summary$html,'Curated assay pairs',fixed=TRUE)
     expect_false(any(grepl('counts.rds|atlas.rds|atlas_core.rds|top_neighbours.rds',ls(.translation_cache))))

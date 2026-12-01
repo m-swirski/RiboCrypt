@@ -76,3 +76,20 @@ test_that("Fig. 2D control / stress / mTOR classes", {
   expect_identical(rc_subset_group_names(s), c("Control", "Stress", "mTOR inhibition"))
   expect_identical(s$groups$Stress, c("r2", "r4"))
 })
+
+test_that("a subset sent from a level replaces the active one with a 2 s notification", {
+  s <- rc_subset(list(A = c("SRR1", "SRR2"), B = "SRR3"), "Homo sapiens", label = "AB")
+  expect_identical(rc_subset_replaced_text(s), "Subset replaced: AB (3 libraries, 2 groups)")
+  libs <- data.table::data.table(Run = paste0("SRR", 1:4))
+  shown <- list()
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ..., duration = NULL, type = NULL) { shown[[length(shown) + 1L]] <<- list(ui, duration); NULL },
+    .package = "shiny")
+  inp <- shiny::reactiveVal(NULL)
+  shiny::testServer(rc_subset_builder_server,
+    args = list(libraries_df = shiny::reactive(libs), organism = shiny::reactive("Homo sapiens"), subset_in = inp), {
+      inp(s); session$flushReact()
+      expect_identical(shown[[1]][[1]], "Subset replaced: AB (3 libraries, 2 groups)")
+      expect_identical(shown[[1]][[2]], 2)
+    })
+})

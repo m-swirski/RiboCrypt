@@ -90,6 +90,14 @@ rc_subset_builder_ui <- function(id) {
   )
 }
 
+#' Short text of the notification shown when a level replaces the active subset
+#' @param x rc_subset
+#' @keywords internal
+rc_subset_replaced_text <- function(x) {
+  sprintf("Subset replaced: %s (%d libraries, %d groups)", x$label %||% "subset",
+          length(rc_subset_runs(x)), length(x$groups))
+}
+
 #' Subset builder server
 #'
 #' @param libraries_df reactive data.table of the organism's libraries (Observatory table)
@@ -162,7 +170,7 @@ rc_subset_builder_server <- function(id, libraries_df, organism,
 
     shiny::observe({
       s <- selections()
-      choices <- names(s)[lengths(s) > 0L]
+      choices <- as.character(names(s)[lengths(s) > 0L])
       labels <- if (length(choices)) paste0(choices, " (", lengths(s[choices]), ")") else character()
       shiny::updateCheckboxGroupInput(session, "selection_ids",
         choices = stats::setNames(choices, labels),
@@ -197,7 +205,11 @@ rc_subset_builder_server <- function(id, libraries_df, organism,
 
     shiny::observeEvent(subset_in(), {
       x <- rc_subset_restrict(subset_in(), known_runs())
-      if (!is.null(x)) active(x)
+      if (!is.null(x)) {
+        active(x)
+        # Requests from a level (URL, meta-loci jump, Global lasso, megabrowser clusters) replace the subset.
+        shiny::showNotification(rc_subset_replaced_text(x), type = "message", duration = 2)
+      }
     }, ignoreNULL = TRUE)
     shiny::observeEvent(input$clear, active(NULL))
     # A subset belongs to one organism: drop it when the collection changes.

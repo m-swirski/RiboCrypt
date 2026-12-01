@@ -82,9 +82,7 @@ rc_connect_level <- function(state, out, subset_to = "subset_back",
     x <- out$subset_out()
     if (identical(subset_to, "clusters")) { state$clusters(x); return() }
     if (is.null(x)) return()
-    state$subset_back(x)
-    shiny::showNotification(sprintf("Subset '%s' sent to the selector (Select tab) and used by every level.", x$label),
-                            type = "message")
+    state$subset_back(x)  # the selector shows the "Subset replaced" notification (rc_subset_replaced_text)
   })
   if (shiny::is.reactive(out$view_request)) shiny::observe({
     r <- out$view_request()

@@ -135,6 +135,11 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
                                downloadButton(ns("download_groups"), "Group summary CSV"),
                                downloadButton(ns("download_membership"), "Library membership CSV")),
                            DTOutput(ns("group_summary"))),
+                  tabPanel("Subset groups",
+                           tags$p("CDS share = CDS / (leader + CDS) signal per library of the active subset; ",
+                                  "two-sided Wilcoxon test against the reference group (descriptive: groups may mix studies)."),
+                           plotlyOutput(ns("cds_share_plot")),
+                           tableOutput(ns("cds_share_stats"))),
                   tabPanel("Statistics",
                            DTOutput(outputId = ns("stats")) %>% shinycssloaders::withSpinner(color="#0dc5c1")),
                   tabPanel("Result table",
@@ -190,10 +195,14 @@ megabrowser_peer_reset_plot <- function(plot, controller, table, peer_ids) {
   addMegabrowserDoubleClickReset(plot, reset_range = full_range, peer_ids = peer_ids)
 }
 
+#' @param subset reactive rc_subset or NULL (app v2). When set, the heatmap is restricted to the
+#' subset's runs and rows are grouped by its groups; NULL keeps the k-means behaviour.
+#' @return list(rv, subset_out = reactive(rc_subset of the current k-means clusters or NULL))
+#' @noRd
 browser_allsamp_server <- function(id, all_exp, df, experiments,
                                    gene_name_list, tx, cds, org, motif_name_list,
                                    metadata, browser_options, rv,
-                                   templates = NULL
+                                   templates = NULL, subset = shiny::reactive(NULL)
 ) {
   moduleServer(
     id,
@@ -206,11 +215,53 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         bindCache(browser_controller_cache_version(), input_to_list(input)) %>%
         bindEvent(input$go, ignoreInit = TRUE, ignoreNULL = FALSE)
       # Table
-      table <- reactive(compute_collection_table_shiny(controller, metadata = metadata)) %>%
+      table_all <- reactive(compute_collection_table_shiny(controller, metadata = metadata)) %>%
         bindCache(controller()$table_hash) %>%
         bindEvent(controller()$table_hash, ignoreInit = FALSE, ignoreNULL = TRUE)
+      # User-defined subset (app v2): restrict + group rows; NULL keeps the full table.
+      active_subset <- reactive({
+        s <- subset()
+        if (is.null(s)) return(NULL)
+        rc_subset_restrict(s, colnames(table_all()$table))
+      })
+      subset_order_key <- reactive(if (is.null(active_subset())) "none" else
+        paste(active_subset()$hash, input$subset_order, sep = ":"))
+      # Raw counts of the subset's libraries: CDS share and relative colours use P-sites, not the
+      # normalized display values.
+      subset_counts <- reactive({
+        s <- req(active_subset())
+        megabrowser_subset_counts(controller()$table_path, rc_subset_runs(s))
+      }) %>% bindCache(controller()$table_hash, active_subset()$hash)
+      cds_share <- reactive({
+        megabrowser_cds_share(subset_counts(),
+          megabrowser_cds_bounds(controller()$display_region, controller()$annotation, controller()$id))
+      }) %>% bindCache(controller()$table_hash, active_subset()$hash)
+      table <- reactive({
+        if (is.null(active_subset())) return(table_all())
+        megabrowser_subset_table(table_all(), subset(), input$subset_order, cds_share())
+      }) %>% bindCache(controller()$table_hash, subset_order_key())
+      relative_reference <- reactive({
+        groups <- attr(table()$table, "subset_groups")
+        if (!isTRUE(input$relative_reference) || is.null(groups)) return("")
+        if (isTruthy(input$reference_group) && input$reference_group %in% groups) input$reference_group else groups[1]
+      })
+      subset_key <- reactive(paste(subset_order_key(), relative_reference(), sep = ":"))
+      output$subset_active <- reactive(!is.null(active_subset()))
+      outputOptions(output, "subset_active", suspendWhenHidden = FALSE)
+      output$subset_label <- renderText({
+        s <- req(active_subset())
+        missing <- attr(table()$table, "subset_missing")
+        sprintf("Subset '%s': %d groups%s", s$label, length(s$groups),
+                if (isTRUE(missing > 0)) sprintf(" (%d libraries below minimum counts hidden)", missing) else "")
+      })
+      observeEvent(active_subset(), {
+        groups <- rc_subset_group_names(active_subset())
+        current <- isolate(input$reference_group)
+        updateSelectInput(session, "reference_group", choices = groups,
+                          selected = if (isTRUE(current %in% groups)) current else groups[1])
+      })
       grouped_metadata <- reactive(allsamples_metadata_clustering(table(), controller()$enrichment_term, compute_stats = FALSE)) %>%
-        bindCache(controller()$table_hash, controller()$enrichment_term)
+        bindCache(controller()$table_hash, controller()$enrichment_term, subset_order_key())
       selected_groups <- reactive({
         available <- names(megabrowser_display_groups(grouped_metadata()$meta, colnames(table()$table)))
         selected <- intersect(available, input$visible_groups)
@@ -228,12 +279,14 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         megabrowser_translon_display(table()$table, translon_workspace$raw(), translon_workspace$regions())
       })
       display_table <- reactive({
-        focused <- megabrowser_focused_display(view_table(), grouped_metadata()$meta, selected_groups())
+        view <- view_table()
+        if (nzchar(relative_reference())) view <- megabrowser_relative_to_reference(view, relative_reference(), subset_counts())
+        focused <- megabrowser_focused_display(view, grouped_metadata()$meta, selected_groups())
         if (!isTRUE(input$collapsed_clusters)) return(focused)
         collapsed <- megabrowser_collapsed_display(focused$table, focused$meta)
         if (isTRUE(input$collapsed_translons)) megabrowser_translon_cluster_score(collapsed) else collapsed
       }) %>% bindCache(controller()$table_hash, controller()$enrichment_term, isTRUE(input$collapsed_clusters),
-        isTRUE(input$collapsed_translons), translon_workspace$custom(), selected_groups())
+        isTRUE(input$collapsed_translons), translon_workspace$custom(), selected_groups(), subset_key())
       output$display_counts <- renderText(megabrowser_display_counts(table()$table, display_table()))
       observeEvent(list(display_table(), input$region_support), {
         shinyjs::toggleClass("workspace", "mega-translon-score", condition = isTRUE(attr(display_table()$table, "translon_score")))
@@ -247,7 +300,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       # Heatmap (middle right)
       plot_object <- reactive(mb_plot_object_shiny(display_table()$table, input, templates = templates)) %>%
         bindCache(controller()$table_plot_hash, controller()$enrichment_term, isTRUE(input$collapsed_clusters),
-          isTRUE(input$collapsed_translons), translon_workspace$custom(), selected_groups()) %>%
+          isTRUE(input$collapsed_translons), translon_workspace$custom(), selected_groups(), subset_key()) %>%
         bindEvent(display_table(), controller()$table_plot_hash, ignoreInit = FALSE, ignoreNULL = TRUE)
 
       output$region_score_legend <- renderUI({
@@ -276,12 +329,14 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
 
       mb_top_plot <- reactive({
         if (isTRUE(input$collapsed_translons)) return(megabrowser_translon_summary_plot(view_table()))
+        if (!is.null(active_subset())) return(megabrowser_group_profile_plot(
+          megabrowser_group_profiles(table()$table), megabrowser_reset_range_shiny(controller, table)))
         summary_track_allsamples(
           attr(table()$table, "summary_cov"),
           template = templates$cov_panel_columns_plotly
         )
       }) %>%
-        bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom())
+        bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom(), subset_order_key())
 
       mb_mid_plot <- reactive(mb_mid_plot_shiny(plot_object(), input$plotType)) %>%
         bindEvent(plot_object(), ignoreInit = FALSE, ignoreNULL = TRUE)
@@ -299,7 +354,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       }) %>%
         bindCache(controller()$table_plot_hash, controller()$enrichment_term,
                   isTRUE(input$collapsed_clusters), isTRUE(input$collapsed_translons),
-                  translon_workspace$custom(), selected_groups(), input$region_support,
+                  translon_workspace$custom(), selected_groups(), subset_key(), input$region_support,
                   input$region_min_coverage, input$region_min_libraries, ns("myPlotlyPlot")) %>%
         bindEvent(plot_object(), input$region_support, input$region_min_coverage, input$region_min_libraries,
                   ignoreInit = FALSE, ignoreNULL = TRUE)
@@ -319,7 +374,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
           c(ns("myPlotlyPlot"), ns("mb_bottom_gene"))
         )
       }) %>%
-        bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom()) %>%
+        bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom(), subset_order_key()) %>%
         bindEvent(mb_top_plot(), ignoreInit = FALSE, ignoreNULL = TRUE)
 
       output$mb_bottom_gene <- renderPlotly({
@@ -359,17 +414,18 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       })
       meta_and_clusters <- reactive(megabrowser_metadata_enrichment(
         grouped_metadata(), metadata, enrichment_field())) %>%
-        bindCache(controller()$table_hash, controller()$enrichment_term, enrichment_field())
+        bindCache(controller()$table_hash, controller()$enrichment_term, enrichment_field(), subset_order_key())
 
       output$d <- renderPlotly({
         allsamples_sidebar_plotly(display_table()$meta, templates = templates)
       }) %>%
-        bindCache(controller()$table_hash, controller()$enrichment_term, isTRUE(input$collapsed_clusters), selected_groups()) %>%
+        bindCache(controller()$table_hash, controller()$enrichment_term, isTRUE(input$collapsed_clusters), selected_groups(),
+                  subset_key()) %>%
         bindEvent(display_table(),
                   ignoreInit = FALSE,
                   ignoreNULL = TRUE)
       output$e <- renderPlotly(allsamples_enrich_bar_plotly(meta_and_clusters()$enrich_dt)) %>%
-        bindCache(controller()$table_hash, controller()$enrichment_term, enrichment_field()) %>%
+        bindCache(controller()$table_hash, controller()$enrichment_term, enrichment_field(), subset_order_key()) %>%
         bindEvent(meta_and_clusters(),
                   ignoreInit = FALSE,
                   ignoreNULL = TRUE)
@@ -379,8 +435,33 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
                   ignoreInit = FALSE,
                   ignoreNULL = TRUE)
 
+      subset_groups_runs <- reactive({
+        groups <- attr(table()$table, "row_order_list")
+        req(!is.null(names(groups)))
+        lapply(groups, function(i) colnames(table()$table)[i])
+      })
+      output$cds_share_plot <- renderPlotly({
+        share <- cds_share()
+        validate(need(!is.null(share), "CDS share needs a coding transcript with a displayed leader."))
+        megabrowser_cds_share_plot(share, subset_groups_runs())
+      })
+      output$cds_share_stats <- renderTable({
+        share <- req(cds_share())
+        reference <- if (isTRUE(input$reference_group %in% names(subset_groups_runs()))) input$reference_group else
+          names(subset_groups_runs())[1]
+        megabrowser_cds_share_stats(share, subset_groups_runs(), reference)
+      }, digits = 3)
+
       module_additional_megabrowser(input, output, session)
-      return(rv)
+      # K-means clusters as an rc_subset, offered to the Observatory subset builder (round trip).
+      subset_out <- reactive({
+        tab <- table_all()$table
+        if (!is.null(active_subset()) || isTRUE(attr(tab, "clusters") < 2)) return(NULL)
+        rc_subset_from_clusters(colnames(tab), attr(tab, "km")$cluster,
+                                as.character(BiocGenerics::organism(controller()$dff)),
+                                label = paste("Megabrowser clusters", controller()$id))
+      })
+      return(list(rv = rv, subset_out = subset_out))
     }
   )
 }

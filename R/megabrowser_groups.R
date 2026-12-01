@@ -19,7 +19,15 @@ megabrowser_sample_metadata <- function(table, enrichment_test_on, numeric_bins 
   meta <- meta[orders]
   row_orders <- attr(table$table, "row_order_list")
   if (length(row_orders) > 1L) meta[, cluster := rep(seq_along(row_orders), lengths(row_orders))]
-  megabrowser_metadata_groups(meta, values, enrichment_test_on, numeric_bins)
+  meta <- megabrowser_metadata_groups(meta, values, enrichment_test_on, numeric_bins)
+  subset_groups <- attr(table$table, "subset_groups")
+  if (!is.null(subset_groups)) {
+    # User-defined subset (rc_subset): its groups replace k-means clusters / bins.
+    meta[, cluster := factor(rep(names(row_orders), lengths(row_orders)), levels = subset_groups)]
+    attr(meta, "ylab") <- "Enrichment"
+    attr(meta, "xlab") <- sub(" Clusters \\(K-means\\)$", "", attr(meta, "xlab"))
+  }
+  meta
 }
 
 #' Attach analysis groups without reducing the number of libraries.

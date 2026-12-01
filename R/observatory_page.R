@@ -16,7 +16,9 @@ observatory_server <- function(
   all_exp, df, experiments,
   gene_name_list, tx, cds, org,
   metadata, browser_options, rv,
-  templates = NULL
+  templates = NULL,
+  clusters = shiny::reactive(NULL),
+  subset_in = shiny::reactive(NULL)
 ) {
   shiny::moduleServer(id, function(input, output, session) {
     observatory_url_state <- shiny::reactiveVal(
@@ -25,10 +27,8 @@ observatory_server <- function(
         hash = shiny::isolate(session$clientData$url_hash)
       )
     )
-    if (isTRUE(getOption("RiboCrypt.explorer", FALSE))) {
-      recipe <- explorer_recipe_from_hash(shiny::isolate(session$clientData$url_hash))
-      if (!is.null(recipe$exp)) observatory_url_state(list(exp = recipe$exp, view = "umap"))
-    }
+    recipe <- explorer_recipe_from_hash(shiny::isolate(session$clientData$url_hash))
+    if (!is.null(recipe$exp)) observatory_url_state(list(exp = recipe$exp, view = "umap"))
     browser_options <- observatory_browser_url_defaults(
       browser_options,
       shiny::isolate(observatory_url_state()),
@@ -49,7 +49,9 @@ observatory_server <- function(
       "selector",
       all_exp, df, metadata, experiments, org, rv, browser_options,
       observatory_url_state = observatory_url_state,
-      templates = templates
+      templates = templates,
+      clusters = clusters,
+      subset_in = subset_in
     )
 
     # The browser loads gene and transcript state; postpone it until its tab
@@ -74,6 +76,8 @@ observatory_server <- function(
         explorer_dataset = selections$dataset
       )
     }, ignoreInit=FALSE)
-    return(rv)
+    # App v2: the active rc_subset (NULL = all libraries) and the level chosen for it
+    # (list(level = "single_locus" | "meta_loci" | "global", n)); the app switches tab.
+    list(rv = rv, subset = selections$dataset, level = selections$level)
   })
 }

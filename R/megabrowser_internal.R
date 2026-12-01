@@ -346,8 +346,16 @@ megabrowser_plotly_heatmap_data <- function(table, color_mult = 3) {
       if (isTRUE(attr(table, "collapsed_translons"))) "%{text}<br>Mean coverage: %{z}<extra></extra>" else
       if (frame_view) "Display bin slot: %{x}<br>Library row: %{y}<br>Normalized log coverage: %{customdata}<extra></extra>" else NULL,
     x_range = megabrowser_full_x_range(table = table),
-    y_range = c(0.5, nrow(mat) + 0.5)
+    y_range = c(0.5, nrow(mat) + 0.5),
+    relative_cap = attr(table, "relative_log2"),
+    relative_reference = attr(table, "relative_reference")
   )
+}
+
+#' Diverging colour scale (blue, white, red) for log2 values relative to a reference group.
+#' @noRd
+megabrowser_relative_colorscale <- function() {
+  cbind(c(0, 0.5, 1), c("#2a78d6", "#ffffff", "#d1495b"))
 }
 
 #' Encode phase and intensity in one heatmap value while preserving raw values
@@ -494,6 +502,15 @@ megabrowser_configure_plotly_heatmap <- function(plot, heatmap_data) {
     showscale = TRUE, colorbar = list(title = list(text = "log2 FC", font = list(size = 10)),
       x = 1.01, xpad = 0, thickness = 14, tickfont = list(size = 10),
       tickvals = c(-1, 0, 1), ticktext = c("<= 0.5x", "1x", ">= 2x")))
+  if (!is.null(heatmap_data$relative_cap) && !isTRUE(heatmap_data$frame_view)) {
+    cap <- heatmap_data$relative_cap
+    plot <- plotly::style(plot, colorscale = megabrowser_relative_colorscale(), zmin = -cap, zmax = cap, zmid = 0,
+      hovertemplate = paste0("Position %{x}<br>Library row %{y}<br>log2 vs ", heatmap_data$relative_reference,
+                             ": %{z:.2f}<extra></extra>"),
+      showscale = TRUE, colorbar = list(title = list(text = paste("vs", heatmap_data$relative_reference), font = list(size = 10)),
+        x = 1.01, xpad = 0, thickness = 14, tickfont = list(size = 10), tickvals = c(-cap, 0, cap),
+        ticktext = c(sprintf("1/%.1f", 2^cap), "1", sprintf("%.1fx", 2^cap))))
+  }
   do.call(plotly::layout, c(list(plot), megabrowser_heatmap_layout(heatmap_data))) %>%
     plotly::config(doubleClick = FALSE)
 }
@@ -528,7 +545,9 @@ megabrowser_complex_heatmap <- function(table, colors, color_mult = 3) {
   ComplexHeatmap::Heatmap(
     mat, show_row_dend = FALSE, cluster_columns = FALSE,
     cluster_rows = FALSE, use_raster = TRUE, raster_quality = 5,
-    split = cluster, gap = unit(0.2, "mm"), col = if (isTRUE(attr(table, "translon_score")) && !frame_view)
+    split = cluster, gap = unit(0.2, "mm"), col = if (!is.null(attr(table, "relative_log2")) && !frame_view)
+      circlize::colorRamp2(attr(table, "relative_log2") * c(-1, 0, 1), megabrowser_relative_colorscale()[, 2], space = "RGB") else
+      if (isTRUE(attr(table, "translon_score")) && !frame_view)
       circlize::colorRamp2(seq(-1, 1, length.out = length(colors)), colors, space = "RGB") else colors,
     show_row_names = FALSE, show_heatmap_legend = FALSE, row_title = NULL
   )

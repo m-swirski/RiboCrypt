@@ -69,3 +69,33 @@ explorer_recipe_from_hash <- function(hash) {
     jsonlite::fromJSON(rawToChar(memDecompress(raw, "gzip")), simplifyVector = TRUE)
   }, error = function(e) NULL)
 }
+
+#' Control / stress / mTOR inhibition classes of Fig. 2D (Methods "Megabrowser stratified by condition")
+#'
+#' Pattern matching on the curated CONDITION, FRACTION and sample_title. Stress pools ER stress,
+#' oxidative stress and amino-acid starvation (UV is left out). Libraries with initiation /
+#' elongation inhibitors other than CHX, non-cytosolic or IP fractions, and studies without any
+#' stress or mTOR-inhibited library are NA (not used).
+#' @param metadata data.frame with Run, BioProject, CONDITION, INHIBITOR, FRACTION, sample_title
+#' @return factor (levels Control, Stress, mTOR inhibition) per row, NA = not used
+#' @keywords internal
+explorer_stress_classes <- function(metadata) {
+  col <- function(x) if (x %in% names(metadata)) metadata[[x]] else rep(NA_character_, nrow(metadata))
+  txt <- tolower(paste(col("CONDITION"), col("FRACTION"), col("sample_title")))
+  isr <- paste0("tunicamycin|thapsig|thaps|(^| )tg( |$)|arsenite|aa_starv|amino|starved_aa|met(hionine)?_starv|",
+                "_depletion|starved( |$)|(^| )tm( |$)|tuni|er_stress|wt_oxidative|depleted_oxidative|h2o2|(^| )uv( |$)|histidinol")
+  mtor <- "torin|rapamycin|rapa( |$)|pp242|ink128|mtorinhibitor"
+  control <- grepl("^(wt|control|ctrl|dmso|untreated|mock|vehicle|nc|no_drug|)$", tolower(col("CONDITION"))) |
+    grepl("unstressed|ctrl|control|untreated|dmso|vehicle", txt)
+  cls <- ifelse(grepl(mtor, txt), "mTOR inhibition",
+         ifelse(grepl(isr, txt) & !grepl("isrib|serum|unstressed", txt),
+                ifelse(grepl("(^| )uv( |$)", txt) & !grepl("tunicamycin|thaps|tuni|(^| )tm( |$)|(^| )tg( |$)|er_stress|arsenite|h2o2|oxidative", txt),
+                       NA_character_, "Stress"),
+                ifelse(control, "Control", NA_character_)))
+  ok <- !is.na(col("BioProject")) & !grepl("harr|ltm|puro|tig|chl|aniso", col("INHIBITOR")) &
+    !grepl("mito|dis|ip$|^ip|ssu", tolower(col("FRACTION")))
+  cls[!ok] <- NA_character_
+  perturbed <- unique(col("BioProject")[cls %in% c("Stress", "mTOR inhibition")])
+  cls[!col("BioProject") %in% perturbed] <- NA_character_
+  factor(cls, levels = c("Control", "Stress", "mTOR inhibition"))
+}

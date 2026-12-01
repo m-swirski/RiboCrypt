@@ -20,3 +20,17 @@ rc_fastq_report_url <- function(path, directory, session = shiny::getDefaultReac
     rc_fastq_report_response(path, directory, context)
   })
 }
+
+#' fastp report of a library, if the study kept one (shown as a link in the QC library card)
+#' @param study_dir character, the library's aligned/ directory
+#' @param run character
+#' @return list(path, directory) or NULL
+#' @keywords internal
+qc_fastp_report_path <- function(study_dir, run) {
+  if (!length(study_dir) || is.na(study_dir)) return(NULL)
+  trim_dir <- file.path(dirname(study_dir), "trim")
+  if (!dir.exists(trim_dir)) return(NULL)
+  hits <- list.files(trim_dir, pattern = paste0("^(report_)?", run, "([._].*)?\\.html$"), full.names = TRUE)
+  if (length(hits) < 1L) return(NULL)
+  list(path = hits[1L], directory = trim_dir)
+}

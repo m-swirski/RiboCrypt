@@ -17,9 +17,9 @@ codon_atlas_what_text <- function() {
 #' @keywords internal
 codon_atlas_css <- function() {
   shiny::tags$style(shiny::HTML("
-.ca-page{max-width:1280px;margin:0 auto;padding:4px 16px 40px;color:#1f1f1d}
+.ca-page{max-width:1280px;margin:0 auto;padding:4px 16px 40px;color:var(--rc-ink,#1f1f1d)}
 .ca-head h2{font-size:1.5rem;font-weight:650;margin:6px 0 2px;letter-spacing:-0.01em}
-.ca-sub{color:#5d5c58;font-size:0.86rem;max-width:920px;margin:0 0 10px;line-height:1.4}
+.ca-sub{color:var(--rc-muted,#5d5c58);font-size:0.86rem;max-width:920px;margin:0 0 10px;line-height:1.4}
 .ca-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
 .ca-chip{font-size:0.78rem;padding:3px 10px;border-radius:999px;background:#f1f0ed;color:#3b3a37;white-space:nowrap}
 .ca-chip b{font-weight:650}
@@ -33,7 +33,7 @@ codon_atlas_css <- function() {
 .ca-page .nav-pills{gap:4px;margin:10px 0 12px;border-bottom:1px solid #e7e6e2;padding-bottom:8px;flex-wrap:wrap}
 .ca-page .nav-pills .nav-link{padding:4px 12px;font-size:0.9rem;border-radius:999px;color:#3b3a37}
 .ca-page .nav-pills .nav-link.active{background:#1f1f1d;color:#fff}
-.ca-note{color:#5d5c58;font-size:0.82rem;margin:4px 0 8px;max-width:920px;line-height:1.4}
+.ca-note{color:var(--rc-muted,#5d5c58);font-size:0.82rem;margin:4px 0 8px;max-width:920px;line-height:1.4}
 .ca-design{background:#f6f5f2;border-left:3px solid #2a78d6;padding:8px 12px;font-size:0.86rem;margin:6px 0 10px;max-width:920px}
 .ca-row{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:flex-end;margin-bottom:6px}
 .ca-row .form-group{margin-bottom:0}
@@ -45,7 +45,7 @@ codon_atlas_css <- function() {
 .ca-controls .shiny-input-container{width:auto}
 .ca-split{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:16px}
 .ca-card{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
-.ca-tile{background:#f6f5f2;border-radius:8px;padding:8px 14px;min-width:120px}
+.ca-tile{background:#f6f5f2;border-radius:var(--rc-radius,8px);padding:8px 14px;min-width:120px}
 .ca-tile .k{font-size:0.7rem;color:#5d5c58;text-transform:uppercase;letter-spacing:0.04em}
 .ca-tile .v{font-size:1.15rem;font-weight:650}
 .ca-tile.bad{background:#fbece5}.ca-tile.bad .v{color:#7a2a0e}

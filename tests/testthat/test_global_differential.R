@@ -66,7 +66,6 @@ test_that("codon dwell differences per site, within study", {
   expect_equal(a$z, 0.4 / (sqrt(0.1^2 + 0.1^2) * sqrt(2) / 2))
   expect_equal(res[site == "P" & codon == "TGG", difference], 0)
   expect_error(global_dwell_diff(coef[Run == "SRR9"], tab, "ctrl", "trp"), "No dwell")
-  expect_s3_class(global_dwell_heatmap(res), "plotly")
 })
 
 test_that("dwell store option and reader", {

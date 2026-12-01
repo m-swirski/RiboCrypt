@@ -50,9 +50,9 @@ codon_atlas_ink <- function() list(primary = "#1f1f1d", secondary = "#5d5c58", g
 #' @keywords internal
 codon_atlas_finish <- function(p, is_phone = FALSE, filename = "RC_codon_atlas", margin = NULL) {
   ink <- codon_atlas_ink()
-  p <- plotly::layout(p, font = list(family = "Inter, 'Helvetica Neue', Arial, sans-serif", size = if (is_phone) 11 else 13,
-                                     color = ink$primary),
-                      paper_bgcolor = ink$surface, plot_bgcolor = ink$surface,
+  # plotly default font family and transparent backgrounds (layout contract of the app shell)
+  p <- plotly::layout(p, font = list(size = if (is_phone) 11 else 13, color = ink$primary),
+                      paper_bgcolor = "rgba(0,0,0,0)", plot_bgcolor = "rgba(0,0,0,0)",
                       hoverlabel = list(bgcolor = "#1f1f1d", bordercolor = "#1f1f1d", font = list(color = "#ffffff", size = 12)),
                       dragmode = if (is_phone) FALSE else "zoom",
                       margin = margin %||% list(l = 56, r = 16, t = 36, b = 48))
@@ -121,7 +121,7 @@ codon_atlas_grid_plot <- function(summaries, code = codon_atlas_code(), is_phone
                            len = if (stacked) 0.3 else 0.6, y = if (stacked) 1 else 0.5, yanchor = if (stacked) "top" else "middle",
                            outlinewidth = 0, tickfont = list(size = 11, color = ink$secondary))))
   })
-  p <- suppressWarnings(plotly::plotly_build(plotly::plot_ly()))  # traces are set below
+  p <- suppressMessages(suppressWarnings(plotly::plotly_build(plotly::plot_ly())))  # traces are set below
   p$x$data <- unlist(panels, recursive = FALSE)
   gap <- 0.06
   layout <- list()

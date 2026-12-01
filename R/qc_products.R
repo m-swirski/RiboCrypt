@@ -73,13 +73,14 @@ qc_library_columns <- function() {
     tis = paste0("TIS_distr_", -2:4), tts = paste0("TTS_distr_A_site_", -3:3))
 }
 
-#' The library QC table (one row per Run, the columns of qc_library_columns())
+#' The library QC table (one row per Run): the columns of qc_library_columns() and of the Global
+#' level's metrics (global_qc_metric_columns()). The only reader of this csv (QC pages and Global).
 #' @param path character, the csv (option RiboCrypt.library_qc)
 #' @return data.table keyed by Run, or NULL when the file is missing
 #' @keywords internal
 qc_library_table <- function(path = getOption("RiboCrypt.library_qc")) {
   if (!is.character(path) || length(path) != 1L || !file.exists(path)) return(NULL)
-  cols <- unique(unname(unlist(qc_library_columns())))
+  cols <- unique(c(unname(unlist(qc_library_columns())), unname(global_qc_metric_columns())))
   qc_cached_read(path, function(p) {
     tab <- suppressWarnings(data.table::fread(p, select = cols, showProgress = FALSE))
     tab <- tab[!duplicated(Run)]

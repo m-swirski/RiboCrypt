@@ -18,12 +18,6 @@ qc_grade_thresholds <- function() {
        graded_types = c("RFP", "Ribo-seq"))
 }
 
-#' Grade levels and their colours
-#' @keywords internal
-qc_grade_colours <- function() {
-  c(A = "#1A9850", B = "#91CF60", C = "#FDAE61", D = "#D73027", `not graded` = "#BDBDBD")
-}
-
 #' Format a P-site count (1.2 M, 340 k)
 #' @keywords internal
 qc_format_count <- function(x) {

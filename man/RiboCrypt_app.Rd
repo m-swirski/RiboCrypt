@@ -101,6 +101,9 @@ For faster first Observatory display, the Plotly library is loaded
   `options(ribocrypt.observatory_plotly_preload = "prefetch")` for a
   non-blocking download, or `"none"` to disable this preload. Set
   `options(ribocrypt.umap_webgl = FALSE)` to use the SVG compatibility path.
+  The app-level Shiny cache (bindCache, shared by sessions) holds
+  `options(RiboCrypt.app_cache_mb = 1024)` MB (Shiny's default of 200 MB evicted the megabrowser
+  table and heatmap of one human gene, so a second session recomputed them).
 }
 \examples{
 run_variable <- 1 # Ignore check test limit

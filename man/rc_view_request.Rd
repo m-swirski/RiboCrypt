@@ -9,7 +9,11 @@ rc_view_request(
   subset = NULL,
   locus = NULL,
   locus_set = NULL,
-  target = if (identical(level, "single_locus")) "megabrowser" else NULL
+  target = if (identical(level, "single_locus")) "megabrowser" else NULL,
+  run = NULL,
+  study = NULL,
+  translon = NULL,
+  organism = NULL
 )
 }
 \arguments{
@@ -24,7 +28,11 @@ list(id, gene)}
 ("TIS", "uORF", "CCA,CCG", ...), anchor = "start" / "stop" (optional), regions = character lines
 of an uploaded region list (optional))}
 
-\item{target}{single-locus view: "megabrowser" (default) or "browser" (track browser)}
+\item{target}{single-locus view: "megabrowser" (default), "browser" (track browser) or "ortholog"
+(Ortholog view of the locus' gene)}
+
+\item{run, study, translon, organism}{NULL or one string: QC -> Library (run) / Study (study),
+Data -> Studies (study), Translons -> card (translon id, organism)}
 }
 \value{
 object of class "rc_view_request"

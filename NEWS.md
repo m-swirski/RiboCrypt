@@ -1,3 +1,47 @@
+# RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
+
+## Navbar and navigation
+
+* Navbar: Home, Select, Single locus, Meta-loci, Global / differential, **Translons** (Atlas, Table, Card,
+  Downloads), **QC** (Library, Study, Collection), **Data** (Samples, Studies; was "QC / metadata"), Tutorial, and a
+  **search box** (gene / Ensembl id, translon pep ID, study GSE / PRJNA / SRP, Run) on the right.
+* `rc_view_request()` levels `translons`, `qc`, `data` and fields `run`, `study`, `translon`, `organism`; target
+  `ortholog` (translon card -> Ortholog view). Each level has a **Copy link** button (relative `?level=...` URL with
+  locus / locus set / subset / `collection=`); share links and the tutorial use the same format.
+* Home: interactive atlas tree (paper Fig. 1A, PhyloPic silhouettes with redistributable licences,
+  `inst/home/ATTRIBUTION.md`); a species click opens Select with its collection and UMAP (species without a
+  collection open their merged track in the Browser). The "Choose your data" sample search card is removed.
+* Removed pages redirect (`rc_legacy_tab_redirects()`): `#SRA search` -> Data / Studies, `#UMAP` -> Select,
+  `#Frame bias` and `#FastQ report` -> QC, `#QC / metadata` -> Studies. Kept tab values are unchanged.
+
+## New and changed pages
+
+* Translons: species atlas (class counts in home-tree order), filterable table with plots that follow the
+  filter, translon card (evidence, start-site support from initiation-inhibitor tracks after M. Świrski,
+  conservation, jumps), downloads. Products: `translon_atlas_summary.fst` (`RiboCrypt.translon_atlas`),
+  `translon_ti_support.fst` (`RiboCrypt.translon_ti_support`), TI track option `RiboCrypt.translon_ti_track`.
+* QC explorer: grades A-D (`qc_grades.R`, thresholds in one place), per-library panels against study and
+  collection ranges, study and collection views; stored products only (`RiboCrypt.library_qc` and
+  `RiboCrypt.qc_*` options; digestion calls only with `RiboCrypt.qc_digestion`). "Periodicity at a gene" moved
+  into QC -> Library; the fastp report is a link in the library card.
+* Megabrowser: heatmaps above 1,000 libraries are binned by rows within clusters / groups (full rows on y zoom),
+  the matrix travels as base64 float32 (ATF4 human: 77.5 -> 7.3 MB); app-level Shiny cache 1 GB
+  (`RiboCrypt.app_cache_mb`, needs Imports `cachem`).
+* Oligo-A flag lane (runs of >= 8 A, SSU capture artefact, M. Świrski) in the Browser and the MegaBrowser gene
+  track; on automatically for SSU libraries (setting "Oligo-A runs").
+* Tutorial v2 (`inst/tutorial/tutorial_v2.md`, rendered in the page, no iframe): one section per level with
+  example links that open the app in that state. The in-app help buttons jump to its sections.
+  `inst/rmd/tutorial.rmd` stays as the source of the app vignette.
+
+## Removed
+
+* SRA search page (`page_sra_search.R`: live NCBI query from the app), the organism UMAP page
+  (`page_organism_UMAP.R`, `umap_ui` / `umap_server`; the plot builders used by the Observatory moved to
+  `observatory_umap_plot.R`), the FastQ report page (`page_fastq.R`, `get_fastq_page`; report serving kept in
+  `qc_fastp_report.R`), the Frame bias page (`quality_ui` / `quality_server`, `quality_plots.R`), the served
+  v1 tutorial (`inst/rmd/tutorial.html`, `tutorial_files/`) and two unused tutorial images. No exported function
+  was removed.
+
 # RiboCrypt 1.15.6 (app v2, unreleased)
 
 ## Select -> one of three levels (paper Fig. 2B)

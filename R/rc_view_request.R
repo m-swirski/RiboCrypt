@@ -6,7 +6,11 @@
 
 #' Levels a request can target
 #' @keywords internal
-rc_view_levels <- function() c("single_locus", "meta_loci", "global")
+rc_view_levels <- function() c("single_locus", "meta_loci", "global", "translons", "qc", "data")
+
+#' Single-value fields of a request that address a page directly (search box, share links)
+#' @keywords internal
+rc_view_request_fields <- function() c("run", "study", "translon", "organism")
 
 #' Sources of a meta-loci locus set
 #' @keywords internal
@@ -20,12 +24,19 @@ rc_locus_set_sources <- function() c("stored", "annotation", "codon", "upload")
 #' @param locus_set NULL or list(source = one of rc_locus_set_sources(), id = set id
 #' ("TIS", "uORF", "CCA,CCG", ...), anchor = "start" / "stop" (optional), regions = character lines
 #' of an uploaded region list (optional))
-#' @param target single-locus view: "megabrowser" (default) or "browser" (track browser)
+#' @param target single-locus view: "megabrowser" (default), "browser" (track browser) or "ortholog"
+#' (Ortholog view of the locus' gene)
+#' @param run,study,translon,organism NULL or one string: QC -> Library (run) / Study (study),
+#' Data -> Studies (study), Translons -> card (translon id, organism)
 #' @return object of class "rc_view_request"
 #' @keywords internal
 rc_view_request <- function(level, subset = NULL, locus = NULL, locus_set = NULL,
-                            target = if (identical(level, "single_locus")) "megabrowser" else NULL) {
+                            target = if (identical(level, "single_locus")) "megabrowser" else NULL,
+                            run = NULL, study = NULL, translon = NULL, organism = NULL) {
   level <- match.arg(level, rc_view_levels())
+  fields <- list(run = run, study = study, translon = translon, organism = organism)
+  for (f in names(fields)) if (!is.null(fields[[f]]) && (!is.character(fields[[f]]) || length(fields[[f]]) != 1L ||
+                                                       is.na(fields[[f]]) || !nzchar(fields[[f]]))) stop(f, " must be one non-empty string")
   if (!is.null(subset) && !is_rc_subset(subset)) stop("subset must be an rc_subset or NULL")
   if (is.character(locus)) locus <- list(id = locus)
   if (!is.null(locus) && (!is.list(locus) || !is.character(locus$id) || length(locus$id) != 1L ||
@@ -41,11 +52,11 @@ rc_view_request <- function(level, subset = NULL, locus = NULL, locus_set = NULL
   }
   if (level == "single_locus") {
     if (is.null(locus)) stop("A single-locus request needs a locus")
-    target <- match.arg(target, c("megabrowser", "browser"))
+    target <- match.arg(target, c("megabrowser", "browser", "ortholog"))
   }
   if (level == "meta_loci" && is.null(locus_set)) stop("A meta-loci request needs a locus_set")
-  structure(list(level = level, subset = subset, locus = locus, locus_set = locus_set, target = target),
-            class = "rc_view_request")
+  structure(c(list(level = level, subset = subset, locus = locus, locus_set = locus_set, target = target),
+              fields[!vapply(fields, is.null, logical(1))]), class = "rc_view_request")
 }
 
 #' @keywords internal
@@ -78,6 +89,7 @@ rc_view_request_to_query <- function(x, max_subset_chars = 4000L) {
   q <- c(level = x$level)
   if (!is.null(x$target)) q["target"] <- x$target
   if (!is.null(x$locus)) q["locus"] <- x$locus$id
+  for (f in rc_view_request_fields()) if (!is.null(x[[f]])) q[f] <- x[[f]]
   if (!is.null(x$locus_set)) {
     s <- x$locus_set
     if (identical(s$source, "upload")) {
@@ -131,7 +143,9 @@ rc_view_request_from_query <- function(query, known_runs = NULL, subsets = list(
         locus_set$anchor <- get("anchor")
       }
       rc_view_request(get("level"), subset, locus = get("locus"), locus_set = locus_set,
-                      target = get("target") %||% if (identical(get("level"), "single_locus")) "megabrowser")
+                      target = get("target") %||% if (identical(get("level"), "single_locus")) "megabrowser",
+                      run = get("run"), study = get("study"), translon = get("translon"),
+                      organism = get("organism"))
     }
   }, error = function(e) {
     warning("Ignoring invalid view request in URL: ", conditionMessage(e), call. = FALSE)
@@ -144,6 +158,7 @@ print.rc_view_request <- function(x, ...) {
   cat("RiboCrypt view request: ", x$level, if (!is.null(x$target)) paste0(" (", x$target, ")"),
       if (!is.null(x$locus)) paste0(", locus ", x$locus$id),
       if (!is.null(x$locus_set)) paste0(", locus set ", x$locus_set$source, ":", x$locus_set$id),
+      unlist(lapply(rc_view_request_fields(), function(f) if (!is.null(x[[f]])) paste0(", ", f, " ", x[[f]]))),
       ", subset ", if (is.null(x$subset)) "All" else x$subset$label, "\n", sep = "")
   invisible(x)
 }

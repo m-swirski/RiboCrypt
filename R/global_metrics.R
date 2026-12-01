@@ -324,21 +324,13 @@ global_palette <- function(levels) {
   stats::setNames(pal, levels)
 }
 
-global_qc_cache <- new.env(parent = emptyenv())
-
-#' QC table for the library metrics: the app metadata if it carries QC columns, else the csv
-#' given by options(RiboCrypt.library_qc =) (cached per process), else NULL
+#' QC table for the library metrics: the app metadata if it carries QC columns, else the library QC
+#' csv given by options(RiboCrypt.library_qc =) (read once per process by qc_library_table(), the one
+#' reader of that file), else NULL
 #' @keywords internal
 global_qc_table <- function(metadata, option = getOption("RiboCrypt.library_qc")) {
   if (!is.null(metadata) && any(global_qc_metric_columns() %in% names(metadata))) return(metadata)
-  if (is.null(option) || length(option) != 1L || !file.exists(option)) return(NULL)
-  key <- paste(normalizePath(option), file.mtime(option))
-  if (!identical(global_qc_cache$key, key)) {
-    cols <- c("Run", "BioProject", unname(global_qc_metric_columns()))
-    global_qc_cache$value <- suppressWarnings(data.table::fread(option, select = cols)) # absent columns are skipped
-    global_qc_cache$key <- key
-  }
-  global_qc_cache$value
+  qc_library_table(option)
 }
 
 #' Cache key of the library metrics of a collection (inputs and their modification times)

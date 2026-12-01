@@ -8,7 +8,8 @@ rc_connect_level(
   state,
   out,
   subset_to = "subset_back",
-  session = shiny::getDefaultReactiveDomain()
+  session = shiny::getDefaultReactiveDomain(),
+  level = NULL
 )
 }
 \arguments{
@@ -17,6 +18,8 @@ rc_connect_level(
 \item{out}{list returned by a level module}
 
 \item{subset_to}{"subset_back" (activated in the selector) or "clusters" (offered as a source)}
+
+\item{level}{character or NULL, key in state$views for the module's `current_view` (share links)}
 }
 \description{
 Connect a module's outputs (subset_out, view_request, metrics_out) to the shared state

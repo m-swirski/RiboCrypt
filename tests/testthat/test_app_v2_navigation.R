@@ -83,3 +83,137 @@ test_that("collection products: collection directory first, option second", {
                file.path(coll, "app_products", "codon_dwell.fst"))
   expect_match(rc_missing_product_message("codon_dwell", "RiboCrypt.dwell_store"), "collection_products_update")
 })
+
+# ---- Phase 2 (PLAN_PHASE2.md sections 1, 2, 8) ----
+
+test_that("phase 2 levels map to their tabs", {
+  expect_identical(rc_view_request_tab(rc_view_request("translons", organism = "Homo sapiens")), "Predicted Translons")
+  expect_identical(rc_view_request_tab(rc_view_request("qc", run = "SRR1")), "qc")
+  expect_identical(rc_view_request_tab(rc_view_request("data", study = "GSE1")), "Studies")
+  expect_identical(rc_view_request_tab(rc_view_request("data", run = "SRR1")), "Samples")
+  expect_identical(rc_view_request_tab(rc_view_request("single_locus", locus = list(id = "ENSG1", gene = "ENSG1"),
+                                                       target = "ortholog")), "ortholog")
+  expect_setequal(names(rc_level_tabs()), rc_view_levels())
+})
+
+test_that("every removed tab value / hash redirects to a page of the phase 2 navbar", {
+  navbar <- c("home", "Observatory", "browser", "MegaBrowser", "ortholog", "metalocus", "Motif metaplot", "global",
+              "Differential expression", "Translation", "Codon dwell time", "Predicted Translons", "qc",
+              "Samples", "Studies", "tutorial")
+  old <- c(`SRA search` = "Studies", UMAP = "Observatory", `FastQ report` = "qc", `Frame bias` = "qc",
+           `QC / metadata` = "Studies", Tutorial = "tutorial")
+  for (o in names(old)) expect_identical(rc_legacy_tab(o), old[[o]], info = o)
+  expect_true(all(rc_legacy_tab_redirects() %in% navbar))
+  # kept tab values are not redirected
+  for (kept in c("Samples", "Studies", "Predicted Translons", "browser", "MegaBrowser", "Observatory", "tutorial"))
+    expect_identical(rc_legacy_tab(kept), kept)
+  # the hash form of old links (as read by reactive_url: getPageFromURL decodes %20)
+  expect_identical(rc_legacy_tab(getPageFromURL(url = "#SRA%20search")), "Studies")
+  expect_identical(rc_legacy_tab(getPageFromURL(url = "#Frame%20bias")), "qc")
+  expect_identical(rc_legacy_tab(getPageFromURL(url = "#FastQ%20report")), "qc")
+  expect_identical(rc_legacy_tab(getPageFromURL(url = "#UMAP")), "Observatory")
+  expect_identical(rc_legacy_tab(getPageFromURL(url = "#Samples")), "Samples")
+  expect_identical(rc_legacy_tab(getPageFromURL(url = "#Predicted%20Translons")), "Predicted Translons")
+  expect_identical(rc_legacy_tab(getPageFromURL(url = "#MegaBrowser?motif=TIS")), "MegaBrowser")
+  expect_identical(rc_legacy_tab(""), "")
+  expect_null(rc_legacy_tab(NULL))
+  # the browser URL API (?dff=&gene=) is not a view request: it keeps opening the browser
+  expect_null(rc_view_request_from_url(list(dff = "all_merged-Homo_sapiens", gene = "ATF4"), ""))
+})
+
+test_that("share-link URLs of the new levels round-trip, collection= is read when it is a collection", {
+  for (r in list(rc_view_request("qc", run = "SRR1049093"), rc_view_request("data", study = "GSE91068"),
+                 rc_view_request("translons", translon = "pep1", organism = "Homo sapiens"))) {
+    q <- shiny::parseQueryString(rc_view_request_url(r))
+    back <- rc_view_request_from_url(q, "")
+    expect_identical(back$level, r$level)
+    for (f in rc_view_request_fields()) expect_identical(back[[f]], r[[f]])
+  }
+  cols <- c("all_samples-Homo_sapiens", "all_samples-Saccharomyces_cerevisiae")
+  expect_identical(rc_url_collection(list(collection = "all_samples-Homo_sapiens"), cols), "all_samples-Homo_sapiens")
+  expect_null(rc_url_collection(list(collection = "all_samples-Nope"), cols))
+  expect_null(rc_url_collection(list(), cols))
+})
+
+test_that("home selection and URL collections become a collection request for Select", {
+  tabs <- character()
+  testthat::local_mocked_bindings(rc_switch_tab = function(session, tab) tabs <<- c(tabs, tab), .package = "RiboCrypt")
+  shiny::testServer(function(input, output, session) { v2 <- rc_app_v2_state() }, {
+    rc_request_collection(v2, "all_samples-Homo_sapiens", session)
+    rc_request_collection(v2, "all_samples-Homo_sapiens", session)
+    expect_identical(v2$collection_request()$name, "all_samples-Homo_sapiens")
+    expect_identical(v2$collection_request()$n, 2L)   # a repeated click fires again
+    # a QC request for another organism's library asks for that organism's collection
+    rc_apply_view_request(v2, rc_view_request("qc", run = "SRR1049093", organism = "Saccharomyces cerevisiae"), session)
+    expect_identical(v2$collection_request()$name, "all_samples-Saccharomyces_cerevisiae")
+    expect_identical(v2$request()$run, "SRR1049093")
+  })
+  expect_identical(tabs, c("Observatory", "Observatory", "qc"))
+})
+
+test_that("current views of the levels give share requests; meta-loci inputs map to a locus set", {
+  expect_identical(rc_metalocus_input_locus_set("stored", motif = "TIS"), list(source = "stored", id = "TIS"))
+  expect_identical(rc_metalocus_input_locus_set("annotation", class = "uORF", anchor = "stop"),
+                   list(source = "annotation", id = "uORF", anchor = "stop"))
+  expect_null(rc_metalocus_input_locus_set("upload"))
+  expect_null(rc_metalocus_input_locus_set(NULL))
+  shiny::testServer(function(input, output, session) {
+    v2 <- rc_app_v2_state(); views <- rc_level_current_views(input, v2)
+  }, {
+    session$setInputs(`browser_allsamp-tx` = "ENST00000337304", `metalocus-source` = "stored", `metalocus-motif` = "TTS",
+                      `qc-tabs` = "library", `qc-run` = "SRR1")
+    expect_identical(views$single_locus()$locus$id, "ENST00000337304")
+    expect_identical(views$meta_loci()$locus_set$id, "TTS")
+    expect_identical(views$global()$level, "global")
+    expect_identical(views$qc()$run, "SRR1")
+    expect_identical(views$translons()$level, "translons")
+    v2$views$translons <- rc_view_request("translons", organism = "Homo sapiens", translon = "pep1")
+    expect_identical(views$translons()$translon, "pep1")
+    session$setInputs(`qc-tabs` = "study", `qc-study` = "PRJNA1")
+    expect_identical(views$qc()$study, "PRJNA1")
+  })
+})
+
+test_that("translon and ortholog request helpers", {
+  ex <- c("all_merged-Homo_sapiens", "all_merged-Mus_musculus")
+  expect_identical(translon_request_experiment("Mus musculus", ex), "all_merged-Mus_musculus")
+  expect_null(translon_request_experiment("Danio rerio", ex))
+  expect_identical(translon_request_experiment(NULL, ex, current = "all_merged-Mus_musculus"), "all_merged-Mus_musculus")
+  expect_identical(translon_request_experiment(NULL, ex), "all_merged-Homo_sapiens")
+  expect_identical(translon_request_experiment(NULL, rev(ex)), "all_merged-Homo_sapiens")
+  x <- data.table::data.table(ID = c("pep1", "pep2"), v = 1:2)
+  expect_identical(translon_request_row(x, "PEP2")$v, 2L)
+  expect_null(translon_request_row(x, "pep9"))
+  g <- data.table::data.table(gene_id = c("ENSG1", "ENSG2"), symbol = c("XBP1", NA))
+  expect_identical(ortholog_request_gene(c("ENSG2", "x"), g), "ENSG2")
+  expect_identical(ortholog_request_gene(c(NA, "xbp1"), g), "ENSG1")
+  expect_true(is.na(ortholog_request_gene("nope", g)))
+  expect_identical(app_search_classify("pep12")$type, "translon")
+  expect_identical(app_search_classify("pep12")$value, "pep12")
+})
+
+test_that("study search key maps GEO ids to the BioProject of the Studies table", {
+  meta <- data.table::data.table(study_accession = "GSE1", BioProject = "PRJNA9", Run = "SRR1")
+  expect_identical(rc_study_search_key("GSE1", meta, "PRJNA9-Homo_sapiens"), "PRJNA9")
+  expect_identical(rc_study_search_key("PRJNA9", meta, "PRJNA9-Homo_sapiens"), "PRJNA9")
+  expect_identical(rc_study_search_key("GSE2", meta, character()), "GSE2")
+})
+
+test_that("phone rule: one user-agent regex", {
+  expect_true(rc_is_cellphone_ua("Mozilla/5.0 (Linux; Android 14; Pixel 8)"))
+  expect_true(rc_is_cellphone_ua("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)"))
+  expect_false(rc_is_cellphone_ua("Mozilla/5.0 (X11; Linux x86_64)"))
+  expect_false(rc_is_cellphone_ua(NULL))
+})
+
+test_that("app cache option and share-link tab wrapper", {
+  old <- shiny::getShinyOption("cache")
+  on.exit(shiny::shinyOptions(cache = old), add = TRUE)
+  expect_equal(rc_app_cache_setup(16), 16)
+  expect_equal(shiny::getShinyOption("cache")$info()$max_size, 16 * 1024^2)
+  expect_null(rc_app_cache_setup(0))
+  tab <- rc_with_share_link(shiny::tabPanel("X", value = "x", shiny::p("zzbodymarker")), "share_x")
+  html <- htmltools::renderTags(tab)$html
+  expect_match(html, 'id="share_x-copy"', fixed = TRUE)
+  expect_lt(regexpr("share_x-copy", html), regexpr("zzbodymarker", html))
+})

@@ -1,9 +1,10 @@
 #' Analysis tabs (single-experiment pages)
 #'
 #' App v2 places them in the level menus (PLAN.md): Motif metaplot under Meta-loci; Codon dwell
-#' time, Differential expression and Translation under Global / differential; Frame bias and FastQ
-#' report under QC / metadata. Tab values are unchanged, so old URLs keep working.
-#' @return named list of tabPanels: meta, codon, deg, translation, quality, fastq
+#' time, Differential expression and Translation under Global / differential. Tab values are
+#' unchanged, so old URLs keep working. Frame bias and FastQ report were replaced by QC (phase 2;
+#' old links redirect, rc_legacy_tab_redirects()).
+#' @return named list of tabPanels: meta, codon, deg, translation
 #' @noRd
 analysis_ui <- function(id, all_exp, browser_options, libs, metadata,
                         label = "Analysis") {
@@ -11,9 +12,7 @@ analysis_ui <- function(id, all_exp, browser_options, libs, metadata,
     meta = heatmap_ui("Heatmap", all_exp, browser_options, libs),
     codon = codon_ui("Codon", all_exp, browser_options, libs),
     deg = DEG_ui("DEG", all_exp, browser_options),
-    translation = translation_ui("translation"),
-    quality = quality_ui("quality", all_exp, browser_options, libs),
-    fastq = fastq_ui("FastQ_report", all_exp, browser_options, libs)
+    translation = translation_ui("translation")
   )
 }
 
@@ -27,8 +26,5 @@ analysis_server <- function(id, all_experiments, without_readlengths_env,
                      df, experiments, tx, cds, libs, org, gene_name_list, rv)
   rv <- DEG_server("DEG", all_experiments, without_readlengths_env, df,
                    experiments, libs, org, gene_name_list, rv)
-  rv <- quality_server("quality", all_experiments, with_readlengths_env,
-                df_with, experiments, tx, cds, libs, org, gene_name_list, rv)
-  rv <- fastq_server("FastQ_report", all_experiments, df, experiments, libs, org, rv)
   return(rv)
 }

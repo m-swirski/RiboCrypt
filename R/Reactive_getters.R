@@ -429,31 +429,6 @@ click_plot_boxplot <- function(boxPlotControls, session) {
   ))
 }
 
-get_fastq_page <- function(input, libs, df, relative_dir) {
-  print("In fastq page")
-  dff <- observed_exp_subset(isolate(input$library), libs, df)
-  trim_dir <- file.path(libFolder(dff), relative_dir)
-  if (!dir.exists(trim_dir)) {
-    warning("No valid trim directory")
-    return(NULL)
-  }
-  candidates <- list.files(trim_dir, full.names = TRUE, pattern = "html")
-  candidates_base <- gsub("report_", "", sub(".html$", "", basename(candidates)))
-  proper_names <- gsub("_Aligned.*", "", orfik_remove_file_ext(dff$filepath, basename = TRUE))
-  path <- grep(pattern = proper_names, candidates, value = TRUE)
-
-  if (length(path) != 1) {
-    hits <- lapply(candidates_base, function(x) grep(x, proper_names))
-    path <- candidates[unlist(hits)]
-    if (length(path) != 1) {
-      warning("No valid html file found in folder!")
-      return(NULL)
-    }
-  }
-
-  rc_fastq_report_url(path, trim_dir)
-}
-
 click_plot_codon_shiny <- function(mainPlotControls, coverage) {
   click_plot_codon(coverage,
     min_ratio_change = mainPlotControls$ratio_thresh, min_total_N_codons = 100,

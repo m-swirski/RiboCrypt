@@ -51,11 +51,6 @@ rc_is_ssu_library <- function(libtypes = character(), names = character()) {
 #' @keywords internal
 sequence_flags_choices <- function() c(Auto = "auto", Show = "on", Hide = "off")
 
-#' Flag lane colours (displayed strand / opposite strand): amber, the warning hue of the app,
-#' distinct from the frame colours and the exon strip neutrals.
-#' @keywords internal
-sequence_flags_colors <- function() c(sense = "#d98e04", antisense = "#f2cf8a")
-
 #' Help text of the flag lane (credit: Michał Świrski)
 #' @keywords internal
 sequence_flags_help_text <- function() {

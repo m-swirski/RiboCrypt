@@ -10,6 +10,8 @@ rc_app_v2_state()
 subset: active rc_subset of all levels (NULL = all libraries); collection: ORFik experiment of the
 active collection; subset_back: subsets sent back to the selector; clusters: megabrowser k-means
 clusters offered to the selector; request: last rc_view_request; metrics: per-library metrics
-sent to the Global level.
+sent to the Global level; collection_request: list(name, n) asking the Observatory to open a
+collection and draw its UMAP (Home species click, `collection=` in the URL); views: current view
+(rc_view_request) of modules that return `current_view`, by level (share links).
 }
 \keyword{internal}

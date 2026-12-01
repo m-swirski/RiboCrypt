@@ -140,14 +140,6 @@ translon_atlas_product_path <- function(ref_root = NULL, option = getOption("Rib
   NULL
 }
 
-#' Clade colours (paper Fig. 4F legend)
-#' @keywords internal
-translon_clade_colors <- function() {
-  c(Mammals = "#C8502A", `Other vertebrates` = "#E8963A", Invertebrates = "#D4B23A", Plants = "#3E9A4F",
-    Fungi = "#8E6BBF", Protists = "#4BA89E", Bacteria = "#2B6FC4", Archaea = "#7F8A9E", Viruses = "#B0B0B0",
-    Other = "#B0B0B0")
-}
-
 #' Species order and clade (the home tree file inst/home/species_clades.csv; species missing there
 #' go last, alphabetically, clade "Other")
 #' @param organisms character, scientific names

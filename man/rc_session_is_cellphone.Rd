@@ -2,7 +2,7 @@
 % Please edit documentation in R/app_v2_navigation.R
 \name{rc_session_is_cellphone}
 \alias{rc_session_is_cellphone}
-\title{Is the session's user agent a phone or tablet (same rule as URL_helpers: Android|iPhone|iPad|iPod)}
+\title{Is the session's user agent (HTTP request header) a phone or tablet}
 \usage{
 rc_session_is_cellphone(session)
 }
@@ -10,6 +10,6 @@ rc_session_is_cellphone(session)
 \item{session}{shiny session}
 }
 \description{
-Is the session's user agent a phone or tablet (same rule as URL_helpers: Android|iPhone|iPad|iPod)
+Is the session's user agent (HTTP request header) a phone or tablet
 }
 \keyword{internal}

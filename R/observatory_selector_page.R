@@ -1064,7 +1064,8 @@ observatory_selector_server <- function(
   observatory_url_state = shiny::reactiveVal(NULL),
   templates = NULL,
   clusters = shiny::reactive(NULL),
-  subset_in = shiny::reactive(NULL)
+  subset_in = shiny::reactive(NULL),
+  collection_request = shiny::reactive(NULL)
 ) {
   shiny::moduleServer(id, function(input, output, session) {
     allsamples_observer_controller(input, output, session)
@@ -1104,6 +1105,17 @@ observatory_selector_server <- function(
       input$color_by,
       ignoreInit = TRUE
     )
+
+    # App v2: open a collection on request (Home species click, `collection=` in a share link) and
+    # draw its UMAP through the same auto-go path as an Observatory URL.
+    shiny::observeEvent(collection_request(), {
+      cr <- collection_request()
+      shiny::req(is.list(cr), isTRUE(cr$name %in% meta_experiment_list$name))
+      # server-side selectize: the choices travel with the selection
+      shiny::updateSelectizeInput(session, "dff", choices = meta_experiment_list$name, selected = cr$name,
+                                  server = TRUE)
+      url_state_pending_autogo(list(exp = cr$name, n = cr$n))
+    }, ignoreNULL = TRUE, ignoreInit = FALSE)
 
     observatory_module <- shiny::reactive({
       create_observatory_module(meta_experiment_df(), all_libraries_df)

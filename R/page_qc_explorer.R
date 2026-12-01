@@ -182,10 +182,16 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
     })
     tab <- shiny::reactive(data()$table)
 
+    # a request for a library / study of another collection waits until that collection is loaded
+    pending <- shiny::reactiveVal(NULL)
     shiny::observeEvent(data()$key, {
+      want <- shiny::isolate(pending())
+      run_sel <- if (isTRUE(want$run %in% tab()$Run)) want$run else shiny::isolate(input$run) %||% tab()$Run[1]
       shiny::updateSelectizeInput(session, "run", choices = qc_library_choices(tab()), server = TRUE,
-                                  selected = shiny::isolate(input$run) %||% tab()$Run[1])
-      shiny::updateSelectizeInput(session, "study", choices = qc_study_choices(tab()), server = TRUE)
+                                  selected = run_sel)
+      shiny::updateSelectizeInput(session, "study", choices = qc_study_choices(tab()), server = TRUE,
+                                  selected = if (isTRUE(want$study %in% tab()$study)) want$study)
+      if (isTRUE(want$run %in% tab()$Run) || isTRUE(want$study %in% tab()$study)) pending(NULL)
       m <- qc_available_metrics(tab())
       shiny::updateSelectInput(session, "hist_metric", choices = m, selected = "frame0_top")
       shiny::updateSelectInput(session, "x", choices = m, selected = "psites_unique")
@@ -196,6 +202,7 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
     shiny::observeEvent(request(), {
       t <- qc_request_target(request())
       shiny::req(t)
+      pending(t)
       if (!is.null(t$run)) shiny::updateSelectizeInput(session, "run", choices = qc_library_choices(tab()),
                                                        selected = t$run, server = TRUE)
       if (!is.null(t$study)) shiny::updateSelectizeInput(session, "study", choices = qc_study_choices(tab()),

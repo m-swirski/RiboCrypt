@@ -19,7 +19,8 @@ app_search_classify <- function(query) {
   if (grepl("^GSE[0-9]+$", u)) return(list(type = "study", value = u, kind = "geo"))
   if (grepl("^PRJ(NA|EB|DB|DA|EA)?[0-9]+$", u)) return(list(type = "study", value = u, kind = "bioproject"))
   if (grepl("^(SRP|ERP|DRP)[0-9]+$", u)) return(list(type = "study", value = u, kind = "sra"))
-  if (grepl(translon_name_regex(), u, perl = TRUE)) return(list(type = "translon", value = u))
+  if (grepl(translon_name_regex(), u, perl = TRUE) || grepl("^PEP[0-9]+$", u))
+    return(list(type = "translon", value = if (startsWith(u, "PEP")) tolower(u) else u))
   if (grepl("^ENS[A-Z]*[GT][0-9]{6,}(\\.[0-9]+)?$", u)) return(list(type = "ensembl", value = sub("\\.[0-9]+$", "", u)))
   if (grepl("^[A-Za-z0-9][A-Za-z0-9._:()/-]{0,39}$", q)) return(list(type = "gene", value = q))
   list(type = "invalid", value = q)
@@ -180,7 +181,7 @@ app_search_request <- function(query, gene_index = NULL, metadata = NULL, organi
 app_search_ui <- function(id, placeholder = "Gene, translon, study or Run") {
   ns <- shiny::NS(id)
   tags$div(
-    class = "rc-app-search", role = "search", style = "position:relative; min-width:220px; max-width:320px;",
+    class = "rc-app-search", role = "search", style = "position:relative; width:190px; margin-left:auto;",
     tags$div(class = "input-group input-group-sm",
              tags$input(id = ns("query"), type = "search", class = "form-control", placeholder = placeholder,
                         autocomplete = "off", `aria-label` = "Search the app", spellcheck = "false"),

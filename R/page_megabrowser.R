@@ -75,6 +75,7 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
                                    fluidRow(column(6, gene_input_select(ns, label = "Sort by other gene", id = "other_gene")),
                                             column(6, textInput(ns("ratio_interval"), label = "Sort on interval/ratio : a:b;x:y", value = NULL))),
                                    checkboxInput(ns("display_annot"), label = "Display annotation", value = TRUE),
+                                   sequence_flags_setting_ui(ns),
                                    checkboxInput(ns("region_support"), "Mark low-support region cells", TRUE),
                                    fluidRow(column(6, numericInput(ns("region_min_coverage"), "Min per-library coverage sum", 10, min = 0)),
                                             column(6, numericInput(ns("region_min_libraries"), "Min supporting libraries per group", 3, min = 1, step = 1))),
@@ -305,6 +306,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         if (isTRUE(input$collapsed_translons)) megabrowser_translon_cluster_score(collapsed) else collapsed
       }) %>% bindCache(controller()$table_hash, controller()$enrichment_term, isTRUE(input$collapsed_clusters),
         isTRUE(input$collapsed_translons), translon_workspace$custom(), selected_groups(), subset_key())
+      megabrowser_zoom_server(input, session, display_table)  # full-resolution rows on y zoom (binned heatmaps)
       output$display_counts <- renderText(megabrowser_display_counts(table()$table, display_table()))
       observeEvent(list(display_table(), input$region_support), {
         shinyjs::toggleClass("workspace", "mega-translon-score", condition = isTRUE(attr(display_table()$table, "translon_score")))
@@ -359,11 +361,18 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       mb_mid_plot <- reactive(mb_mid_plot_shiny(plot_object(), input$plotType)) %>%
         bindEvent(plot_object(), ignoreInit = FALSE, ignoreNULL = TRUE)
 
+      # Oligo-A flag lane (sequence_flags.R): shapes on the gene track, nt display coordinates
+      flags_key <- reactive(sequence_flags_hash(input, controller()$dff))
       mb_bottom_plot <- reactive({
         if (isTRUE(input$collapsed_translons)) return(megabrowser_translon_annotation_plot(view_table()))
-        get_megabrowser_annotation_plot_shiny(controller, templates = templates,
-                                             custom = translon_workspace$custom())
-      }) %>% bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom())
+        p <- get_megabrowser_annotation_plot_shiny(controller, templates = templates,
+                                                  custom = translon_workspace$custom())
+        flags <- sequence_flags_controller(input, controller()$dff)
+        if (isTRUE(flags$active)) p$x$layout$shapes <- c(p$x$layout$shapes,
+          sequence_flags_megabrowser_shapes(flags, controller()$dff, controller()$display_region))
+        p
+      }) %>% bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom(),
+                       flags_key())
 
       output$myPlotlyPlot <- renderPlotly({
         req(input$plotType == "plotly")
@@ -401,7 +410,8 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
           c(ns("myPlotlyPlot"), ns("mb_top_summary"))
         )
       }) %>%
-        bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom()) %>%
+        bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom(),
+                  flags_key()) %>%
         bindEvent(mb_bottom_plot(), ignoreInit = FALSE, ignoreNULL = TRUE)
 
       rendered_plot_type <- reactiveVal(NULL)
@@ -511,8 +521,10 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
           req(FALSE)
         }
         gene_update_select(gene_name_list, selected = locus$gene)
-        tx_update_select_isolated(locus$gene, gene_name_list(), selected = locus$tx, page = id)
-        shinyjs::delay(300, shinyjs::click("go"))
+        # the gene observer resets the isoform after the gene round trip: set it (and plot) afterwards
+        genes <- gene_name_list()
+        shinyjs::delay(400, tx_update_select_isolated(locus$gene, genes, selected = locus$tx, page = id))
+        shinyjs::delay(900, shinyjs::click("go"))
       })
       # K-means clusters as an rc_subset, offered to the Observatory subset builder (round trip).
       subset_out <- reactive({

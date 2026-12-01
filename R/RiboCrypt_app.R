@@ -48,6 +48,9 @@
 #'   `options(ribocrypt.observatory_plotly_preload = "prefetch")` for a
 #'   non-blocking download, or `"none"` to disable this preload. Set
 #'   `options(ribocrypt.umap_webgl = FALSE)` to use the SVG compatibility path.
+#'   The app-level Shiny cache (bindCache, shared by sessions) holds
+#'   `options(RiboCrypt.app_cache_mb = 1024)` MB (Shiny's default of 200 MB evicted the megabrowser
+#'   table and heatmap of one human gene, so a second session recomputed them).
 #' @param access_control NULL for legacy public operation, or configuration from
 #'   `ribocrypt_access_control()` for gateway-authenticated, permission-filtered sessions.
 #' @param experimental_unlock NULL (default) or the shared unlock code for private /
@@ -127,6 +130,7 @@ RiboCrypt_app <- function(
   home_enabled <- is.character(home_html) && length(home_html)==1L && !is.na(home_html) && file.exists(home_html)
   if (!home_enabled && identical(init_tab_focus,"home")) init_tab_focus <- "browser"
   rc_parameter_setup()
+  rc_app_cache_setup()
   if (home_enabled) shiny::addResourcePath("rc-home",system.file("home",package="RiboCrypt"))
   analysis_tabs <- analysis_ui("Analysis", all_exp, browser_options, libs, metadata)
   # User interface
@@ -145,25 +149,29 @@ RiboCrypt_app <- function(
       theme = rc_theme(),
       selected = init_tab_focus,
       if (home_enabled) rc_home_ui(home_html, all_exp, metadata),
-      # App v2 (PLAN.md): Select -> one of three levels. Tab values are unchanged (old URLs).
+      # App v2 (PLAN.md, PLAN_PHASE2.md section 1): Select -> levels. Tab values are unchanged (old URLs);
+      # removed pages redirect (rc_legacy_tab_redirects()).
       observatory_ui("observatory", all_exp_meta, browser_options),
       navbarMenu("Single locus", icon = icon("dna"),
         browser_ui("browser", all_exp, browser_options, names_init, libs),
-        browser_allsamp_ui(
+        rc_with_share_link(browser_allsamp_ui(
           "browser_allsamp", all_exp_meta, browser_options, metadata,
           names_init_meta
-        ),
+        ), "share_single_locus"),
         ortholog_ui("ortholog")),
       navbarMenu("Meta-loci", icon = icon("align-center"),
-        metalocus_ui("metalocus", label = "Meta-loci (collection)"),
+        rc_with_share_link(metalocus_ui("metalocus", label = "Meta-loci (collection)"), "share_meta_loci"),
         analysis_tabs$meta),
       navbarMenu("Global / differential", icon = icon("globe"),
-        global_ui("global"),
+        rc_with_share_link(global_ui("global"), "share_global"),
         analysis_tabs$deg, analysis_tabs$translation, analysis_tabs$codon),
-      predicted_translons_ui("predicted_translons", predicted_translons_experiments(all_exp)),
-      metadata_ui("metadata", all_exp, all_exp_meta, title = "QC / metadata",
-                  extra_tabs = list(analysis_tabs$quality, analysis_tabs$fastq)),
+      rc_with_share_link(predicted_translons_ui("predicted_translons", predicted_translons_experiments(all_exp)),
+                         "share_translons"),
+      rc_with_share_link(qc_explorer_ui("qc"), "share_qc"),
+      metadata_ui("metadata", all_exp, all_exp_meta, title = "Data"),
       tutorial_ui("tutorial"),
+      bslib::nav_spacer(),
+      bslib::nav_item(app_search_ui("app_search")),
       rc_access_account_tab()
     )
   )
@@ -174,7 +182,6 @@ RiboCrypt_app <- function(
     experimental_session_init(session, experimental_unlock)
     reactive_url(home_enabled)
     org_and_study_changed_checker(input, output, session)
-    if (home_enabled) rc_home_server(input, output, session, all_exp, metadata, rv, df, libs)
     on_first_tab(input, "tutorial", function() tutorial_server("tutorial"))
     rv <- browser_server(
       "browser", all_exp, without_readlengths_env, df,
@@ -183,12 +190,32 @@ RiboCrypt_app <- function(
     )
     # App v2 shared state: one rc_subset for every level, view requests between tabs.
     v2 <- rc_app_v2_state()
-    url_request <- rc_view_request_from_url(shiny::isolate(shiny::getQueryString()),
-                                            shiny::isolate(session$clientData$url_hash))
-    if (!is.null(url_request)) {
-      shiny::observe(rc_apply_view_request(v2, url_request, session)) |>
-        shiny::bindEvent(input$navbarID, once = TRUE, ignoreNULL = TRUE)
+    url_query <- shiny::isolate(shiny::getQueryString())
+    url_request <- rc_view_request_from_url(url_query, shiny::isolate(session$clientData$url_hash))
+    url_collection <- rc_url_collection(url_query, all_exp_meta$name)
+    if (!is.null(url_request) || !is.null(url_collection)) {
+      shiny::observe({
+        # share links name their collection: open it in Select (and the megabrowser) first
+        if (!is.null(url_collection)) v2$collection_request(list(name = url_collection, n = 1L))
+        if (!is.null(url_request)) rc_apply_view_request(v2, url_request, session)
+        else rc_switch_tab(session, "Observatory")
+      }) |> shiny::bindEvent(input$navbarID, once = TRUE, ignoreNULL = TRUE)
     }
+    # Home: a species click opens its collection in Select (UMAP drawn); species without a
+    # collection open their merged track in the Browser.
+    if (home_enabled) {
+      home_sel <- rc_home_server(input, output, session, all_exp, metadata, rv, collections = all_exp_meta$name)
+      shiny::observeEvent(home_sel(), {
+        t <- home_sel()
+        if (!is.null(t$collection)) return(rc_request_collection(v2, t$collection, session))
+        rv$genome <- "ALL"; rv$exp <- t$experiment
+        rc_switch_tab(session, "browser")
+      })
+    }
+    # Navbar search box (gene / translon / study / Run -> view request)
+    rc_connect_level(v2, app_search_server("app_search", all_exp, metadata, gene_index = gene_name_list,
+                                           collection = shiny::reactive(v2$collection())), session = session)
+    rc_share_link_servers(input, v2)
     if (nrow(all_exp_meta) > 0) {
       collection_pages <- function(input, output, session, df,
                                    all_exp, names_init, tx_init, cds_init,
@@ -197,6 +224,8 @@ RiboCrypt_app <- function(
         url_state <- parse_observatory_url(
           shiny::isolate(shiny::getQueryString()), shiny::isolate(session$clientData$url_hash)
         )
+        # a share link's collection= also opens the megabrowser / levels on that collection
+        if (!is.null(url_collection) && is.null(url_state$exp)) url_state <- c(as.list(url_state), list(exp = url_collection))
         url_init <- observatory_url_collection_init(url_state, all_exp$name, exp_init, exps_dir)
         if (!is.null(url_init)) {
           exp_init <- url_init$df
@@ -224,7 +253,8 @@ RiboCrypt_app <- function(
             gene_name_list, tx, cds, org,
             metadata, browser_options, rv,
             templates = templates,
-            clusters = v2$clusters, subset_in = v2$subset_back, request = v2$request
+            clusters = v2$clusters, subset_in = v2$subset_back, request = v2$request,
+            collection_request = v2$collection_request
           )
           shiny::observe(v2$subset(obs$subset())) |> shiny::bindEvent(obs$subset(), ignoreNULL = FALSE, ignoreInit = TRUE)
           shiny::observe(v2$collection(obs$collection())) |> shiny::bindEvent(obs$collection())
@@ -250,11 +280,24 @@ RiboCrypt_app <- function(
         on_first_tab(input, "ortholog", function() {
           ortholog_server("ortholog", subset = v2$subset, collection = level_collection,
                           metadata = metadata, browser_options = browser_options,
-                          all_exp = all_exp_full, exps_dir = exps_dir)
+                          all_exp = all_exp_full, exps_dir = exps_dir, request = v2$request)
+        })
+        on_first_tab(input, "qc", function() {
+          qc <- qc_explorer_server("qc", subset = v2$subset, collection = level_collection,
+                                   metadata = metadata, browser_options = browser_options,
+                                   request = v2$request)
+          rc_connect_level(v2, qc, session = session)
+        })
+        on_first_tab(input, "Predicted Translons", function() {
+          tr <- predicted_translons_server("predicted_translons", all_exp_full, browser_options,
+                                           subset = v2$subset, collection = level_collection,
+                                           request = v2$request)
+          rc_connect_level(v2, tr, session = session, level = "translons")
         })
       }
       all_exp_full <- all_exp
-      on_first_tab(input, c("MegaBrowser", "Observatory", "metalocus", "global", "ortholog"), function() {
+      on_first_tab(input, c("MegaBrowser", "Observatory", "metalocus", "global", "ortholog", "qc",
+                            "Predicted Translons"), function() {
         collection_pages(input, output, session,
                          df = df_meta,
                          all_exp = all_exp_meta,
@@ -267,9 +310,13 @@ RiboCrypt_app <- function(
 
     } else {
       print("No collections given, ignoring MegaBrowser, Observatory and the app v2 levels.")
+      on_first_tab(input, "Predicted Translons", function() {
+        rc_connect_level(v2, predicted_translons_server("predicted_translons", all_exp, browser_options,
+                                                        request = v2$request), session = session,
+                         level = "translons")
+      })
     }
-    on_first_tab(input, c("Motif metaplot", "Codon dwell time",
-                         "Differential expression", "Frame bias", "FastQ report"),
+    on_first_tab(input, c("Motif metaplot", "Codon dwell time", "Differential expression"),
       function() analysis_server(
         "Analysis", all_exp, without_readlengths_env,
         with_readlengths_env, df, df_with, experiments, tx, cds, libs, org,
@@ -278,12 +325,9 @@ RiboCrypt_app <- function(
     on_first_tab(input, "Translation", function() {
       translation_server("translation", browser_options, all_exp)
     })
-    on_first_tab(input, "Predicted Translons", function() {
-      predicted_translons_server("predicted_translons", all_exp, browser_options)
-    })
-    on_first_tab(input, c("Samples", "Studies", "SRA search", "UMAP"),
+    on_first_tab(input, c("Samples", "Studies"),
       function() metadata_server(
-        "metadata", all_exp, metadata, all_exp_meta, browser_options
+        "metadata", all_exp, metadata, all_exp_meta, browser_options, request = v2$request
       ))
 
     cat("Server this: ")

@@ -2,13 +2,15 @@
 % Please edit documentation in R/global_metrics.R
 \name{global_qc_table}
 \alias{global_qc_table}
-\title{QC table for the library metrics: the app metadata if it carries QC columns, else the csv
-given by options(RiboCrypt.library_qc =) (cached per process), else NULL}
+\title{QC table for the library metrics: the app metadata if it carries QC columns, else the library QC
+csv given by options(RiboCrypt.library_qc =) (read once per process by qc_library_table(), the one
+reader of that file), else NULL}
 \usage{
 global_qc_table(metadata, option = getOption("RiboCrypt.library_qc"))
 }
 \description{
-QC table for the library metrics: the app metadata if it carries QC columns, else the csv
-given by options(RiboCrypt.library_qc =) (cached per process), else NULL
+QC table for the library metrics: the app metadata if it carries QC columns, else the library QC
+csv given by options(RiboCrypt.library_qc =) (read once per process by qc_library_table(), the one
+reader of that file), else NULL
 }
 \keyword{internal}

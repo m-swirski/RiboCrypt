@@ -2,12 +2,6 @@
 # collection (grey) as median + 10-90 % band, so a library is read against its peers. Frame colours
 # follow the browser (frame_color_themes("R")); grades use qc_grade_colours().
 
-#' Colours of the QC plots
-#' @keywords internal
-qc_colours <- function() {
-  c(library = "#2C7FB8", study = "#E7298A", collection = "#7F7F7F", raw = "#BDBDBD")
-}
-
 #' Metrics offered in the collection / study views (names = labels, values = columns)
 #' @keywords internal
 qc_metric_labels <- function() {

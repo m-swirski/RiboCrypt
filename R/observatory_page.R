@@ -2,7 +2,7 @@ observatory_ui <- function(id, meta_experiment_list, browser_options) {
   ns <- shiny::NS(id)
 
   shiny::tabPanel(
-    "Select (Observatory)", value = "Observatory", icon = shiny::icon("filter"),
+    "Select", value = "Observatory", icon = shiny::icon("filter"),
     shiny::tabsetPanel(
       id = ns("observatory_view"),
       observatory_selector_ui(ns("selector"), meta_experiment_list, browser_options),
@@ -19,7 +19,8 @@ observatory_server <- function(
   templates = NULL,
   clusters = shiny::reactive(NULL),
   subset_in = shiny::reactive(NULL),
-  request = shiny::reactive(NULL)
+  request = shiny::reactive(NULL),
+  collection_request = shiny::reactive(NULL)
 ) {
   shiny::moduleServer(id, function(input, output, session) {
     observatory_url_state <- shiny::reactiveVal(
@@ -52,7 +53,8 @@ observatory_server <- function(
       observatory_url_state = observatory_url_state,
       templates = templates,
       clusters = clusters,
-      subset_in = subset_in
+      subset_in = subset_in,
+      collection_request = collection_request
     )
 
     # App v2: a track-browser request shows its own subset (e.g. one clicked library) until the
@@ -68,6 +70,8 @@ observatory_server <- function(
       shiny::updateTabsetPanel(session, "observatory_view", selected = "Browse")
     })
     browser_dataset <- shiny::reactive(request_dataset() %||% selections$dataset())
+    shiny::observeEvent(collection_request(),
+      shiny::updateTabsetPanel(session, "observatory_view", selected = "Select libraries"))
 
     # The browser loads gene and transcript state; postpone it until its tab
     # is first opened so it cannot block the selector's initial plot.

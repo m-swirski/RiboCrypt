@@ -44,10 +44,13 @@ ortholog_ui <- function(id, label = "Ortholog") {
 #' @param metadata,browser_options module contract arguments (unused)
 #' @param all_exp data.table of experiments (columns name, organism)
 #' @param exps_dir directory of the experiment csv files
+#' @param request reactive rc_view_request or NULL: a single-locus request with target "ortholog"
+#'  (e.g. the translon card) selects its gene (locus$gene, else locus$id) in the reference organism
 #' @return list(subset_out = reactive(NULL))
 #' @keywords internal
 ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(NULL), metadata = NULL,
-                            browser_options = NULL, all_exp, exps_dir = ORFik::config()["exp"]) {
+                            browser_options = NULL, all_exp, exps_dir = ORFik::config()["exp"],
+                            request = reactive(NULL)) {
   moduleServer(id, function(input, output, session) {
     blocked <- !is.null(rc_access_context())
     species <- ortholog_species_table(all_exp$name, all_exp$organism)
@@ -59,6 +62,18 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       default <- if (length(col) && col %in% organisms) col else intersect(c("Homo sapiens", organisms), organisms)[1]
       updateSelectizeInput(session, "ref_organism", choices = organisms, selected = default)
     })
+    # App v2: a request for this view (translon card -> Ortholog) selects its gene
+    requested_gene <- reactiveVal(NULL)
+    observeEvent(request(), {
+      r <- request()
+      req(is_rc_view_request(r), identical(r$target, "ortholog"), !is.null(r$locus))
+      requested_gene(c(r$locus$gene, r$locus$id))
+      g <- tryCatch(unique(isolate(ref_res())$genes[, .(gene_id, symbol)]), error = function(e) NULL)
+      hit <- if (is.null(g)) NA_character_ else ortholog_request_gene(requested_gene(), g)
+      if (!is.na(hit)) updateSelectizeInput(session, "gene", selected = hit,
+                                            choices = stats::setNames(g$gene_id, ifelse(is.na(g$symbol), g$gene_id,
+                                              paste0(g$symbol, " (", g$gene_id, ")"))), server = TRUE)
+    })
     retain <- reactive(as.integer(max(0, input$retain_introns %||% 0, na.rm = TRUE)))
     flank <- reactive(as.integer(min(200, max(0, input$flank %||% 0, na.rm = TRUE))))
     ref_res <- reactive({
@@ -69,7 +84,8 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
     observeEvent(ref_res(), {
       g <- unique(ref_res()$genes[, .(gene_id, symbol)])
       choices <- stats::setNames(g$gene_id, ifelse(is.na(g$symbol), g$gene_id, paste0(g$symbol, " (", g$gene_id, ")")))
-      default <- g$gene_id[which(toupper(g$symbol) == "XBP1")[1]]
+      default <- ortholog_request_gene(isolate(requested_gene()), g)
+      if (is.na(default)) default <- g$gene_id[which(toupper(g$symbol) == "XBP1")[1]]
       if (is.na(default)) default <- g$gene_id[1]
       updateSelectizeInput(session, "gene", choices = choices, selected = default, server = TRUE)
       others <- setdiff(organisms, ref_res()$organism)
@@ -171,4 +187,18 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       content = function(file) data.table::fwrite(view_data()$tracks, file))
     list(subset_out = reactive(NULL))
   })
+}
+
+#' Gene id of a view request in a reference gene table (gene id, then symbol; NA when absent)
+#' @param ids character, candidate ids / symbols in order of preference (NULL allowed)
+#' @param g data.table(gene_id, symbol)
+#' @return character(1) gene id or NA
+#' @keywords internal
+ortholog_request_gene <- function(ids, g) {
+  ids <- ids[!is.na(ids) & nzchar(ids)]
+  for (x in ids) {
+    hit <- g$gene_id[g$gene_id == x | toupper(g$symbol) %in% toupper(x)]
+    if (length(hit)) return(hit[1])
+  }
+  NA_character_
 }

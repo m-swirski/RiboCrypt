@@ -107,10 +107,13 @@ predicted_translons_ui <- function(id, all_exp_translons, label = "predicted_tra
 #' Translons page server
 #' @param subset reactive rc_subset or NULL (passed on in jump requests)
 #' @param collection reactive ORFik experiment of the active collection (ortholog table lookup)
-#' @return list(subset_out = reactive(NULL), view_request = reactive)
+#' @param request reactive rc_view_request or NULL: level "translons" opens the species of
+#'  `organism` (else the selected one) and the card of `translon` (pep ID of the table)
+#' @return list(subset_out = reactive(NULL), view_request = reactive, current_view = reactive
+#'  rc_view_request of the shown species / card, for share links)
 #' @keywords internal
 predicted_translons_server <- function(id, all_exp, browser_options, subset = reactive(NULL),
-                                       collection = reactive(NULL)) {
+                                       collection = reactive(NULL), request = reactive(NULL)) {
   moduleServer(
     id,
     function(input, output, session) {
@@ -199,6 +202,35 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
         selected(filtered()[i])
       })
       observeEvent(selected(), bslib::nav_select("view", "card"), ignoreNULL = TRUE)
+
+      # ---- Requests (search box, share links): species + translon card ----
+      pending_translon <- reactiveVal(NULL)
+      observeEvent(request(), {
+        r <- request()
+        req(is_rc_view_request(r), identical(r$level, "translons"))
+        if (is.null(r$organism) && is.null(r$translon)) return(bslib::nav_select("view", "atlas"))
+        exp <- translon_request_experiment(r$organism, predicted_translons_experiments(all_exp)$name,
+                                           current = isolate(input$dff))
+        if (is.null(exp)) {
+          showNotification(paste("No translon table for", r$organism %||% "this species"), type = "warning")
+          bslib::nav_select("view", "atlas")
+          return()
+        }
+        updateSelectizeInput(session, "dff", choices = predicted_translons_experiments(all_exp)$name, selected = exp)
+        loaded <- tryCatch(name(isolate(md())$df), error = function(e) NULL)
+        if (!identical(loaded, exp)) load_species(exp)
+        pending_translon(r$translon)
+        bslib::nav_select("view", "table")
+      })
+      observe({
+        id <- req(pending_translon())
+        x <- tab()
+        pending_translon(NULL)
+        hit <- translon_request_row(x, id)
+        if (is.null(hit)) {
+          showNotification(paste0("Translon '", id, "' not found in this table (search by pep ID)."), type = "warning")
+        } else selected(hit)
+      })
 
       # ---- Card ----
       organism <- reactive(as.character(BiocGenerics::organism(md()$df)))
@@ -342,7 +374,14 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
         filename = function() sprintf("translon_atlas_all_species_RiboCrypt_%s.csv", format(Sys.Date())),
         content = function(file) data.table::fwrite(atlas(), file))
 
-      list(subset_out = reactive(NULL), view_request = reactive(view_request()))
+      current_view <- reactive({
+        org <- tryCatch(organism(), error = function(e) NULL)
+        if (is.null(org)) return(rc_view_request("translons"))
+        id <- selected()$ID
+        rc_view_request("translons", organism = org,
+                        translon = if (length(id) == 1L && !is.na(id) && nzchar(id)) as.character(id))
+      })
+      list(subset_out = reactive(NULL), view_request = reactive(view_request()), current_view = current_view)
     }
   )
 }
@@ -400,4 +439,30 @@ predicted_translons_atlas_kpis <- function(species) {
       kpi(nrow(species), "species"), kpi(format(sum(species$translons), big.mark = ","), "translons"),
       kpi(length(unique(species$clade)), "clades"),
       kpi(max(species$table_date), "newest table"))
+}
+
+#' Translon table experiment of a request (all_merged-<Organism>), else the current one
+#' @param organism character(1) or NULL ("Homo sapiens")
+#' @param experiments character, experiments with a translon table (predicted_translons_experiments())
+#' @param current character(1) or NULL, the selected experiment
+#' @return character(1) or NULL
+#' @keywords internal
+translon_request_experiment <- function(organism, experiments, current = NULL) {
+  if (is.character(organism) && length(organism) == 1L && nzchar(organism)) {
+    want <- paste0("all_merged-", gsub(" ", "_", organism))
+    return(if (want %in% experiments) want else NULL)
+  }
+  if (is.character(current) && length(current) == 1L && current %in% experiments) return(current)
+  if ("all_merged-Homo_sapiens" %in% experiments) return("all_merged-Homo_sapiens")
+  if (length(experiments)) experiments[1] else NULL
+}
+
+#' Row of a translon id (pep ID, case-insensitive) in a prepared table, or NULL
+#' @param x translon table (translon_prepare_table)
+#' @param id character(1)
+#' @keywords internal
+translon_request_row <- function(x, id) {
+  if (!"ID" %in% names(x) || !is.character(id) || length(id) != 1L) return(NULL)
+  i <- which(toupper(as.character(x$ID)) == toupper(id))
+  if (length(i)) x[i[1]] else NULL
 }

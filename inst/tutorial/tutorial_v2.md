@@ -1,0 +1,86 @@
+# RiboCrypt tutorial
+
+RiboCrypt shows ribosome profiling (Ribo-seq) and RNA-seq of thousands of public libraries. The app works in one
+direction: choose libraries in **Select**, then look at them at one of the levels below. Every example link opens
+the app in that state; the "Copy link" button on each level makes the same kind of link for your own view.
+
+## Select
+
+Select is the start of every analysis. Pick an organism: its libraries are drawn as a UMAP (one dot per library,
+coloured by tissue, cell line, inhibitor or study) next to a table. Build a subset by lasso in the UMAP, by
+filtering the table, by pasting Runs, or by splitting on a metadata column (for example control / stress). The
+summary shows libraries and studies per group and warns when a group comes from one study only. Press a level
+button (Single locus, Meta-loci, Global) to open it with this subset; without a subset all libraries are used.
+On the Home page, clicking a species in the tree opens it here.
+
+- [Human libraries](?collection=all_samples-Homo_sapiens)
+- [Yeast libraries](?collection=all_samples-Saccharomyces_cerevisiae)
+
+## Single locus
+
+One gene, transcript or region. The **MegaBrowser** draws every library of the subset as a heatmap row (read
+position on x), clustered or grouped by your subset, with the mean profile per group on top and the gene model
+below. Settings: normalisation (max per library, share of region, CPM, z-score), bin width, frame colours. Click a
+row to open that library in the track **Browser**, which shows P-site coverage in three frame colours with the
+sequence, ORFs and predicted translons. **Ortholog** lines up the same gene in other species on one codon axis.
+
+- [ATF4 in the MegaBrowser](?level=single_locus&target=megabrowser&locus=ENST00000337304&collection=all_samples-Homo_sapiens)
+- [ATF4 in the track browser](?level=single_locus&target=browser&locus=ENST00000337304)
+- [XBP1 across species](?level=single_locus&target=ortholog&locus=ENSG00000100219)
+
+## Meta-loci
+
+Many loci aligned on one anchor and averaged per library. Choose a locus set: a stored motif table (start codon
+TIS, stop codon TTS, Pro-Pro pauses), an annotation class (for example uORFs), codons, or your own regions. The
+tabs show a heatmap of libraries, groups side by side with a difference track, merged profiles per group, frame
+share, and the single loci as rows; clicking a locus opens it in the MegaBrowser with the same subset. The peak
+score of every library becomes a metric in Global.
+
+- [Start codons (TIS)](?level=meta_loci&locus_set=stored%3ATIS)
+- [Stop codons (TTS)](?level=meta_loci&locus_set=stored%3ATTS)
+- [uORF starts](?level=meta_loci&locus_set=annotation%3AuORF&anchor=start)
+
+## Global / differential
+
+One number per library over the whole transcriptome: pause scores (for example Pro-Pro or stop codon), frame
+share, region shares and gene-set scores. Plot any two metrics against each other, coloured by group; a lasso
+selection can be sent back to Select as a new subset. The Differential tab compares a reference group with
+another (within a study when possible) for metrics, genes and codon dwell times. Differential expression,
+Translation and Codon dwell time are in the same menu.
+
+- [Global metrics](?level=global)
+- [Global metrics, human collection](?level=global&collection=all_samples-Homo_sapiens)
+
+## Translons
+
+Translons are translated open reading frames found in the merged Ribo-seq of each species. The **Atlas** compares
+species by class (uORF, dORF, NTE, lncRNA ORF, ...), length and start codon. The **Table** filters one species by
+class, start codon, length, biotype and scores, with plots that follow the filter. Click a row for its **card**:
+coordinates, sequence, evidence, start-site support from initiation-inhibitor libraries, conservation and buttons
+that open the translon in the Browser, MegaBrowser, Meta-loci or Ortholog view. **Downloads** gives CSV and Excel.
+
+- [Translon atlas, all species](?level=translons)
+- [Human translon table](?level=translons&organism=Homo%20sapiens)
+- [Card of one human uORF](?level=translons&organism=Homo%20sapiens&translon=pep1)
+
+## QC
+
+Quality of every library from stored products, nothing recomputed. **Library**: a grade (A to D, with the reasons),
+frame share per read length, read-length distribution with P-site offsets, start and stop codon profiles, mapping
+funnel and flags; every panel shows the study and collection range for comparison. **Study**: all libraries of a
+study, with outliers. **Collection**: distributions per organism and a scatter of two metrics whose lasso
+selection can be sent to Select. RNA-seq libraries are not graded.
+
+- [One human library](?level=qc&run=SRR14421803)
+- [All libraries of one study](?level=qc&study=PRJNA727298-homo_sapiens)
+- [Collection overview](?level=qc)
+
+## Share a view
+
+Each level has a "Copy link" button (top right). The link stores the level, the locus or locus set, the
+collection and the subset (large subsets are stored by name for the current session only). Links are relative to
+the site, so they work on any RiboCrypt server. The search box in the menu bar takes a gene, a translon (pep ID),
+a study (GSE, PRJNA) or a Run and opens the matching page. Data lists all samples and studies.
+
+- [A study in Data](?level=data&study=PRJNA231536)
+- [A Run in Data](?level=data&run=SRR1049093)

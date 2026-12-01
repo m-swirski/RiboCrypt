@@ -135,3 +135,11 @@ test_that("the zoom server answers input$mb_zoom_rows with an rc-mega-rows messa
   expect_identical(sent[[1]]$message$id, "mb-myPlotlyPlot")
   expect_equal(sent[[1]]$message$y, 2:5)
 })
+
+test_that("base64 matrix payload is one line (a JS string literal must not contain newlines)", {
+  m <- matrix(runif(400), 20, 20)
+  b <- megabrowser_matrix_base64(m)
+  expect_false(grepl("\n", b, fixed = TRUE))
+  back <- readBin(jsonlite::base64_dec(b), "double", n = length(m), size = 4L, endian = "little")
+  expect_equal(back, as.vector(t(m)), tolerance = 1e-6)
+})

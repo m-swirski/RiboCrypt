@@ -20,18 +20,6 @@ translon_class_help <- function() {
     INTRONS = "ORF in a retained intron", ncORF = "ORF on a non-coding RNA")
 }
 
-#' Colours of the translon classes (Okabe-Ito based, as the paper figures)
-#' @param types character, class values present (unknown classes get grey shades)
-#' @keywords internal
-translon_class_colors <- function(types = names(translon_class_labels())) {
-  base <- c(uORF = "#D55E00", uoORF = "#E69F00", NTE = "#CC79A7", CTE = "#882255",
-            doORF = "#56B4E9", dORF = "#0072B2", INTRONS = "#009E73", ncORF = "#8C8C8C")
-  types <- unique(as.character(types))
-  extra <- setdiff(types, names(base))
-  out <- c(base, stats::setNames(grDevices::gray.colors(max(1L, length(extra)), 0.35, 0.75)[seq_along(extra)], extra))
-  out[types]
-}
-
 #' Order class values: known classes first (display order), then the rest alphabetically
 #' @keywords internal
 translon_class_order <- function(types) {

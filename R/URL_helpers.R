@@ -365,7 +365,10 @@ reactive_url <- function(home_enabled = FALSE) {
 
     # Page routing API
     observeEvent(session$clientData$url_hash, {
-      currentHash <- getPageFromURL(session)
+      # removed / renamed pages (app v2 phase 2) open their replacement: rc_legacy_tab_redirects()
+      rawHash <- getPageFromURL(session)
+      currentHash <- rc_legacy_tab(rawHash)
+      if (!identical(rawHash, currentHash)) updateQueryString(paste0("#", currentHash), mode = "replace", session)
       if (identical(currentHash, "home") && !home_enabled) currentHash <- "browser"
       if (is.null(input$navbarID) || (!is.null(currentHash) && !identical(currentHash, input$navbarID))){
         freezeReactiveValue(input, "navbarID")
@@ -523,9 +526,7 @@ browser_specific_url_checker <- function(target = c("auto", "browser", "observat
                    ignoreInit = TRUE, ignoreNULL = TRUE)
 
       user_info <- reactive({
-        is_cellphone <- grepl("Android|iPhone|iPad|iPod",
-                              input$js_user_agent,
-                              ignore.case = TRUE)
+        is_cellphone <- rc_is_cellphone_ua(input$js_user_agent)
         list(
           userAgent = input$js_user_agent,
           is_cellphone = is_cellphone,

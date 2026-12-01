@@ -29,6 +29,10 @@ rc_header_styling <- function() {
     padding-bottom: 5px !important;
   }
 
+  /* app v2: keep the search box on the menu row (right) */
+  .navbar-nav .nav-link { white-space: nowrap; }
+  .navbar .rc-app-search { margin-top: 2px; }
+
   .navbar-brand {
     padding-top: 5px !important;
     padding-bottom: 5px !important;

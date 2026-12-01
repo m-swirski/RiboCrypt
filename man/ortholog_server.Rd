@@ -11,7 +11,8 @@ ortholog_server(
   metadata = NULL,
   browser_options = NULL,
   all_exp,
-  exps_dir = ORFik::config()["exp"]
+  exps_dir = ORFik::config()["exp"],
+  request = reactive(NULL)
 )
 }
 \arguments{
@@ -27,6 +28,9 @@ reference organism)}
 \item{all_exp}{data.table of experiments (columns name, organism)}
 
 \item{exps_dir}{directory of the experiment csv files}
+
+\item{request}{reactive rc_view_request or NULL: a single-locus request with target "ortholog"
+(e.g. the translon card) selects its gene (locus$gene, else locus$id) in the reference organism}
 }
 \value{
 list(subset_out = reactive(NULL))

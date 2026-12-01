@@ -112,8 +112,10 @@ app tutorial for collection-specific requirements.
 
 - [Package overview](vignettes/RiboCrypt_overview.rmd): ORFik example data,
   launching the app, choosing a workflow and plotting from R.
-- [Complete app tutorial](inst/rmd/tutorial.rmd): shared source for the in-app
-  tutorial and [app vignette](vignettes/RiboCrypt_app_tutorial.rmd).
+- [In-app tutorial (app v2)](inst/tutorial/tutorial_v2.md): one short section per level with links that
+  open the app in that state (rendered on the Tutorial tab).
+- [Complete app tutorial](inst/rmd/tutorial.rmd): detailed settings and methods, source of the
+  [app vignette](vignettes/RiboCrypt_app_tutorial.rmd).
 - [Published Bioconductor documentation](https://bioconductor.org/packages/release/bioc/html/RiboCrypt.html):
   release manual and rendered vignettes, which may describe an older version.
 - [Developer benchmarks](benchmarks/README.md): performance reports, scientific
@@ -136,7 +138,7 @@ devtools::load_all(".")
 testthat::test_local()
 ```
 
-Edit `inst/rmd/tutorial.rmd` for shared app instructions and regenerate its served
-HTML with `rmarkdown::render("inst/rmd/tutorial.rmd", output_format = "html_document")`.
-The app vignette includes that same source; keep the overview and README focused
-on orientation rather than maintaining separate copies of the complete tutorial.
+The Tutorial tab renders `inst/tutorial/tutorial_v2.md` (`R/page_tutorial.R`; sections of at most
+150 words, example links in the share-link format, checked by `tests/testthat/test_tutorial_v2.R`).
+`inst/rmd/tutorial.rmd` is the detailed tutorial included by the app vignette; keep the overview and
+README focused on orientation rather than maintaining separate copies of the complete tutorial.

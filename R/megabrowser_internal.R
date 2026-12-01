@@ -537,7 +537,9 @@ megabrowser_matrix_js <- function(m) {
 #' Numeric matrix as base64 of little-endian float32, row-major (NA / NaN stay NaN -> null in JS)
 #' @noRd
 megabrowser_matrix_base64 <- function(m) {
-  jsonlite::base64_enc(writeBin(as.vector(t(m), mode = "double"), raw(), size = 4L, endian = "little"))
+  # base64_enc wraps lines every 76 characters: a newline inside the JS string literal is a syntax error
+  gsub("\n", "", jsonlite::base64_enc(writeBin(as.vector(t(m), mode = "double"), raw(), size = 4L, endian = "little")),
+       fixed = TRUE)
 }
 
 #' Rows of the visible y range at full resolution (binned again only above `max_rows`)

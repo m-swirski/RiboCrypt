@@ -485,20 +485,24 @@ function(el, x, data) {
 }
 
 helper_button_redirect_call <- function() {
-  tabPanel("a", tags$head(tags$script(HTML('
+  # Help buttons ("?") jump to the matching section of the tutorial v2 (tutorial_help_anchors()).
+  anchors <- jsonlite::toJSON(as.list(tutorial_help_anchors()), auto_unbox = TRUE)
+  tabPanel("a", tags$head(tags$script(HTML(paste0('
+                          var rcTutorialAnchors = ', anchors, ';
                           var fakeClick = function(tabName, anchorName) {
                             var dropdownList = document.getElementsByTagName("a");
                             for (var i = 0; i < dropdownList.length; i++) {
                               var link = dropdownList[i];
                               if(link.getAttribute("data-value") == tabName) {
                                 link.click();
-                                console.log("Jumping to: ", anchorName);
+                                var target = rcTutorialAnchors[anchorName] || anchorName;
                                 setTimeout(() => {
-                                document.querySelector("iframe").contentDocument.getElementById(anchorName).scrollIntoView({behavior: "smooth"});
-                                }, 300);
-
+                                  var el = document.getElementById(target);
+                                  if (el) el.scrollIntoView({behavior: "smooth"});
+                                }, 400);
+                                break;
                               };
                             }
                           };
-        '))))
+        ')))))
 }

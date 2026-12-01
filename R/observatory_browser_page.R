@@ -264,8 +264,10 @@ observatory_browser_server <- function(
         shiny::req(FALSE)
       }
       gene_update_select(gene_name_list, selected = locus$gene)
-      tx_update_select_isolated(locus$gene, gene_name_list(), selected = locus$tx, page = id)
-      shinyjs::delay(300, shinyjs::click("go"))
+      # the gene observer resets the isoform after the gene round trip: set it (and plot) afterwards
+      genes <- gene_name_list()
+      shinyjs::delay(400, tx_update_select_isolated(locus$gene, genes, selected = locus$tx, page = id))
+      shinyjs::delay(900, shinyjs::click("go"))
     })
 
     browser_coverage_download(output, main_plot_controls, browser_plot, input)

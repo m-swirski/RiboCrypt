@@ -317,6 +317,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
       if(is.null(term)||!nzchar(term)){z<-candidates();shiny::validate(shiny::need(nrow(z)>0,'No candidate rows for this gene in the selected evidence set. Choose a pathway or include exploratory candidates.'));term<-z$GO_ID[1]}
       m<-b$memberships[b$memberships$GO_ID==term,];m$status<-'Known GO member';DT::datatable(m,rownames=FALSE,options=list(pageLength=10,scrollX=TRUE))
     },server=TRUE)
+    invisible(list(base=base))
 }
 
 #' Preview the Translation analysis page

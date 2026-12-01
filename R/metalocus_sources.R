@@ -352,14 +352,15 @@ metalocus_aggregate <- function(windows, index, groups, chunk = 100L) {
 #' @param agg list from metalocus_aggregate()
 #' @param group character group name or NULL (sum of all groups)
 #' @param normalise see libmatrix_normalise()
+#' @param at integer, peak positions of the peak score (metalocus_peak_positions())
 #' @return list(values = loci x positions (sorted), score = named peak score, counts = raw)
 #' @keywords internal
-metalocus_loci_rows <- function(agg, group = NULL, normalise = "share") {
+metalocus_loci_rows <- function(agg, group = NULL, normalise = "share", at = 0:2) {
   m <- if (is.null(group)) apply(agg$loci, c(1, 2), sum) else agg$loci[, , group]
   m <- matrix(m, nrow = dim(agg$loci)[1], dimnames = dimnames(agg$loci)[1:2])
   m <- m[rowSums(m) > 0, , drop = FALSE]
   if (!nrow(m)) stop("No locus has P-sites in the selected libraries")
-  score <- libmatrix_peak_score(m)
+  score <- libmatrix_peak_score(m, at)
   if (all(is.na(score))) score <- rowSums(m)
   o <- order(-score)
   list(values = libmatrix_normalise(m[o, , drop = FALSE], normalise), score = score[o], counts = m[o, , drop = FALSE])

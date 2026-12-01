@@ -52,8 +52,7 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
     blocked <- !is.null(rc_access_context())
     species <- ortholog_species_table(all_exp$name, all_exp$organism)
     organisms <- unique(species$organism)
-    is_cellphone <- isTRUE(grepl("Android|iPhone|iPad|iPod", session$request$HTTP_USER_AGENT,
-                                 ignore.case = TRUE))
+    is_cellphone <- rc_session_is_cellphone(session)
 
     observe({
       col <- tryCatch(ORFik::organism(collection()), error = function(e) NULL)
@@ -100,9 +99,16 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       targets <- intersect(input$targets, organisms)
       stats::setNames(lapply(targets, ortholog_species_resources, species = species, exps_dir = exps_dir), targets)
     })
+    # Ortholog table product: the collection of the reference organism (when it is the active
+    # collection), else options(RiboCrypt.ortholog_table =), else same-symbol matching.
+    table_source <- reactive({
+      col <- tryCatch(collection(), error = function(e) NULL)
+      same <- !is.null(col) && identical(as.character(ORFik::organism(col)), input$ref_organism)
+      ortholog_table_source(if (same) rc_collection_dir(col))
+    })
     candidates <- reactive({
       lapply(target_res(), ortholog_target_candidates, ref_locus = ref_locus(),
-             ref_gene_ids = input$gene, retain_introns = retain())
+             ref_gene_ids = input$gene, retain_introns = retain(), table_source = table_source())
     })
     output$target_choices <- renderUI({
       cand <- candidates()
@@ -136,13 +142,15 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       ortholog_view_data(ref_res(), ref, targets, input$modalities, flank())
     }) %>%
       bindCache(input$ref_organism, input$ref_tx, chosen_targets(), input$modalities, flank(), retain(),
-                ortholog_table_key()) %>%
+                ortholog_table_key(table_source())) %>%
       bindEvent(input$go, ignoreNULL = FALSE, ignoreInit = FALSE)
 
     output$notice <- renderUI({
       msgs <- c(
         if (blocked) "The ortholog view uses pooled merged tracks, which are disabled in authenticated sessions.",
         if (!is.null(subset())) "The ortholog view shows the merged tracks of all libraries per organism; the library subset is not applied.",
+        if (is.null(table_source())) paste("No ortholog table (product 'ortholog_table' or options(RiboCrypt.ortholog_table)):",
+                                           "orthologs are matched by gene symbol."),
         if (!requireNamespace("pwalign", quietly = TRUE)) "The ortholog view needs the Bioconductor package 'pwalign'."
       )
       if (length(msgs)) div(class = "alert alert-info", lapply(msgs, p))

@@ -9,27 +9,31 @@ normalize_collection(
   normalization,
   lib_sizes = NULL,
   kmer = 1L,
-  add_logscore = TRUE,
-  split_by_frame = FALSE
+  add_logscore = NULL,
+  split_by_frame = FALSE,
+  frame_phase = NULL
 )
 }
 \arguments{
-\item{table}{a data.table in long format}
+\item{table}{a positions x libraries matrix (or data.table), columns named by Run}
 
-\item{normalization}{a character string, which mode, for options see RiboCrypt:::normalizations}
+\item{normalization}{a character string, one of megabrowser_normalizations() or an old alias
+(maxNormalized, transcriptNormalized, tpm)}
 
-\item{lib_sizes}{named integer vector, default NULL. If given will do a pre tpm normalization
-for full library sizes}
+\item{lib_sizes}{numeric vector named by Run (see collection_lib_sizes()), or a path to such
+an rds file; only used (and required) by "cpm"}
 
 \item{kmer}{integer, default 1L (off), if > 1 will smooth out signal with sliding window size kmer.}
 
-\item{add_logscore}{logical, default TRUE, adds a log(score + 1) to table}
+\item{add_logscore}{logical, default TRUE except for "zscore": display transform log(x + 1)}
 
 \item{split_by_frame}{logical, default FALSE
 For kmer sliding window, should it split by frame}
+
+\item{frame_phase}{integer vector of CDS phases per position, or NULL}
 }
 \value{
-a data.table of normalized results
+a matrix of normalized values, attribute "normalization" holds the resolved mode
 }
 \description{
 Normalize collection table

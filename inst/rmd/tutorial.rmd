@@ -360,19 +360,28 @@ the [Browser](#exp), but the selected experiment must be a collection.
   The separate **Enrichment metadata** toolbar control chooses which metadata
   field to inspect within those groups after plotting.
 - **Select region to view** chooses mRNA, CDS, leader+CDS, leader or trailer.
-- **Meta motif** opens precomputed amino-acid-motif profiles across genes and
-  libraries rather than the selected gene's coverage.
+- Meta-loci (aggregates over many loci, e.g. all start codons or Pro-Pro motifs)
+  moved to their own **Meta-loci** page; "Meta-loci of this set" jumps there with
+  the same library subset.
 
 ### Coverage settings
 
--   Normalization
-    -   transcriptNormalized (each sample's profile is divided by its sum
-        and multiplied by one million)
-    -   Max normalized (each position count divided by maximum)
-    -   zscore (subtract the profile mean and divide by its standard deviation)
-    -   tpm (raw tpm of counts, is very sensitive to extreme peaks)
+-   Normalization (per library, i.e. per heatmap row)
+    -   Max per library (default; each position count divided by the library's
+        maximum in the displayed region)
+    -   Share of displayed region (each library's profile divided by its sum
+        over the displayed region, times one million)
+    -   CPM by library size (counts per million P-sites of the library: the
+        gene-level mRNA total of all mappers, one isoform per gene; keeps
+        expression differences between libraries. Also used by "Sort by other
+        gene")
+    -   Z-score per library (profile mean subtracted, divided by its standard
+        deviation; shown on a blue-white-red scale, no log)
+    -   Raw counts (P-site counts, no scaling)
+    -   Old names in scripts and bookmarks still work: maxNormalized, 
+        transcriptNormalized and tpm (now CPM).
 
-Heatmap values are log-transformed after normalization. They describe profile
+Heatmap values except z-scores are log-transformed (log(x + 1)) after normalization. They describe profile
 patterns, not raw counts. **Translon enrichment** instead reloads raw unbinned
 coverage for length-normalized ratios; it does not divide these heatmap values.
 

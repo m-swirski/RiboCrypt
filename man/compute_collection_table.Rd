@@ -19,6 +19,7 @@ compute_collection_table(
   subset = NULL,
   group_on_tx_tpm = NULL,
   split_by_frame = FALSE,
+  frame_phase = NULL,
   ratio_interval = NULL,
   decreasing_order = FALSE,
   enrichment_term = metadata_field[1],
@@ -28,15 +29,16 @@ compute_collection_table(
 \arguments{
 \item{path}{the path to megafst index file}
 
-\item{lib_sizes}{named integer vector, default NULL. If given will do a pre tpm normalization
-for full library sizes}
+\item{lib_sizes}{numeric vector named by Run (see collection_lib_sizes()), or a path to such
+an rds file; only used (and required) by "cpm"}
 
 \item{df}{the ORFik experiment to load the precomputed collection from.
 It must also have defined runIDs() for all samples.}
 
 \item{metadata_field}{the column name in metadata, to select to group on.}
 
-\item{normalization}{a character string, which mode, for options see RiboCrypt:::normalizations}
+\item{normalization}{a character string, one of megabrowser_normalizations() or an old alias
+(maxNormalized, transcriptNormalized, tpm)}
 
 \item{kmer}{integer, default 1L (off), if > 1 will smooth out signal with sliding window size kmer.}
 
@@ -63,6 +65,8 @@ tpm values per libraries. Either for that gene or some other gene.}
 
 \item{split_by_frame}{logical, default FALSE
 For kmer sliding window, should it split by frame}
+
+\item{frame_phase}{integer vector of CDS phases per position, or NULL}
 
 \item{ratio_interval}{numeric vector of size 2 or 4, default NULL.
 If 2, means you should

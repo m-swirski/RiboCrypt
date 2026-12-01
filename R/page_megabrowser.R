@@ -4,7 +4,7 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
   genomes <- unique(all_exp$organism)
   experiments <- all_exp$name
   normalizations <- normalizations("metabrowser")
-  enrichment_test_types <- c(`Clusters (Order factor 1)` = "Clusters", `Ratio bins` = "Ratio bins", `Other gene tpm bins` = "Other gene tpm bins")
+  enrichment_test_types <- c(`Clusters (Order factor 1)` = "Clusters", `Ratio bins` = "Ratio bins", `Other gene expression bins` = "Other gene expression bins")
   if (!is.null(metadata)) {
     columns_to_show <- c("BioProject", "YEAR","CONDITION", "INHIBITOR",
                          "BATCH", "TIMEPOINT", "TISSUE", "CELL_LINE", "GENE", "FRACTION",
@@ -102,9 +102,10 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
                           status = "success", fill = TRUE, bigger = TRUE),
              prettySwitch(ns("collapsed_introns"), "Collapse introns", value = FALSE,
                           status = "success", fill = TRUE, bigger = TRUE)),
-      column(2, motif_input_select(ns)),
       column(2, sliderInput(ns("clusters"), "K-means clusters", min = 1, max = 20,
-                  value = 5))
+                  value = 5)),
+      column(2, actionButton(ns("to_metaloci"), "Meta-loci of this set", icon = icon("align-center"),
+                             title = "Open the start-codon meta-locus of all coding transcripts with the same libraries"))
     ),
     tags$hr(),
     megabrowser_view_controls(ns),
@@ -139,7 +140,9 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
                            tags$p("CDS share = CDS / (leader + CDS) signal per library of the active subset; ",
                                   "two-sided Wilcoxon test against the reference group (descriptive: groups may mix studies)."),
                            plotlyOutput(ns("cds_share_plot")),
-                           tableOutput(ns("cds_share_stats"))),
+                           tableOutput(ns("cds_share_stats")),
+                           tags$p("Frame share inside the CDS per group (frame 0 = CDS frame; mean over libraries)."),
+                           plotlyOutput(ns("group_frame_share"), height = "260px")),
                   tabPanel("Statistics",
                            DTOutput(outputId = ns("stats")) %>% shinycssloaders::withSpinner(color="#0dc5c1")),
                   tabPanel("Result table",
@@ -197,12 +200,17 @@ megabrowser_peer_reset_plot <- function(plot, controller, table, peer_ids) {
 
 #' @param subset reactive rc_subset or NULL (app v2). When set, the heatmap is restricted to the
 #' subset's runs and rows are grouped by its groups; NULL keeps the k-means behaviour.
-#' @return list(rv, subset_out = reactive(rc_subset of the current k-means clusters or NULL))
+#' @param request reactive rc_view_request or NULL: a single-locus megabrowser request selects its
+#' gene / transcript and plots it
+#' @return list(rv, subset_out = reactive(rc_subset of the current k-means clusters or NULL),
+#' view_request = reactive(rc_view_request or NULL): library click -> track browser, "Meta-loci of
+#' this set" -> meta-loci)
 #' @noRd
 browser_allsamp_server <- function(id, all_exp, df, experiments,
-                                   gene_name_list, tx, cds, org, motif_name_list,
+                                   gene_name_list, tx, cds, org,
                                    metadata, browser_options, rv,
-                                   templates = NULL, subset = shiny::reactive(NULL)
+                                   templates = NULL, subset = shiny::reactive(NULL),
+                                   request = shiny::reactive(NULL)
 ) {
   moduleServer(
     id,
@@ -246,6 +254,16 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         if (isTruthy(input$reference_group) && input$reference_group %in% groups) input$reference_group else groups[1]
       })
       subset_key <- reactive(paste(subset_order_key(), relative_reference(), sep = ":"))
+      # Paper preset: the Methods definitions of "Megabrowser stratified by condition" (Fig. 2D).
+      observeEvent(input$paper_preset, {
+        preset <- megabrowser_paper_preset()
+        updateSliderInput(session, "kmer", value = preset$kmer)
+        updateSelectizeInput(session, "region_type", selected = preset$region_type)
+        updateNumericInput(session, "min_count", value = preset$min_count)
+        updateSelectizeInput(session, "normalization", selected = preset$normalization)
+        updateCheckboxInput(session, "relative_reference", value = TRUE)
+        showNotification("Paper preset set: press Plot to redraw.", type = "message")
+      })
       output$subset_active <- reactive(!is.null(active_subset()))
       outputOptions(output, "subset_active", suspendWhenHidden = FALSE)
       output$subset_label <- renderText({
@@ -452,7 +470,50 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         megabrowser_cds_share_stats(share, subset_groups_runs(), reference)
       }, digits = 3)
 
+      output$group_frame_share <- renderPlotly({
+        bounds <- megabrowser_cds_bounds(controller()$display_region, controller()$annotation, controller()$id)
+        share <- megabrowser_group_frame_share(subset_counts(), bounds, subset_groups_runs())
+        validate(need(!is.null(share), "Frame share needs a coding transcript."))
+        libmatrix_frame_share_plot(share, c(0L, diff(bounds)))
+      }) %>% bindCache(controller()$table_hash, subset_order_key())
+
       module_additional_megabrowser(input, output, session)
+      # Navigation (app v2): requests for other views, and incoming single-locus requests.
+      view_request <- reactiveVal(NULL)
+      clicked_library <- reactiveVal(NULL)
+      observeEvent(get_plotly_session_event(session, "plotly_click", "mb_mid"), {
+        run <- megabrowser_clicked_library(get_plotly_session_event(session, "plotly_click", "mb_mid"), display_table()$table)
+        req(run)
+        clicked_library(run)
+        showModal(modalDialog(title = run, easyClose = TRUE,
+          tags$p(sprintf("Open library %s at %s in the track browser?", run, controller()$id)),
+          footer = tagList(actionButton(ns("open_library"), "Open in track browser", icon = icon("chart-line")),
+                           modalButton("Close"))))
+      })
+      observeEvent(input$open_library, {
+        removeModal()
+        organism <- as.character(BiocGenerics::organism(controller()$dff))
+        view_request(rc_view_request("single_locus", rc_subset(list(Library = clicked_library()), organism, label = clicked_library()),
+                                     locus = controller()$id, target = "browser"))
+      })
+      observeEvent(input$to_metaloci, {
+        locus <- if (isTruthy(input$tx)) input$tx else NULL
+        # The shared subset itself (not its restriction to this table), so the levels keep one subset.
+        view_request(rc_view_request("meta_loci", subset(), locus = locus,
+                                     locus_set = list(source = "stored", id = "TIS")))
+      })
+      observeEvent(request(), {
+        r <- request()
+        req(is_rc_view_request(r), r$level == "single_locus", identical(r$target, "megabrowser"))
+        locus <- megabrowser_request_locus(r, gene_name_list())
+        if (is.null(locus)) {
+          showNotification(paste("Locus not found in this collection:", r$locus$id), type = "warning")
+          req(FALSE)
+        }
+        gene_update_select(gene_name_list, selected = locus$gene)
+        tx_update_select_isolated(locus$gene, gene_name_list(), selected = locus$tx, page = id)
+        shinyjs::delay(300, shinyjs::click("go"))
+      })
       # K-means clusters as an rc_subset, offered to the Observatory subset builder (round trip).
       subset_out <- reactive({
         tab <- table_all()$table
@@ -461,7 +522,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
                                 as.character(BiocGenerics::organism(controller()$dff)),
                                 label = paste("Megabrowser clusters", controller()$id))
       })
-      return(list(rv = rv, subset_out = subset_out))
+      return(list(rv = rv, subset_out = subset_out, view_request = reactive(view_request())))
     }
   )
 }

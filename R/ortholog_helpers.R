@@ -282,17 +282,26 @@ ortholog_cached <- function(key, compute, max_items = 400L) {
   value
 }
 
-# Cache key of options(RiboCrypt.ortholog_table =): path + mtime, or a digest of a data.frame
-ortholog_table_key <- function() {
+#' Source of the ortholog table: `<collection>/app_products/ortholog_table.fst` of the reference
+#' organism's collection, else options(RiboCrypt.ortholog_table =) (path or data.frame), else NULL
+#' @param collection_dir character or NULL
+#' @keywords internal
+ortholog_table_source <- function(collection_dir = NULL) {
   x <- getOption("RiboCrypt.ortholog_table")
+  p <- rc_collection_product_path(collection_dir, "ortholog_table.fst", if (is.character(x)) x)
+  if (!is.null(p)) return(p)
+  if (is.data.frame(x)) x else NULL
+}
+
+# Cache key of an ortholog table source: path + mtime, or a digest of a data.frame
+ortholog_table_key <- function(x = ortholog_table_source()) {
   if (is.null(x)) return(NULL)
   if (is.character(x)) list(x, file.mtime(x)) else digest::digest(x, algo = "xxhash64")
 }
 
-ortholog_table_option <- function() {
-  x <- getOption("RiboCrypt.ortholog_table")
+ortholog_table_option <- function(x = ortholog_table_source()) {
   if (is.null(x)) return(NULL)
-  ortholog_cached(list("table", ortholog_table_key()), function() ortholog_read_table(x))
+  ortholog_cached(list("table", ortholog_table_key(x)), function() ortholog_read_table(x))
 }
 
 #' Experiments, gene symbols and primary isoforms of one organism (cached)
@@ -365,12 +374,13 @@ ortholog_default_isoform <- function(loci) {
 #' Candidate ortholog isoforms in a target organism, ranked by alignment score to the reference
 #' @return data.table(tx_id, gene_id, symbol, source, aa, score), best first
 #' @keywords internal
-ortholog_target_candidates <- function(ref_locus, ref_gene_ids, target_res, retain_introns = 0L) {
+ortholog_target_candidates <- function(ref_locus, ref_gene_ids, target_res, retain_introns = 0L,
+                                       table_source = ortholog_table_source()) {
   key <- list("candidates", ref_gene_ids, ref_locus$protein, ref_locus$symbol, ref_locus$organism,
-              target_res$organism, retain_introns, ortholog_table_key())
+              target_res$organism, retain_introns, ortholog_table_key(table_source))
   ortholog_cached(key, function() {
     genes <- ortholog_candidate_genes(ref_gene_ids, ref_locus$symbol, ref_locus$organism,
-                                      target_res$organism, target_res$gene_table, ortholog_table_option())
+                                      target_res$organism, target_res$gene_table, ortholog_table_option(table_source))
     if (!nrow(genes)) return(data.table::data.table())
     loci <- ortholog_gene_loci(target_res, genes$gene_id, retain_introns)
     if (!length(loci)) return(data.table::data.table())

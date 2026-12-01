@@ -106,7 +106,7 @@ test_that("testServer: locked, wrong code rejected, right code unlocks the sessi
     session$setInputs(experimental_unlock_code = dummy, experimental_unlock_go = 2)
     expect_equal(output$experimental_unlock_status, "Unlocked")
     expect_true(RiboCrypt:::experimental_feature_enabled(session, "explain"))
-    expect_equal(RiboCrypt:::experimental_features_key(session), "explain")
+    expect_equal(RiboCrypt:::experimental_features_key(session), paste(RiboCrypt:::rc_experimental_features(), collapse = ","))
     # outputs sent to the client never contain the code
     expect_false(grepl(dummy, output$experimental_unlock_status, fixed = TRUE))
     expect_false(grepl(dummy, paste(unlist(output$explain_settings), collapse = ""), fixed = TRUE))

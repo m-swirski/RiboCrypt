@@ -114,6 +114,7 @@ global_ui <- function(id, label = "Global / differential") {
       shiny::column(3, shiny::selectInput(ns("colour"), "Colour by", choices = c(`Subset group` = "group"))),
       shiny::column(3, shiny::br(), shiny::actionButton(ns("send_lasso"), "Send lasso selection to selector"),
                     shiny::textOutput(ns("lasso_info")))),
+    shiny::uiOutput(ns("product_note")),
     spin(plotly::plotlyOutput(ns("scatter"), height = "560px")),
     shiny::helpText("Pause scores: log2 P-site coverage at Pro-Pro motifs (0 to 5 nt) and stop codons (-8 to -2 nt)",
                     "relative to their flanks, from the collection motif tables. Raw pause scores reflect the arrest",
@@ -149,24 +150,34 @@ global_ui <- function(id, label = "Global / differential") {
 #' @param browser_options named character vector (unused, module contract)
 #' @return list(subset_out = reactive(rc_subset or NULL))
 #' @keywords internal
-global_server <- function(id, subset, collection, metadata, browser_options = NULL) {
+global_server <- function(id, subset, collection, metadata, browser_options = NULL,
+                          extra_metrics = shiny::reactive(NULL)) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
-    is_phone <- isTRUE(grepl("Android|iPhone|iPad|iPod", as.character(session$request$HTTP_USER_AGENT),
-                             ignore.case = TRUE))
+    is_phone <- rc_session_is_cellphone(session)
     meta <- shiny::reactive(if (shiny::is.reactive(metadata)) metadata() else metadata)
     qc <- shiny::reactive(global_qc_table(meta()))
-    metrics <- shiny::reactive({
+    base_metrics <- shiny::reactive({
       shiny::req(collection())
       global_metrics_load(collection(), qc())
     }) |> shiny::bindCache(global_metrics_key(collection(), qc()))
+    # Per-library metrics sent by other levels (meta-loci peak score), joined by Run.
+    extra_key <- shiny::reactive(if (is.null(extra_metrics())) "none" else digest::digest(extra_metrics(), algo = "xxhash64"))
+    metrics <- shiny::reactive(global_metrics_join(base_metrics(), extra_metrics())) |>
+      shiny::bindCache(global_metrics_key(collection(), qc()), extra_key())
+    output$product_note <- shiny::renderUI({
+      shiny::req(collection())
+      if (!is.null(global_metrics_path(ORFik::name(collection()), collection_dir = rc_collection_dir(collection())))) return(NULL)
+      shiny::div(class = "alert alert-secondary", "Library metrics are computed on the fly (no 5'TOP / ISR scores).",
+                 rc_missing_product_message("library_metrics", "RiboCrypt.library_metrics"))
+    })
     subset_hash <- shiny::reactive(if (is.null(subset())) "All" else subset()$hash)
     values <- shiny::reactive({
       m <- metrics()
       v <- global_values(m, global_groups(subset(), m$Run), meta())
       shiny::validate(shiny::need(nrow(v) > 0, "No library of the subset is in this collection."))
       v
-    }) |> shiny::bindCache(global_metrics_key(collection(), qc()), subset_hash())
+    }) |> shiny::bindCache(global_metrics_key(collection(), qc()), extra_key(), subset_hash())
     metric_names <- shiny::reactive(global_metric_names(metrics()))
 
     shiny::observeEvent(metric_names(), {
@@ -185,12 +196,12 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
     output$scatter <- plotly::renderPlotly({
       axes_ready()
       global_scatter_plot(values(), input$x, input$y, colour(), is_phone, source = ns("scatter"))
-    }) |> shiny::bindCache(global_metrics_key(collection(), qc()), subset_hash(), input$x, input$y,
+    }) |> shiny::bindCache(global_metrics_key(collection(), qc()), extra_key(), subset_hash(), input$x, input$y,
                            input$colour, is_phone)
     output$box <- plotly::renderPlotly({
       axes_ready()
       global_group_box_plot(values(), input$y, colour())
-    }) |> shiny::bindCache(global_metrics_key(collection(), qc()), subset_hash(), input$y, input$colour)
+    }) |> shiny::bindCache(global_metrics_key(collection(), qc()), extra_key(), subset_hash(), input$y, input$colour)
     output$table <- DT::renderDT({
       v <- data.table::copy(values())
       num <- vapply(v, is.double, logical(1))
@@ -233,7 +244,7 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
     metric_diff <- shiny::reactive({
       pair_ready()
       global_metric_diff(values(), metric_names(), input$ref, input$cmp, isTRUE(input$within))
-    }) |> shiny::bindCache(global_metrics_key(collection(), qc()), subset_hash(), input$ref, input$cmp, input$within)
+    }) |> shiny::bindCache(global_metrics_key(collection(), qc()), extra_key(), subset_hash(), input$ref, input$cmp, input$within)
     output$metric_diff <- DT::renderDT({
       d <- data.table::copy(metric_diff())
       d[, metric := names(global_metric_labels(metric))]
@@ -272,12 +283,12 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
       DT::datatable(d, rownames = FALSE, options = list(pageLength = 10, scrollX = TRUE))
     })
 
-    dwell_path <- shiny::reactive(global_dwell_path(ORFik::name(collection())))
+    dwell_path <- shiny::reactive(global_dwell_path(ORFik::name(collection()),
+                                                    collection_dir = rc_collection_dir(collection())))
     output$dwell_ui <- shiny::renderUI({
       if (is.null(dwell_path())) {
         return(shiny::div(class = "alert alert-secondary",
-          "Codon dwell comparison is off: set options(RiboCrypt.dwell_store = <per-library coefficient table .fst",
-          "with Run, window, offset, codon, beta, se>) to enable it for this collection."))
+          "Codon dwell comparison is off.", rc_missing_product_message("codon_dwell", "RiboCrypt.dwell_store")))
       }
       shiny::tagList(shiny::actionButton(ns("run_dwell"), "Compare codon dwell times"),
                      shinycssloaders::withSpinner(plotly::plotlyOutput(ns("dwell_plot"), height = "320px"), color = "#0dc5c1"),

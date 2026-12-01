@@ -188,7 +188,8 @@ observatory_browser_server <- function(
   selected_experiment = shiny::reactive(NULL),
   color_by = shiny::reactive(NULL),
   observatory_url_state = shiny::reactiveVal(NULL),
-  explorer_dataset = shiny::reactive(NULL)
+  explorer_dataset = shiny::reactive(NULL),
+  request = shiny::reactive(NULL)
 ) {
   shiny::moduleServer(id, function(input, output, session) {
     # -- Gene / transcript input wiring ------------------------------------
@@ -208,7 +209,7 @@ observatory_browser_server <- function(
       observatory_browser_main_controller(
         input, tx, cds, df, resolved_library_selections,
         library_selection_labels, user_info = cache_user_info,
-        explorer_dataset = if (isTRUE(getOption("RiboCrypt.explorer", FALSE))) explorer_dataset() else NULL,
+        explorer_dataset = explorer_dataset(),
         explorer_cache = explorer_cache
       )
     }) |>
@@ -219,7 +220,7 @@ observatory_browser_server <- function(
           library_selections(),
           if (is.null(library_selection_labels)) NULL else library_selection_labels()
         ),
-        selected_experiment(), if (isTRUE(getOption("RiboCrypt.explorer", FALSE))) explorer_dataset()$hash else NULL
+        selected_experiment(), explorer_dataset()$hash
       ) |>
       shiny::bindEvent(list(input$go, kickoff(), input$dynamic_view), ignoreNULL = TRUE, ignoreInit = TRUE)
 
@@ -251,6 +252,21 @@ observatory_browser_server <- function(
     }) |>
       shiny::bindCache(main_plot_controls()$hash_browser) |>
       shiny::bindEvent(browser_plot(), ignoreNULL = TRUE)
+
+    # App v2: a single-locus request for the track browser (e.g. a library clicked in the
+    # megabrowser) selects its gene / transcript and plots it.
+    shiny::observeEvent(request(), {
+      r <- request()
+      shiny::req(is_rc_view_request(r), r$level == "single_locus", identical(r$target, "browser"))
+      locus <- megabrowser_request_locus(r, gene_name_list())
+      if (is.null(locus)) {
+        shiny::showNotification(paste("Locus not found in this collection:", r$locus$id), type = "warning")
+        shiny::req(FALSE)
+      }
+      gene_update_select(gene_name_list, selected = locus$gene)
+      tx_update_select_isolated(locus$gene, gene_name_list(), selected = locus$tx, page = id)
+      shinyjs::delay(300, shinyjs::click("go"))
+    })
 
     browser_coverage_download(output, main_plot_controls, browser_plot, input)
     module_additional_browser(input, output, session,

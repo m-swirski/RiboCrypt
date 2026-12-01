@@ -1,16 +1,19 @@
+#' Analysis tabs (single-experiment pages)
+#'
+#' App v2 places them in the level menus (PLAN.md): Motif metaplot under Meta-loci; Codon dwell
+#' time, Differential expression and Translation under Global / differential; Frame bias and FastQ
+#' report under QC / metadata. Tab values are unchanged, so old URLs keep working.
+#' @return named list of tabPanels: meta, codon, deg, translation, quality, fastq
+#' @noRd
 analysis_ui <- function(id, all_exp, browser_options, libs, metadata,
                         label = "Analysis") {
-  ns <- NS(id)
-  genomes <- unique(all_exp$organism)
-  experiments <- all_exp$name
-  navbarMenu(
-    title = "Analysis", icon = icon("layer-group"),
-    heatmap_ui("Heatmap", all_exp, browser_options, libs),
-    codon_ui("Codon", all_exp, browser_options, libs),
-    DEG_ui("DEG", all_exp, browser_options),
-    translation_ui("translation"),
-    quality_ui("quality", all_exp, browser_options, libs),
-    fastq_ui("FastQ_report", all_exp, browser_options, libs)
+  list(
+    meta = heatmap_ui("Heatmap", all_exp, browser_options, libs),
+    codon = codon_ui("Codon", all_exp, browser_options, libs),
+    deg = DEG_ui("DEG", all_exp, browser_options),
+    translation = translation_ui("translation"),
+    quality = quality_ui("quality", all_exp, browser_options, libs),
+    fastq = fastq_ui("FastQ_report", all_exp, browser_options, libs)
   )
 }
 

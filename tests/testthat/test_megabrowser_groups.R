@@ -272,7 +272,7 @@ test_that("changing enrichment or collapse never loads coverage or runs clusteri
     .package = "RiboCrypt")
   shiny::testServer(browser_allsamp_server, args = list(id = "mb", all_exp = NULL, df = NULL,
     experiments = NULL, gene_name_list = NULL, tx = NULL, cds = NULL, org = NULL,
-    motif_name_list = NULL, metadata = fixture$metadata, browser_options = NULL, rv = NULL), {
+    metadata = fixture$metadata, browser_options = NULL, rv = NULL), {
     session$setInputs(go = 0, plotType = "plotly", collapsed_clusters = FALSE, enrichment_metadata = "grouping")
     session$setInputs(go = 1)
     plot_object()

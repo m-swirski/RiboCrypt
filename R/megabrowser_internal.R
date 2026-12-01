@@ -348,8 +348,17 @@ megabrowser_plotly_heatmap_data <- function(table, color_mult = 3) {
     x_range = megabrowser_full_x_range(table = table),
     y_range = c(0.5, nrow(mat) + 0.5),
     relative_cap = attr(table, "relative_log2"),
-    relative_reference = attr(table, "relative_reference")
+    relative_reference = attr(table, "relative_reference"),
+    zscore_cap = megabrowser_zscore_cap(table, mat, frame_view || scored)
   )
+}
+
+#' Symmetric colour limit of a z-score heatmap (98th percentile of |z|), NULL for other modes
+#' @noRd
+megabrowser_zscore_cap <- function(table, mat, skip = FALSE) {
+  if (skip || !identical(attr(table, "normalization"), "zscore") || !is.null(attr(table, "relative_log2"))) return(NULL)
+  cap <- stats::quantile(abs(mat), 0.98, na.rm = TRUE, names = FALSE)
+  if (!is.finite(cap) || cap <= 0) 1 else cap
 }
 
 #' Diverging colour scale (blue, white, red) for log2 values relative to a reference group.
@@ -510,6 +519,12 @@ megabrowser_configure_plotly_heatmap <- function(plot, heatmap_data) {
       showscale = TRUE, colorbar = list(title = list(text = paste("vs", heatmap_data$relative_reference), font = list(size = 10)),
         x = 1.01, xpad = 0, thickness = 14, tickfont = list(size = 10), tickvals = c(-cap, 0, cap),
         ticktext = c(sprintf("1/%.1f", 2^cap), "1", sprintf("%.1fx", 2^cap))))
+  }
+  if (!is.null(heatmap_data$zscore_cap)) {
+    cap <- heatmap_data$zscore_cap
+    plot <- plotly::style(plot, colorscale = megabrowser_relative_colorscale(), zmin = -cap, zmax = cap, zmid = 0,
+      showscale = TRUE, colorbar = list(title = list(text = "z-score", font = list(size = 10)),
+        x = 1.01, xpad = 0, thickness = 14, tickfont = list(size = 10)))
   }
   do.call(plotly::layout, c(list(plot), megabrowser_heatmap_layout(heatmap_data))) %>%
     plotly::config(doubleClick = FALSE)
@@ -914,17 +929,15 @@ annotation_track_allsamples <- function(df, id, display_range, annotation,
   ))
 }
 
-get_lib_sizes_file <- function(dff) {
-  lib_sizes <- file.path(QCfolder(dff), "totalCounts_mrna.rds")
-  if (!file.exists(lib_sizes))
-    stop("Count table library size files are not created, missing file totalCounts_mrna.rds",
-         " see vignette for more information on how to make these.")
-  return(lib_sizes)
+#' Enrichment term value, accepting the pre-2026-12-01 name "Other gene tpm bins"
+#' @keywords internal
+megabrowser_enrichment_term_value <- function(x) {
+  if (identical(x, "Other gene tpm bins")) "Other gene expression bins" else x
 }
 
 validate_enrichment_term <- function(enrichment_term, clusters, ratio_interval, other_gene, metadata_field) {
   valid_enrichment_clusterings <- c(clusters != 1, isTruthy(ratio_interval), isTruthy(other_gene))
-  enrichment_test_types <- c("Clusters", "Ratio bins", "Other gene tpm bins")[valid_enrichment_clusterings]
+  enrichment_test_types <- c("Clusters", "Ratio bins", "Other gene expression bins")[valid_enrichment_clusterings]
 
   valid_enrichment_terms <- c(metadata_field, enrichment_test_types)
   shiny::validate(

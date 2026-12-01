@@ -173,14 +173,6 @@ tx_update_select_isolated <- function(gene = NULL, gene_name_list, additionals =
 }
 
 
-motif_update_select <- function(motif_name_list, selected = "") {
-  updateSelectizeInput(
-    inputId = "motif",
-    choices = c(selected, motif_name_list),
-    selected = NULL,
-    server = TRUE
-  )
-}
 
 tx_from_gene_list <- function(gene_name_list, gene = NULL, selected = NULL,
                               additionals = NULL, page = "") {

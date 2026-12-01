@@ -60,7 +60,11 @@ global_region_metrics <- function(collection_dir, runs) {
   f <- file.path(collection_dir, "QC_STATS", paste0("totalCounts_", c("cds", "leaders", "trailers"), ".rds"))
   if (!all(file.exists(f))) return(NULL)
   tot <- lapply(f, readRDS)
-  if (!all(lengths(tot) == length(runs))) return(NULL)
+  # Run-keyed files (rcv2-libsizes, 2026-12-01): match by name. Older label-named files are in
+  # collection order, so they are used positionally only when the lengths agree.
+  if (all(vapply(tot, function(x) all(runs %in% names(x)), logical(1)))) {
+    tot <- lapply(tot, function(x) x[runs])
+  } else if (!all(lengths(tot) == length(runs))) return(NULL)
   ratio <- function(a, b) log2((a + 1) / (b + 1))
   data.table::data.table(Run = runs, cds_reads = unname(tot[[1]]),
                          log2_leader_cds = unname(ratio(tot[[2]], tot[[1]])),
@@ -213,24 +217,33 @@ global_collection_counts <- function(df, region = "cds") {
 #' library_metrics_<collection>.fst, or a named vector by collection name.
 #' @return path or NULL
 #' @keywords internal
-global_metrics_path <- function(collection_name, option = getOption("RiboCrypt.library_metrics")) {
-  if (is.null(option) || !length(option)) return(NULL)
-  if (!is.null(names(option))) option <- option[names(option) == collection_name]
-  if (length(option) != 1L || is.na(option)) return(NULL)
-  p <- path.expand(option)
-  if (dir.exists(p)) p <- file.path(p, paste0("library_metrics_", collection_name, ".fst"))
-  if (file.exists(p)) p else NULL
+global_metrics_path <- function(collection_name, option = getOption("RiboCrypt.library_metrics"),
+                                collection_dir = NULL) {
+  rc_collection_product_path(collection_dir, paste0("library_metrics_", collection_name, ".fst"), option,
+                             collection_name)
 }
 
 #' Library metrics for the app: prebuilt table if configured, else the cheap metrics on the fly
 #' @keywords internal
 global_metrics_load <- function(df, qc = NULL) {
-  p <- global_metrics_path(ORFik::name(df))
+  p <- global_metrics_path(ORFik::name(df), collection_dir = rc_collection_dir(df))
   if (!is.null(p)) {
     m <- fst::read_fst(p, as.data.table = TRUE)
     return(m[Run %in% as.character(df$Run)])
   }
   global_library_metrics(df, qc, gene_sets = FALSE)
+}
+
+#' Join extra per-library metrics (data.table with a Run column and numeric columns) by Run
+#' @param metrics data.table(Run, ...)
+#' @param extra data.table(Run, ...) or NULL; non-numeric columns other than Run are dropped
+#' @keywords internal
+global_metrics_join <- function(metrics, extra = NULL) {
+  if (is.null(extra) || !nrow(extra) || !"Run" %in% names(extra)) return(metrics)
+  extra <- data.table::as.data.table(extra)
+  keep <- c("Run", setdiff(names(extra)[vapply(extra, is.numeric, logical(1))], names(metrics)))
+  if (length(keep) < 2L) return(metrics)
+  merge(metrics, unique(extra[, ..keep], by = "Run"), by = "Run", all.x = TRUE, sort = FALSE)
 }
 
 #' Human-readable metric labels
@@ -332,7 +345,7 @@ global_qc_table <- function(metadata, option = getOption("RiboCrypt.library_qc")
 #' @keywords internal
 global_metrics_key <- function(df, qc = NULL) {
   dir <- ORFik::resFolder(df)
-  files <- c(global_metrics_path(ORFik::name(df)),
+  files <- c(global_metrics_path(ORFik::name(df), collection_dir = dir),
              file.path(dir, "meta_collection_tables", paste0("meta_collection_table_", names(global_pause_windows()), ".fst")),
              file.path(dir, "QC_STATS", paste0("totalCounts_", c("cds", "leaders", "trailers"), ".rds")))
   list(ORFik::name(df), nrow(df), files, as.character(file.mtime(files)), dim(qc), names(qc))

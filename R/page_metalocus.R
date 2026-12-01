@@ -1,7 +1,8 @@
-# Meta-loci level (app v2): libraries of the selected subset aligned on every sampled anchor of
-# the collection (start / stop codons, amino-acid motifs), per-library heatmap grouped by the
-# subset's groups and merged frame profile per group (paper Fig. 2F/G). Computation:
-# metalocus_helpers.R; data: the collection's stored meta_collection_tables (never from reads).
+# Meta-loci level (app v2, mode 2): libraries of the selected subset aggregated over a SET of loci
+# (stored motif tables, annotation classes, codon motifs, uploaded regions; metalocus_sources.R),
+# grouped by the subset's groups. Views: per-library heatmap with peak score, groups side by side
+# with a difference track (pooled or within study), merged frame profile per group, frame share,
+# and loci as rows (click -> single-locus megabrowser with the same subset). Engine: libmatrix_engine.R.
 
 #' Meta-loci page UI
 #' @param id character, module id
@@ -10,37 +11,66 @@
 #' @keywords internal
 metalocus_ui <- function(id, label = "Meta-loci") {
   ns <- shiny::NS(id)
+  on_demand <- sprintf("input['%s'] != 'stored'", ns("source"))
   tabPanel(
-    title = label, icon = icon("align-center"),
+    title = label, value = id, icon = icon("align-center"),
     sidebarLayout(
       sidebarPanel(
         width = 3,
-        selectInput(ns("motif"), "Anchor", choices = NULL),
-        sliderInput(ns("window"), "Window (nt from anchor)", min = -300, max = 299,
-                    value = c(-60, 90), step = 3),
+        radioButtons(ns("source"), "Locus set",
+                     choices = c("Stored motif table" = "stored", "Annotation class" = "annotation",
+                                 "Codon motif" = "codon", "Uploaded regions" = "upload"), selected = "stored"),
+        conditionalPanel(sprintf("input['%s'] == 'stored'", ns("source")), selectInput(ns("motif"), "Anchor", choices = NULL)),
+        conditionalPanel(sprintf("input['%s'] == 'annotation'", ns("source")), selectInput(ns("class"), "Class", choices = NULL)),
+        conditionalPanel(sprintf("input['%s'] == 'codon'", ns("source")),
+                         textInput(ns("codons"), "Codons (any of, comma separated)", "CCA,CCG,CCT,CCC")),
+        conditionalPanel(sprintf("input['%s'] == 'upload'", ns("source")),
+                         fileInput(ns("region_file"), "Region list (BED / text)", accept = c(".bed", ".txt", ".tsv", ".csv")),
+                         textAreaInput(ns("region_text"), NULL, rows = 4,
+                                       placeholder = "chr1:1000-2000:+\nENST00000337304:100-200\nATF4\n(BED lines also work)")),
+        conditionalPanel(sprintf("input['%s'] == 'annotation' || input['%s'] == 'upload'", ns("source"), ns("source")),
+                         radioButtons(ns("anchor"), "Anchor on", c("Start" = "start", "Stop" = "stop"), inline = TRUE)),
+        conditionalPanel(on_demand,
+                         numericInput(ns("max_loci"), "Maximum loci", value = 500, min = 1, step = 100),
+                         uiOutput(ns("cost")),
+                         actionButton(ns("aggregate"), "Aggregate", icon = icon("play"))),
+        sliderInput(ns("window"), "Window (nt from anchor)", min = -300, max = 299, value = c(-60, 90), step = 3),
         radioButtons(ns("normalise"), "Normalisation per library",
-                     choices = c("Share of window P-sites" = "share", "z-score" = "z", "P-sites" = "raw"),
-                     selected = "share"),
+                     choices = c("Share of window P-sites" = "share", "z-score" = "z", "P-sites" = "raw"), selected = "share"),
         radioButtons(ns("heatmap_mode"), "Heatmap colour",
-                     choices = c("P-sites per codon, green = frame excess" = "frame",
-                                 "Normalised value" = "value"),
+                     choices = c("P-sites per codon, green = frame excess" = "frame", "Normalised value" = "value"),
                      selected = "frame"),
         numericInput(ns("min_psites"), "Minimum P-sites in window per library", value = 500, min = 0, step = 100),
         radioButtons(ns("order_by"), "Order libraries in group by",
-                     choices = c("Anchor peak" = "anchor", "Depth" = "depth"), inline = TRUE),
-        shiny::uiOutput(ns("summary")),
+                     choices = c("Peak score" = "anchor", "Depth" = "depth"), inline = TRUE),
+        uiOutput(ns("summary")),
         downloadButton(ns("download_libraries"), "Libraries (csv)"),
-        downloadButton(ns("download_profiles"), "Group profiles (csv)")
+        downloadButton(ns("download_profiles"), "Group profiles (csv)"),
+        downloadButton(ns("download_peaks"), "Peak scores (csv)")
       ),
       mainPanel(
         width = 9,
         tabsetPanel(
+          id = ns("tabs"),
           tabPanel("Libraries", plotly::plotlyOutput(ns("heatmap"), height = "750px") %>%
                      shinycssloaders::withSpinner(color = "#0dc5c1")),
+          tabPanel("Groups side by side",
+                   fluidRow(column(3, selectInput(ns("group_a"), "Group A", choices = NULL)),
+                            column(3, selectInput(ns("group_b"), "minus group B", choices = NULL)),
+                            column(4, checkboxInput(ns("within_study"), "Within study (only studies with both groups)", FALSE))),
+                   plotly::plotlyOutput(ns("overlay"), height = "600px") %>% shinycssloaders::withSpinner(color = "#0dc5c1")),
           tabPanel("Merged per group", plotly::plotlyOutput(ns("profile"), height = "650px") %>%
                      shinycssloaders::withSpinner(color = "#0dc5c1")),
           tabPanel("Frame share", plotly::plotlyOutput(ns("frame_share"), height = "450px") %>%
-                     shinycssloaders::withSpinner(color = "#0dc5c1"))
+                     shinycssloaders::withSpinner(color = "#0dc5c1")),
+          tabPanel("Loci as rows",
+                   fluidRow(column(3, selectInput(ns("loci_group"), "Libraries", choices = c("All groups" = ""))),
+                            column(5, uiOutput(ns("loci_cost"))),
+                            column(4, conditionalPanel(sprintf("input['%s'] == 'stored'", ns("source")),
+                                                       actionButton(ns("load_loci"), "Load loci", icon = icon("play"))))),
+                   tags$small("Each row is one locus of the set (sum over the chosen libraries), sorted by peak score. ",
+                              "Click a row to open that locus in the single-locus megabrowser with the same subset."),
+                   plotly::plotlyOutput(ns("loci"), height = "700px") %>% shinycssloaders::withSpinner(color = "#0dc5c1"))
         )
       )
     )
@@ -51,38 +81,133 @@ metalocus_ui <- function(id, label = "Meta-loci") {
 #' @param id character, module id
 #' @param subset reactive returning an rc_subset or NULL (all libraries, one group "All")
 #' @param collection reactive returning the all_samples-<Organism> ORFik experiment
-#' @param metadata unused (module contract)
+#' @param metadata data.table with Run and BioProject (within-study difference), or NULL
 #' @param browser_options named character, app options (unused here)
-#' @return list(subset_out = reactive(NULL)); this level makes no library selections
+#' @param request reactive returning an rc_view_request for this level (prefills the locus set) or NULL
+#' @return list(subset_out = reactive(NULL), view_request = reactive(rc_view_request or NULL),
+#' metrics_out = reactive(data.table(Run, metaloci_peak, locus_set) or NULL))
 #' @keywords internal
-metalocus_server <- function(id, subset, collection, metadata = NULL, browser_options = NULL) {
+metalocus_server <- function(id, subset, collection, metadata = NULL, browser_options = NULL,
+                             request = shiny::reactive(NULL)) {
   moduleServer(id, function(input, output, session) {
-    is_cellphone <- isTRUE(grepl("Android|iPhone|iPad|iPod", session$request$HTTP_USER_AGENT,
-                                 ignore.case = TRUE))
+    is_cellphone <- rc_session_is_cellphone(session)
     row_cap <- if (is_cellphone) 400L else 1500L
+    subset_hash <- reactive(if (is.null(subset())) "All" else subset()$hash)
+    collection_key <- reactive(name(collection()))
 
     motif_dir <- reactive(file.path(resFolder(collection()), "meta_collection_tables"))
+    index <- reactive(file.path(collection_dir_from_exp(collection()), "coverage_index.fst"))
     files <- reactive(metalocus_motif_files(motif_dir()))
     observeEvent(files(), {
       choices <- metalocus_motif_choices(names(files()))
       selected <- if (isTruthy(input$motif) && input$motif %in% choices) input$motif else choices[1]
       updateSelectInput(session, "motif", choices = choices, selected = selected)
     })
+    observeEvent(collection(), {
+      tf <- metalocus_translon_files(collection())
+      types <- if (is.null(tf)) character() else fst::read_fst(tf$table, columns = "type")$type
+      updateSelectInput(session, "class", choices = metalocus_annotation_choices(types))
+    })
+    tx <- reactive(loadRegion(collection())) %>% bindCache(collection_key(), "tx")
+    cds <- reactive(loadRegion(collection(), "cds")) %>% bindCache(collection_key(), "cds")
 
-    groups <- reactive({
-      file <- files()[[req(input$motif)]]
-      metalocus_groups(subset(), fst::metadata_fst(file)$columnNames)
+    # Requests from other levels (or an old megabrowser motif URL) prefill the locus set.
+    focus_locus <- reactiveVal(NULL)
+    observeEvent(request(), {
+      r <- request()
+      req(is_rc_view_request(r), r$level == "meta_loci")
+      s <- r$locus_set
+      updateRadioButtons(session, "source", selected = s$source)
+      if (s$source == "stored") updateSelectInput(session, "motif", selected = s$id)
+      if (s$source == "annotation") updateSelectInput(session, "class", selected = s$id)
+      if (s$source == "codon") updateTextInput(session, "codons", value = s$id)
+      if (s$source == "upload") updateTextAreaInput(session, "region_text", value = paste(s$regions, collapse = "\n"))
+      if (!is.null(s$anchor)) updateRadioButtons(session, "anchor", selected = s$anchor)
+      focus_locus(r$locus$id)
     })
 
+    all_runs <- reactive(fst::metadata_fst(files()[[1]])$columnNames)
+    groups <- reactive({
+      runs <- if (input$source == "stored") fst::metadata_fst(files()[[req(input$motif)]])$columnNames else all_runs()
+      metalocus_groups(subset(), runs)
+    })
+    region_lines <- reactive({
+      file <- input$region_file
+      c(if (!is.null(file)) readLines(file$datapath, warn = FALSE), input$region_text)
+    })
+
+    # On-demand locus sets: windows first (cheap), then the cost check, then the read on "Aggregate".
+    windows <- reactive({
+      window <- as.integer(input$window)
+      n <- max(1L, as.integer(input$max_loci %||% 500L))
+      switch(input$source,
+        annotation = {
+          orfs <- metalocus_class_orfs(collection(), req(input$class), cds())
+          orfs <- orfs[metalocus_sample(length(orfs), n)]
+          metalocus_windows(metalocus_anchor_points(orfs, input$anchor), tx(), window)
+        },
+        codon = {
+          sample <- cds()[metalocus_sample(length(cds()), max(n, 2000L))]
+          points <- metalocus_codon_points(sample, ORFik::txSeqsFromFa(sample, collection(), is.sorted = TRUE),
+                                           strsplit(req(input$codons), "[ ,;]+")[[1]])
+          metalocus_windows(points[metalocus_sample(length(points), n)], tx(), window)
+        },
+        upload = {
+          regions <- metalocus_parse_regions(region_lines())
+          validate(need(nrow(regions) > 0, "No valid region in the upload"))
+          gene_names <- if (any(regions$kind == "id")) get_gene_name_categories(collection()) else NULL
+          p <- metalocus_region_points(regions, tx(), cds(), gene_names, input$anchor)
+          keep <- metalocus_sample(length(p$points), n)
+          w <- metalocus_point_windows(p$points[keep], tx(), window, p$genomic[keep])
+          attr(w, "invalid") <- rbind(attr(regions, "invalid"), p$unresolved)
+          w
+        })
+    }) %>% bindCache(collection_key(), input$source, input$class, input$codons, region_lines(), input$anchor,
+                     input$window, input$max_loci, cache = "session")
+    cost <- reactive({
+      req(input$source != "stored")
+      metalocus_cost(length(windows()), nrow(groups()))
+    })
+    output$cost <- renderUI({
+      c <- cost()
+      invalid <- attr(windows(), "invalid")
+      tagList(tags$p(style = if (c$ok) "" else "color:#b00020", c$message),
+              if (isTRUE(attr(windows(), "dropped") > 0)) tags$small(attr(windows(), "dropped"), " windows cut by transcript ends left out. "),
+              if (NROW(invalid)) tags$small(sprintf("%d input lines skipped (first: line %d, %s)", nrow(invalid),
+                                                    invalid$line[1], invalid$reason[1])))
+    })
+    aggregated <- reactive({
+      validate(need(cost()$ok, cost()$message))
+      metalocus_aggregate(windows(), index(), groups())
+    }) %>% bindCache(collection_key(), input$source, input$class, input$codons, region_lines(), input$anchor,
+                     input$window, input$max_loci, subset_hash(), cache = "session") %>%
+      bindEvent(input$aggregate)
+
+    counts <- reactive({
+      if (input$source == "stored") {
+        return(metalocus_read(files()[[req(input$motif)]], groups()$Run, input$window, input$motif))
+      }
+      agg <- aggregated()
+      keep <- agg$positions >= input$window[1] & agg$positions <= input$window[2]
+      validate(need(any(keep), "Press Aggregate for the new window"))
+      agg$counts[, keep, drop = FALSE]
+    })
+    anchor_kind <- reactive(if (input$source == "stored") input$motif else if (input$anchor == "stop") "TTS" else "TIS")
     result <- reactive({
-      file <- files()[[req(input$motif)]]
       req(nrow(groups()) > 0)
-      metalocus_compute(file, groups(), input$window, input$normalise, input$order_by, input$motif,
-                        min_psites = input$min_psites %||% 0)
-    }) %>%
-      bindCache(files()[[req(input$motif)]], file.mtime(files()[[input$motif]]),
-                if (is.null(subset())) "All" else subset()$hash, input$window, input$normalise,
-                input$order_by, input$motif, input$min_psites, cache = "session")
+      metalocus_view(counts(), groups(), input$normalise, input$order_by, anchor_kind(), input$min_psites %||% 0)
+    }) %>% bindCache(collection_key(), input$source, input$motif, input$class, input$codons, region_lines(),
+                     input$anchor, input$max_loci, input$aggregate, subset_hash(), input$window, input$normalise,
+                     input$order_by, input$min_psites, cache = "session")
+    set_label <- reactive(switch(input$source, stored = input$motif, annotation = paste(input$class, input$anchor),
+                                 codon = input$codons, upload = paste("upload", input$anchor)))
+
+    observeEvent(result(), {
+      g <- levels(droplevels(result()$groups$group))
+      updateSelectInput(session, "group_a", choices = g, selected = if (isTRUE(input$group_a %in% g)) input$group_a else g[min(2L, length(g))])
+      updateSelectInput(session, "group_b", choices = g, selected = if (isTRUE(input$group_b %in% g)) input$group_b else g[1])
+      updateSelectInput(session, "loci_group", choices = c("All groups" = "", g), selected = input$loci_group)
+    })
 
     output$summary <- shiny::renderUI({
       res <- result()
@@ -90,19 +215,95 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
       shiny::tags$p(sprintf("%d libraries in %d group(s)%s%s. Position 0 = first nt of the anchor codon.",
                             nrow(res$counts), nlevels(droplevels(res$groups$group)),
                             if (res$n_low) sprintf("; %d below the P-site minimum", res$n_low) else "",
-                            if (length(missing)) sprintf("; %d without a stored meta table", length(missing)) else ""))
+                            if (length(missing)) sprintf("; %d without collection data", length(missing)) else ""))
     })
     output$heatmap <- plotly::renderPlotly(metalocus_heatmap_plot(result(), input$heatmap_mode, row_cap))
-    output$profile <- plotly::renderPlotly(metalocus_profile_plot(result()$profile, result()$normalise))
-    output$frame_share <- plotly::renderPlotly(metalocus_frame_share_plot(result()$frame_share, result()$region))
+    output$profile <- plotly::renderPlotly(libmatrix_frame_profile_plot(result()$profile, metalocus_value_label(result()$normalise)))
+    output$frame_share <- plotly::renderPlotly(libmatrix_frame_share_plot(result()$frame_share, result()$region))
+    output$overlay <- plotly::renderPlotly({
+      res <- result()
+      a <- input$group_a; b <- input$group_b
+      difference <- NULL
+      if (isTruthy(a) && isTruthy(b) && a != b) {
+        study <- if (isTRUE(input$within_study) && !is.null(metadata) && "BioProject" %in% names(metadata))
+          as.character(metadata$BioProject[match(rownames(res$values), metadata$Run)]) else NULL
+        difference <- tryCatch(libmatrix_difference(res$values, res$groups$group, a, b, study), error = function(e) {
+          showNotification(conditionMessage(e), type = "warning"); NULL
+        })
+      }
+      label <- if (is.null(difference)) "" else sprintf("%s - %s%s", a, b,
+        if (is.na(attr(difference, "studies"))) "" else sprintf(" (%d studies)", attr(difference, "studies")))
+      profiles <- data.table::data.table(position = res$profile$position, group = res$profile$group, value = res$profile$value)
+      libmatrix_overlay_plot(profiles, difference, label, metalocus_value_label(res$normalise))
+    })
 
+    # Loci as rows: on-demand sets already hold per-locus sums; stored sets load their loci on request.
+    stored_loci <- reactive({
+      dir <- motif_dir()
+      n <- max(1L, floor(getOption("RiboCrypt.metaloci_cap", 5e4) / max(nrow(groups()), 1L)))
+      w <- metalocus_stored_loci(dir, input$motif, min(n, 2000L))
+      validate(need(!is.null(w), "No stored loci for this motif table"))
+      metalocus_aggregate(w, index(), groups())
+    }) %>% bindCache(collection_key(), input$motif, subset_hash(), cache = "session") %>% bindEvent(input$load_loci)
+    output$loci_cost <- renderUI({
+      req(input$source == "stored")
+      n <- max(1L, floor(getOption("RiboCrypt.metaloci_cap", 5e4) / max(nrow(groups()), 1L)))
+      tags$small(metalocus_cost(min(n, 2000L), nrow(groups()))$message)
+    })
+    loci_rows <- reactive({
+      agg <- if (input$source == "stored") stored_loci() else aggregated()
+      keep <- agg$positions >= input$window[1] & agg$positions <= input$window[2]
+      agg$loci <- agg$loci[, keep, , drop = FALSE]
+      metalocus_loci_rows(agg, if (isTruthy(input$loci_group)) input$loci_group else NULL, input$normalise)
+    })
+    output$loci <- plotly::renderPlotly({
+      rows <- loci_rows()
+      groups <- factor(rep(sprintf("%d loci", nrow(rows$values)), nrow(rows$values)))
+      zlim <- c(0, stats::quantile(rows$values, 0.995, names = FALSE))
+      p <- libmatrix_heatmap_plot(rows$values, groups, "Viridis", zlim, row_cap, side = rows$score,
+                                  side_title = "Peak score", row_label = "Loci", source = "metalocus_loci")
+      focus <- match(focus_locus(), rownames(rows$values))
+      if (!is.na(focus) && nrow(rows$values) <= row_cap) p <- plotly::layout(p, annotations = list(list(
+        x = 0, xref = "paper", y = focus, text = "\u25B6", showarrow = FALSE, xanchor = "right")))
+      plotly::event_register(p, "plotly_click")
+    })
+    view_request <- reactiveVal(NULL)
+    observeEvent(plotly::event_data("plotly_click", source = "metalocus_loci", session = session), {
+      ed <- plotly::event_data("plotly_click", source = "metalocus_loci", session = session)
+      locus <- metalocus_clicked_locus(ed, loci_rows(), row_cap)
+      req(locus)
+      view_request(rc_view_request("single_locus", subset(), locus = locus,
+                                   target = if (grepl("^ENS", locus)) "megabrowser" else "browser"))
+    })
+
+    peaks <- reactive(data.table::data.table(Run = names(result()$peak), group = as.character(result()$groups$group),
+                                             metaloci_peak = unname(result()$peak), locus_set = set_label()))
     output$download_libraries <- downloadHandler(
-      filename = function() sprintf("metaloci_%s_%s_libraries.csv", input$motif, input$normalise),
+      filename = function() sprintf("metaloci_%s_%s_libraries.csv", input$source, input$normalise),
       content = function(file) data.table::fwrite(metalocus_library_table(result()), file))
     output$download_profiles <- downloadHandler(
-      filename = function() sprintf("metaloci_%s_%s_group_profiles.csv", input$motif, input$normalise),
+      filename = function() sprintf("metaloci_%s_%s_group_profiles.csv", input$source, input$normalise),
       content = function(file) data.table::fwrite(result()$profile, file))
+    output$download_peaks <- downloadHandler(
+      filename = function() sprintf("metaloci_%s_peak_scores.csv", input$source),
+      content = function(file) data.table::fwrite(peaks(), file))
 
-    list(subset_out = reactive(NULL))
+    list(subset_out = reactive(NULL), view_request = reactive(view_request()),
+         metrics_out = reactive(tryCatch(peaks()[, .(Run, metaloci_peak, locus_set)], error = function(e) NULL)))
   })
+}
+
+#' Locus id of a click on the loci-as-rows heatmap
+#' @param event plotly click event data (y = display row)
+#' @param rows list from metalocus_loci_rows()
+#' @param cap integer, display row cap used for the plot
+#' @return character locus id or NULL
+#' @keywords internal
+metalocus_clicked_locus <- function(event, rows, cap) {
+  y <- suppressWarnings(as.numeric(event$y))
+  if (!length(y) || !is.finite(y[1])) return(NULL)
+  bins <- libmatrix_row_bins(factor(rep("loci", nrow(rows$values))), cap)
+  hit <- which(bins == round(y[1]))
+  if (!length(hit)) return(NULL)
+  rownames(rows$values)[hit[1]]
 }

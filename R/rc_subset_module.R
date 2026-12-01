@@ -215,10 +215,10 @@ rc_subset_builder_server <- function(id, libraries_df, organism,
     })
     output$summary_table <- shiny::renderTable(rc_subset_summary(shiny::req(active()), libraries_df()))
     output$levels <- shiny::renderUI({
-      shiny::req(active())
       ns <- session$ns
       shiny::div(class = "rc-level-chooser", style = "display:flex;gap:10px;flex-wrap:wrap;",
-        shiny::tags$b("Analyse this subset:", style = "align-self:center;"),
+        shiny::tags$b(if (is.null(active())) "Analyse all libraries:" else "Analyse this subset:",
+                      style = "align-self:center;"),
         shiny::actionButton(ns("level_single"), "Single locus", icon = shiny::icon("dna")),
         shiny::actionButton(ns("level_meta"), "Meta-loci", icon = shiny::icon("layer-group")),
         shiny::actionButton(ns("level_global"), "Global / differential", icon = shiny::icon("globe")))

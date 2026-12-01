@@ -4,14 +4,6 @@
 # subset's groups, so the sidebar, collapsed view, visible-group filter and enrichment
 # statistics follow the user's groups (paper Fig. 2D, Methods "Megabrowser stratified by condition").
 
-#' Fixed group colours (control-like first group in dark grey, as in Fig. 2D)
-#' @keywords internal
-megabrowser_group_colors <- function(groups) {
-  palette <- c("#52514e", "#d1495b", "#2a78d6", "#e09f3e", "#3aa35b", "#7b5ea7", "#00a3a3", "#a0522d",
-               "#c71585", "#6b8e23")
-  stats::setNames(rep_len(palette, length(groups)), groups)
-}
-
 #' CDS start and end in display coordinates (1-based nt of the displayed region), or NULL
 #' @param display_region GRangesList of length 1 (controller()$display_region)
 #' @param cds GRangesList of CDS annotations (controller()$annotation)
@@ -38,11 +30,7 @@ megabrowser_cds_bounds <- function(display_region, cds, id = NULL) {
 #' @keywords internal
 megabrowser_cds_share <- function(counts, bounds) {
   if (is.null(bounds) || bounds[1] < 2L || bounds[2] > nrow(counts)) return(NULL)
-  l <- colSums(counts[seq_len(bounds[1] - 1L), , drop = FALSE])
-  c <- colSums(counts[bounds[1]:bounds[2], , drop = FALSE])
-  share <- c / (l + c)
-  share[!is.finite(share)] <- NA_real_
-  stats::setNames(as.numeric(share), colnames(counts))
+  libmatrix_region_share(counts, bounds[1]:bounds[2], seq_len(bounds[1] - 1L), libraries_as = "cols")
 }
 
 #' Raw counts (one row per displayed nt) of the subset's libraries
@@ -112,14 +100,13 @@ megabrowser_relative_to_reference <- function(table, reference, counts = NULL, c
       is.null(names(orders)) || !reference %in% names(orders)) return(table)
   if (!is.null(counts) && nrow(counts) != nrow(table)) counts <- multiSampleBinRows(counts, megabrowser_table_ratio(table))
   usable <- !is.null(counts) && nrow(counts) == nrow(table) && all(colnames(table) %in% colnames(counts))
+  # Without raw counts the display values are back-transformed; z-scores are not proportional to
+  # counts (and carry no log), so they cannot be turned into shares: keep the table unchanged.
+  if (!usable && identical(attr(table, "normalization"), "zscore")) return(table)
   x <- if (usable) counts[, colnames(table), drop = FALSE] else expm1(as.matrix(table))
-  totals <- colSums(x)
-  share <- sweep(x, 2L, ifelse(totals > 0, totals, 1), "/")
-  u <- 1 / nrow(share)
-  reference_mean <- matrixStats::rowMeans2(share, cols = orders[[reference]])
-  z <- log2((share + u) / (reference_mean + u))
-  cap <- max(stats::quantile(abs(z), cap_quantile, names = FALSE), 0.1)
-  z <- pmin(pmax(z, -cap), cap)
+  z <- libmatrix_relative_log2(x, orders[[reference]], libraries_as = "cols", cap_quantile = cap_quantile)
+  cap <- attr(z, "cap")
+  attr(z, "cap") <- NULL
   out <- set_collection_user_attributes(z, collection_user_attributes(table))
   attr(out, "relative_log2") <- cap
   attr(out, "relative_reference") <- reference
@@ -132,16 +119,15 @@ megabrowser_relative_to_reference <- function(table, reference, counts = NULL, c
 megabrowser_group_profiles <- function(table) {
   orders <- attr(table, "row_order_list")
   if (is.null(names(orders))) return(NULL)
-  mat <- as.matrix(table)
-  x <- ((seq_len(nrow(mat)) - 1L) * megabrowser_table_ratio(table)) + 1L
-  data.table::rbindlist(lapply(names(orders), function(g) data.table::data.table(
-    position = x, group = g, value = matrixStats::rowMeans2(mat, cols = orders[[g]]))))
+  means <- libmatrix_group_means(as.matrix(table), orders, libraries_as = "cols")
+  data.table::data.table(position = ((seq_len(nrow(means)) - 1L) * megabrowser_table_ratio(table)) + 1L,
+                         group = rep(colnames(means), each = nrow(means)), value = as.vector(means))
 }
 
 #' Plotly top track with one mean line per subset group (SVG scatter: few points, phone safe)
 #' @keywords internal
 megabrowser_group_profile_plot <- function(profiles, x_range) {
-  colors <- megabrowser_group_colors(unique(profiles$group))
+  colors <- libmatrix_group_colors(unique(profiles$group))
   plot <- plotly::plot_ly(source = "mb_top")
   for (g in names(colors)) {
     d <- profiles[profiles$group == g]
@@ -178,10 +164,67 @@ megabrowser_cds_share_plot <- function(share, groups) {
     data.table::data.table(Run = runs, group = g, share = share[runs])
   }))
   d[, group := factor(group, levels = names(groups))]
-  colors <- megabrowser_group_colors(names(groups))
+  colors <- libmatrix_group_colors(names(groups))
   plotly::plot_ly(d, x = ~group, y = ~share, color = ~group, colors = unname(colors), type = "box",
                   boxpoints = "all", jitter = 0.4, pointpos = 0, text = ~Run,
                   hovertemplate = "%{text}<br>CDS share %{y:.2f}<extra></extra>") |>
     plotly::layout(showlegend = FALSE, xaxis = list(title = ""),
                    yaxis = list(title = "CDS share of leader + CDS signal", range = c(0, 1)))
+}
+
+#' Frame share per subset group inside the CDS (frame 0 = CDS frame), from raw counts
+#' @param counts matrix of raw counts, one row per displayed nt, one column per library
+#' @param bounds integer(2) CDS start / end in display nt (megabrowser_cds_bounds)
+#' @param groups named list of Run ids (display order)
+#' @return data.table from libmatrix_frame_share() or NULL without a CDS
+#' @keywords internal
+megabrowser_group_frame_share <- function(counts, bounds, groups) {
+  if (is.null(bounds) || bounds[2] > nrow(counts)) return(NULL)
+  runs <- unlist(groups, use.names = FALSE)
+  runs_in <- runs[runs %in% colnames(counts)]
+  m <- t(counts[bounds[1]:bounds[2], runs_in, drop = FALSE])
+  colnames(m) <- as.character(seq_len(ncol(m)) - 1L)
+  group <- factor(rep(names(groups), lengths(groups)), levels = names(groups))[runs %in% colnames(counts)]
+  libmatrix_frame_share(m, group, c(0L, ncol(m) - 1L))
+}
+
+#' Library (Run) of a click on the uncollapsed megabrowser heatmap, NULL for collapsed views
+#' @param event plotly click event data (y = display row)
+#' @param table display table (positions x libraries with row_order_list)
+#' @keywords internal
+megabrowser_clicked_library <- function(event, table) {
+  if (isTRUE(attr(table, "collapsed_clusters")) || isTRUE(attr(table, "collapsed_translons"))) return(NULL)
+  y <- suppressWarnings(as.numeric(event$y))
+  if (length(y) != 1L || !is.finite(y)) return(NULL)
+  orders <- unlist(attr(table, "row_order_list"), use.names = FALSE)
+  row <- floor(y + 0.5)
+  if (row < 1L || row > length(orders)) return(NULL)
+  colnames(table)[orders[row]]
+}
+
+#' Gene label and transcript of a single-locus request, resolved against the gene list
+#' @param request rc_view_request (level single_locus)
+#' @param gene_name_list data.table(value = transcript id, label = gene)
+#' @return list(gene, tx) or NULL when the locus is not a known transcript / gene
+#' @keywords internal
+megabrowser_request_locus <- function(request, gene_name_list) {
+  id <- request$locus$id
+  hit <- match(id, gene_name_list$value)
+  if (!is.na(hit)) return(list(gene = gene_name_list$label[hit], tx = id))
+  hit <- match(id, gene_name_list$label)
+  if (!is.na(hit)) return(list(gene = id, tx = gene_name_list$value[hit]))
+  NULL
+}
+
+#' Megabrowser settings of the paper's Methods ("Megabrowser stratified by condition", Fig. 2D)
+#'
+#' 12-nt bins, leader + CDS displayed (so the minimum-count filter applies to leader + CDS),
+#' libraries with >= 100 P-sites there, share of the displayed region per bin; the relative colour
+#' (megabrowser_relative_to_reference) uses share per bin with pseudo-share 1 / number of bins and
+#' caps at the 98th percentile of |log2|.
+#' @return list(kmer, region_type, min_count, normalization, cap_quantile)
+#' @keywords internal
+megabrowser_paper_preset <- function() {
+  list(kmer = 12L, region_type = "leader+cds", min_count = 100L, normalization = "region_share",
+       cap_quantile = 0.98)
 }

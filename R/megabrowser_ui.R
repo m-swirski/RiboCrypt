@@ -87,5 +87,8 @@ megabrowser_subset_controls <- function(ns) {
     textOutput(ns("subset_label"), inline = TRUE),
     selectInput(ns("subset_order"), "Order within group", c("Metadata order" = "metadata", "CDS share" = "cds_share")),
     selectInput(ns("reference_group"), "Reference group", choices = NULL),
-    checkboxInput(ns("relative_reference"), "Colour relative to reference (log2)", FALSE)))
+    checkboxInput(ns("relative_reference"), "Colour relative to reference (log2)", FALSE),
+    actionButton(ns("paper_preset"), "Paper preset (Fig. 2D)", icon = icon("book"),
+                 title = paste("12-nt bins, leader + CDS region, libraries with >= 100 P-sites in it,",
+                               "share of region, colour relative to the reference group (cap: 98th percentile of |log2|)"))))
 }

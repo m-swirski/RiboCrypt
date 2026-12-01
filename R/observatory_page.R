@@ -2,7 +2,7 @@ observatory_ui <- function(id, meta_experiment_list, browser_options) {
   ns <- shiny::NS(id)
 
   shiny::tabPanel(
-    "Observatory",
+    "Select (Observatory)", value = "Observatory", icon = shiny::icon("filter"),
     shiny::tabsetPanel(
       id = ns("observatory_view"),
       observatory_selector_ui(ns("selector"), meta_experiment_list, browser_options),
@@ -18,7 +18,8 @@ observatory_server <- function(
   metadata, browser_options, rv,
   templates = NULL,
   clusters = shiny::reactive(NULL),
-  subset_in = shiny::reactive(NULL)
+  subset_in = shiny::reactive(NULL),
+  request = shiny::reactive(NULL)
 ) {
   shiny::moduleServer(id, function(input, output, session) {
     observatory_url_state <- shiny::reactiveVal(
@@ -54,6 +55,20 @@ observatory_server <- function(
       subset_in = subset_in
     )
 
+    # App v2: a track-browser request shows its own subset (e.g. one clicked library) until the
+    # builder's subset changes; it opens the "Browse" view.
+    request_dataset <- shiny::reactiveVal(NULL)
+    shiny::observeEvent(selections$dataset(), request_dataset(NULL), ignoreNULL = FALSE, ignoreInit = TRUE)
+    browser_request <- shiny::reactiveVal(NULL)
+    shiny::observeEvent(request(), {
+      r <- request()
+      shiny::req(is_rc_view_request(r), r$level == "single_locus", identical(r$target, "browser"))
+      request_dataset(r$subset)
+      browser_request(r)
+      shiny::updateTabsetPanel(session, "observatory_view", selected = "Browse")
+    })
+    browser_dataset <- shiny::reactive(request_dataset() %||% selections$dataset())
+
     # The browser loads gene and transcript state; postpone it until its tab
     # is first opened so it cannot block the selector's initial plot.
     browser_started <- FALSE
@@ -73,11 +88,13 @@ observatory_server <- function(
         selected_experiment = selections$selected_experiment,
         color_by = selections$color_by,
         observatory_url_state = observatory_url_state,
-        explorer_dataset = selections$dataset
+        explorer_dataset = browser_dataset,
+        request = shiny::reactive(browser_request())
       )
     }, ignoreInit=FALSE)
     # App v2: the active rc_subset (NULL = all libraries) and the level chosen for it
     # (list(level = "single_locus" | "meta_loci" | "global", n)); the app switches tab.
-    list(rv = rv, subset = selections$dataset, level = selections$level)
+    list(rv = rv, subset = selections$dataset, level = selections$level,
+         collection = selections$meta_experiment_df)
   })
 }

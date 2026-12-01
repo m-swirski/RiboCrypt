@@ -1,3 +1,45 @@
+# RiboCrypt 1.15.6 (app v2, unreleased)
+
+## Select -> one of three levels (paper Fig. 2B)
+
+* Navbar: Home, **Select (Observatory)**, **Single locus** (Browser, MegaBrowser, Ortholog), **Meta-loci**
+  (collection meta-loci, Motif metaplot), **Global / differential** (library metrics, Differential expression,
+  Translation, Codon dwell time), Translons, **QC / metadata** (Samples, Studies, SRA search, UMAP, Frame bias,
+  FastQ report), Tutorial. Tab values are unchanged (`#browser`, `#MegaBrowser`, `#Observatory`, ...), so old
+  URLs and bookmarks keep working; new tabs are `#metalocus`, `#global`, `#ortholog`.
+* Subset builder in the Observatory (`rc_subset`: metadata split / classes, UMAP and table selections, megabrowser
+  clusters, pasted or uploaded Run lists, saved JSON) and a level chooser (also without a subset = all libraries).
+  All levels receive the same subset; subsets come back from the levels (Global lasso, megabrowser clusters).
+* `rc_view_request` navigation: megabrowser library click -> track browser; "Meta-loci of this set" -> Meta-loci;
+  meta-loci row click -> the locus in the megabrowser with the same subset. Requests are URL-serialisable
+  (`?level=...`); old megabrowser links with `motif=` open Meta-loci.
+* Single locus: megabrowser restricted to and grouped by the subset (group means, CDS share panel, frame share,
+  colour relative to a reference group, "Paper preset (Fig. 2D)": 12-nt bins, leader + CDS, >= 100 P-sites,
+  share of region, cap at the 98th percentile of |log2|). The motif select left the megabrowser.
+  Ortholog view (cross-species aligned codon axis, Fig. 2E; needs Suggests `pwalign`).
+* Meta-loci: stored motif tables, annotation classes (CDS, translon classes), codon sets and uploaded regions;
+  per-library heatmap, groups side by side with a difference track (pooled or within study), merged frame
+  profile, loci as rows; peak score per library is sent to Global.
+* Global / differential: library metrics (pause scores, region ratios, gene-set scores) as scatter with lasso,
+  metric / gene-level / codon dwell comparison between two groups.
+* Precomputed collection products (massiveNGSpipe collection product registry) are read from
+  `<collection>/app_products/` first and from the options `RiboCrypt.library_metrics`, `RiboCrypt.dwell_store`,
+  `RiboCrypt.ortholog_table` second; a missing product shows how to build it.
+* Optional runtime track provider behind the experimental unlock (`RiboCrypt.track_provider`, feature
+  `track_ext1`); the `RiboCrypt.explorer` option gate is removed.
+
+## Megabrowser normalisation (bug fix; changes the "tpm" mode's output)
+
+* "tpm" divided each position by another library's size (size vector recycled down the rows, since
+  2026-02-15). The mode is now **CPM by library size**: each library is divided by its own size, looked up by Run
+  (no positional matching; missing, NA or zero sizes stop with the Runs named). Library size = gene-level mRNA
+  P-site total, all mappers (`QC_STATS/libSizes_gene_mrna.rds`), else the Run-keyed `totalCounts_mrna.rds`.
+* Modes: Max per library (default, unchanged), Share of displayed region, CPM by library size, Z-score per
+  library (no log step any more, diverging colour scale; fixes NaN / kmeans errors), Raw counts (new).
+  Old values `maxNormalized`, `transcriptNormalized`, `tpm` are accepted as aliases; "Other gene tpm bins" is now
+  "Other gene expression bins" (old name accepted).
+* "Sort by other gene" ranks libraries by the other gene's CPM (gene total / library size).
+
 # RiboCrypt (development, unreleased)
 
 ## Mappability shading and unique + all mappers (both off by default)

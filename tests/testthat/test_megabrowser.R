@@ -109,7 +109,7 @@ test_that("cached mega-browser controller state is session-independent", {
     collapsed_introns = FALSE, genomic_region = "", clusters = 1,
     ratio_interval = "", metadata = "TISSUE", other_gene = "",
     enrichment_term = "TISSUE", summary_track = FALSE,
-    normalization = "None", kmer = 1, min_count = 0, frame = FALSE,
+    normalization = "maxNormalized", kmer = 1, min_count = 0, frame = FALSE,
     add_translon = FALSE, add_translons_transcode = FALSE,
     plotType = "plotly", heatmap_color = "default", color_mult = 3
   )
@@ -120,7 +120,6 @@ test_that("cached mega-browser controller state is session-independent", {
       list(region = region, cds_annotation = region)
     },
     collection_path_from_exp = function(...) "dummy.fst",
-    get_lib_sizes_file = function(...) 1,
     .package = "RiboCrypt"
   )
   controls <- shiny::isolate(RiboCrypt:::click_plot_browser_allsamp_controller(

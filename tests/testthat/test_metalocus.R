@@ -32,8 +32,8 @@ test_that("groups from subset or all libraries", {
   expect_equal(g$Run, runs)
   s <- rc_subset(list(b = c("L1", "L9"), a = c("L3")), "Homo sapiens")
   g <- metalocus_groups(s, runs)
-  expect_equal(g$Run, c("L3", "L1"))
-  expect_equal(levels(g$group), c("a", "b"))
+  expect_equal(g$Run, c("L1", "L3")) # subset display order (b first, as given)
+  expect_equal(levels(g$group), c("b", "a"))
   expect_equal(attr(g, "missing"), "L9")
 })
 
@@ -64,27 +64,27 @@ test_that("libraries below the P-site minimum are left out", {
 
 test_that("normalisation", {
   m <- rbind(a = c(1, 3, 0, 0), b = c(0, 0, 0, 0))
-  expect_equal(unname(rowSums(metalocus_normalise(m, "share"))), c(1, 0))
-  z <- metalocus_normalise(m, "z")
+  expect_equal(unname(rowSums(libmatrix_normalise(m, "share"))), c(1, 0))
+  z <- libmatrix_normalise(m, "z")
   expect_equal(unname(z["a", ]), unname((m["a", ] - 1) / stats::sd(m["a", ])))
   expect_equal(unname(z["b", ]), rep(0, 4))
-  expect_identical(metalocus_normalise(m, "raw"), m)
+  expect_identical(libmatrix_normalise(m, "raw"), m)
 })
 
 test_that("row order, bins and binned means", {
   m <- rbind(x = c(1, 1, 1, 1), y = c(0, 9, 1, 1), z = c(5, 5, 5, 5))
   colnames(m) <- c("-1", "0", "1", "2")
   groups <- factor(c("g2", "g1", "g2"), levels = c("g1", "g2"))
-  expect_equal(metalocus_row_order(m, groups, "depth"), c(2L, 3L, 1L))
-  expect_equal(metalocus_row_order(m, groups, "anchor")[1], 2L)
+  expect_equal(libmatrix_row_order(m, groups, "depth"), c(2L, 3L, 1L))
+  expect_equal(libmatrix_row_order(m, groups, "anchor")[1], 2L)
   g <- factor(rep(c("a", "b"), c(90, 10)))
-  b <- metalocus_row_bins(g, 20)
+  b <- libmatrix_row_bins(g, 20)
   expect_equal(length(unique(b)), 20L)
-  expect_true(max(metalocus_row_bins(factor(rep(c("a", "b", "c"), c(97, 2, 1))), 10)) <= 12)
+  expect_true(max(libmatrix_row_bins(factor(rep(c("a", "b", "c"), c(97, 2, 1))), 10)) <= 12)
   expect_true(all(tapply(b, g, function(x) all(diff(x) >= 0))))
   expect_length(intersect(b[g == "a"], b[g == "b"]), 0)
-  expect_equal(metalocus_row_bins(g, 500), 1:100)
-  expect_equal(unname(metalocus_bin_rows(matrix(1:4, 4), c(1, 1, 2, 2))[, 1]), c(1.5, 3.5))
+  expect_equal(libmatrix_row_bins(g, 500), 1:100)
+  expect_equal(unname(libmatrix_bin_rows(matrix(1:4, 4), c(1, 1, 2, 2))[, 1]), c(1.5, 3.5))
 })
 
 test_that("codon intensity is bright for periodic and dim for frame-flat signal", {
@@ -131,8 +131,8 @@ test_that("plot builders return plotly objects", {
   groups <- metalocus_groups(NULL, c("L1", "L2", "L3", "L4"))
   res <- metalocus_compute(file.path(dir, "meta_collection_table_TIS.fst"), groups, c(-6, 5), "z", "anchor", "TIS")
   for (p in list(metalocus_heatmap_plot(res, "frame", cap = 2), metalocus_heatmap_plot(res, "value"),
-                 metalocus_profile_plot(res$profile, res$normalise),
-                 metalocus_frame_share_plot(res$frame_share, res$region))) {
+                 libmatrix_frame_profile_plot(res$profile, metalocus_value_label(res$normalise)),
+                 libmatrix_frame_share_plot(res$frame_share, res$region))) {
     expect_s3_class(p, "plotly")
     expect_silent(plotly::plotly_build(p))
   }

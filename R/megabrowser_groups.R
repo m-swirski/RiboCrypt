@@ -34,14 +34,14 @@ megabrowser_sample_metadata <- function(table, enrichment_test_on, numeric_bins 
 #' @noRd
 megabrowser_metadata_groups <- function(meta, values, term, bins) {
   numeric_group <- is.numeric(meta$grouping)
-  if (term %in% c("Ratio bins", "Other gene tpm bins")) {
+  if (term %in% c("Ratio bins", "Other gene expression bins")) {
     meta[, cluster := megabrowser_numeric_bins(grouping, bins)]
     other <- attr(values, "other_columns")
     field <- setdiff(names(other), "Run")[1L]
     meta[, grouping := other[[field]][match(Run, other$Run)]]
   } else if (numeric_group) meta[, grouping_numeric_bins := megabrowser_numeric_bins(grouping, bins)]
   label <- attr(values, "xlab")
-  suffix <- if (numeric_group && !term %in% c("Ratio bins", "Other gene tpm bins")) " (Numeric Bins)" else
+  suffix <- if (numeric_group && !term %in% c("Ratio bins", "Other gene expression bins")) " (Numeric Bins)" else
     if (!is.null(meta$cluster) && !is.factor(meta$cluster)) " Clusters (K-means)" else ""
   attr(meta, "xlab") <- paste0(label, suffix)
   attr(meta, "ylab") <- if (is.null(meta$cluster)) "Counts" else "Enrichment"
@@ -120,8 +120,7 @@ megabrowser_group_value <- function(values) {
 megabrowser_collapsed_display <- function(table, meta) {
   groups <- megabrowser_display_groups(meta, colnames(table))
   matrix <- if (is.matrix(table)) table else as.matrix(table)
-  collapsed <- vapply(groups, function(indices) matrixStats::rowMeans2(matrix, cols = indices), numeric(nrow(matrix)))
-  collapsed <- matrix(collapsed, nrow = nrow(matrix), dimnames = list(rownames(matrix), names(groups)))
+  collapsed <- libmatrix_group_means(matrix, groups, libraries_as = "cols")
   collapsed <- set_collection_user_attributes(collapsed, collection_user_attributes(table))
   attr(collapsed, "km") <- list(cluster = seq_along(groups))
   attr(collapsed, "row_order_list") <- as.list(seq_along(groups))

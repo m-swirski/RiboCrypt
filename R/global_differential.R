@@ -113,7 +113,8 @@ global_dwell_cache <- new.env(parent = emptyenv())
 
 #' Read a per-library codon dwell coefficient table (columns Run, window, offset, codon, beta, se)
 #'
-#' The location comes from options(RiboCrypt.dwell_store =); the table is cached per process.
+#' The location is `<collection>/app_products/codon_dwell.fst`, else options(RiboCrypt.dwell_store =);
+#' the table is cached per process.
 #' @param path character, fst file
 #' @param window character, model window holding the E/P/A offsets
 #' @return data.table
@@ -131,12 +132,9 @@ global_dwell_read <- function(path, window = "EPA") {
 
 #' Location of the dwell store for a collection (option may be a single path or named by collection)
 #' @keywords internal
-global_dwell_path <- function(collection_name, option = getOption("RiboCrypt.dwell_store")) {
-  if (is.null(option) || !length(option)) return(NULL)
-  if (!is.null(names(option))) option <- option[names(option) == collection_name]
-  if (length(option) != 1L || is.na(option)) return(NULL)
-  p <- path.expand(option)
-  if (file.exists(p) && !dir.exists(p)) p else NULL
+global_dwell_path <- function(collection_name, option = getOption("RiboCrypt.dwell_store"),
+                              collection_dir = NULL) {
+  rc_collection_product_path(collection_dir, "codon_dwell.fst", option, collection_name)
 }
 
 #' Codon dwell difference between two groups at the E, P and A sites

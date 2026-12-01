@@ -1,14 +1,14 @@
-metadata_ui <- function(id, all_exp, all_exp_meta, label = "metadata") {
+metadata_ui <- function(id, all_exp, all_exp_meta, label = "metadata", extra_tabs = list(),
+                        title = "Metadata") {
   ns <- NS(id)
   genomes <- unique(all_exp$organism)
   experiments <- all_exp$name
-  navbarMenu(
-    title = "Metadata", icon = icon("layer-group"),
+  do.call(navbarMenu, c(list(
+    title = title, icon = icon("layer-group"),
     sample_info_ui("sample_info"),
     study_info_ui("study_info"),
     sra_search_ui("sra_search"),
-    umap_ui("umap", all_exp_meta)
-  )
+    umap_ui("umap", all_exp_meta)), extra_tabs))
 }
 
 metadata_server <- function(id, all_experiments, metadata, all_exp_meta,

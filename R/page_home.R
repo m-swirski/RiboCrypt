@@ -109,6 +109,10 @@ rc_home_ui <- function(home_html, all_exp, metadata = NULL) {
     shiny::tags$head(shiny::tags$link(rel = "stylesheet", href = "rc-home/home.css"),
                      shiny::tags$script(src = "rc-home/home.js")),
     shiny::div(class = "rc-home", shiny::includeHTML(home_html),
+      # the app search (same module as the context bar's box, hidden on Home): the entry point for a gene / translon / Run / study
+      shiny::div(class = "rc-home-search",
+        app_search_ui("app_search", placeholder = "Search a gene, translon, study or Run: ATF4, pep1, SRR14421803",
+                      instance = "home", class = "rc-home-search-box")),
       shiny::fluidRow(
         shiny::column(9, shiny::div(class = "rc-home-card",
           shiny::div(id = "rc-home-root", `data-base` = "rc-home/",

@@ -23,9 +23,11 @@ study_info_server <- function(id, all_exp, metadata = NULL, request = shiny::rea
       r0 <- shiny::isolate(request())
       init <- if (is_rc_view_request(r0) && identical(r0$level, "data") && !is.null(r0$study))
         rc_study_search_key(r0$study, metadata, all_exp$name) else ""
+      # Client-side (a few thousand short rows): the CSV / Excel buttons export every (filtered) study.
+      # Server-side paging exported only the 15 rows of the current page (full test 2026-12-02).
       output$metadata <- rc_render_table(
         rc_table(all_exp, filter = "top", selection = "single", export = TRUE,
-                 options = list(search = list(search = init))))
+                 options = list(search = list(search = init))), server = FALSE)
       shiny::observeEvent(request(), {
         r <- request()
         shiny::req(is_rc_view_request(r), identical(r$level, "data"), !is.null(r$study), !identical(r, r0))

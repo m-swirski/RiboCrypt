@@ -54,6 +54,7 @@ codon_atlas_css <- function() {
 .ca-foot summary{cursor:pointer;color:#3b3a37;font-weight:600}
 .ca-grid-narrow{max-width:760px}
 .ca-dl{margin-top:10px}
+.ca-head-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px}
 @media (max-width: 760px){
  .ca-page{padding:2px 16px 32px}.ca-split{grid-template-columns:minmax(0,1fr)}
  .ca-head h2{font-size:1.25rem}.ca-controls{gap:8px 12px}
@@ -97,7 +98,9 @@ codon_atlas_ui <- function(id = "codon_atlas", label = "Codon atlas") {
   shiny::tabPanel(
     label, value = id, codon_atlas_css(),
     shiny::div(class = "ca-page",
-      shiny::div(class = "ca-head", shiny::h2(shiny::textOutput(ns("title"), inline = TRUE)),
+      shiny::div(class = "ca-head",
+                 shiny::div(class = "ca-head-row", shiny::h2(shiny::textOutput(ns("title"), inline = TRUE)),
+                            rc_export_ui(ns("export"))),  # figure, plotted table and methods text of the shown view
                  shiny::p(class = "ca-sub", codon_atlas_what_text())),
       shiny::uiOutput(ns("status")),
       shiny::div(class = "ca-controls",
@@ -105,7 +108,6 @@ codon_atlas_ui <- function(id = "codon_atlas", label = "Codon atlas") {
         shiny::selectInput(ns("group"), "Libraries", choices = c(`All selected libraries` = "__all__"), width = "260px"),
         shiny::checkboxInput(ns("elongation_only"), "Elongating ribosomes only (no initiation inhibitors, mito, disome)", TRUE)),
       views,
-      shiny::div(class = "ca-dl", shiny::downloadButton(ns("download"), "Download the shown table (csv)")),
       shiny::tags$details(class = "ca-foot", shiny::tags$summary("Method and exclusions"),
         shiny::p("Model: for every library, P-site counts per codon position are fitted with a log-linear quasi-Poisson model in which",
                  "each gene has its own level (profiled out), so only the distribution of ribosomes inside genes is used. Genes with at least",
@@ -427,9 +429,26 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
         data.table::fwrite(d, file)
       })
 
-    list(current_view = shiny::reactive({
+    current_view <- shiny::reactive({
       run <- if (identical(input$view, "library") && isTruthy(input$run)) input$run
       rc_view_request("codon_atlas", subset(), run = run)
-    }), shown_table = shown_table)
+    })
+    # Export menu (rc_export.R): the figure of the shown view, its table and a methods text
+    view_plots <- c(code = "grid", synonymous = "syn", compare = "compare_plot", species = "species_rank", positions = "pos",
+                    library = "library_plot", heatmap = "heat")
+    rc_export_server("export", plot_id = shiny::reactive(ns(view_plots[[input$view %||% "code"]])),
+      data = shiny::reactive({
+        d <- data.table::copy(shown_table())
+        for (j in names(d)[vapply(d, is.double, logical(1))]) data.table::set(d, j = j, value = signif(d[[j]], 5))
+        d
+      }),
+      provenance = shiny::reactive(rc_export_provenance(page = "Codon atlas", collection = collection(), subset = subset(), metadata = meta(),
+        sentence = paste0("Relative codon dwell at the ribosome ", site(), " site (view: ", input$view %||% "code", "): per-library ",
+                          "quasi-Poisson model of P-site counts per codon position with a level per gene, coefficients centred over the 61 ",
+                          "sense codons and summarised over study medians."),
+        normalisation = "log2 relative dwell (0 = mean of the sense codons)", request = current_view())),
+      filename = shiny::reactive(sprintf("RC_codon_atlas_%s_%s_%s", codon_atlas_org_key(organism()), input$view %||% "code", site())))
+
+    list(current_view = current_view, shown_table = shown_table)
   })
 }

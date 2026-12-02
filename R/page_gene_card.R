@@ -20,6 +20,9 @@ gene_card_css <- function() {
   .rc-gene-pick { margin-left: auto; min-width: 220px; max-width: 320px; flex: 1 1 220px; }
   .rc-gene-pick .form-group { margin-bottom: 0; }
   .rc-gene-pick label { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--g-muted); margin-bottom: 2px; }
+  .rc-gene-jump-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 12px; }
+  .rc-gene-jump-row > .shiny-html-output { flex: 1 1 auto; min-width: 0; }
+  .rc-gene-jump-row .rc-export { margin-top: 12px; }
   .rc-gene-jumps, .rc-gene-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
   .rc-gene-badge { font-size: 12px; color: var(--g-muted); border: 1px solid var(--g-border); border-radius: 999px; padding: 2px 10px;
     background: var(--g-surface); white-space: nowrap; }
@@ -90,7 +93,7 @@ gene_card_ui <- function(id = "gene_card", label = "Gene", gene_input = TRUE) {
           if (gene_input) tags$div(class = "rc-gene-pick",
             shiny::selectizeInput(ns("gene"), "Gene", choices = NULL, width = "100%",
                                   options = list(placeholder = "Type a gene symbol or id", maxOptions = 50)))),
-        shiny::uiOutput(ns("jumps"))),
+        tags$div(class = "rc-gene-jump-row", shiny::uiOutput(ns("jumps")), rc_export_ui(ns("export")))),
       shiny::uiOutput(ns("notice")),
       shiny::uiOutput(ns("tiles")),
       bslib::navset_card_underline(id = ns("view"), selected = "expression",
@@ -264,9 +267,9 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
       jump <- function(id, label, icon_name, help, primary = FALSE) shiny::actionButton(ns(id), label, icon = shiny::icon(icon_name),
         class = paste("btn btn-sm", if (primary) "btn-primary" else "btn-outline-primary"), title = help)
       tags$div(class = "rc-gene-jumps",
-        jump("jump_browser", "Browser", "chart-line", "Track browser at the primary isoform", TRUE),
-        jump("jump_megabrowser", "MegaBrowser", "table-cells", "All libraries at this gene, grouped by the active selection"),
-        jump("jump_metaloci", "Meta-loci", "layer-group", "Meta-loci around start codons (stored TIS set) with the active selection"),
+        jump("jump_browser", "Tracks", "chart-line", "Open in Tracks: the track browser at the primary isoform", TRUE),
+        jump("jump_megabrowser", "Heatmap", "table-cells", "Open in Heatmap (MegaBrowser): all libraries at this gene, grouped by the active selection"),
+        jump("jump_metaloci", "Meta-loci", "align-center", "Meta-loci around start codons (stored TIS set) with the active selection"),
         jump("jump_ortholog", "Ortholog", "code-branch", "This gene next to its orthologs"),
         jump("jump_translons", "Translons", "dna", "Card of the gene's top translon (by ORF score), or the translon table of this species"),
         tags$span(class = paste("rc-gene-badge", if (identical(info$source, "live")) "live"),
@@ -437,6 +440,24 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
         rc_view_request("translons", subset(), translon = if (is.na(t$ID[1]) || !nzchar(t$ID[1])) t$coordinates[1] else t$ID[1], organism = organism())
       else rc_view_request("translons", subset(), organism = organism()))
     })
+
+    # ---- export (rc_export.R): expression figure, study medians behind it, methods text ----
+    rc_export_server("export", plot_id = ns("expression"),
+      data = shiny::reactive({
+        g <- gene_row()
+        data.table::data.table(gene = g$symbol, gene_id = g$gene_id, studies()[, .(group, study, n_libraries, median_cpm = signif(value, 5))])
+      }),
+      provenance = shiny::reactive({
+        g <- gene_row()
+        rc_export_provenance(page = "Gene", collection = df(), subset = subset(), metadata = meta(),
+          n_libraries = nrow(libs()), n_studies = length(unique(libs()$study)),
+          sentence = paste0("Ribosome occupancy of the ", g$symbol, " (", g$gene_id, ") coding sequence, primary isoform ", g$tx_name,
+                            ", by tissue | cell line: one value per study and group (median over its libraries)",
+                            if (isTRUE(input$show_d)) "" else "; libraries with QC grade D excluded", "."),
+          normalisation = "CPM (P-sites in the CDS per million gene-level mRNA P-sites of the library, all mappers)",
+          request = rc_view_request("gene_card", subset(), locus = g$gene_id))
+      }),
+      filename = shiny::reactive(paste0("ribocrypt_gene_", gene_row()$symbol)))
 
     # ---- best libraries ----
     reco <- library_recommender_server("reco", libs = libs_all, gene = gene_row, metrics = metrics, organism = organism)

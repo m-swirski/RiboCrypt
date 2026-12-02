@@ -117,6 +117,7 @@ rc_apply_view_request <- function(state, r, session = shiny::getDefaultReactiveD
       state$collection_request(list(name = paste0("all_samples-", gsub(" ", "_", r$organism)), n = n))
     }
   }
+  rc_back_link_note(state, r, session)  # phase 3 T6: remember the page the jump came from
   state$request(r)
   rc_history_note_request(state, r, session)  # phase 3 T3/T5: the address bar holds the view's link
   rc_switch_tab(session, rc_view_request_tab(r))

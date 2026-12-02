@@ -37,6 +37,22 @@ megabrowser_cds_share <- function(counts, bounds) {
 #' @keywords internal
 megabrowser_subset_counts <- function(path, runs) as.matrix(load_collection(path, columns = runs))
 
+#' Libraries the megabrowser reads for a subset
+#'
+#' The subset's runs that are in the collection, sorted (one cache key per set); NULL (read every
+#' library) without a subset or when none of its runs is in the collection (the full table is shown).
+#' @param subset rc_subset or NULL
+#' @param collection_runs character, runIDs of the collection experiment (NULL: unknown, keep all runs)
+#' @return character or NULL
+#' @keywords internal
+megabrowser_read_runs <- function(subset, collection_runs) {
+  if (is.null(subset)) return(NULL)
+  runs <- unique(as.character(rc_subset_runs(subset)))
+  if (!is.null(collection_runs)) runs <- intersect(runs, as.character(collection_runs))
+  if (!length(runs)) return(NULL)
+  sort(runs)
+}
+
 #' Restrict a megabrowser table object to a subset and group its rows by the subset's groups
 #'
 #' @param table_obj list(table, metadata_field) from compute_collection_table(as_list = TRUE)

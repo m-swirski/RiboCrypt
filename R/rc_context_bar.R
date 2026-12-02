@@ -120,6 +120,13 @@ rc_context_bar_js <- function() {
     if (v && e.target.closest('#navbarID')) mark(v); });
   document.addEventListener('DOMContentLoaded', function(){ mark(current()); });
   $(document).on('shiny:inputchanged', function(e){ if (e.name === 'navbarID') mark(e.value); });
+  // A tab shown from the server or the URL (?level=, #tab) leaves its navbar menu open (Bootstrap's Tab adds 'show'
+  // to the menu of a dropdown item): close every menu whose toggle was not opened by the user.
+  function closeMenus(){ document.querySelectorAll('#navbarID .dropdown-menu.show').forEach(function(m){
+    var t = m.parentElement && m.parentElement.querySelector('.dropdown-toggle');
+    if (!t || !t.classList.contains('show')) { m.classList.remove('show'); if (m.parentElement) m.parentElement.setAttribute('aria-expanded', 'false'); } }); }
+  document.addEventListener('shown.bs.tab', function(e){ if (e.target && e.target.closest('#navbarID')) setTimeout(closeMenus, 0); });
+  document.addEventListener('DOMContentLoaded', function(){ setTimeout(closeMenus, 0); });
 })();", jsonlite::toJSON(rc_context_gene_tabs()))
 }
 

@@ -52,3 +52,14 @@ test_that("the app header holds the bar and the search box moved into it", {
   expect_match(b, "header = rc_context_bar_ui(app_search_ui(\"app_search\"))", fixed = TRUE)
   expect_false(grepl("nav_item(app_search_ui", b, fixed = TRUE))
 })
+
+test_that("navbar menus open above the sticky bar and stale menus are closed (P1)", {
+  css <- as.character(rc_header_styling())
+  z <- function(rule) as.integer(sub(".*z-index: *([0-9]+).*", "\\1", regmatches(css, regexpr(rule, css))))
+  bar <- z("\\.rc-context-bar \\{[^}]*z-index: *[0-9]+")
+  expect_gt(z("\\.navbar \\{ position: relative; z-index: *[0-9]+"), bar)
+  expect_gt(z("\\.navbar \\.dropdown-menu \\{ z-index: *[0-9]+"), bar)
+  js <- rc_context_bar_js()
+  expect_match(js, "dropdown-menu.show", fixed = TRUE)
+  expect_match(js, "shown.bs.tab", fixed = TRUE)
+})

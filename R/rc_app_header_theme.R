@@ -41,6 +41,9 @@ rc_header_styling <- function() {
   .navbar .dropdown-menu { border: 1px solid #e2ebe8; border-radius: 12px; box-shadow: 0 10px 30px rgba(30,71,67,.12);
     padding: 6px; }
   .navbar .dropdown-item { border-radius: 8px; }
+  /* the navbar's menus open over row 2 (the sticky context bar, z-index 1010, would cover their first items) */
+  .navbar { position: relative; z-index: 1030; }
+  .navbar .dropdown-menu { z-index: 1031; }
   .navbar .dropdown-item.active, .navbar .dropdown-item:active { background: #e3f1ed; color: #1b6f64; }
   body { background: #fff; color: #253f47; }
   .btn { border-radius: 10px; }

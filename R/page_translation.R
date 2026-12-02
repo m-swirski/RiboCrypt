@@ -78,6 +78,10 @@ translation_server <- function(id, browser_options=NULL, all_experiments=NULL, g
   shiny::moduleServer(id,function(input,output,session) {
     enabled<-shiny::reactive(!isTRUE(gate)||experimental_feature_enabled(session,'translation'))
     output$gate<-shiny::renderUI(if(enabled()) translation_body_ui(id) else rc_locked_page_ui())
+    # Rendered while hidden too: the unlock happens on Home, so without this the body (and its Species select)
+    # reached the page only on the first visit, after the data server's species update had been sent to a
+    # select that did not exist yet (empty Species, blank page; full test 2026-12-02).
+    shiny::outputOptions(output,'gate',suspendWhenHidden=FALSE)
     started<-FALSE
     shiny::observe({
       if(started||!enabled())return()

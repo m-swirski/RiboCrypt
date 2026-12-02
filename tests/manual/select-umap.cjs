@@ -6,8 +6,8 @@
 // (RC_PLAYWRIGHT, default /tmp/ribocrypt_browser_bench/node_modules/playwright).
 // Steps: first paint -> recolour (categorical, numeric) -> lasso -> group -> second group from a legend click ->
 // set operation -> shared subset reaches a level page (MegaBrowser reference groups) -> back: groups persist ->
-// share link round trip -> clear -> collection switch. B2: colour by gene / metric / QC grade, axis titles (2b).
-// Exits 1 when a check fails.
+// share link round trip -> clear -> collection switch. B2: colour by gene / metric / QC grade, axis titles (2b),
+// preset chips (13), last selection per species in localStorage (14). Exits 1 when a check fails.
 const { chromium } = require(process.env.RC_PLAYWRIGHT || '/tmp/ribocrypt_browser_bench/node_modules/playwright');
 const base = process.env.RC_APP_URL || 'http://127.0.0.1:7791/';
 const mode = process.argv[2] || 'desktop';
@@ -255,6 +255,78 @@ const W = () => Object.values(window.RcUmap.instances)[0];
   check('collection switch: mouse UMAP, no selection, no groups', mouse.coll === 'all_samples-Mus_musculus' && mouse.sel === 0 && mouse.groups === 0, JSON.stringify(mouse));
   check('collection switch: table lists the mouse libraries', await waitTable(mouse.n), await tableTotal());
   await shot('6_mouse');
+
+  // 13. preset chips (B2.2): live counts, a click makes named groups
+  const chipList = () => page.evaluate(() => Array.from(document.querySelectorAll('.rc-preset-chip')).map(c => ({ id: c.dataset.preset, label: c.querySelector('.rc-preset-label').textContent, count: c.querySelector('.rc-preset-count').textContent })));
+  await page.waitForFunction(() => document.querySelectorAll('.rc-preset-chip').length >= 3, null, { timeout: 30000 }).catch(() => {});
+  const mouseChips = await chipList();
+  check('mouse: preset chips with libraries and studies', mouseChips.length >= 3 && mouseChips.every(c => /^[\d,]+ libraries · [\d,]+ stud(y|ies)$/.test(c.count)), mouseChips.map(c => c.label + ' [' + c.count + ']').join('; '));
+  await page.goto(base + '?level=select&collection=all_samples-Homo_sapiens', { timeout: 120000 });
+  await ready();
+  await page.waitForFunction(() => !!document.querySelector('.rc-preset-chip[data-preset="frozen_chx"]'), null, { timeout: 30000 }).catch(() => {});
+  await page.waitForFunction(() => !!document.querySelector('.rc-preset-chip[data-preset="grade_a"]'), null, { timeout: 30000 }).catch(() => {});
+  const humanChips = await chipList();
+  check('human: presets incl. the QC grade one (grades arrive a moment later)', humanChips.some(c => c.id === 'grade_a') && humanChips.some(c => c.id === 'frozen_chx'), humanChips.map(c => c.label + ' [' + c.count + ']').join('; '));
+  check('no group restored on a first visit', (await groupNames()).length === 0 && await page.locator('.rc-restore-notice').count() === 0);
+  if (mode === 'desktop') {
+    const order = await page.evaluate(() => [document.querySelector('.rc-presets').getBoundingClientRect().top, document.querySelector('.rc-selection-panel').getBoundingClientRect().top]);
+    check('chips sit above the selection builder', order[0] < order[1], order.map(Math.round).join(' < '));
+  }
+  await shot('9_presets');
+  const chip = humanChips.find(c => c.id === 'frozen_chx');
+  await page.click('.rc-preset-chip[data-preset="frozen_chx"]');
+  await page.waitForFunction(() => document.querySelectorAll('.rc-selgroups-row').length === 2, null, { timeout: 15000 }).catch(() => {});
+  const presetGroups = await groupNames();
+  const presetN = await page.evaluate(() => Array.from(document.querySelectorAll('.rc-selgroups-row .rc-selgroups-n')).map(e => Number(e.textContent.replace(/,/g, '').match(/\d+/)[0])));
+  check('preset click makes named groups', presetGroups.join('|') === 'frozen|chx', presetGroups.join('|'));
+  check('chip count = libraries of its groups', chip && presetN.reduce((a, b) => a + b, 0) === Number(chip.count.replace(/,/g, '').match(/^(\d+)/)[1]), `${chip && chip.count} vs ${presetN.join(' + ')}`);
+  await page.waitForFunction(() => { try { return !!localStorage.getItem('rc.select.last::all_samples-Homo_sapiens'); } catch (e) { return false; } }, null, { timeout: 15000 }).catch(() => {});
+  await shot('9_preset_groups');
+
+  // 14. the last selection of the species comes back after a reload, with a dismissible notice
+  await page.goto(base + '?level=select&collection=all_samples-Homo_sapiens', { timeout: 120000 });
+  await ready();
+  await page.waitForFunction(() => document.querySelectorAll('.rc-selgroups-row').length === 2, null, { timeout: 30000 }).catch(() => {});
+  check('reload: last selection restored', (await groupNames()).join('|') === 'frozen|chx', (await groupNames()).join('|'));
+  const noticeText = await page.locator('.rc-restore-notice').innerText().catch(() => '');
+  check('notice "Restored your last selection"', /Restored your last selection/.test(noticeText), noticeText.replace(/\s+/g, ' '));
+  await shot('9_restored');
+  await page.click('.rc-restore-close');
+  await page.waitForFunction(() => !document.querySelector('.rc-restore-notice'), null, { timeout: 15000 }).catch(() => {});
+  check('notice dismissed, groups stay', await page.locator('.rc-restore-notice').count() === 0 && (await groupNames()).length === 2);
+  // a selection that arrives by URL is never overridden
+  if (link) {
+    const u = new URL(link);
+    await page.goto(base.replace(/\/$/, '') + '/' + u.search + u.hash, { timeout: 120000 });
+    await page.waitForFunction(() => window.Shiny && Shiny.shinyapp && Shiny.shinyapp.isConnected(), null, { timeout: 60000 });
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('#rc-context-bar .rc-ctx-chip-name')).some(e => e.textContent === 'liver'), null, { timeout: 30000 }).catch(() => {});
+    await page.evaluate(() => { const a = Array.from(document.querySelectorAll('.navbar a')).find(x => /Select/.test(x.textContent)); if (a) a.click(); });
+    await page.waitForFunction(() => document.querySelectorAll('.rc-selgroups-row').length >= 1, null, { timeout: 60000 }).catch(() => {});
+    await page.waitForTimeout(2500);
+    check('selection from the URL wins over the stored one', (await groupNames()).join('|') === 'liver' && await page.locator('.rc-restore-notice').count() === 0, (await groupNames()).join('|'));
+  }
+  // "Start empty" removes the restored groups and forgets them
+  await page.goto(base + '?level=select&collection=all_samples-Homo_sapiens', { timeout: 120000 });
+  await ready();
+  await page.waitForSelector('.rc-restore-notice', { timeout: 30000 }).catch(() => {});
+  await page.locator('.rc-restore-notice a').click().catch(() => {});
+  await page.waitForFunction(() => document.querySelectorAll('.rc-selgroups-row').length === 0, null, { timeout: 15000 }).catch(() => {});
+  await page.waitForFunction(() => { try { return !localStorage.getItem('rc.select.last::all_samples-Homo_sapiens'); } catch (e) { return true; } }, null, { timeout: 15000 }).catch(() => {});
+  await page.goto(base + '?level=select&collection=all_samples-Homo_sapiens', { timeout: 120000 });
+  await ready();
+  await page.waitForTimeout(3000);
+  check('"Start empty" forgets the stored selection', (await groupNames()).length === 0 && await page.locator('.rc-restore-notice').count() === 0);
+  // blocked storage (private windows): the page works, nothing is restored
+  const ctx2 = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+  await ctx2.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } }); });
+  const p3 = await ctx2.newPage(); const errors3 = []; p3.on('pageerror', e => errors3.push(String(e)));
+  await p3.goto(base + '?level=select&collection=all_samples-Homo_sapiens', { timeout: 120000 });
+  await ready(p3);
+  await p3.waitForFunction(() => !!document.querySelector('.rc-preset-chip[data-preset="mito"]'), null, { timeout: 30000 }).catch(() => {});
+  await p3.click('.rc-preset-chip[data-preset="mito"]');
+  const okBlocked = await p3.waitForFunction(() => document.querySelectorAll('.rc-selgroups-row').length === 1, null, { timeout: 15000 }).then(() => true).catch(() => false);
+  check('blocked localStorage: presets and groups still work, no script error', okBlocked && errors3.length === 0, errors3.slice(0, 2).join(' | '));
+  await ctx2.close();
 
   check('no JavaScript errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();

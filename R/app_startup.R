@@ -2,9 +2,11 @@
 #'
 #' The callback runs in the session domain and is isolated from later input
 #' changes. Modules retain their observers and state when the user leaves a tab.
+#' `prewarm` (s) builds them in the background before the first visit: after the first page flush, or,
+#' with `prewarm_on` (tab values), only after the session first opens one of those tabs.
 #' @noRd
 on_first_tab <- function(input, tabs, initialize, prewarm = NULL,
-                         session = shiny::getDefaultReactiveDomain()) {
+                         session = shiny::getDefaultReactiveDomain(), prewarm_on = NULL) {
   force(tabs)
   force(initialize)
   done <- FALSE
@@ -34,9 +36,34 @@ on_first_tab <- function(input, tabs, initialize, prewarm = NULL,
       shiny::withReactiveDomain(session, shiny::isolate(run()))
       observer$destroy()
     }
-    session$onFlushed(function() later::later(function() attempt(1L), delay = prewarm), once = TRUE)
+    if (is.null(prewarm_on)) {
+      session$onFlushed(function() later::later(function() attempt(1L), delay = prewarm), once = TRUE)
+    } else {
+      # prewarm only in sessions that open one of `prewarm_on` (e.g. the Tutorial, whose showcase cards open
+      # the MegaBrowser), `prewarm` s after that visit
+      # (this runs inside another module's prewarm, outside a flush: look at the current tab at once)
+      if (isTRUE(shiny::isolate(input$navbarID) %in% prewarm_on)) {
+        later::later(function() attempt(1L), delay = prewarm)
+      } else {
+        trigger <- shiny::observeEvent(input$navbarID, {
+          if (!isTRUE(input$navbarID %in% prewarm_on)) return()
+          trigger$destroy()
+          later::later(function() attempt(1L), delay = prewarm)
+        }, ignoreInit = TRUE, priority = -2)
+      }
+    }
   }
   invisible(observer)
+}
+
+#' Delay (s) after the first Tutorial visit before the MegaBrowser module is prepared in the background (its
+#' showcase cards open the MegaBrowser: module start + first input round trips, ~0.5-0.7 s of the click to
+#' heatmap time), or NULL to disable: `options(ribocrypt.megabrowser_prewarm = FALSE)`.
+#' @noRd
+rc_megabrowser_prewarm_delay <- function() {
+  delay <- getOption("ribocrypt.megabrowser_prewarm", 0.25)
+  if (is.null(delay) || isFALSE(delay)) return(NULL)
+  as.numeric(delay)
 }
 
 #' Delay (s) after the first page flush before collection pages are prepared in the background, or NULL to disable.

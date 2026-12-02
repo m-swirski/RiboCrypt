@@ -119,3 +119,39 @@ test_that("gene card showcase card and the stop-codon card wording (P1)", {
   expect_match(stop$claim, "not pre-treated with an elongation inhibitor", fixed = TRUE)   # what Ingolia 2011 Fig. 1D shows
   expect_false(grepl("slower than elongation", stop$claim, fixed = TRUE))
 })
+
+test_that("Open view opens the card in the running session (same request as the page load)", {
+  m <- show_meta()
+  cards <- showcase_cards(showcase_read(), m, "all_samples-Homo_sapiens")
+  atf4 <- as.list(cards[id == "atf4_isr"])
+  # the link stays a real link (new tab / copy link) and names its card for the click handler
+  h <- as.character(showcase_card_ui(atf4))
+  expect_match(h, "data-card=\"atf4_isr\"", fixed = TRUE)
+  expect_match(h, "href=\"?level=single_locus", fixed = TRUE)
+  js <- showcase_open_js("showcase-open")
+  expect_match(js, "preventDefault", fixed = TRUE)
+  expect_match(js, "e.metaKey || e.ctrlKey || e.shiftKey || e.altKey", fixed = TRUE)
+  expect_match(js, "\"showcase-open\"", fixed = TRUE)
+  # in session: the request is the one the page load reads from the same link
+  t <- showcase_open_target(atf4$url, "all_samples-Homo_sapiens")
+  expect_identical(t$mode, "session")
+  expect_identical(t$request, app_share_link_parse(atf4$url)$request)
+  expect_identical(t$request$target, "megabrowser")
+  expect_setequal(rc_subset_runs(t$request$subset), rc_subset_runs(showcase_request(atf4, m)$subset))
+  # another collection is active (or none known): the link is loaded as before
+  expect_identical(showcase_open_target(atf4$url, "all_samples-Mus_musculus")$mode, "load")
+  expect_identical(showcase_open_target(atf4$url, NULL)$mode, "load")
+  expect_identical(showcase_open_target("?nothing=1", "all_samples-Homo_sapiens")$mode, "load")
+  # server: a click emits the view request; a second click on the same card emits it again
+  shiny::testServer(showcase_server, args = list(metadata = m, collections = "all_samples-Homo_sapiens",
+                                                 collection = shiny::reactive(structure(list(), class = "fake_exp"))), {
+    testthat::local_mocked_bindings(name = function(x) "all_samples-Homo_sapiens", .package = "RiboCrypt")
+    n <- 0L
+    obs <- shiny::observe({ r <- session$returned$view_request(); if (!is.null(r)) n <<- n + 1L })
+    session$setInputs(open = list(id = "atf4_isr", url = atf4$url))
+    expect_identical(session$returned$view_request()$target, "megabrowser")
+    session$setInputs(open = list(id = "atf4_isr", url = atf4$url))
+    session$flushReact()
+    expect_identical(n, 2L)
+  })
+})

@@ -1,5 +1,15 @@
 # RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
 
+## Speed: Tutorial showcase -> MegaBrowser (2026-12-02)
+
+* Showcase "Open view" opens the card in the running session (no page reload; the address bar still gets the
+  card's link, the link itself still works for new tabs and sharing). ATF4 card, click to heatmap: 3.7-4.9 s -> ~1.2 s.
+* MegaBrowser: module prepared in the background after the first Tutorial visit
+  (`options(ribocrypt.megabrowser_prewarm = FALSE)` to switch off); controller cache shared across sessions
+  (`shinyjs` timer inputs left the cache key); plot containers sent with the request (heatmap in the same flush as
+  the table); a request for the selected gene skips the gene round trips; leaders annotation read once per process.
+* Select: QC grades for the preset chips are read when the page shows, not during its background preparation.
+
 ## Navbar and navigation
 
 * Navbar: Home, Select, Single locus, Meta-loci, Global / differential, **Translons** (Atlas, Table, Card,

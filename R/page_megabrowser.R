@@ -407,9 +407,17 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         shinyjs::toggleState("heatmap_only", condition = rendered_plot_type() == "plotly")
         shinyjs::toggleClass("workspace", "mega-static-view", condition = rendered_plot_type() != "plotly")
       })
+      # The plot containers are sent as soon as a plot is coming (Plot pressed, or a megabrowser request
+      # arrived), not after the first heatmap was computed: the client then binds the outputs while the
+      # table is built, and the heatmap is sent in the same flush (was: one more round trip + flush after
+      # the table, ~0.3-0.5 s on the first plot of a session).
+      ui_plot_type <- reactiveVal(NULL)
+      plot_coming <- function() ui_plot_type(isolate(input$plotType) %||% isolate(rendered_plot_type()) %||% "plotly")
+      observeEvent(rendered_plot_type(), ui_plot_type(rendered_plot_type()))
+      observeEvent(input$go, plot_coming(), ignoreInit = TRUE)
       output$c <- renderUI({
-        req(rendered_plot_type())
-        renderMegabrowser(rendered_plot_type(), ns, height = "var(--mega-height, 700px)")
+        req(ui_plot_type())
+        renderMegabrowser(ui_plot_type(), ns, height = "var(--mega-height, 700px)")
       })
 
       # Additional plots and tables
@@ -509,6 +517,15 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
           req(FALSE)
         }
         if (isTRUE(locus$fallback)) showNotification(locus$notice, type = "warning", duration = 8)
+        plot_coming()
+        start <- megabrowser_request_start(isolate(input$gene), isolate(input$tx), locus)
+        if (start == "plot") { pending_locus(NULL); shinyjs::click("go"); return() }
+        if (start == "tx") {
+          locus$until <- Sys.time() + 15
+          pending_locus(locus)  # the isoform observer plots once it is selected (megabrowser_pending_locus_step())
+          tx_update_select_isolated(locus$gene, gene_name_list(), selected = locus$tx, page = id)
+          return()
+        }
         gene_update_select(gene_name_list, selected = locus$gene)
         # The gene observer resets the isoform after the gene round trip. The requested isoform stays pending:
         # megabrowser_pending_locus_step() re-applies it when it is overwritten and plots as soon as it is

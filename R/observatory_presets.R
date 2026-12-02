@@ -301,9 +301,17 @@ observatory_presets_controller <- function(input, output, session, libraries_df,
   # QC grades are read a moment after the page shows (first read of a process takes seconds; cached afterwards)
   grade_table <- shiny::reactiveVal(NULL); grade_due <- shiny::reactiveVal(NULL)
   shiny::observeEvent(collection(), { grade_table(NULL); grade_due(Sys.time() + grade_delay) })
+  # ... after the page SHOWS: the Select page is also built in the background (prewarm, ~1 s after every session
+  # start), and its first grade read (~2 s, 5 CPU-s of multi-threaded reads per process) then landed on whatever
+  # the user did first, e.g. a showcase card's heatmap (speed 2026-12-02)
+  root_input <- tryCatch(session$rootScope()$input, error = function(e) NULL)
+  shown <- FALSE
+  visible <- function() is.null(root_input) || is.null(root_input$navbarID) || identical(root_input$navbarID, "Observatory")
   shiny::observe({
     due <- grade_due()
     if (is.null(due)) return()
+    if (!visible()) { shown <<- FALSE; return() }  # re-runs when the tab changes (navbarID dependency)
+    if (!shown) { shown <<- TRUE; if (Sys.time() >= due) { due <- Sys.time() + grade_delay; shiny::isolate(grade_due(due)) } }
     if (Sys.time() < due) return(shiny::invalidateLater(250, session))
     df <- shiny::isolate(experiment())
     grade_table(tryCatch(as.data.frame(grades(df)), error = function(e) NULL))

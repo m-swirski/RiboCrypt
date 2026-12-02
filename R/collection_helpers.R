@@ -525,7 +525,7 @@ subset_fst_coord_by_region <- function(df, id, region_type) {
           region <- extendLeaders(GRangesList(startSites(region2, TRUE, FALSE, FALSE)), extend)
         } else {
           region2 <- loadRegion(df, part = "cds", names.keep = id)
-          region <- loadRegion(df, part = "leaders", names.keep = id)
+          region <- rc_load_region_cached(df, part = "leaders", names.keep = id)
         }
 
         region <- unlistGrl(c(region, region2))
@@ -574,7 +574,7 @@ subset_tx_by_region <- function(df, id, region_type,
           region <- extendLeaders(GRangesList(startSites(region2, TRUE, FALSE, FALSE)), extend)
         } else {
           region2 <- cds_annotation[id]
-          region <- loadRegion(df, part = "leaders", names.keep = id)
+          region <- rc_load_region_cached(df, part = "leaders", names.keep = id)
         }
 
         region <- reduce(unlistGrl(c(region, region2)))

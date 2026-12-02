@@ -245,7 +245,8 @@ RiboCrypt_app <- function(
     if (!is.null(metadata)) {
       on_first_tab(input, "census", function() rc_connect_feature(v2, census_server(
         "census", metadata, all_exp, all_exp_meta$name, collection = v2$collection), session))
-      on_first_tab(input, "tutorial", function() showcase_server("showcase", metadata, all_exp_meta$name))
+      on_first_tab(input, "tutorial", function() rc_connect_feature(v2, showcase_server(
+        "showcase", metadata, all_exp_meta$name, collection = v2$collection), session))
     }
     if (nrow(all_exp_meta) > 0) {
       collection_pages <- function(input, output, session, df,
@@ -277,7 +278,7 @@ RiboCrypt_app <- function(
             subset = v2$subset, request = v2$request
           )
           rc_connect_level(v2, mb, subset_to = "clusters", session = session)
-        })
+        }, prewarm = rc_megabrowser_prewarm_delay(), prewarm_on = "tutorial")
         on_first_tab(input, "Observatory", function() {
           obs <- observatory_server(
             "observatory", all_exp, df, experiments,

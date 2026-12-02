@@ -2141,3 +2141,18 @@ test_that("browser column traces use SVG on phones", {
   expect_true(RiboCrypt:::observatory_browser_cache_user_info("Android")$is_cellphone)
   expect_false(RiboCrypt:::observatory_browser_cache_user_info("desktop")$is_cellphone)
 })
+
+test_that("input_to_list ignores shinyjs::delay timers (cache key equal across sessions)", {
+  s1 <- shiny::reactiveValues(gene = "ATF4", tx = "ENST00000337304",
+                              `shinyjs-delay-a636697dbd55ba425bc6a88f988f1530` = 400L)
+  s2 <- shiny::reactiveValues(gene = "ATF4", tx = "ENST00000337304",
+                              `shinyjs-delay-39d4c69c85817bc2e17b41097acea9a3` = 400L,
+                              `shinyjs-delay-8b0cdbac416e28753b9db500cc13d38e` = 150L)
+  k1 <- shiny::isolate(RiboCrypt:::input_to_list(s1, list(userAgent = "x")))
+  k2 <- shiny::isolate(RiboCrypt:::input_to_list(s2, list(userAgent = "x")))
+  expect_false(any(startsWith(names(k1), "shinyjs-delay-")))
+  expect_identical(k1, k2)
+  # a real input still changes the key
+  s3 <- shiny::reactiveValues(gene = "ATF4", tx = "ENST00000674920")
+  expect_false(identical(k1, shiny::isolate(RiboCrypt:::input_to_list(s3, list(userAgent = "x")))))
+})

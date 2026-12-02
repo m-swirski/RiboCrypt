@@ -311,8 +311,8 @@ differential_ui <- function(id) {
             shiny::column(2, shiny::numericInput(ns("top_n"), "Label top genes", 10, min = 0, max = 50, step = 1)),
             shiny::column(2, shiny::numericInput(ns("min_lfc"), "Min |log2 FC| (volcano / MA colour)", 0, min = 0, max = 5, step = 0.5)),
             shiny::column(2, shiny::br(), shiny::checkboxInput(ns("shrunk"), "Shrunken log2 FC", TRUE))))),
-      shiny::div(class = "rc-diff-status", style = "display:flex; gap:10px; align-items:flex-start; justify-content:space-between;",
-                 shiny::div(shiny::uiOutput(ns("status"))),
+      shiny::div(class = "rc-diff-status", style = "display:flex; flex-wrap:wrap; gap:6px 10px; align-items:flex-start; justify-content:space-between;",
+                 shiny::div(style = "flex:1 1 280px; min-width:0;", shiny::uiOutput(ns("status"))),
                  shiny::div(class = "rc-diff-export", style = "flex:0 0 auto;", rc_export_ui(ns("export"), label = "Download"))),
       spin(plotly::plotlyOutput(ns("plot"), height = "620px")),
       shiny::uiOutput(ns("gene_card")),
@@ -351,12 +351,12 @@ differential_method_text <- function(method = differential_method()) {
     edger = "Variance: trended negative binomial dispersion plus a gene-wise quasi-likelihood dispersion, moderated by robust empirical Bayes (edgeR::estimateDisp, glmQLFit(robust = TRUE)). ",
     limma = "Variance: precision weights from the mean-variance trend (voom), gene-wise variance moderated by robust empirical Bayes. ",
     "Variance: gene-wise quasi-likelihood overdispersion moderated towards its trend. ")
-  statistics <- if (ql) p(b("Statistics. "), paste0(info$model, " per assay (backend "), shiny::tags$code(method), paste0("), design ~ 0 + group (+ batch when the metadata has one). ",
+  statistics <- if (ql) p(b("Statistics. "), paste0(info$model, " per assay (backend ", method, "), design ~ 0 + group (+ batch when the metadata has one). ",
       "Normalisation: size factors by median of ratios inside the assay, used as effective library sizes. ", variance,
       "Test: ", info$test, " of the contrast (comparison - reference), which accounts for the uncertainty of the dispersion with few replicates. ",
       "Multiple testing: ", info$fdr, " (at least 10 reads in at least 2 libraries). ",
       "Groups with fewer than two libraries get effect sizes only: no p-values, no classes."))
-    else p(b("Statistics. "), paste0(info$model, " per assay (backend "), shiny::tags$code(method), paste0("), design ~ 0 + group (+ batch when the metadata has one), size factors by median of ratios inside the assay, ",
+    else p(b("Statistics. "), paste0(info$model, " per assay (backend ", method, "), design ~ 0 + group (+ batch when the metadata has one), size factors by median of ratios inside the assay, ",
       info$test, " of the contrast, ", info$fdr, ". Groups with fewer than two libraries get effect sizes only: no p-values, no classes."))
   fold <- p(b("Fold changes. "), paste0("Two log2 fold changes are stored per gene. The tested one is the maximum-likelihood estimate of the model",
       if (method %in% c("edger4", "edger")) " (edgeR adds a prior count of 0.125 so that all-zero groups stay finite)", ". ",

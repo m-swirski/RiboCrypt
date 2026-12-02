@@ -115,6 +115,7 @@ rc_apply_view_request <- function(state, r, session = shiny::getDefaultReactiveD
     }
   }
   state$request(r)
+  rc_history_note_request(state, r, session)  # phase 3 T3/T5: the address bar holds the view's link
   rc_switch_tab(session, rc_view_request_tab(r))
   invisible(r)
 }

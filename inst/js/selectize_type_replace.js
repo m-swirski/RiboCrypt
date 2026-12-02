@@ -44,7 +44,13 @@
     inst[KEY].option = option;
     if (!inst[KEY].hooked && typeof inst.on === 'function') {
       inst[KEY].hooked = true;
-      inst.on('blur', function () { end(inst); });
+      // in the browser the restore runs after the current selectize operation: a server update
+      // (updateSelectizeInput) that detaches the control input fires blur INSIDE addItem(); restoring there nests
+      // setValue() in addItems() and throws in insertBefore. After the timeout a value set by the server wins.
+      inst.on('blur', function () {
+        if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') window.setTimeout(function () { end(inst); }, 0);
+        else end(inst);
+      });
     }
     inst.settings.placeholder = label;
     inst.clear(true);  // silent: the bound <select> fires no change, Shiny keeps the old value

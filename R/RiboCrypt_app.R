@@ -157,7 +157,7 @@ RiboCrypt_app <- function(
       # phase 3 (F2): temporary "Selection report" button on Select; moves to the context bar (rc_subset_report_button_ui)
       rc_with_report_button(observatory_ui("observatory", all_exp_meta, browser_options), "subset_report"),
       navbarMenu("Single locus", icon = icon("dna"),
-        gene_card_ui("gene_card"),  # phase 3 F1: gene atlas card (tab value "gene_card")
+        rc_with_share_link(gene_card_ui("gene_card"), "share_gene_card"),  # phase 3 F1: gene atlas card (tab value "gene_card")
         browser_ui("browser", all_exp, browser_options, names_init, libs),
         rc_with_share_link(browser_allsamp_ui(
           "browser_allsamp", all_exp_meta, browser_options, metadata,
@@ -303,8 +303,9 @@ RiboCrypt_app <- function(
         })
         on_first_tab(input, "gene_card", function() {  # phase 3 F1
           gc <- gene_card_server("gene_card", subset = v2$subset, collection = level_collection,
-                                 metadata = metadata, gene = v2$gene, browser_options = browser_options)
-          rc_connect_level(v2, gc, session = session)
+                                 metadata = metadata, gene = v2$gene, browser_options = browser_options,
+                                 request = v2$request)
+          rc_connect_level(v2, gc, session = session, level = "gene_card")
         })
         on_first_tab(input, "qc", function() {
           qc <- qc_explorer_server("qc", subset = v2$subset, collection = level_collection,

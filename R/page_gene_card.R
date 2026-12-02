@@ -141,8 +141,10 @@ gene_card_ui <- function(id = "gene_card", label = "Gene", gene_input = TRUE) {
 #' list(id = app gene value ("ATF4-ENSG00000128272", a gene id or a symbol), label). A reactiveVal
 #' is also written when the page's own gene box changes the gene (layout contract item 3).
 #' @param browser_options app options (default_gene_meta = gene shown first)
-#' @param request reactive rc_view_request or NULL (unused; module contract)
-#' @return list(subset_out = reactive rc_subset or NULL, view_request = reactive rc_view_request or NULL)
+#' @param request reactive rc_view_request or NULL: a request of level "gene_card" with a locus (gene symbol or
+#' id) opens that gene (`?level=gene_card&locus=ALB`; `#gene_card?gene=ALB` also works)
+#' @return list(subset_out = reactive rc_subset or NULL, view_request = reactive rc_view_request or NULL,
+#' gene = reactive gene id, current_view = reactive rc_view_request of the page (share link))
 #' @keywords internal
 gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), collection = shiny::reactive(NULL), metadata = NULL,
                              gene = NULL, browser_options = c(), request = shiny::reactive(NULL)) {
@@ -167,25 +169,52 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
       gene_by_library_gene_index(collection_dir(), df(), lib_sizes())
     })
 
-    # ---- current gene: shared state > own box > URL (#gene_card?gene=ALB) > default ----
+    # ---- current gene (two-way with the shared gene `v2$gene`) ----
+    # On start: a view request of this level (?level=gene_card&locus=ALB) > the link's gene (#gene_card?gene=ALB,
+    # ?gene=) > the shared gene > the app default. Afterwards the last change wins: a new request, the shared gene
+    # (gene chosen on another page) or the page's own box. Every change made here is written to the shared gene.
     current <- shiny::reactiveVal(NULL)
     url_gene <- shiny::isolate({
       h <- session$clientData$url_hash
       q <- if (is.character(h) && grepl("?", h, fixed = TRUE)) shiny::parseQueryString(sub("^[^?]*\\?", "", h)) else list()
       q$gene %||% shiny::getQueryString(session)$gene
     })
+    request_gene <- function() {
+      r <- request()
+      if (is_rc_view_request(r) && identical(r$level, "gene_card")) r$locus$gene %||% r$locus$id else NULL
+    }
+    shared_gene <- function() if (shiny::is.reactive(gene)) gene()$id else NULL
+    share <- function(gid, g) {
+      if (!inherits(gene, "reactiveVal")) return(invisible(NULL))
+      row <- g[match(gid, gene_id)]
+      value <- list(id = paste0(row$symbol, "-", row$gene_id), label = row$symbol, input = ns("gene"))
+      if (!identical(shiny::isolate(gene())$id, value$id)) gene(value)
+    }
+    set_current <- function(x, g, write = TRUE) {
+      hit <- gene_by_library_resolve(x %||% "", g)
+      if (is.null(hit)) return(FALSE)
+      if (!identical(hit, shiny::isolate(current()))) current(hit)
+      if (write) share(hit, g)
+      TRUE
+    }
+    started <- FALSE
     shiny::observe({
       g <- genes()
-      wanted <- if (shiny::is.reactive(gene)) gene()$id else NULL
-      hit <- gene_by_library_resolve(wanted %||% "", g)
-      if (is.null(hit) && is.null(shiny::isolate(current()))) {
-        for (candidate in c(url_gene, browser_options[["default_gene_meta"]], browser_options[["default_gene"]], g$gene_id[1])) {
-          hit <- gene_by_library_resolve(candidate, g)
-          if (!is.null(hit)) break
-        }
-      }
-      if (!is.null(hit) && !identical(hit, shiny::isolate(current()))) current(hit)
+      if (started) return()
+      started <<- TRUE
+      found <- FALSE
+      asked <- shiny::isolate(c(request_gene(), url_gene))
+      for (candidate in asked) if (!found) found <- set_current(candidate, g)
+      for (candidate in c(shiny::isolate(shared_gene()), browser_options[["default_gene_meta"]], browser_options[["default_gene"]], g$gene_id[1]))
+        if (!found) found <- set_current(candidate, g)  # also the default gene: the bar chip shows the card's gene
     })
+    shiny::observeEvent(request(), {
+      x <- request_gene()
+      if (started && !is.null(x)) set_current(x, genes())
+    }, ignoreInit = TRUE)
+    shiny::observeEvent(shared_gene(), {
+      if (started) set_current(shared_gene(), genes(), write = FALSE)
+    }, ignoreInit = TRUE)
     choice_values <- function(g) stats::setNames(g$gene_id, ifelse(g$symbol == g$gene_id, g$gene_id, paste0(g$symbol, " (", g$gene_id, ")")))
     shiny::observe({
       g <- genes()
@@ -201,12 +230,7 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
       shiny::req(nzchar(input$gene), !identical(input$gene, current()))
       g <- genes()
       shiny::req(input$gene %in% g$gene_id)
-      current(input$gene)
-      # the page changed the gene: write the shared state when it is writable (v2$gene)
-      if (inherits(gene, "reactiveVal")) {
-        row <- g[match(input$gene, gene_id)]
-        gene(list(id = paste0(row$symbol, "-", row$gene_id), label = row$symbol, input = ns("gene")))
-      }
+      set_current(input$gene, g)  # the page changed the gene: also written to the shared state (v2$gene)
     }, ignoreInit = TRUE)
 
     # ---- data ----
@@ -420,6 +444,13 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
     shiny::observeEvent(reco$view_request(), view_request(reco$view_request()), ignoreNULL = TRUE)
 
     list(subset_out = shiny::reactive(subset_out()), view_request = shiny::reactive(view_request_value()),
-         gene = shiny::reactive(current()))
+         gene = shiny::reactive(current()),
+         current_view = shiny::reactive({
+           g <- tryCatch(gene_row(), error = function(e) NULL)
+           if (is.null(g)) return(NULL)
+           # the symbol reads better in a link; the gene id when the symbol is not unique in this species
+           unique_symbol <- sum(toupper(genes()$symbol) == toupper(g$symbol)) == 1L
+           rc_view_request("gene_card", subset(), locus = if (unique_symbol) g$symbol else g$gene_id)
+         }))
   })
 }

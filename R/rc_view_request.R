@@ -6,7 +6,7 @@
 
 #' Levels a request can target
 #' @keywords internal
-rc_view_levels <- function() c("single_locus", "meta_loci", "global", "translons", "qc", "data", "codon_atlas")
+rc_view_levels <- function() c("single_locus", "meta_loci", "global", "translons", "qc", "data", "codon_atlas", "gene_card")
 
 #' Single-value fields of a request that address a page directly (search box, share links)
 #' @keywords internal
@@ -20,7 +20,7 @@ rc_locus_set_sources <- function() c("stored", "annotation", "codon", "upload")
 #' @param level one of rc_view_levels()
 #' @param subset rc_subset or NULL (all libraries)
 #' @param locus NULL, a character id (transcript, gene or "chr:start-end:strand") or
-#' list(id, gene)
+#' list(id, gene); level "gene_card": the gene (symbol or gene id), optional
 #' @param locus_set NULL or list(source = one of rc_locus_set_sources(), id = set id
 #' ("TIS", "uORF", "CCA,CCG", ...), anchor = "start" / "stop" (optional), regions = character lines
 #' of an uploaded region list (optional))

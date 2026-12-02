@@ -12,12 +12,14 @@
 rc_context_gene_inputs <- function() {
   c(browser = "browser-gene", MegaBrowser = "browser_allsamp-gene", ortholog = "ortholog-gene",
     Observatory = "observatory-browser_obs-gene", `Motif metaplot` = "Heatmap-gene",
-    `Codon dwell time` = "Codon-gene", gene_card = "gene_card-gene")
+    `Codon dwell time` = "Codon-gene")
 }
 
-#' Tabs whose page shows one gene (the bar shows the gene chip there)
+#' Tabs whose page shows one gene (the bar shows the gene chip there). The gene card is one of them but is
+#' not in rc_context_gene_inputs(): its box holds a bare gene id, so the page writes `v2$gene` itself
+#' (symbol label) and follows it (gene_card_server(gene = v2$gene)).
 #' @noRd
-rc_context_gene_tabs <- function() names(rc_context_gene_inputs())
+rc_context_gene_tabs <- function() c(names(rc_context_gene_inputs()), "gene_card")
 
 #' Label of a gene input value ("ATF4-ENSG00000128272" -> "ATF4")
 #' @noRd
@@ -136,14 +138,24 @@ rc_context_bar_js <- function() {
 #' @noRd
 rc_context_bar_server <- function(input, output, session, v2) {
   output$rc_ctx_selection <- shiny::renderUI(rc_context_bar_content(rc_context_model(v2$collection(), v2$subset())))
-  # the gene last chosen on any gene page
-  for (inp in rc_context_gene_inputs()) local({
+  # The gene of the gene page the user is on: its gene box when it changes, and again when the tab is shown.
+  # Gene boxes of pages that are not shown are not read: they get their default gene while the app starts, which
+  # would replace the gene of a link (#gene_card?gene=ALB) or of the page the user is on.
+  inputs <- rc_context_gene_inputs()
+  take <- function(id) {
+    value <- input[[id]]
+    label <- rc_context_gene_label(value)
+    if (!is.null(label) && !identical(shiny::isolate(v2$gene())$id, value)) v2$gene(list(id = value, label = label, input = id))
+  }
+  shown_input <- function() {
+    tab <- input$navbarID
+    if (is.character(tab) && length(tab) == 1L && tab %in% names(inputs)) inputs[[tab]] else NULL
+  }
+  for (inp in inputs) local({
     id <- inp
-    shiny::observeEvent(input[[id]], {
-      label <- rc_context_gene_label(input[[id]])
-      if (!is.null(label)) v2$gene(list(id = input[[id]], label = label, input = id))
-    }, ignoreInit = TRUE)
+    shiny::observeEvent(input[[id]], if (is.null(input$navbarID) || identical(shown_input(), id)) take(id), ignoreInit = TRUE)
   })
+  shiny::observeEvent(input$navbarID, if (!is.null(shown_input())) take(shown_input()))
   output$rc_ctx_gene <- shiny::renderUI({
     g <- v2$gene()
     if (is.null(g)) return(NULL)

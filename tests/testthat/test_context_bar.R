@@ -44,7 +44,25 @@ test_that("server: chips follow v2 state, gene follows the page gene inputs, Edi
     session$setInputs(`browser_allsamp-gene` = "ATF4-ENSG00000128272")
     expect_identical(v2$gene()$label, "ATF4")
     expect_match(output$rc_ctx_gene$html, "ATF4", fixed = TRUE)
+    # P1: only the gene box of the page that is shown counts (hidden pages get their default gene at start) ...
+    session$setInputs(navbarID = "gene_card")
+    v2$gene(list(id = "ALB-ENSG00000163631", label = "ALB", input = "gene_card-gene"))
+    session$setInputs(`browser-gene` = "ATF4-ENSG00000128272")
+    expect_identical(v2$gene()$label, "ALB")
+    expect_match(output$rc_ctx_gene$html, "ALB", fixed = TRUE)
+    # ... and is read again when its tab is shown
+    session$setInputs(navbarID = "browser")
+    expect_identical(v2$gene()$label, "ATF4")
+    session$setInputs(`browser-gene` = "GAPDH-ENSG00000111640")
+    expect_identical(v2$gene()$input, "browser-gene")
+    expect_identical(v2$gene()$label, "GAPDH")
   })
+})
+
+test_that("the gene card shows the gene chip but its box (bare gene ids) is not read by the bar (P1)", {
+  expect_true("gene_card" %in% rc_context_gene_tabs())
+  expect_false("gene_card-gene" %in% rc_context_gene_inputs())
+  expect_match(rc_context_bar_js(), "gene_card", fixed = TRUE)
 })
 
 test_that("the app header holds the bar and the search box moved into it", {

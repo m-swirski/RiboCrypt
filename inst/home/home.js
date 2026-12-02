@@ -251,6 +251,10 @@
   function receive(msg) {
     const root = document.getElementById('rc-home-root');
     if (!root) return;
+    // the session sends what the page already embedded (rc-home-preload): nothing to redraw
+    const sig = JSON.stringify([msg.catalog, msg.totals, !!msg.phone]);
+    if (receive.sig === sig) return;
+    receive.sig = sig;
     treePromise = treePromise || fetch((root.getAttribute('data-base') || 'rc-home/') + 'atlas_tree.json').then(r => r.json());
     treePromise.then(tree => {
       const rows = catalogRows(msg.catalog), joined = joinTips(tree, rows);
@@ -266,6 +270,18 @@
   let resizeTimer = null;
   window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 200); });
   document.addEventListener('shown.bs.tab', render);
+  // Catalog embedded in the page (R: rc_home_preload_ui): draw while the page loads instead of after the
+  // session has started (~1 s later). Phones are recognised as on the server (user agent).
+  function preload() {
+    const el = document.getElementById('rc-home-preload');
+    if (!el || receive.sig) return;
+    try {
+      const msg = JSON.parse(el.textContent);
+      msg.phone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      receive(msg);
+    } catch (e) { console.error(e); }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', preload); else preload();
   if (window.Shiny) window.Shiny.addCustomMessageHandler('rc-home-atlas', receive);
   else document.addEventListener('DOMContentLoaded', () => window.Shiny && window.Shiny.addCustomMessageHandler('rc-home-atlas', receive));
 })();

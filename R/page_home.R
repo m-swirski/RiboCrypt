@@ -150,9 +150,7 @@ rc_home_ui <- function(home_html, all_exp, metadata = NULL) {
 rc_home_server <- function(input, output, session, all_exp, metadata, rv, collections = all_exp$name) {
   home_data <- rc_home_data_cached(all_exp, metadata, collections)  # app-level: 0.5 s per session otherwise
   catalog <- home_data$catalog; totals <- home_data$totals
-  msg <- list(catalog = catalog, phone = rc_session_is_cellphone(session),
-              totals = list(libraries = sum(catalog$libraries), studies = if (nrow(totals)) totals$studies[1] else 0L,
-                            species = sum(catalog$libraries > 0)))
+  msg <- rc_home_message(home_data, phone = rc_session_is_cellphone(session))
   session$sendCustomMessage("rc-home-atlas", msg)
 
   selected <- shiny::reactiveVal(NULL)

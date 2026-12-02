@@ -64,3 +64,34 @@ rc_access_memo_scope <- function() {
   context <- rc_access_context()
   if (is.null(context)) "public" else rlang::hash(context$catalog)
 }
+
+#' Home catalog embedded in the page, so the atlas is drawn before the session starts
+#'
+#' The same list rc_home_server() sends as message "rc-home-atlas" (catalog, totals; the phone flag is
+#' set in the browser). Only for apps without access control (their catalog is per user).
+#' @param home_enabled logical, is the Home page shown
+#' @inheritParams rc_home_catalog
+#' @return script tag (type application/json, id rc-home-preload) or NULL
+#' @keywords internal
+rc_home_preload_ui <- function(home_enabled, all_exp, metadata, collections = all_exp$name) {
+  if (!isTRUE(home_enabled) || !is.null(rc_access_context())) return(NULL)
+  data <- rc_home_data_cached(all_exp, metadata, collections)
+  json <- jsonlite::toJSON(rc_home_message(data), dataframe = "columns", null = "null", na = "null",
+                           auto_unbox = TRUE, digits = NA)
+  shiny::tags$script(type = "application/json", id = "rc-home-preload",
+                     shiny::HTML(gsub("</", "<\\/", json, fixed = TRUE)))
+}
+
+#' Home message (catalog and totals) from rc_home_data_cached()
+#' @param data list(catalog, totals)
+#' @param phone logical or NULL (NULL: left to the client)
+#' @return list(catalog, phone, totals)
+#' @keywords internal
+rc_home_message <- function(data, phone = NULL) {
+  catalog <- data$catalog; totals <- data$totals
+  msg <- list(catalog = catalog, phone = phone,
+              totals = list(libraries = sum(catalog$libraries), studies = if (nrow(totals)) totals$studies[1] else 0L,
+                            species = sum(catalog$libraries > 0)))
+  if (is.null(phone)) msg$phone <- NULL
+  msg
+}

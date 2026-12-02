@@ -138,3 +138,37 @@ test_that("memo entries of access-controlled sessions are separate from public o
   session$userData$ribocrypt_access <- list(catalog = data.frame(experiment = "b"))
   expect_false(identical(shiny::withReactiveDomain(session, rc_access_memo_scope()), scope))
 })
+
+test_that("the page embeds the Home message the session would send, and home.js draws it once", {
+  rc_app_memo_clear("home")
+  all_exp <- data.table::data.table(name = c("all_samples-Homo_sapiens", "PRJ1-mus_musculus"), organism = c("Homo sapiens", "Mus musculus"))
+  meta <- data.table::data.table(ScientificName = c("Homo sapiens", "Homo sapiens", "Mus musculus"),
+                                 Run = c("SRR1", "SRR2", "SRR3"), BioProject = c("P1", "P1", "P2"))
+  expect_null(rc_home_preload_ui(FALSE, all_exp, meta))
+  tag <- rc_home_preload_ui(TRUE, all_exp, meta, "all_samples-Homo_sapiens")
+  expect_identical(tag$attribs$id, "rc-home-preload")
+  expect_identical(tag$attribs$type, "application/json")
+  embedded <- jsonlite::fromJSON(as.character(tag$children[[1]]), simplifyVector = FALSE)
+  data <- rc_home_data_cached(all_exp, meta, "all_samples-Homo_sapiens")
+  sent <- rc_home_message(data, phone = FALSE)
+  expect_identical(unlist(embedded$catalog$name), data$catalog$name)
+  expect_identical(unlist(embedded$catalog$libraries), data$catalog$libraries)
+  expect_identical(embedded$totals, lapply(sent$totals, as.integer))
+  expect_null(embedded$phone)                                 # set in the browser from the user agent
+  expect_identical(sent$phone, FALSE)
+  expect_identical(embedded$catalog$collection[[2]], NULL)    # NA -> null, as in the session message
+  expect_false(grepl("</", as.character(tag$children[[1]]), fixed = TRUE))
+  js <- paste(readLines(system.file("home", "home.js", package = "RiboCrypt")), collapse = "\n")
+  expect_match(js, "getElementById('rc-home-preload')", fixed = TRUE)
+  expect_match(js, "receive.sig === sig", fixed = TRUE)       # same data from the session: no redraw
+  expect_match(js, "Android|iPhone|iPad|iPod", fixed = TRUE)  # the server's phone rule
+})
+
+test_that("hash tabs are opened by the page script, requests and old names are left to the server", {
+  tag <- rc_early_tab_script()
+  expect_identical(tag$name, "script")
+  js <- as.character(tag$children[[1]])
+  expect_match(js, "#navbarID a[data-value]", fixed = TRUE)
+  expect_match(js, "hash.indexOf('?') !== -1", fixed = TRUE)
+  expect_match(js, "bootstrap.Tab.getOrCreateInstance", fixed = TRUE)
+})

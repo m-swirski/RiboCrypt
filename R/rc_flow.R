@@ -13,6 +13,7 @@ rc_flow_server <- function(input, output, session, v2, metadata = NULL, all_exp 
   rc_back_link_server(input, output, session, v2)
   rc_row_actions_server(input, output, session, v2, metadata, all_exp, gene_index, browser_options)
   rc_bad_link_server(input, session, home = home_enabled)
+  rc_onboarding_server(input, output, session, v2)
   invisible(NULL)
 }
 

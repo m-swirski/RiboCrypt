@@ -198,8 +198,10 @@ rc_app_cache_setup <- function(mb = getOption("RiboCrypt.app_cache_mb", 1024)) {
 #' @return the tab with the button in its first row
 #' @keywords internal
 rc_with_share_link <- function(tab, id) {
-  btn <- shiny::div(class = "rc-share-row", style = "display:flex; justify-content:flex-end; margin:4px 0;",
-                    app_share_link_ui(id))
+  # phase 3 T8: "?" of the page next to "Copy link" (popover with the tutorial section; rc_onboarding.R)
+  help <- rc_help_sections()[id]
+  btn <- shiny::div(class = "rc-share-row", style = "display:flex; justify-content:flex-end; align-items:center; margin:4px 0;",
+                    app_share_link_ui(id), if (!is.na(help)) rc_help_button(unname(help)))
   tab$children <- c(list(btn), tab$children)
   tab
 }

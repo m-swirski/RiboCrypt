@@ -49,7 +49,7 @@ rc_table <- function(data, filter = c("none", "top"), selection = "none", page_l
     list(extend = "csv", text = "CSV", exportOptions = list(columns = ":visible")),
     list(extend = "excel", text = "Excel", exportOptions = list(columns = ":visible"))
   ) else if (is.list(export)) export else list()
-  buttons <- rc_access_export_buttons(buttons)
+  if (length(buttons)) buttons <- rc_access_export_buttons(buttons)
   if (length(buttons)) extensions <- union(extensions, "Buttons")
   top <- paste(c(if (length(buttons)) "B", if (!small) "f"), collapse = "")
   dom <- paste0(if (nzchar(top)) sprintf("<'rc-dt-top'%s>", top), "rt",
@@ -109,7 +109,7 @@ rc_table_css <- function() {
   .dataTables_wrapper table.dataTable thead th, .dataTables_wrapper table.dataTable thead td {
     background: var(--rc-surface, #f6faf8); color: #4e6668; font-weight: 600; font-size: 12px;
     padding: 7px 10px !important; border-bottom: 1px solid var(--rc-border, #e2ebe8) !important; border-top: 0 !important;
-    white-space: nowrap; vertical-align: bottom; }
+    white-space: nowrap; vertical-align: bottom; text-transform: none; letter-spacing: 0; }
   .dataTables_wrapper table.dataTable thead tr:nth-child(2) td { padding: 4px 6px !important; background: #fff; vertical-align: top; }
   .dataTables_wrapper table.dataTable thead tr:nth-child(2) input, .dataTables_wrapper table.dataTable thead tr:nth-child(2) .form-control {
     height: 26px; min-height: 26px; font-size: 12px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--rc-border, #e2ebe8); box-shadow: none; }

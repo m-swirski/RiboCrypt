@@ -50,6 +50,9 @@ metalocus_ui <- function(id, label = "Meta-loci") {
       ),
       mainPanel(
         width = 9,
+        # Export menu (R/rc_export.R): figure of the open tab + its plotted table with provenance
+        div(class = "rc-metaloci-export", style = "display:flex; justify-content:flex-end; margin-bottom:-34px; position:relative; z-index:2;",
+            rc_export_ui(ns("export"), label = "Download")),
         tabsetPanel(
           id = ns("tabs"),
           tabPanel("Libraries", plotly::plotlyOutput(ns("heatmap"), height = "750px") %>%
@@ -57,7 +60,9 @@ metalocus_ui <- function(id, label = "Meta-loci") {
           tabPanel("Groups side by side",
                    fluidRow(column(3, selectInput(ns("group_a"), "Group A", choices = NULL)),
                             column(3, selectInput(ns("group_b"), "minus group B", choices = NULL)),
-                            column(4, checkboxInput(ns("within_study"), "Within study (only studies with both groups)", FALSE))),
+                            column(3, checkboxInput(ns("within_study"), "Within study (only studies with both groups)", FALSE)),
+                            # are the groups comparable (shared studies) or confounded with study: builder F2's badge
+                            column(3, div(style = "margin-top:26px;", uiOutput(ns("fairness"))))),
                    plotly::plotlyOutput(ns("overlay"), height = "600px") %>% shinycssloaders::withSpinner(color = "#0dc5c1")),
           tabPanel("Merged per group", plotly::plotlyOutput(ns("profile"), height = "650px") %>%
                      shinycssloaders::withSpinner(color = "#0dc5c1")),
@@ -288,6 +293,34 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
       view_request(rc_view_request("single_locus", subset(), locus = locus,
                                    target = if (grepl("^ENS", locus)) "megabrowser" else "browser"))
     })
+
+    output$fairness <- renderUI({
+      if (is.null(subset()) || is.null(metadata)) return(NULL)
+      tryCatch(rc_subset_fairness_badge(subset(), metadata), error = function(e) NULL)
+    })
+
+    # Export: the plot of the open tab and the table it draws
+    export_plot <- reactive(session$ns(c(Libraries = "heatmap", `Groups side by side` = "overlay", `Merged per group` = "profile",
+                                         `Frame share` = "frame_share", `Loci as rows` = "loci")[[input$tabs %||% "Libraries"]]))
+    export_data <- reactive(switch(input$tabs %||% "Libraries",
+      Libraries = metalocus_library_table(result()),
+      `Frame share` = data.table::as.data.table(result()$frame_share),
+      `Loci as rows` = { r <- loci_rows(); data.table::data.table(locus = rownames(r$values), peak_score = as.numeric(r$score), r$values) },
+      data.table::as.data.table(result()$profile)))
+    norm_text <- reactive(c(share = "share of the library's P-sites in the window", z = "z-score within the library", raw = "P-sites (raw counts)")[[input$normalise]])
+    rc_export_server("export", plot_id = export_plot, data = export_data,
+                     provenance = reactive(rc_export_provenance(
+                       page = paste("Meta-loci:", input$tabs %||% "Libraries"),
+                       sentence = sprintf(paste("Ribo-seq P-sites of the libraries aggregated over the locus set '%s' (%s), window %d to %d nt from the anchor",
+                                                "(position 0 = first nt of the anchor codon); value per library: %s; libraries with fewer than %s P-sites in the window left out."),
+                                          set_label(), c(stored = "stored motif table", annotation = "annotation class", codon = "codon motif", upload = "uploaded regions")[[input$source]],
+                                          input$window[1], input$window[2], norm_text(), format(input$min_psites %||% 0, big.mark = ",")),
+                       collection = collection(), subset = subset(), metadata = metadata, normalisation = norm_text(),
+                       request = tryCatch({
+                         ls <- rc_metalocus_input_locus_set(input$source, input$motif, input$class, input$codons, input$anchor)
+                         if (!is.null(ls)) rc_view_request("meta_loci", subset(), locus_set = ls)
+                       }, error = function(e) NULL))),
+                     filename = reactive(gsub("[^A-Za-z0-9._-]+", "_", sprintf("RC_metaloci_%s_%s", set_label(), tolower(input$tabs %||% "libraries")))))
 
     peaks <- reactive(data.table::data.table(Run = names(result()$peak), group = as.character(result()$groups$group),
                                              metaloci_peak = unname(result()$peak), locus_set = set_label()))

@@ -126,7 +126,7 @@ differential_summary_tags <- function(rows) {
 #' simulation with known truth at nominal FDR 5% and label-permutation nulls on real studies):
 #'  - quasi-likelihood / moderated backends (edger4, edger, limma, glmgampoi): the FDR is held with
 #'    2-4 replicates per group (measured 3-6%), so the caution is about POWER: with 2-3 replicates
-#'    the test finds a minority of the true changes (simulation: 17-27% of the main effects, 4-13%
+#'    the test finds a minority of the true changes (simulation: 16-26% of the main effects, 4-12%
 #'    of the TE interactions), i.e. a short list is not evidence that little changed.
 #'  - DESeq2 Wald (deseq2, deseq2_gp): the FDR is not held below 4 replicates (8-10% for one assay,
 #'    15-23% for the TE interaction): significant genes are candidates.
@@ -153,7 +153,8 @@ differential_small_n_note <- function(rows) {
 #' Power of the default backend at 2 and 3 replicates in the simulation (DE_METHOD.md "C2 follow-up")
 #' @keywords internal
 differential_small_n_power <- function() {
-  list(modality = c(`2` = "17%", `3` = "27%"), ratio = c(`2` = "4%", `3` = "13%"))
+  # phase3/buildC2/logs/c2_sim_te.csv, 6 seeds x 10,000 genes: main effect 0.157 / 0.257, TE interaction 0.044 / 0.123
+  list(modality = c(`2` = "16%", `3` = "26%"), ratio = c(`2` = "4%", `3` = "12%"))
 }
 
 #' Backend of index rows ("edger4", "deseq2", ...; "none" without a model)

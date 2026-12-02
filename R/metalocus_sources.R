@@ -58,6 +58,8 @@ metalocus_stored_loci <- function(dir, anchor, max_loci) {
 #' @keywords internal
 metalocus_annotation_choices <- function(translon_types = character()) {
   types <- sort(unique(translon_types[!is.na(translon_types) & nzchar(translon_types)]))
+  # no translon table for the organism: only the CDS class (paste() on character(0) is length 1)
+  if (!length(types)) return(c(`Annotated CDS` = "CDS"))
   c(`Annotated CDS` = "CDS", stats::setNames(types, paste("Predicted translons:", types)))
 }
 

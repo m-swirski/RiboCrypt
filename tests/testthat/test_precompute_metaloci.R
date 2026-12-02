@@ -286,9 +286,8 @@ test_that("Meta-loci page: stored source goes through the contract, same result 
   df <- ORFik::ORFik.template.experiment()
   df@resultFolder <- toy$coll
   skip_if_not(identical(ORFik::resFolder(df), toy$coll))
-  # the template organism has no predicted translon table (metalocus_annotation_choices(character())
-  # fails on zero types: reported to the lead, not part of this test)
-  testthat::local_mocked_bindings(metalocus_annotation_choices = function(...) c(`Annotated CDS` = "CDS"))
+  # the template organism has no predicted translon table: the class picker then offers the CDS only
+  # (metalocus_annotation_choices(character()) used to fail here; fixed, no mock needed)
   run_page <- function() {
     out <- NULL
     suppressWarnings(shiny::testServer(metalocus_server, args = list(subset = shiny::reactive(NULL), collection = shiny::reactive(df)), {

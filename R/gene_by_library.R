@@ -274,28 +274,14 @@ gene_by_library_status <- function(dir, runs = NULL, regions = gene_by_library_r
   hit <- gene_by_library_cache[[paste("status", key)]]
   if (!is.null(hit) && difftime(Sys.time(), hit$at, units = "secs") < 60) return(hit$value)
   value <- (function() {
+    # the product contract's check (R/precompute_contract.R, products registered in precompute_adopted.R):
+    # file, manifest, registry version, Run list, unchanged inputs, schema columns
     man <- NULL
     for (part in c(regions, "genes")) {
-      f <- file.path(dir, gene_by_library_file(part))
-      if (!file.exists(f)) return(out("miss", paste(basename(f), "not built")))
-      mp <- gene_by_library_manifest_path(dir, part)
-      if (!file.exists(mp)) return(out("stale", "no manifest"))
-      man <- tryCatch(readRDS(mp), error = function(e) NULL)
-      if (!is.list(man)) return(out("corrupt", "unreadable manifest"))
-      if (!identical(as.integer(man$version), gene_by_library_version()))
-        return(out("stale", sprintf("version %s, app expects %s", man$version, gene_by_library_version()), man))
-      cols <- tryCatch(fst::metadata_fst(f)$columnNames, error = function(e) NULL)
-      if (is.null(cols)) return(out("corrupt", paste("unreadable", basename(f)), man))
-      need <- if (part == "genes") c("gene_id", "symbol", "tx_name", "cds_len", "utr5_len") else "Run"
-      if (!all(need %in% cols)) return(out("schema", paste0(basename(f), ": missing column(s) ", paste(setdiff(need, cols), collapse = ", ")), man))
-    }
-    if (!is.null(runs) && !identical(man$runs_digest, gene_by_library_runs_digest(runs)))
-      return(out("stale", "libraries changed since the build", man))
-    if (check_inputs && NROW(man$inputs)) {
-      now <- file.info(gene_by_library_local_paths(man$inputs$path), extra_cols = FALSE)
-      changed <- which(is.na(now$size) | now$size != man$inputs$size | abs(as.numeric(now$mtime) - man$inputs$mtime) >= 1.5)
-      if (length(changed)) return(out("stale", sprintf("%d input file(s) changed since the build, e.g. %s", length(changed),
-                                                        basename(man$inputs$path[changed[1]])), man))
+      st <- rc_product_status_dir(if (part == "genes") "gene_by_library_genes" else "gene_by_library", dir,
+                                  if (part != "genes") part, runs = runs, check_inputs = check_inputs)
+      if (st$status != "hit") return(out(st$status, if (st$status %in% c("miss", "schema", "corrupt")) paste0(gene_by_library_file(part), ": ", st$reason) else st$reason, st$manifest))
+      man <- st$manifest
     }
     out("hit", "", man)
   })()

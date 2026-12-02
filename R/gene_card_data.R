@@ -43,17 +43,12 @@ gene_card_is_initiation_inhibitor <- function(x) grepl("(^|_)(harr|ltm)(_|$)", t
 #' "n_no_metadata", "n_other_type", "n_grade_d" (grade D among the kept types, hidden or not)
 #' @keywords internal
 gene_card_libraries <- function(dt, metadata, grades = NULL, hide_grade_d = TRUE) {
-  metadata <- data.table::as.data.table(metadata)
-  i <- match(dt$Run, metadata$Run)
+  m <- gene_card_run_meta(dt$Run, metadata, grades)  # per-Run columns, joined once per (Runs, metadata, grades)
   x <- data.table::copy(dt)
-  col <- function(name) if (name %in% names(metadata)) as.character(metadata[[name]])[i] else rep(NA_character_, length(i))
-  study <- col("BioProject")
-  if (all(is.na(study))) study <- col("study_accession")
-  x[, `:=`(study = study, group = gene_group_label(metadata)[i], inhibitor = gene_card_inhibitor_label(col("INHIBITOR")),
-           libtype = col("LIBRARYTYPE"))]
-  x[, grade := if (is.null(grades)) NA_character_ else as.character(grades$grade)[match(Run, grades$Run)]]
-  no_meta <- is.na(i) | is.na(x$study) | !nzchar(x$study)
-  ribo <- is.na(x$libtype) | x$libtype %in% gene_card_ribo_types()
+  x[, `:=`(study = m$study, group = m$group, inhibitor = m$inhibitor, libtype = m$libtype)]
+  x[, grade := m$grade]
+  no_meta <- m$no_meta
+  ribo <- m$ribo
   keep <- !no_meta & ribo
   is_d <- keep & x$grade %in% "D"
   out <- x[keep & !(hide_grade_d & is_d)]
@@ -72,9 +67,9 @@ gene_card_libraries <- function(dt, metadata, grades = NULL, hide_grade_d = TRUE
 #' @return list(n_libraries, n_detected, n_studies, n_studies_detected, median, q25, q75
 #' (CPM over the per-study medians of all libraries), tau, n_groups, top_group, min_count)
 #' @keywords internal
-gene_card_stats <- function(libs, min_count = 10, min_studies = 3L) {
-  per_study <- libs[, .(value = stats::median(cpm), detected = any(cds >= min_count)), by = study]
-  groups <- gene_group_stats(libs[, .(n_libraries = .N, value = stats::median(cpm)), by = .(group, study)], min_studies)
+gene_card_stats <- function(libs, min_count = 10, min_studies = 3L, studies = NULL) {
+  per_study <- gene_card_per_study(libs, min_count)
+  groups <- gene_group_stats(studies %||% gene_card_studies(libs), min_studies)
   boxed <- groups[box == TRUE]
   q <- if (nrow(per_study)) stats::quantile(per_study$value, c(.25, .5, .75), names = FALSE) else rep(NA_real_, 3)
   list(n_libraries = nrow(libs), n_detected = sum(libs$cds >= min_count), n_studies = nrow(per_study),
@@ -105,7 +100,7 @@ gene_card_selection <- function(libs, subset, value = "cpm", min_studies = 3L) {
   x[, sel := as.character(tab$group)[match(Run, tab$Run)]]
   x <- x[is.finite(x[[value]])]
   if (!nrow(x)) return(NULL)
-  studies <- x[, .(n_libraries = .N, value = stats::median(get(value))), by = .(group = sel, study)]
+  studies <- gene_card_studies(x, value, group = "sel")
   st <- gene_group_stats(studies, min_studies)
   st <- st[order(match(group, rc_subset_group_names(subset)))]
   list(studies = studies, stats = st, label = subset$label)
@@ -129,7 +124,7 @@ gene_card_ratio <- function(libs, gene, region = "leaders", min_cds = 30, min_st
   x <- libs[is.finite(ratio), .(Run, study, group = inhibitor)]
   x[, value := ratio[is.finite(ratio)]]
   if (!nrow(x)) return(list(message = sprintf("No library has >= %d CDS P-sites for this gene.", as.integer(min_cds))))
-  studies <- x[, .(n_libraries = .N, value = stats::median(value)), by = .(group, study)]
+  studies <- gene_card_studies(x, "value")
   st <- gene_group_stats(studies, min_studies)
   st <- st[order(-n_studies, group)]
   list(studies = studies, stats = st, n_libraries = nrow(x), message = NULL)
@@ -153,7 +148,13 @@ gene_card_translons <- function(path, gene_id) {
   }
   x <- gene_card_cache[[key]]
   if (!"ensembl_gene_id" %in% names(x)) return(NULL)
-  x <- x[toupper(ensembl_gene_id) == toupper(gene_id)]
+  # rows per upper-case gene id, built once per table (speed_gene_card.R): the rows of the scan over all translons
+  ikey <- paste(key, "gene_rows")
+  if (is.null(gene_card_cache[[ikey]]))
+    assign(ikey, local({ rows <- split(seq_len(nrow(x)), toupper(x$ensembl_gene_id)); list2env(rows[nzchar(names(rows))], parent = emptyenv(), hash = TRUE) }),
+           envir = gene_card_cache)
+  g <- toupper(gene_id)
+  x <- x[(if (length(g) == 1L && !is.na(g) && nzchar(g)) gene_card_cache[[ikey]][[g]]) %||% integer()]
   col <- function(n, default = NA) if (n %in% names(x)) x[[n]] else rep(default, nrow(x))
   psites <- rowSums(cbind(as.numeric(col("F1")), as.numeric(col("F2")), as.numeric(col("F3"))), na.rm = TRUE)
   out <- data.table::data.table(ID = as.character(col("ID")), class = translon_class_label(as.character(col("type"))),

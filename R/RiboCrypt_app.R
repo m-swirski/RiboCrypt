@@ -336,7 +336,7 @@ RiboCrypt_app <- function(
                                  metadata = metadata, gene = v2$gene, browser_options = browser_options,
                                  request = v2$request)
           rc_connect_level(v2, gc, session = session, level = "gene_card")
-        })
+        }, prewarm = rc_gene_card_prewarm_delay())  # module + start gene card built and drawn in idle time (speed_gene_card.R)
         on_first_tab(input, "qc", function() {
           qc <- qc_explorer_server("qc", subset = v2$subset, collection = level_collection,
                                    metadata = metadata, browser_options = browser_options,
@@ -387,6 +387,10 @@ RiboCrypt_app <- function(
   # Translons page data of the default species (atlas, prepared table, card conservation) once at app start,
   # so the first visit only reads caches (speed_translon_page.R; options(ribocrypt.translon_preload = FALSE) skips)
   if (!isFALSE(getOption("ribocrypt.translon_preload", TRUE))) rc_translon_preload(all_exp, browser_options)
+  # Gene card (Single locus > Gene) of the default collection and gene (speed_gene_card.R; ribocrypt.gene_card_preload = FALSE skips)
+  if (!isFALSE(getOption("ribocrypt.gene_card_preload", TRUE)) && !is.null(all_exp_meta) && nrow(all_exp_meta) > 0L &&
+      !is.null(metadata) && !is.null(browser_options[["default_experiment_meta"]]))
+    rc_gene_card_preload(browser_options, metadata)
   app <- shinyApp(ui, server, options = options)
   attr(app, "ribocrypt_ui") <- ui
   # The UI is a static tag list (Home included: its selectize inputs get their choices from the server),

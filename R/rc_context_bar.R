@@ -28,6 +28,25 @@ rc_context_gene_label <- function(x) {
   sub("-(ENS[A-Z]*G|FBgn|WBGene|Y[A-P][LR])[0-9A-Za-z.]*$", "", x)
 }
 
+#' Shared gene value of a gene box value
+#'
+#' Gene boxes hold "SYMBOL-geneid" (browser, megabrowser) or a bare gene id (Ortholog): the bare id
+#' is looked up in the app gene list, so the bar shows the symbol.
+#' @param x character(1) input value
+#' @param gene_index data.table(value, label = "SYMBOL-geneid") or NULL
+#' @return list(id, label) or NULL
+#' @noRd
+rc_context_gene_value <- function(x, gene_index = NULL) {
+  label <- rc_context_gene_label(x)
+  if (is.null(label) || tolower(label) %in% c("all", "none")) return(NULL)  # "all" = no single gene (Motif metaplot)
+  if (identical(label, x) && !is.null(gene_index) && length(gene_index$label)) {
+    labels <- unique(as.character(gene_index$label))
+    hit <- labels[endsWith(labels, paste0("-", x))]
+    if (length(hit)) return(list(id = hit[1], label = rc_context_gene_label(hit[1])))
+  }
+  list(id = x, label = label)
+}
+
 #' Source of a subset in words
 #' @noRd
 rc_subset_source_label <- function(source) {
@@ -147,17 +166,18 @@ rc_context_bar_js <- function() {
 #' Context bar server
 #' @param input,output,session root session
 #' @param v2 rc_app_v2_state() (collection, subset, gene)
+#' @param gene_index reactive app gene list (value, label) or NULL: symbols for gene boxes that hold bare gene ids
 #' @noRd
-rc_context_bar_server <- function(input, output, session, v2) {
+rc_context_bar_server <- function(input, output, session, v2, gene_index = NULL) {
   output$rc_ctx_selection <- shiny::renderUI(rc_context_bar_content(rc_context_model(v2$collection(), v2$subset())))
   # The gene of the gene page the user is on: its gene box when it changes, and again when the tab is shown.
   # Gene boxes of pages that are not shown are not read: they get their default gene while the app starts, which
   # would replace the gene of a link (#gene_card?gene=ALB) or of the page the user is on.
   inputs <- rc_context_gene_inputs()
   take <- function(id) {
-    value <- input[[id]]
-    label <- rc_context_gene_label(value)
-    if (!is.null(label) && !identical(shiny::isolate(v2$gene())$id, value)) v2$gene(list(id = value, label = label, input = id))
+    index <- if (shiny::is.reactive(gene_index)) tryCatch(shiny::isolate(gene_index()), error = function(e) NULL) else NULL
+    g <- rc_context_gene_value(input[[id]], index)
+    if (!is.null(g) && !identical(shiny::isolate(v2$gene())$id, g$id)) v2$gene(list(id = g$id, label = g$label, input = id))
   }
   shown_input <- function() {
     tab <- input$navbarID

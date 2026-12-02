@@ -81,3 +81,21 @@ test_that("navbar menus open above the sticky bar and stale menus are closed (P1
   expect_match(js, "dropdown-menu.show", fixed = TRUE)
   expect_match(js, "shown.bs.tab", fixed = TRUE)
 })
+
+test_that("a gene box with a bare gene id (Ortholog) gives the symbol from the app gene list (P1)", {
+  idx <- data.table::data.table(value = c("ENST1", "ENST2", "ENST3"), label = c("XBP1-ENSG00000100219", "XBP1-ENSG00000100219", "ATF4-ENSG00000128272"))
+  expect_identical(rc_context_gene_value("ENSG00000100219", idx), list(id = "XBP1-ENSG00000100219", label = "XBP1"))
+  expect_identical(rc_context_gene_value("ATF4-ENSG00000128272", idx), list(id = "ATF4-ENSG00000128272", label = "ATF4"))
+  expect_identical(rc_context_gene_value("ENSMUSG00000020484", idx)$label, "ENSMUSG00000020484")   # other species: the id as it is
+  expect_identical(rc_context_gene_value("ENSG00000100219", NULL)$label, "ENSG00000100219")
+  expect_null(rc_context_gene_value("", idx))
+  expect_null(rc_context_gene_value("all", idx))   # Motif metaplot: all genes is not a gene
+  shiny::testServer(function(input, output, session) {
+    v2 <- rc_app_v2_state()
+    rc_context_bar_server(input, output, session, v2, gene_index = shiny::reactive(idx))
+  }, {
+    session$setInputs(navbarID = "ortholog")
+    session$setInputs(`ortholog-gene` = "ENSG00000100219")
+    expect_identical(v2$gene()$label, "XBP1"); expect_identical(v2$gene()$id, "XBP1-ENSG00000100219")
+  })
+})

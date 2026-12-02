@@ -2,7 +2,14 @@
 // study card "Open in Heatmap", showcase cards (ALB gene card; stop-codon wording).
 //   RC_APP_URL=http://127.0.0.1:7799/ node tests/manual/features_p1.cjs [desktop|phone] [shots dir]
 const { check, idle, tab, open, shot, text, run } = require('./p1_lib.cjs');
-const closeModal = async p => { await p.keyboard.press('Escape'); await p.waitForTimeout(600); };
+// close the open modal with its own button (Escape is ignored while the modal still fades in)
+const closeModal = async p => {
+  await p.waitForTimeout(700);
+  const btn = p.locator('.modal.show [data-bs-dismiss="modal"], .modal.show [data-dismiss="modal"]').last();
+  if (await btn.count()) await btn.click().catch(() => p.keyboard.press('Escape')); else await p.keyboard.press('Escape');
+  await p.waitForSelector('.modal', { state: 'detached', timeout: 15000 }).catch(() => {});
+  await p.waitForSelector('.modal-backdrop', { state: 'detached', timeout: 15000 }).catch(() => {}); await p.waitForTimeout(400);
+};
 run(async ctx => {
   // --- context bar: Report on a page that is not Select
   let p = await open(ctx, '?level=codon_atlas', 2500);
@@ -19,7 +26,7 @@ run(async ctx => {
   await shot(p, 'codon_download_menu');
   await p.locator('#codon_atlas-export-methods').click(); await p.waitForSelector('.modal.show textarea', { timeout: 30000 });
   const m1 = await p.inputValue('.modal.show textarea');
-  check(/Codon atlas/.test(m1) && /relative codon dwell/i.test(m1), `codon atlas methods text ("${m1.slice(0, 90)}...")`);
+  check(/relative codon dwell at the ribosome A site/i.test(m1) && /log2 relative dwell/.test(m1), `codon atlas methods text names what is plotted and the unit ("${m1.slice(-220)}")`);
   await closeModal(p); await p.close();
   // --- gene card Download menu
   p = await open(ctx, '?level=gene_card&locus=ALB', 2500);

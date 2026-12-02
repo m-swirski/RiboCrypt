@@ -25,7 +25,7 @@ run(async ctx => {
   const errors = [];
   const page = await open(ctx, '#tutorial', 2000);
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0, 160)); });
-  const values = await page.evaluate(() => [...document.querySelectorAll('#navbarID a[data-value]')].map(a => a.getAttribute('data-value')));
+  const values = await page.evaluate(() => [...document.querySelectorAll('#navbarID a[data-value]:not(.dropdown-toggle)')].map(a => a.getAttribute('data-value')));
   const report = [];
   let n = 0;
   const visit = async (p, name) => {

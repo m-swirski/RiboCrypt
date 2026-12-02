@@ -47,6 +47,17 @@ rc_header_styling <- function() {
   .navbar .dropdown-item.active, .navbar .dropdown-item:active { background: #e3f1ed; color: #1b6f64; }
   body { background: #fff; color: #253f47; }
   .btn { border-radius: 10px; }
+  /* Secondary actions (jumps, downloads, table buttons): outline, one look on every page. Shiny's plain actionButton
+     (btn-default) and the DataTables buttons were filled slate with dark text; primary / outline / coloured buttons keep
+     their own classes. Red is for destructive actions only (naming contract 2.4). */
+  .btn-default:not(.btn-primary):not(.btn-secondary):not(.btn-success):not(.btn-danger):not(.btn-warning):not(.btn-info):not(.btn-light):not(.btn-dark):not(.btn-link):not([class*='btn-outline-']),
+  .dt-buttons .btn.btn-secondary {
+    background: #fff; color: var(--rc-ink, #253f47); border: 1px solid #c3d2ce; box-shadow: none; }
+  .btn-default:not(.btn-primary):not(.btn-secondary):not(.btn-success):not(.btn-danger):not(.btn-warning):not(.btn-info):not(.btn-light):not(.btn-dark):not(.btn-link):not([class*='btn-outline-']):hover,
+  .dt-buttons .btn.btn-secondary:hover {
+    background: #f2f8f6; color: #1b6f64; border-color: var(--rc-accent, #218477); }
+  .btn-default:not(.btn-primary):not([class*='btn-outline-']):disabled, .btn-default:not(.btn-primary):not([class*='btn-outline-']).disabled {
+    opacity: .55; }
   .nav-tabs .nav-link.active { color: #1b6f64; border-bottom-color: #218477; }
 
   /* app v2: keep the search box on the menu row (right) */

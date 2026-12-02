@@ -82,7 +82,13 @@ rc_header_styling <- function() {
   body.rc-tab-gene .rc-ctx-gene { display: inline-flex; }
   .rc-context-bar .rc-app-search { margin: 0 !important; width: 240px !important; }
   @media (max-width: 768px) {
-    .rc-context-bar { position: static; }
+    /* phones: folded menu (toggle) + compact bar, so a page starts within ~150 px of the top */
+    .navbar { min-height: 0 !important; padding-top: 3px !important; padding-bottom: 3px !important; }
+    .navbar .navbar-brand img { height: 40px; }
+    .navbar .navbar-toggle, .navbar .navbar-toggler { padding: 4px 10px; }
+    .navbar .navbar-collapse { max-height: calc(100vh - 60px); overflow-y: auto; }
+    .rc-context-bar { position: static; padding: 4px 12px; gap: 4px 8px; min-height: 0; margin-bottom: 4px; }
+    .rc-ctx-chip { padding: 1px 8px; }
     .rc-ctx-desc { display: none; }
     .rc-ctx-right { flex: 1 1 100%; }
     .rc-context-bar .rc-app-search { width: 100% !important; }

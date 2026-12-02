@@ -28,7 +28,9 @@
 #' - plot_on_start : Plot when starting, default: "FALSE"\cr
 #' - hide_settings : Hide settings bar in browser on start, default "TRUE"\cr
 #' @param init_tab_focus character, default "browser". Which tab to open on
-#' init.
+#' init. With a Home page (`home_html`), the bare app address ("/", no tab, level or
+#' other parameter in the URL) opens Home instead; links that name a tab or carry
+#' parameters are unchanged.
 #' @param home_html Optional path to a trusted HTML fragment for the Home page.
 #'   If NULL or absent, Home and logo navigation are disabled. The package
 #'   example is `system.file("home", "home.html", package = "RiboCrypt")`.
@@ -139,6 +141,7 @@ RiboCrypt_app <- function(
     plotly_startup_dependencies(browser_options[["plot_on_start"]]),
     rc_observatory_plotly_preload(!is.null(all_exp_meta) && nrow(all_exp_meta) > 0L,
                                    browser_options[["plot_on_start"]]),
+    rc_landing_script(home_enabled),  # "/" lands on Home (R/rc_landing.R); must run before any script that reads the hash
     rc_header_styling(),
     rc_header_image(),
     helper_button_redirect_call(),
@@ -149,6 +152,7 @@ RiboCrypt_app <- function(
       title = rc_title(home_enabled),
       theme = rc_theme(),
       selected = init_tab_focus,
+      collapsible = TRUE,  # narrow screens: the menu folds into a toggle (rc_context_bar_js() closes it after a choice)
       # row 2: active species / selection / gene + app search (rc_context_bar.R); hidden on Home
       header = rc_context_bar_ui(app_search_ui("app_search"),
         report = rc_subset_report_button_ui("subset_report", link = TRUE, class = "rc-ctx-edit rc-ctx-report")),

@@ -134,6 +134,10 @@ rc_context_bar_js <- function() {
     if (!t || !t.classList.contains('show')) { m.classList.remove('show'); if (m.parentElement) m.parentElement.setAttribute('aria-expanded', 'false'); } }); }
   document.addEventListener('shown.bs.tab', function(e){ if (e.target && e.target.closest('#navbarID')) setTimeout(closeMenus, 0); });
   document.addEventListener('DOMContentLoaded', function(){ setTimeout(closeMenus, 0); });
+  // narrow screens: the folded navbar menu closes after a tab was chosen (by touch or from the server)
+  document.addEventListener('shown.bs.tab', function(e){ if (!(e.target && e.target.closest('#navbarID'))) return;
+    var c = document.querySelector('.navbar .navbar-collapse.show');
+    if (c && window.bootstrap && bootstrap.Collapse) bootstrap.Collapse.getOrCreateInstance(c, {toggle: false}).hide(); });
   // open a share link of the app (study card: Heatmap of another species)
   $(document).on('shiny:connected', function(){ Shiny.addCustomMessageHandler('rc-navigate', function(url){
     if (typeof url === 'string' && /^[?#]/.test(url)) window.location.assign(window.location.pathname + url); }); });

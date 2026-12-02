@@ -258,7 +258,7 @@ study_card_ui <- function(id) {
 #' @param metadata sample metadata (public)
 #' @param experiments data.table of the app's experiments (other modalities of the study)
 #' @param collections character, collection names of the app
-#' @return list(select_request, view_request)
+#' @return list(select_request, view_request, heatmap_request, closed)
 #' @keywords internal
 study_card_server <- function(id, study, metadata, experiments = NULL, collections = character()) {
   shiny::moduleServer(id, function(input, output, session) {
@@ -325,6 +325,8 @@ study_card_server <- function(id, study, metadata, experiments = NULL, collectio
             shiny::p(class = "rc-card-note", "Colour = QC grade (A best, D fails; grey = not graded). Click a square for the library's QC page."))),
         shiny::div(class = "rc-actions", style = "margin-top:14px;",
           shiny::uiOutput(ns("use_button"), inline = TRUE),
+          shiny::actionButton(ns("heatmap"), "Open in Heatmap", icon = shiny::icon("table-cells"), class = "btn btn-outline-primary btn-sm",
+                              title = "Single locus > Heatmap (MegaBrowser) with the libraries of this study as the selection, grouped by the split"),
           shiny::actionButton(ns("qc"), "QC study view", icon = shiny::icon("clipboard-check"), class = "btn btn-outline-primary btn-sm"),
           shiny::actionButton(ns("close"), "Close", class = "btn btn-outline-secondary btn-sm")))
     })
@@ -350,6 +352,13 @@ study_card_server <- function(id, study, metadata, experiments = NULL, collectio
       if (is.null(collection())) return(shiny::showNotification("This species has no collection in the app.", type = "warning"))
       select_request(rc_select_request(study_card_subset(d, split()), collection()))
     })
+    # "Open in Heatmap": the study as selection in the MegaBrowser (applied by rc_apply_heatmap_request())
+    heatmap_request <- shiny::reactiveVal(NULL)
+    shiny::observeEvent(input$heatmap, {
+      d <- shiny::req(data())
+      if (is.null(collection())) return(shiny::showNotification("This species has no collection in the app.", type = "warning"))
+      heatmap_request(rc_select_request(study_card_subset(d, split()), collection()))
+    })
     shiny::observeEvent(input$qc, {
       d <- shiny::req(data())
       view_request(structure(c(unclass(rc_view_request("qc", study = d$id, organism = d$organism)), list(n = input$qc)),
@@ -372,6 +381,70 @@ study_card_server <- function(id, study, metadata, experiments = NULL, collectio
                              request = rc_view_request("data", study = d$id))
       }), filename = shiny::reactive(paste0("ribocrypt_study_", shiny::req(data())$id)))
     list(select_request = shiny::reactive(select_request()), view_request = shiny::reactive(view_request()),
-         closed = shiny::reactive(input$close))
+         heatmap_request = shiny::reactive(heatmap_request()), closed = shiny::reactive(input$close))
   })
+}
+
+#' Gene to open a collection's Heatmap on: the wanted gene when the collection has it, else a
+#' housekeeping gene, else the first gene of its list
+#' @param genes data.table(value = transcript id, label = "SYMBOL-geneid") (get_gene_name_categories())
+#' @param preferred character(1) or NULL, a gene label or symbol (the shared gene of the app)
+#' @return character(1) gene label, or NULL without genes
+#' @keywords internal
+study_card_heatmap_locus <- function(genes, preferred = NULL) {
+  if (is.null(genes) || !nrow(genes)) return(NULL)
+  label <- as.character(genes$label)
+  symbol <- toupper(sub("-.*$", "", label))
+  if (is.character(preferred) && length(preferred) == 1L && !is.na(preferred) && nzchar(preferred)) {
+    hit <- match(preferred, label)
+    if (is.na(hit)) hit <- match(toupper(sub("-.*$", "", preferred)), symbol)
+    if (!is.na(hit)) return(label[hit])
+  }
+  hit <- stats::na.omit(match(c("ACTB", "GAPDH", "ACT1", "TDH3", "ACT5C", "ACT-1", "ACTB1", "ACT2"), symbol))
+  label[if (length(hit)) hit[1] else 1L]
+}
+
+#' Gene list of a collection (memoised per process)
+#' @param collection character(1) collection name
+#' @keywords internal
+study_card_collection_genes <- local({
+  cache <- new.env(parent = emptyenv())
+  function(collection) {
+    if (!is.null(cache[[collection]])) return(cache[[collection]])
+    g <- tryCatch(get_gene_name_categories(rc_read_experiment(collection, validate = FALSE, output.env = new.env())), error = function(e) NULL)
+    if (!is.null(g)) cache[[collection]] <- g
+    g
+  }
+})
+
+#' Apply a study card's "Open in Heatmap" request
+#'
+#' The MegaBrowser keeps its own collection: when it is on the study's collection the view opens in
+#' place (rc_apply_view_request()); otherwise the app is opened on the share link of the view
+#' (`collection=` in the URL opens the MegaBrowser on that collection). A selection too large for a
+#' link opens in Select instead, with a notice.
+#' @param state rc_app_v2_state()
+#' @param r rc_select_request() of the card: list(subset, collection)
+#' @param session root shiny session
+#' @param genes function(collection name) -> gene list
+#' @param navigate function(url): opens the link in the browser
+#' @return invisibly "view", "link" or "select" (what was done), NULL when nothing
+#' @keywords internal
+rc_apply_heatmap_request <- function(state, r, session = shiny::getDefaultReactiveDomain(), genes = study_card_collection_genes,
+                                     navigate = function(url) session$sendCustomMessage("rc-navigate", url)) {
+  if (!is.list(r) || is.null(r$subset) || is.null(r$collection)) return(invisible(NULL))
+  locus <- study_card_heatmap_locus(genes(r$collection), shiny::isolate(state$gene())$id)
+  to_select <- function(why) {
+    shiny::showNotification(paste(why, "The study is opened in Select instead: choose Single locus there."), type = "warning", duration = 8)
+    rc_apply_select_request(state, r, session)
+    invisible("select")
+  }
+  if (is.null(locus)) return(to_select("The gene list of this collection could not be read."))
+  request <- rc_view_request("single_locus", r$subset, locus = locus, target = "megabrowser")
+  open <- shiny::isolate(session$input[["browser_allsamp-dff"]])
+  if (identical(open, r$collection)) { rc_apply_view_request(state, request, session); return(invisible("view")) }
+  if ("subset_hash" %in% names(app_share_link_query(request, r$collection)))
+    return(to_select("This study has too many libraries for a link to the Heatmap of another species."))
+  navigate(app_share_link_url(request, collection = r$collection))
+  invisible("link")
 }

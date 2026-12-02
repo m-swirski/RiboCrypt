@@ -109,9 +109,48 @@ test_that("study card server: card, select request and QC request", {
     expect_setequal(names(select_request()$subset$groups), c("1h", "4h"))
     session$setInputs(qc = 1)
     expect_identical(view_request()$level, "qc"); expect_identical(view_request()$study, "PRJNA100")
+    # P1: "Open in Heatmap" = the study as selection, split as shown
+    expect_match(html, "Open in Heatmap", fixed = TRUE)
+    session$setInputs(heatmap = 1)
+    h <- session$returned$heatmap_request()
+    expect_identical(h$collection, "all_samples-Homo_sapiens")
+    expect_setequal(names(h$subset$groups), c("1h", "4h"))
     session$setInputs(run = "SRR03")
     expect_identical(view_request()$run, "SRR03")
     picked(list(id = "unknown_study", organism = NULL)); session$flushReact()
     expect_match(as.character(output$card$html), "No curated sample sheet")
+  })
+})
+
+test_that("Open in Heatmap: gene choice, in-place view on the same collection, link for another, Select when too large (P1)", {
+  genes <- data.table::data.table(value = c("T1", "T2", "T3"), label = c("AAA-G1", "ACTB-G2", "ATF4-G3"))
+  expect_identical(study_card_heatmap_locus(genes, "ATF4-G3"), "ATF4-G3")
+  expect_identical(study_card_heatmap_locus(genes, "atf4-ENSG0001"), "ATF4-G3")   # same symbol in this species
+  expect_identical(study_card_heatmap_locus(genes, "NOPE-G9"), "ACTB-G2")         # housekeeping fallback
+  expect_identical(study_card_heatmap_locus(genes[1], NULL), "AAA-G1")
+  expect_null(study_card_heatmap_locus(NULL))
+  x <- rc_subset(list(a = c("SRR1", "SRR2"), b = "SRR3"), "Homo sapiens", label = "PRJNA100 by CONDITION")
+  gl <- function(collection) genes
+  shiny::testServer(function(input, output, session) {
+    v2 <- rc_app_v2_state()
+    go <- function(collection, subset = x) rc_apply_heatmap_request(v2, list(subset = subset, collection = collection), session, genes = gl,
+                                                                    navigate = function(url) box$nav <- url)
+    box <- new.env()
+  }, {
+    v2$gene(list(id = "ATF4-ENSG00000128272", label = "ATF4"))
+    # the MegaBrowser is not open yet (or on another collection): the view's share link is opened
+    expect_identical(go("all_samples-Homo_sapiens"), "link")
+    expect_match(box$nav, "^\\?level=single_locus&target=megabrowser&locus=ATF4-G3&subset=.+&collection=all_samples-Homo_sapiens$")
+    expect_identical(app_share_link_parse(box$nav)$request$subset$hash, x$hash)
+    # the MegaBrowser is on the study's collection: in place
+    session$setInputs(`browser_allsamp-dff` = "all_samples-Homo_sapiens"); box$nav <- NULL
+    expect_identical(go("all_samples-Homo_sapiens"), "view")
+    expect_null(box$nav)
+    expect_identical(v2$request()$target, "megabrowser"); expect_identical(v2$subset()$hash, x$hash)
+    # too large for a link to another collection: Select
+    big <- rc_subset(list(a = paste0("SRR", sample.int(1e8, 6000))), "Mus musculus", label = "big")
+    expect_identical(go("all_samples-Mus_musculus", big), "select")
+    expect_identical(v2$collection_request()$name, "all_samples-Mus_musculus")
+    expect_null(rc_apply_heatmap_request(v2, NULL, session))
   })
 })

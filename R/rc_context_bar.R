@@ -134,6 +134,9 @@ rc_context_bar_js <- function() {
     if (!t || !t.classList.contains('show')) { m.classList.remove('show'); if (m.parentElement) m.parentElement.setAttribute('aria-expanded', 'false'); } }); }
   document.addEventListener('shown.bs.tab', function(e){ if (e.target && e.target.closest('#navbarID')) setTimeout(closeMenus, 0); });
   document.addEventListener('DOMContentLoaded', function(){ setTimeout(closeMenus, 0); });
+  // open a share link of the app (study card: Heatmap of another species)
+  $(document).on('shiny:connected', function(){ Shiny.addCustomMessageHandler('rc-navigate', function(url){
+    if (typeof url === 'string' && /^[?#]/.test(url)) window.location.assign(window.location.pathname + url); }); });
 })();", jsonlite::toJSON(rc_context_gene_tabs()))
 }
 

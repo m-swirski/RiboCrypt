@@ -91,6 +91,8 @@ rc_connect_feature <- function(state, out, session = shiny::getDefaultReactiveDo
     rc_apply_select_request(state, out$select_request(), session), ignoreNULL = TRUE)
   if (shiny::is.reactive(out$view_request)) shiny::observeEvent(out$view_request(),
     rc_apply_view_request(state, out$view_request(), session), ignoreNULL = TRUE)
+  if (shiny::is.reactive(out$heatmap_request)) shiny::observeEvent(out$heatmap_request(),  # study card (study_card.R)
+    rc_apply_heatmap_request(state, out$heatmap_request(), session), ignoreNULL = TRUE)
   invisible(NULL)
 }
 

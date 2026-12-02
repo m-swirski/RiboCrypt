@@ -521,11 +521,29 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
           req(FALSE)
         }
         gene_update_select(gene_name_list, selected = locus$gene)
-        # the gene observer resets the isoform after the gene round trip: set it (and plot) afterwards
+        # The gene observer resets the isoform after the gene round trip. The requested isoform stays pending:
+        # megabrowser_pending_locus_step() re-applies it when it is overwritten and plots as soon as it is
+        # selected (no fixed wait). The timed steps remain as the fallback for a request that changes
+        # neither gene nor isoform (no input event arrives).
         genes <- gene_name_list()
-        shinyjs::delay(400, tx_update_select_isolated(locus$gene, genes, selected = locus$tx, page = id))
-        shinyjs::delay(900, shinyjs::click("go"))
+        locus$until <- Sys.time() + 15
+        pending_locus(locus)
+        shinyjs::delay(400, isolate(if (!is.null(pending_locus()) && !identical(input$tx, locus$tx))
+          tx_update_select_isolated(locus$gene, genes, selected = locus$tx, page = id)))
+        shinyjs::delay(900, isolate(if (!is.null(pending_locus())) { pending_locus(NULL); shinyjs::click("go") }))
       })
+      pending_locus <- reactiveVal(NULL)
+      observeEvent(list(input$gene, input$tx), {
+        p <- pending_locus()
+        req(p)
+        step <- megabrowser_pending_locus_step(p, input$gene, input$tx)
+        if (step == "expired") return(pending_locus(NULL))
+        if (step == "apply") tx_update_select_isolated(p$gene, gene_name_list(), selected = p$tx, page = id)
+        # plot once the isoform is still the requested one a moment later (late resets of the init round)
+        if (step == "plot") shinyjs::delay(megabrowser_request_settle_ms(), isolate({
+          if (!is.null(pending_locus()) && identical(input$tx, p$tx)) { pending_locus(NULL); shinyjs::click("go") }
+        }))
+      }, ignoreInit = TRUE)
       # K-means clusters as an rc_subset, offered to the Observatory subset builder (round trip).
       subset_out <- reactive({
         tab <- table_all()$table

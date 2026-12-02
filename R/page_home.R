@@ -148,8 +148,8 @@ rc_home_ui <- function(home_html, all_exp, metadata = NULL) {
 #'  click on the same species still fires. Use `collection` for the Select level, else `experiment` in the Browser.
 #' @keywords internal
 rc_home_server <- function(input, output, session, all_exp, metadata, rv, collections = all_exp$name) {
-  catalog <- rc_home_catalog(all_exp, metadata, collections)
-  totals <- rc_home_counts(metadata, total = TRUE, species = catalog$name)
+  home_data <- rc_home_data_cached(all_exp, metadata, collections)  # app-level: 0.5 s per session otherwise
+  catalog <- home_data$catalog; totals <- home_data$totals
   msg <- list(catalog = catalog, phone = rc_session_is_cellphone(session),
               totals = list(libraries = sum(catalog$libraries), studies = if (nrow(totals)) totals$studies[1] else 0L,
                             species = sum(catalog$libraries > 0)))

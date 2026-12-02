@@ -44,9 +44,10 @@
 #' @param columns_to_show character vector of metadata columns shown in the
 #' metadata table tab.
 #' @details For faster first Observatory display, the Plotly library is loaded
-#'   during page startup when collections are available. Set
-#'   `options(ribocrypt.observatory_plotly_preload = "prefetch")` for a
-#'   non-blocking download, or `"none"` to disable this preload. Set
+#'   during page startup when collections are available (`defer`: run after the page
+#'   is parsed, so the first paint does not wait for it). Set
+#'   `options(ribocrypt.observatory_plotly_preload = "eager")` for a blocking script,
+#'   `"prefetch"` for a download only, or `"none"` to disable this preload. Set
 #'   `options(ribocrypt.umap_webgl = FALSE)` to use the SVG compatibility path.
 #'   The app-level Shiny cache (bindCache, shared by sessions) holds
 #'   `options(RiboCrypt.app_cache_mb = 1024)` MB (Shiny's default of 200 MB evicted the megabrowser
@@ -337,7 +338,7 @@ RiboCrypt_app <- function(
   }
   app <- shinyApp(ui, server, options = options)
   attr(app, "ribocrypt_ui") <- ui
-  # Home contains dynamically registered Selectize dependencies. Re-render the
-  # shell per request so Shiny can re-register them after prior sessions close.
-  if (is.null(rc_access_context()) && !home_enabled) cache_static_app_ui(app) else app
+  # The UI is a static tag list (Home included: its selectize inputs get their choices from the server),
+  # so the rendered page is cached: rendering takes ~1.4 s of the single R process per page load.
+  if (is.null(rc_access_context()) && rc_static_ui_cache_enabled()) cache_static_app_ui(app) else app
 }

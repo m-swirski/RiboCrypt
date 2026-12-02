@@ -185,9 +185,9 @@ site_atlas_species_plot <- function(cons, classes, organism = NULL, title = "", 
                        colorscale = if (diverging) codon_atlas_colorscale() else site_atlas_sequential(), text = hover, hoverinfo = "text",
                        xgap = 2, ygap = 2, hoverongaps = FALSE,
                        colorbar = list(title = list(text = title, font = list(size = 11)), thickness = 10, len = 0.6, y = 1, yanchor = "top", outlinewidth = 0))
-  p <- plotly::layout(p, xaxis = list(title = "", side = "top", type = "category", tickangle = if (is_phone) -90 else 0, fixedrange = TRUE,
+  p <- plotly::layout(p, xaxis = list(title = "", side = "top", type = "category", tickangle = if (is_phone || nrow(classes) > 8L) -90 else 0, fixedrange = TRUE,
                                       tickfont = list(size = if (is_phone) 9 else 11)),
                       yaxis = list(title = "", autorange = "reversed", type = "category", fixedrange = TRUE, tickfont = list(size = if (is_phone) 9 else 11),
                                    automargin = TRUE))
-  codon_atlas_finish(p, is_phone, "RC_site_atlas_species", margin = list(l = 20, r = 8, t = if (is_phone) 70 else 44, b = 10))
+  codon_atlas_finish(p, is_phone, "RC_site_atlas_species", margin = list(l = 20, r = 8, t = if (is_phone || nrow(classes) > 8L) 70 else 44, b = 10))
 }

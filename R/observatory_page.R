@@ -1,11 +1,11 @@
-observatory_ui <- function(id, meta_experiment_list, browser_options) {
+observatory_ui <- function(id, meta_experiment_list, browser_options, metadata = NULL) {
   ns <- shiny::NS(id)
 
   shiny::tabPanel(
     "Select", value = "Observatory", icon = shiny::icon("filter"),
     shiny::tabsetPanel(
       id = ns("observatory_view"),
-      observatory_selector_ui(ns("selector"), meta_experiment_list, browser_options),
+      observatory_selector_ui(ns("selector"), meta_experiment_list, browser_options, metadata = metadata),
       observatory_browser_ui(ns("browser_obs"), browser_options)
     )
   )

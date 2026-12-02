@@ -71,6 +71,9 @@ rc_context_model <- function(collection, subset, max_groups = 4L) {
     g <- rc_subset_group_names(subset)
     groups <- data.frame(name = g, n = lengths(subset$groups[g]), stringsAsFactors = FALSE)
     description <- rc_subset_describe(subset)
+    # selection groups of the Select page carry one short description each (R/selection_groups.R)
+    own <- subset$recipe$group_descriptions
+    groups$description <- vapply(g, function(x) if (is.list(own) && is.character(own[[x]]) && nzchar(own[[x]])) own[[x]] else description, character(1))
   }
   more <- max(0L, nrow(groups) - max_groups)
   list(species = species, collection = if (is.null(collection)) NA_character_ else ORFik::name(collection),
@@ -89,7 +92,7 @@ rc_context_bar_content <- function(m) {
     species,
     tags$span(class = "rc-ctx-sep", ":"),
     tags$span(class = "rc-ctx-groups", `aria-label` = "Active selection",
-      lapply(seq_len(nrow(m$groups)), function(i) chip(m$groups$name[i], m$groups$n[i], m$description)),
+      lapply(seq_len(nrow(m$groups)), function(i) chip(m$groups$name[i], m$groups$n[i], m$groups$description[i] %||% m$description)),
       if (m$more > 0L) tags$span(class = "rc-ctx-chip rc-ctx-more", title = m$description, paste0("+", m$more, " more"))),
     tags$span(class = "rc-ctx-desc", m$description))
 }

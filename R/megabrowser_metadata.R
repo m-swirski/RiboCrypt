@@ -243,10 +243,13 @@ allsamples_meta_stats_shiny <- function(dt) {
   data.table::setnames(show, "Cluster", group)
   pct <- c("Largest study (% of cell)", "Share, term (%)", "Share, other terms (%)", "Difference (pp)")
   for (col in intersect(pct, names(show))) data.table::set(show, j = col, value = round(show[[col]], 1))
+  # highlight from the unrounded BH (rc_table rounds the shown value): hidden last column
+  show[, bh_significant := as.integer(!is.na(BH) & BH < 0.05)]
   rc_table(show, filter = "top", page_length = 25L, digits = 2L,
            caption = megabrowser_enrichment_caption(group),
-           options = list(order = list(list(10, "asc")))) %>%
-    DT::formatStyle("BH", target = "row", backgroundColor = DT::styleInterval(0.05, c("#fff7d6", "white"))) %>%
+           options = list(order = list(list(10, "asc")),
+                          columnDefs = list(list(targets = ncol(show) - 1L, visible = FALSE, searchable = FALSE)))) %>%
+    DT::formatStyle("bh_significant", target = "row", backgroundColor = DT::styleEqual(1L, "#fff7d6")) %>%
     DT::formatStyle("Supported", target = "row", color = DT::styleEqual("no", "#9aa7a5"))
 }
 

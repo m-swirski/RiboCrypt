@@ -79,7 +79,7 @@ rc_table <- function(data, filter = c("none", "top"), selection = "none", page_l
 #'
 #' DT's default global search runs a case-insensitive grep over every column for every keystroke
 #' (3.3 s on a 60,000 x 30 table). Here the searchable columns of a row are joined once into one
-#' lower-case string with HTML tags removed (cached per table object), and each search term is one
+#' lower-case string with HTML tags removed (cached by table content), and each search term is one
 #' fixed grepl over that vector (~20 ms). Same semantics as DT's smart search: every whitespace-
 #' separated term must occur in some column. Regex searches, column filters, ordering and paging
 #' go through DT's filter on the matching rows; row indices are mapped back to the full table.
@@ -116,23 +116,25 @@ rc_table_filter <- function(data, params) {
 
 rc_table_cache <- new.env(parent = emptyenv())
 
-#' Row search strings of a table (cached by table object and columns, last 6 tables)
+#' Row search strings of a table (cached by table content and columns, last 6 tables)
 #' @keywords internal
 rc_table_haystack <- function(data, cols) {
-  key <- paste(data.table::address(data), nrow(data), paste(cols, collapse = ","))
+  # content key (xxhash of the table, ~50 ms for 60,000 x 30): sessions showing the same table share the
+  # strings, and a re-rendered table never gets another table's strings (an address key could be reused)
+  key <- paste(rlang::hash(data), paste(cols, collapse = ","))
   hit <- rc_table_cache[[key]]
   if (!is.null(hit)) return(hit)
   parts <- lapply(cols, function(j) {
     x <- data[[j]]
     x <- if (is.factor(x)) as.character(x) else as.character(x)
     x[is.na(x)] <- ""
-    if (any(grepl("<", x, fixed = TRUE))) x <- gsub("<[^>]*>", "", x)
+    if (any(grepl("<", x, fixed = TRUE))) x <- gsub("<[^>]*>", "", x, perl = TRUE)
     x
   })
   raw <- if (length(parts)) do.call(paste, c(parts, sep = "\t")) else character(nrow(data))
   hit <- list(raw = raw, lower = tolower(raw))
   keys <- setdiff(ls(rc_table_cache), ".order")
-  order <- c(rc_table_cache$.order, key)
+  order <- c(setdiff(rc_table_cache$.order, key), key)
   if (length(order) > 6L) { rm(list = intersect(order[1], keys), envir = rc_table_cache); order <- order[-1] }
   rc_table_cache$.order <- order
   assign(key, hit, envir = rc_table_cache)

@@ -155,7 +155,7 @@ RiboCrypt_app <- function(
       if (home_enabled) rc_home_ui(home_html, all_exp, metadata),
       # App v2 (PLAN.md, PLAN_PHASE2.md section 1): Select -> levels. Tab values are unchanged (old URLs);
       # removed pages redirect (rc_legacy_tab_redirects()).
-      observatory_ui("observatory", all_exp_meta, browser_options),
+      observatory_ui("observatory", all_exp_meta, browser_options, metadata = metadata),
       navbarMenu("Single locus", icon = icon("dna"),
         rc_with_share_link(gene_card_ui("gene_card"), "share_gene_card"),  # phase 3 F1: gene atlas card (tab value "gene_card")
         browser_ui("browser", all_exp, browser_options, names_init, libs),

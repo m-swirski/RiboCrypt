@@ -200,7 +200,7 @@ differential_thin <- function(w, classes, background, max_points = 2500L) {
 #' @keywords internal
 differential_plot_1d <- function(w, m, view = c("volcano", "ma"), alpha = 0.05, min_lfc = 0, use_shrunk = TRUE,
                                  label_ids = character(), set_ids = NULL, set_name = "Gene set", title = "",
-                                 is_cellphone = FALSE, source = "differential") {
+                                 is_cellphone = FALSE, source = "differential", test = "") {
   view <- match.arg(view)
   v <- w[[paste0("v_", m)]]; padj <- w[[paste0("padj_", m)]]; p <- w[[paste0("pvalue_", m)]]; mean <- w[[paste0("mean_", m)]]
   tested <- any(is.finite(p))
@@ -213,7 +213,7 @@ differential_plot_1d <- function(w, m, view = c("volcano", "ma"), alpha = 0.05, 
   if (view == "volcano") {
     y <- -log10(pmax(p, 1e-300)); x <- v
     xt <- list(title = list(text = differential_axis_title(m, shrunk)))
-    yt <- list(title = list(text = "-log10 p-value (Wald test)"), rangemode = "tozero")
+    yt <- list(title = list(text = paste0("-log10 p-value", if (nzchar(test)) paste0(" (", test, ")"))), rangemode = "tozero")
   } else { y <- v; yt <- list(title = list(text = differential_axis_title(m, shrunk))) }
   ok <- is.finite(x) & is.finite(y)
   n_class <- table(classes[ok])
@@ -440,7 +440,7 @@ differential_plot_dispersion <- function(disp, name = "") {
   shapes <- if (ql) list(list(type = "line", xref = "paper", x0 = 0, x1 = 1, y0 = 1, y1 = 1, line = list(color = "#8f8e88", width = 1, dash = "dash")))
   p <- plotly::layout(p, font = differential_font(), plot_bgcolor = "#ffffff", shapes = shapes,
                       xaxis = list(type = "log", title = "Mean normalised count", gridcolor = differential_grid()),
-                      yaxis = list(type = "log", title = trimws(paste(if (ql) "Quasi-likelihood dispersion (deviance / df)" else "Negative binomial dispersion", name)),
+                      yaxis = list(type = "log", title = trimws(paste(if (ql) "QL dispersion (deviance / df)" else "NB dispersion", name)),
                                    gridcolor = differential_grid()),
                       legend = list(orientation = "h", y = -0.3, font = list(size = 10)), margin = list(t = 10))
   plotly::config(p, displaylogo = FALSE)

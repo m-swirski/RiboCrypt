@@ -129,7 +129,7 @@ differential_summary_tags <- function(rows) {
 #'    the test finds a minority of the true changes (simulation: 16-26% of the main effects, 4-12%
 #'    of the TE interactions), i.e. a short list is not evidence that little changed.
 #'  - DESeq2 Wald (deseq2, deseq2_gp): the FDR is not held below 4 replicates (8-10% for one assay,
-#'    15-23% for the TE interaction): significant genes are candidates.
+#'    14-23% for the TE interaction): significant genes are candidates.
 #' @param rows index rows of the shown measures
 #' @return shiny tag or NULL
 #' @keywords internal
@@ -141,9 +141,9 @@ differential_small_n_note <- function(rows) {
   wald <- any(grepl("^deseq2", r$fit_type))
   text <- if (wald) {
     sprintf("Fewer than 4 replicates per group: the DESeq2 %s test is optimistic here (true FDR about %s at nominal 5%% in simulations); read the significant genes as candidates. ",
-            if (ratio) "interaction (ratio)" else "Wald", if (ratio) "15-23%" else "8-10%")
+            if (ratio) "interaction (ratio)" else "Wald", if (ratio) "14-23%" else "8-10%")
   } else {
-    sprintf("%d replicates in the smaller group: the FDR of this test held in simulations and permutation checks, but its power is low (about %s of simulated true %s were found): a short list does not mean that little changed. ",
+    sprintf("%d replicates in the smaller group: the FDR of this test held in simulations (about 5%%), but its power is low (about %s of simulated true %s were found): a short list does not mean that little changed. ",
             n, if (ratio) differential_small_n_power()$ratio[[as.character(n)]] else differential_small_n_power()$modality[[as.character(n)]],
             if (ratio) "ratio (TE) changes" else "changes")
   }
@@ -345,31 +345,35 @@ differential_method_text <- function(method = differential_method()) {
   ql <- !grepl("^deseq2", method)
   ashr <- differential_shrink_type() == "ashr"
   p <- shiny::tags$p; b <- shiny::tags$b
-  statistics <- if (ql) p(b("Statistics. "), info$model, " per assay (", shiny::tags$code(method), "), design ~ 0 + group (+ batch when the metadata has one). ",
-      "Normalisation: size factors by median of ratios inside the assay, used as effective library sizes. ",
-      if (method == "edger4") "Variance: one negative binomial dispersion for the assay plus a gene-wise quasi-likelihood dispersion, moderated towards its abundance trend by robust empirical Bayes (edgeR::glmQLFit(robust = TRUE, legacy = FALSE)). "
-      else if (method == "edger") "Variance: trended negative binomial dispersion plus a gene-wise quasi-likelihood dispersion, moderated by robust empirical Bayes (edgeR::estimateDisp, glmQLFit(robust = TRUE)). "
-      else if (method == "limma") "Variance: precision weights from the mean-variance trend (voom), gene-wise variance moderated by robust empirical Bayes. "
-      else "Variance: gene-wise quasi-likelihood overdispersion moderated towards its trend. ",
+  # sentences are pasted into one string per paragraph: separate tag children would be rendered with a space before punctuation
+  variance <- switch(method,
+    edger4 = "Variance: one negative binomial dispersion for the assay plus a gene-wise quasi-likelihood dispersion, moderated towards its abundance trend by robust empirical Bayes (edgeR::glmQLFit(robust = TRUE, legacy = FALSE)). ",
+    edger = "Variance: trended negative binomial dispersion plus a gene-wise quasi-likelihood dispersion, moderated by robust empirical Bayes (edgeR::estimateDisp, glmQLFit(robust = TRUE)). ",
+    limma = "Variance: precision weights from the mean-variance trend (voom), gene-wise variance moderated by robust empirical Bayes. ",
+    "Variance: gene-wise quasi-likelihood overdispersion moderated towards its trend. ")
+  statistics <- if (ql) p(b("Statistics. "), paste0(info$model, " per assay (backend "), shiny::tags$code(method), paste0("), design ~ 0 + group (+ batch when the metadata has one). ",
+      "Normalisation: size factors by median of ratios inside the assay, used as effective library sizes. ", variance,
       "Test: ", info$test, " of the contrast (comparison - reference), which accounts for the uncertainty of the dispersion with few replicates. ",
       "Multiple testing: ", info$fdr, " (at least 10 reads in at least 2 libraries). ",
-      "Groups with fewer than two libraries get effect sizes only: no p-values, no classes.")
-    else p(b("Statistics. "), info$model, " per assay (", shiny::tags$code(method), "), design ~ 0 + group (+ batch when the metadata has one), size factors by median of ratios inside the assay, ",
-      info$test, " of the contrast, ", info$fdr, ". Groups with fewer than two libraries get effect sizes only: no p-values, no classes.")
-  fold <- p(b("Fold changes. "), "Two log2 fold changes are stored per gene. The tested one is the maximum-likelihood estimate of the model",
+      "Groups with fewer than two libraries get effect sizes only: no p-values, no classes."))
+    else p(b("Statistics. "), paste0(info$model, " per assay (backend "), shiny::tags$code(method), paste0("), design ~ 0 + group (+ batch when the metadata has one), size factors by median of ratios inside the assay, ",
+      info$test, " of the contrast, ", info$fdr, ". Groups with fewer than two libraries get effect sizes only: no p-values, no classes."))
+  fold <- p(b("Fold changes. "), paste0("Two log2 fold changes are stored per gene. The tested one is the maximum-likelihood estimate of the model",
       if (method %in% c("edger4", "edger")) " (edgeR adds a prior count of 0.125 so that all-zero groups stay finite)", ". ",
-      if (ashr) shiny::tagList("The one shown by default (box 'Shrunken log2 FC') is its ashr posterior mean (Stephens 2017): adaptive shrinkage that pulls noisy estimates of low-count genes towards zero and leaves well-measured ones in place",
+      if (ashr) paste0("The one shown by default (box 'Shrunken log2 FC') is its ashr posterior mean (Stephens 2017): adaptive shrinkage that pulls noisy estimates of low-count genes towards zero and leaves well-measured ones in place",
         if (ql) ", with the standard error that matches the reported p-value, so genes with few residual degrees of freedom are not over-trusted",
         ". Shrinkage changes the display and the ranking by effect size only: p-values, FDR and regulation classes always come from the unshrunken test. ")
       else "The shrunken value is not available in this installation (package ashr missing): the plots show the tested estimate. ",
-      "Ratio (TE) fold changes are never shrunken.")
-  why <- if (ql) p(b("Why this test, and its limits. "), "In simulations with known truth at nominal FDR 5% the ", info$test, " kept the true FDR at 3-6% with 2 to 8 replicates per group, also for the TE interaction, ",
-      "and it called no gene on label-permuted real studies; the DESeq2 Wald test gave 8-10% (15-23% for the TE interaction with 2-3 replicates) and hundreds of calls on permuted labels. ",
-      "The price of an honest FDR is power: with 2-3 replicates per group only a minority of the true changes is found (the page says so next to such contrasts). ",
-      "Absence of significance is not evidence of no change. DESeq2 remains available as an engine option.")
-    else p(b("Limits of this test. "), "With 2-3 replicates per group the Wald test is optimistic: in simulations with known truth its false discovery rate was 8-10% at nominal 5% ",
-      "(15-23% for the TE interaction), and it called hundreds of genes on label-permuted real studies; the page says so next to such contrasts. ",
-      "The app's default backend is the edgeR quasi-likelihood F test, which holds 3-6%.")
+      "Ratio (TE) fold changes are never shrunken."))
+  why <- if (ql) p(b("Why this test, and its limits. "), paste0("In simulations with known truth at nominal FDR 5% the ", info$test, " kept the true FDR at 3-6% with 2 to 8 replicates per group, also for the TE interaction; ",
+      "the DESeq2 Wald test gave 8-10%, and 14-23% for the TE interaction with 2-4 replicates. ",
+      "On label-permuted real studies (six runs, four studies) it called no gene in four runs and 5 and 853 genes (of 237,000 and 976,000 tests) in the two largest designs, where DESeq2 called 126 to 2,500 genes in every run. ",
+      "The price of an honest FDR is power: with 2-3 replicates per group only a minority of the true changes is found (the page says so next to such contrasts); absence of significance is not evidence of no change. ",
+      "No test can repair replicates that are not comparable: when a group hides structure that is not in the metadata (donors, batches, time points), a contrast can report a burst of genes that reflects that structure ",
+      "(seen with both tests when replicates of one group of real studies were split at random). Check the PCA under 'Samples and model' before trusting a long list. DESeq2 remains available as an engine option."))
+    else p(b("Limits of this test. "), paste0("With 2-4 replicates per group the Wald test is optimistic: in simulations with known truth its false discovery rate was 8-10% at nominal 5% ",
+      "(14-23% for the TE interaction), and it called 126 to 2,500 genes on label-permuted real studies; the page says so next to such contrasts. ",
+      "The app's default backend is the edgeR quasi-likelihood F test, which holds 3-6%."))
   shiny::tagList(
     p(b("Counts. "), "Raw read counts per transcript from the public count tables of each study: RNA-seq over the whole mRNA, ",
       "Ribo-seq and disome-seq over the CDS, SSU over the leader. One transcript per gene: the canonical isoform when the reference lists one, else the one with most reads."),
@@ -377,9 +381,9 @@ differential_method_text <- function(method = differential_method()) {
       "RNA and Ribo of a contrast are the libraries of the same two groups in each assay; inhibitor and fraction must be equal in both arms of an assay. ",
       "Factors with more than four levels are compared against their control only. A BATCH column of the metadata enters the model as a blocking term when the design stays estimable."),
     statistics, fold,
-    p(b("TE and other ratios. "), "One pooled model of both assays, ~ 0 + assay:group, with the size factors kept per assay",
+    p(b("TE and other ratios. "), paste0("One pooled model of both assays, ~ 0 + assay:group, with the size factors kept per assay",
       if (!ql) " (local dispersion trend)", "; the test is the interaction ",
-      "(numerator comparison - numerator reference) - (denominator comparison - denominator reference), by the same ", info$test, ". It needs replicates of both assays in both groups."),
+      "(numerator comparison - numerator reference) - (denominator comparison - denominator reference), by the same ", info$test, ". It needs replicates of both assays in both groups.")),
     why,
     p(b("Selection groups (live). "), "Ribo-seq CDS counts of the collection for two groups of the selection, same model. Inside the studies that hold both groups the study is a blocking term (~ study + group). ",
       "When no study holds both groups, the across-study model ~ group is offered: group and study (laboratory, protocol, batch) are then confounded and libraries of one study are not independent replicates, ",
@@ -660,7 +664,8 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       set_name <- if (identical(input$gene_set, "custom")) "Pasted list" else input$gene_set
       p <- switch(input$view,
         volcano = , ma = differential_plot_1d(w, v[1], input$view, 0.05, input$min_lfc %||% 0, isTRUE(input$shrunk), label_ids(), set_ids(), set_name,
-                                              title(), is_phone, ns("plot")),
+                                              title(), is_phone, ns("plot"),
+                                              test = if (input$source == "atlas") "" else differential_method_info(differential_index_method(index()))$test),
         `2d` = {
           shiny::validate(shiny::need(length(v) == 2L || nzchar(input$contrast2 %||% ""), "Choose two different measures (or a second contrast)."))
           two <- "v_" %in% substr(names(w), 1, 2) && any(grepl("\\.2$", names(w)))

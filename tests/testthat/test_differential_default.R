@@ -90,7 +90,7 @@ test_that("a whole study with the default backend: planted effects recovered, ta
   expect_true(all(c("mean", "gene_median", "gene_q10", "gene_q90", "trend", "final_median", "n", "nb_dispersion", "df_prior") %in% names(d)))
   expect_true(all(is.finite(d$trend)) && all(d$final_median > 0) && is.finite(d$nb_dispersion[1]) && d$nb_dispersion[1] > 0)
   p <- plotly::plotly_build(differential_plot_dispersion(d))
-  expect_match(paste(unlist(p$x$layout$yaxis$title), collapse = " "), "Quasi-likelihood dispersion")
+  expect_match(paste(unlist(p$x$layout$yaxis$title), collapse = " "), "QL dispersion")
   expect_true(any(vapply(p$x$data, function(t) identical(t$name, "used by the test (squeezed), median"), logical(1))))
   expect_match(differential_dispersion_note(d, "edger4"), "Residual deviance / degrees of freedom", fixed = TRUE)
   expect_identical(out$qc$params$method, "edger4")

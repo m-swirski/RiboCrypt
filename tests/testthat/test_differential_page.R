@@ -35,7 +35,7 @@ test_that("summary line states arms, tests and missing replicates, per backend",
   expect_match(txt, "interaction tests", fixed = TRUE)
   expect_false(grepl("Wald", txt, fixed = TRUE))
   # default backend with few replicates: the caution is about power, not about the FDR (DE_METHOD.md)
-  expect_match(txt, "2 replicates in the smaller group: the FDR of this test held", fixed = TRUE)
+  expect_match(txt, "2 replicates in the smaller group: the FDR of this test held in simulations", fixed = TRUE)
   expect_match(txt, "ratio (TE) changes", fixed = TRUE)
   expect_false(grepl("optimistic", txt, fixed = TRUE))
   note <- differential_small_n_note(rows[measure == "rna"])
@@ -68,6 +68,10 @@ test_that("the Method tab describes the active backend", {
   expect_match(de, "Wald test", fixed = TRUE)
   expect_match(de, "independent filtering", fixed = TRUE)
   expect_match(de, "optimistic", fixed = TRUE)
+  # no claim beyond the evidence: the permutation result is stated with its exceptions, and the replicate caveat is there
+  expect_match(ed, "5 and 853 genes", fixed = TRUE)
+  expect_match(ed, "replicates that are not comparable", fixed = TRUE)
+  expect_false(grepl(" [,.;)]", gsub("<[^>]+>", "", ed)))   # no space before punctuation
   # the page shows the default's text
   expect_match(as.character(differential_ui("de")), "edgeR (version 4) quasi-likelihood", fixed = TRUE)
   for (m in differential_methods()) expect_true(all(nzchar(unlist(differential_method_info(m)))))

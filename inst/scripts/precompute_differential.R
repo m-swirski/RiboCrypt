@@ -141,12 +141,14 @@ t_start <- proc.time()[["elapsed"]]
 counter <- tempfile("diffcount_", tmpdir = dirname(progress_file))
 file.create(counter)
 build_logged <- function(study) {
+  say("batch %s start", study)   # "batch ... start / end" lines: the job watcher's stall pattern
   r <- build_one(study)
   cat(study, "\n", file = counter, append = TRUE, sep = "")
   n <- length(readLines(counter, warn = FALSE))
   el <- proc.time()[["elapsed"]] - t_start
   say("PROGRESS %d/%d studies; %s %s (%s libraries, %.0f s); elapsed %.0f min; ETA %.0f min", n, length(todo), study, r$status,
       r$n_libraries, r$seconds, el / 60, el / n * (length(todo) - n) / 60)
+  say("batch %s end (%s)", study, r$status)
   r
 }
 refresher <- parallel::mcparallel({

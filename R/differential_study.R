@@ -388,14 +388,16 @@ differential_study_get <- function(collection_dir, study, exp_dir = NULL, availa
     }
     live
   }
-  index <- rc_product_get("differential_index", collection_dir, study, compute = function() live_all()$index, cache = FALSE)
+  # the parameters (thresholds, backend, regions) must be the app's: a product built otherwise is stale
+  params <- differential_params()
+  index <- rc_product_get("differential_index", collection_dir, study, compute = function() live_all()$index, cache = FALSE, params = params)
   list(index = index,
-       qc = function() rc_product_get("differential_qc", collection_dir, study, compute = function() live_all()$qc, cache = FALSE),
+       qc = function() rc_product_get("differential_qc", collection_dir, study, compute = function() live_all()$qc, cache = FALSE, params = params),
        results = function(contrast, measures) {
          rows <- index[index$contrast_id %in% contrast & index$measure %in% measures]
          data.table::rbindlist(lapply(seq_len(nrow(rows)), function(i) {
            rc_product_get("differential_results", collection_dir, study, compute = function() live_all()$results,
-                          rows = c(rows$row_from[i], rows$row_to[i]), cache = FALSE)
+                          rows = c(rows$row_from[i], rows$row_to[i]), cache = FALSE, params = params)
          }))
        })
 }

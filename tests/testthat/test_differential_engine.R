@@ -192,7 +192,8 @@ test_that("study products round-trip through the contract; a changed count table
   coll <- file.path(root, "all_samples-Test"); dir.create(coll)
   input <- file.path(root, "countTable.qs"); writeLines("v1", input)
   od <- file.path(coll, "app_products")
-  for (p in c("results", "qc", "index")) rc_product_write(paste0("differential_", p), out[[p]], od, key = "simstudy", inputs = input)
+  for (p in c("results", "qc", "index")) rc_product_write(paste0("differential_", p), out[[p]], od, key = "simstudy", inputs = input,
+                                                         params = differential_params())
   withr::local_options(list(RiboCrypt.product_root = NULL, RiboCrypt.product_cache_mb = runif(1, 100, 200)))
   st <- differential_study_get(coll, "simstudy")
   expect_identical(rc_product_info(st$index)$source, "precomputed")
@@ -201,6 +202,10 @@ test_that("study products round-trip through the contract; a changed count table
   expect_equal(te$lfc, out$results[measure == "te", lfc])
   expect_identical(unique(st$results(cid, c("rna", "ribo"))$measure), c("rna", "ribo"))
   expect_identical(names(st$qc()$dispersion), names(out$qc$dispersion))
+  # another backend is another product: stale for this app
+  withr::with_options(list(RiboCrypt.differential_method = "deseq2"), expect_identical(rc_product_status("differential_index", coll, "simstudy", params = differential_params())$status, "hit"))
+  other <- differential_params(); other$method <- "edger"
+  expect_identical(rc_product_status("differential_index", coll, "simstudy", params = other)$reason, "parameters changed")
   # the count table changes (re-shift, re-trim): stale -> the live path is asked (here it fails: no experiment)
   writeLines(c("v2", "longer"), input)
   expect_identical(rc_product_status("differential_index", coll, "simstudy")$status, "stale")

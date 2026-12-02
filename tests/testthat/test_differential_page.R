@@ -128,3 +128,11 @@ test_that("badge of a live custom contrast and of a precomputed table", {
                                             built_at = "2026-12-01 23:59:00 UTC", path = "x", seconds = 0.01)))
   expect_match(pre, "precomputed 2026-12-01", fixed = TRUE)
 })
+
+test_that("study select update always carries a value (no client error when there are no studies)", {
+  expect_identical(differential_selected_one(NULL, character()), "")
+  expect_identical(differential_selected_one("x", character()), "")
+  expect_identical(differential_selected_one(NULL, c(`Study A` = "a", `Study B` = "b")), "a")
+  expect_identical(differential_selected_one("b", c(`Study A` = "a", `Study B` = "b")), "b")
+  expect_identical(differential_selected_one("zz", list(Group = c("a", "b"))), "a")
+})

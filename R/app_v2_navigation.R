@@ -35,6 +35,7 @@ rc_legacy_tab_redirects <- function() {
     `Frame bias` = "qc", quality = "qc", QC = "qc",
     `QC / metadata` = "Studies", metadata = "Studies", Metadata = "Studies",
     Translons = "Predicted Translons", predicted_translons = "Predicted Translons",
+    `Differential expression` = "global", DEG = "global",
     Tutorial = "tutorial", Select = "Observatory", Home = "home",
     # phase 3: the per-experiment codon page is replaced by the Codon atlas
     `Codon dwell time` = "codon_atlas", codon = "codon_atlas", Codon = "codon_atlas", `Codon atlas` = "codon_atlas")

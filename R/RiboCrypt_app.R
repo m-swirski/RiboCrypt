@@ -165,11 +165,11 @@ RiboCrypt_app <- function(
         ), "share_single_locus"),
         ortholog_ui("ortholog")),
       navbarMenu("Meta-loci", icon = icon("align-center"),
-        rc_with_share_link(metalocus_ui("metalocus", label = "Meta-loci (collection)"), "share_meta_loci"),
+        rc_with_share_link(metalocus_ui("metalocus", label = "Meta-loci"), "share_meta_loci"),
         analysis_tabs$meta),
       navbarMenu("Global / differential", icon = icon("globe"),
         rc_with_share_link(global_ui("global"), "share_global"),
-        analysis_tabs$deg, analysis_tabs$translation,
+        analysis_tabs$translation,  # old "Differential expression" tab: redirected to global (C, T13)
         rc_with_share_link(codon_atlas_ui("codon_atlas"), "share_codon_atlas")),
       rc_with_share_link(predicted_translons_ui("predicted_translons", predicted_translons_experiments(all_exp)),
                          "share_translons"),
@@ -197,6 +197,7 @@ RiboCrypt_app <- function(
     v2 <- rc_app_v2_state()
     rc_context_bar_server(input, output, session, v2)
     url_query <- shiny::isolate(shiny::getQueryString())
+    session$userData$rc_url_query <- url_query  # start query for modules that open later (the URL is rewritten by then)
     url_request <- rc_view_request_from_url(url_query, shiny::isolate(session$clientData$url_hash))
     url_collection <- rc_url_collection(url_query, all_exp_meta$name)
     if (!is.null(url_request) || !is.null(url_collection)) {
@@ -290,6 +291,8 @@ RiboCrypt_app <- function(
                               metadata = metadata, browser_options = browser_options,
                               extra_metrics = v2$metrics)
           rc_connect_level(v2, gl, session = session)
+          # A gene clicked on the Differential tab becomes the app's gene (context bar), C / T13
+          if (shiny::is.reactive(gl$gene)) shiny::observeEvent(gl$gene(), v2$gene(c(gl$gene()[c("id", "label")], list(input = "global-de"))))
         })
         on_first_tab(input, "codon_atlas", function() {
           ca <- codon_atlas_server("codon_atlas", subset = v2$subset, collection = level_collection,
@@ -340,7 +343,7 @@ RiboCrypt_app <- function(
                          level = "translons")
       })
     }
-    on_first_tab(input, c("Motif metaplot", "Codon dwell time", "Differential expression"),
+    on_first_tab(input, c("Motif metaplot", "Codon dwell time"),
       function() analysis_server(
         "Analysis", all_exp, without_readlengths_env,
         with_readlengths_env, df, df_with, experiments, tx, cds, libs, org,

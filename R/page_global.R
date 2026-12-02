@@ -107,18 +107,10 @@ global_ui <- function(id, label = "Global / differential") {
     spin(DT::DTOutput(ns("table"))))
   diff_tab <- shiny::tabPanel(
     "Differential",
-    shiny::uiOutput(ns("group_note")),
-    shiny::fluidRow(
-      shiny::column(3, shiny::selectInput(ns("ref"), "Reference group", choices = NULL)),
-      shiny::column(3, shiny::selectInput(ns("cmp"), "Comparison group", choices = NULL)),
-      shiny::column(3, shiny::br(), shiny::checkboxInput(ns("within"), "Within study (BioProjects holding both groups)", TRUE))),
-    shiny::h4("Library metrics: comparison minus reference"),
-    spin(DT::DTOutput(ns("metric_diff"))),
-    spin(plotly::plotlyOutput(ns("metric_diff_box"), height = "360px")),
-    shiny::h4("Gene level (CDS counts, Welch t-test on log2 CPM, libraries as replicates)"),
-    shiny::actionButton(ns("run_genes"), "Compute gene-level differences"),
-    spin(plotly::plotlyOutput(ns("gene_plot"), height = "520px")),
-    DT::DTOutput(ns("gene_table")),
+    shiny::uiOutput(ns("groups_ui")),
+    shiny::h4("Genes: differential expression"),
+    differential_ui(ns("de")),
+    shiny::uiOutput(ns("metric_diff_ui")),
     shiny::h4("Codon dwell time"),
     shiny::p("Codon dwell times of the subset groups, with study-aware intervals, are on the ",
              shiny::tags$a(href = "#", onclick = "var a=document.querySelector('a[data-value=\"codon_atlas\"]');if(a)a.click();return false;",
@@ -214,17 +206,64 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
     })
 
     # Differential
+    shiny::observe({  # ?level=global&tab=Differential opens the tab
+      tab <- session$userData$rc_url_query$tab
+      if (isTRUE(tab %in% c("Differential", "Library metrics"))) shiny::updateTabsetPanel(session, "tabs", selected = tab)
+    }) |> shiny::bindEvent(TRUE, once = TRUE)
     group_names <- shiny::reactive(levels(droplevels(values()$group)))
-    shiny::observeEvent(group_names(), {
+    split_columns <- shiny::reactive(intersect(c("INHIBITOR", "TISSUE", "CELL_LINE", "FRACTION", "CONDITION", "BioProject"), names(meta())))
+    # Fewer than two groups: a card with an in-place split (workflow spec T13) instead of empty selects.
+    output$groups_ui <- shiny::renderUI({
       g <- group_names()
-      shiny::updateSelectInput(session, "ref", choices = g, selected = g[1])
-      shiny::updateSelectInput(session, "cmp", choices = g, selected = g[min(2L, length(g))])
+      if (length(g) < 2L) return(shiny::div(class = "rc-card alert alert-light", style = "border:1px solid #e3e2dd; margin-top:8px;",
+        shiny::tags$b("Comparisons need two groups."), " Study contrasts below work without them.",
+        shiny::div(style = "display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; margin-top:6px;",
+          shiny::selectInput(ns("split_by"), "Split the selection by", choices = c(`Choose a column` = "", split_columns()), width = "220px"),
+          shiny::div(style = "margin-bottom:15px;", shiny::actionButton(ns("edit_selection"), "Edit selection", class = "btn-outline-secondary btn-sm")))))
+      shiny::fluidRow(
+        shiny::column(3, shiny::selectInput(ns("ref"), "Reference group", choices = g, selected = g[1])),
+        shiny::column(3, shiny::selectInput(ns("cmp"), "Comparison group", choices = g[-1], selected = g[2])),
+        shiny::column(4, shiny::br(), shiny::checkboxInput(ns("within"), "Within study (studies holding both groups)", TRUE)),
+        shiny::column(2, shiny::br(), shiny::uiOutput(ns("fairness"))))
     })
-    output$group_note <- shiny::renderUI({
-      if (length(group_names()) < 2L) shiny::div(class = "alert alert-info",
-        "Differential comparisons need a subset with at least two groups: build one in the selector.")
+    # Do the compared groups share studies / is the contrast confounded: builder F2's helper
+    # (R/rc_subset_report.R), called when it is part of the build.
+    output$fairness <- shiny::renderUI({
+      fn <- get0("rc_subset_fairness", mode = "function")
+      if (is.null(fn) || is.null(subset())) return(NULL)
+      x <- tryCatch(fn(subset(), meta()), error = function(e) NULL)
+      if (inherits(x, c("shiny.tag", "shiny.tag.list"))) x else if (is.character(x) && length(x) == 1L) shiny::tags$small(x)
     })
+    # Never the same group twice: the comparison choices leave out the reference.
+    shiny::observeEvent(input$ref, {
+      g <- setdiff(group_names(), input$ref)
+      shiny::updateSelectInput(session, "cmp", choices = g, selected = if (isTRUE(input$cmp %in% g)) input$cmp else g[1])
+    })
+    shiny::observeEvent(input$split_by, {
+      shiny::req(nzchar(input$split_by))
+      v <- values()
+      parts <- global_split_groups(v$Run, meta(), input$split_by)
+      if (length(parts) < 2L) {
+        shiny::showNotification(sprintf("%s has one value in this selection: choose another column.", input$split_by), type = "warning")
+        return()
+      }
+      subset_out(rc_subset(parts, BiocGenerics::organism(collection()), source = "metadata",
+                           label = paste("Split by", input$split_by), recipe = list(level = "global", split_by = input$split_by)))
+    })
+    shiny::observeEvent(input$edit_selection, rc_switch_tab(session$rootScope(), "Observatory"))
     pair_ready <- shiny::reactive(shiny::req(length(group_names()) >= 2L, input$ref, input$cmp, input$ref != input$cmp))
+    output$metric_diff_ui <- shiny::renderUI({
+      if (length(group_names()) < 2L) return(NULL)
+      shiny::tagList(shiny::h4("Library metrics: comparison minus reference"),
+                     shinycssloaders::withSpinner(DT::DTOutput(ns("metric_diff")), color = "#0dc5c1"),
+                     shinycssloaders::withSpinner(plotly::plotlyOutput(ns("metric_diff_box"), height = "360px"), color = "#0dc5c1"))
+    })
+    de <- differential_server("de", subset = subset, collection = collection, metadata = meta,
+                              pair = shiny::reactive(if (length(group_names()) >= 2L && shiny::isTruthy(input$ref) && shiny::isTruthy(input$cmp) && input$ref != input$cmp)
+                                list(ref = input$ref, cmp = input$cmp, within = isTRUE(input$within))),
+                              active = shiny::reactive(identical(input$tabs, "Differential")),
+                              # private Translation atlas: read by the module only in an unlocked session
+                              te_atlas_dir = tryCatch(translation_data_dir(browser_options), error = function(e) NULL))
     metric_diff <- shiny::reactive({
       pair_ready()
       global_metric_diff(values(), metric_names(), input$ref, input$cmp, isTRUE(input$within))
@@ -248,25 +287,21 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
                             ytitle = if (isTRUE(input$within)) paste(lab, "(study-centred)") else lab)
     })
 
-    gene_diff <- shiny::reactive({
-      pair_ready()
-      df <- collection()
-      v <- global_pair_table(values(), input$ref, input$cmp, isTRUE(input$within))
-      counts <- global_collection_counts(df)
-      counts <- counts[, colnames(counts) %in% v$Run, drop = FALSE]
-      global_gene_diff(global_counts_by_gene(counts, ORFik::symbols(df)), v, input$ref, input$cmp,
-                       isTRUE(input$within))
-    }) |> shiny::bindCache(ORFik::name(collection()), subset_hash(), input$ref, input$cmp, input$within) |>
-      shiny::bindEvent(input$run_genes)
-    output$gene_plot <- plotly::renderPlotly({
-      p <- DEG_plot(data.table::copy(gene_diff()), add_search_bar = FALSE)
-      if (is_phone) global_svg_traces(p) else p
-    })
-    output$gene_table <- DT::renderDT({
-      d <- gene_diff()[, .(id, LFC, meanCounts, pvalue = signif(pvalue, 2), padj = signif(padj, 2), Regulation)]
-      DT::datatable(d, rownames = FALSE, options = list(pageLength = 10, scrollX = TRUE))
-    })
 
-    list(subset_out = shiny::reactive(subset_out()))
+    list(subset_out = shiny::reactive(subset_out()), view_request = de$view_request, gene = de$gene)
   })
+}
+
+#' Groups of libraries from one metadata column (in-place split of the Differential tab)
+#' @param runs character, libraries of the selection
+#' @param metadata data.frame with Run and `column`
+#' @param column character
+#' @param max_groups integer, the largest groups are kept
+#' @return named list of Run vectors (empty values left out)
+#' @keywords internal
+global_split_groups <- function(runs, metadata, column, max_groups = 8L) {
+  v <- as.character(metadata[[column]][match(runs, metadata$Run)])
+  ok <- !is.na(v) & nzchar(trimws(v))
+  parts <- split(runs[ok], trimws(v[ok]))
+  parts[utils::head(order(-lengths(parts)), max_groups)]
 }

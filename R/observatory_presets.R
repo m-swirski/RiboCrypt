@@ -222,12 +222,16 @@ rc_select_restore_state <- function(json, organism, collection, known_runs) {
   if (length(state$groups)) state else NULL
 }
 
+#' URL parameters that carry a selection (the same list is in inst/js/umap_selection_restore.js; a test compares them)
+#' @keywords internal
+rc_select_restore_url_keys <- function() c("subset", "subset_hash", "run", "runs", "study", "selection", "selections", "explorer_recipe", "libraries")
+
 #' Does the URL carry a selection? (share links, Observatory URLs, explorer recipes)
 #' @param query named list (parsed query string); `hash` character(1) URL hash
 #' @keywords internal
 rc_select_restore_url_has_selection <- function(query = list(), hash = "") {
   hash <- as.character(hash %||% "")[1]; if (is.na(hash)) hash <- ""
-  keys <- c("subset", "subset_hash", "run", "runs", "study", "selection", "selections", "explorer_recipe", "libraries")
+  keys <- rc_select_restore_url_keys()
   hash_query <- if (grepl("?", hash, fixed = TRUE)) names(shiny::parseQueryString(sub("^[^?]*\\?", "", hash))) else character()
   any(keys %in% c(names(query), hash_query))
 }
@@ -348,7 +352,8 @@ observatory_presets_controller <- function(input, output, session, libraries_df,
     if (!identical(as.character(r$collection %||% "")[1], name) || name %in% asked) return()
     first <- !length(asked); asked <<- c(asked, name)
     sent <- tryCatch(subset_in(), error = function(e) NULL)
-    if (rc_select_restore_allowed(length(groups$state()$groups), url_selection, first, sent$organism, organism())) {
+    # the client saw the URL the page was opened with; the server sees it only if the app has not rewritten it yet
+    if (rc_select_restore_allowed(length(groups$state()$groups), url_selection || isTRUE(r$url_selection), first, sent$organism, organism())) {
       st <- rc_select_restore_state(r$json, organism(), name, as.character(libraries_df()$Run))
       if (!is.null(st)) {
         groups$state(st)

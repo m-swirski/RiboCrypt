@@ -25,17 +25,30 @@
     if (!store || !collection) return false;
     try { store.removeItem(key(collection)); return true; } catch (e) { return false; }
   }
-  var api = { key: key, save: save, load: load, forget: forget, storage: storage };
+  // Does a URL carry a selection (share link, Observatory URL, explorer recipe)? Asked at page load, before the app
+  // rewrites the URL: a selection that arrives by URL is never replaced by the stored one.
+  var URL_KEYS = ["subset", "subset_hash", "run", "runs", "study", "selection", "selections", "explorer_recipe", "libraries"];
+  function urlHasSelection(search, hash) {
+    var names = [];
+    try {
+      new URLSearchParams(String(search || "")).forEach(function (v, k) { names.push(k); });
+      var h = String(hash || ""), i = h.indexOf("?");
+      if (i >= 0) new URLSearchParams(h.slice(i + 1)).forEach(function (v, k) { names.push(k); });
+    } catch (e) { return false; }
+    return names.some(function (k) { return URL_KEYS.indexOf(k) >= 0; });
+  }
+  var api = { key: key, save: save, load: load, forget: forget, storage: storage, urlHasSelection: urlHasSelection, URL_KEYS: URL_KEYS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.RcSelectRestore = api;
   if (typeof document === "undefined") return;
+  var arrivedWithSelection = urlHasSelection(root.location.search, root.location.hash);
   function boot() {
     if (!(root.Shiny && Shiny.addCustomMessageHandler) || api.handler) return;
     api.handler = true;
     Shiny.addCustomMessageHandler("rcSelectRestore", function (m) {
       if (m.op === "save") api.lastSaved = save(storage(), m.collection, m.json);
       else if (m.op === "forget") forget(storage(), m.collection);
-      else if (m.op === "query") Shiny.setInputValue(m.input, { collection: m.collection, json: load(storage(), m.collection), nonce: Date.now() }, { priority: "event" });
+      else if (m.op === "query") Shiny.setInputValue(m.input, { collection: m.collection, json: load(storage(), m.collection), url_selection: arrivedWithSelection, nonce: Date.now() }, { priority: "event" });
     });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();

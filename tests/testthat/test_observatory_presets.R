@@ -216,6 +216,11 @@ test_that("controller: chips, preset click, restore with notice, save and forget
     groups$add(c("SRR1", "SRR2"), "new"); session$flushReact()
     expect_identical(utils::tail(ops(), 1), "save")
   })
+  # the app rewrote the URL before the page server started: the client still knows that a selection came with it
+  run(stored = json, check = function(session, groups, sent, ops, out, stored) {
+    session$setInputs(restore_reply = list(collection = "coll", json = stored, url_selection = TRUE, nonce = 1))
+    expect_length(groups$state()$groups, 0L); expect_null(out$notice())
+  })
   # a page sent a selection for this species, or groups exist already: not restored
   run(stored = json, sent_subset = rc_subset(list(a = "SRR1"), "Homo sapiens"), check = function(session, groups, sent, ops, out, stored) {
     session$setInputs(restore_reply = list(collection = "coll", json = stored, nonce = 1))
@@ -239,7 +244,8 @@ test_that("controller: chips, preset click, restore with notice, save and forget
 test_that("the browser side of the last selection: save, load, forget; blocked storage never throws", {
   node <- Sys.which("node")
   skip_if(!nzchar(node), "Node.js is required for JavaScript tests")
-  withr::local_envvar(RIBOCRYPT_UMAP_RESTORE_JS = system.file("js", "umap_selection_restore.js", package = "RiboCrypt"))
+  withr::local_envvar(RIBOCRYPT_UMAP_RESTORE_JS = system.file("js", "umap_selection_restore.js", package = "RiboCrypt"),
+                      RC_RESTORE_URL_KEYS = paste(rc_select_restore_url_keys(), collapse = ","))
   result <- suppressWarnings(system2(node, c("--test", shQuote(test_path("js", "select-restore.cjs"))), stdout = TRUE, stderr = TRUE))
   expect_null(attr(result, "status"), info = paste(result, collapse = "\n"))
   html <- as.character(observatory_presets_ui(shiny::NS("sel")))

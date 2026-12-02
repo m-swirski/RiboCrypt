@@ -119,10 +119,8 @@ test_that("axis meaning: stored label (with 'weak') and within-study correlation
   expect_length(rc_umap_axis_meaning(dir, "2d"), 2L)
 })
 
-test_that("gene from the URL and the static gene box", {
-  expect_identical(rc_umap_extra_url_gene(list(colour_gene = " ALB ")), "ALB")
-  expect_identical(rc_umap_extra_url_gene(list(color_gene = "ATF4")), "ATF4")
-  expect_null(rc_umap_extra_url_gene(list())); expect_null(rc_umap_extra_url_gene(list(colour_gene = strrep("A", 61))))
+test_that("the static gene box; the URL gene is read on the client", {
+  expect_match(paste(readLines(system.file("js", "umap_colour_extra.js", package = "RiboCrypt")), collapse = "\n"), 'q0.get("colour_gene")', fixed = TRUE)
   html <- as.character(observatory_colour_by_ui("sel-umap_view"))
   expect_match(html, 'id="sel-umap_view_extra_bar"', fixed = TRUE); expect_match(html, 'data-umap="sel-umap_view"', fixed = TRUE)
   expect_match(html, "Colour by gene", fixed = TRUE); expect_match(html, 'type="search"', fixed = TRUE)
@@ -149,6 +147,7 @@ test_that("controller: options on ready, a gene request sends one compact column
   shiny::testServer(host, {
     session$setInputs(umap_view_ready = list(nonce = 1))
     expect_identical(sent[[1]]$type, "rcUmapExtra"); expect_identical(last()$op, "options")
+    expect_false(last()$active)                                        # nothing active: the client may send the URL gene
     expect_identical(last()$n, 12L); expect_length(last()$metrics, 0L); expect_false(last()$grade); expect_null(last()$ctx)
     session$setInputs(umap_view_extra = list(kind = "gene", value = "alpha", nonce = 1))
     expect_identical(last()$op, "column"); expect_identical(last()$column$label, "ALPHA expression")

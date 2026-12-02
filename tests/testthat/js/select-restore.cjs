@@ -17,3 +17,13 @@ test('last selection in localStorage: save, load, forget; a blocked or full stor
   assert.equal(R.save(broken,'c1','{}'),false); assert.equal(R.load(broken,'c1'),null); assert.equal(R.forget(broken,'c1'),false);
   assert.equal(R.save(null,'c1','{}'),false); assert.equal(R.load(null,'c1'),null); assert.equal(R.forget(null,'c1'),false);
 });
+
+test('a URL that carries a selection is recognised (query string and hash query), the same keys as on the server',()=>{
+  assert.equal(R.urlHasSelection('?level=global&subset=abc',''),true);
+  assert.equal(R.urlHasSelection('?subset_hash=h',''),true);
+  assert.equal(R.urlHasSelection('','#Observatory?explorer_recipe=eJy'),true);
+  assert.equal(R.urlHasSelection('?level=qc&run=SRR1',''),true);
+  assert.equal(R.urlHasSelection('?level=select&collection=all_samples-Homo_sapiens&colour_gene=ALB','#Observatory'),false);
+  assert.equal(R.urlHasSelection('',''),false); assert.equal(R.urlHasSelection(null,null),false);
+  assert.deepEqual(R.URL_KEYS,(process.env.RC_RESTORE_URL_KEYS||R.URL_KEYS.join(',')).split(','));
+});

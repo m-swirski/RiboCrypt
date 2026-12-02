@@ -3,7 +3,7 @@
 // it: the instance methods are wrapped, a colouring is one more column of the renderer's data.
 //
 // Server -> client, custom message "rcUmapExtra" {id, op}:
-//   "options" {n, metrics: [{id, label}], grade, axes: [{axis, label, tip, rows}], ctx: {id, label}}
+//   "options" {n, metrics: [{id, label}], grade, axes: [{axis, label, tip, rows}], ctx: {id, label}, active}
 //   "column"  {column: {id, label, type: "num" | "cat", b64 (one byte per library, payload order; 255 = no value for
 //             "num"), lo, hi, min, max, unit, scale, note, back, levels, missing, colors}}
 //   "status"  {kind: "error" | "ok", text}        "ctx" {ctx}
@@ -64,6 +64,9 @@
   if (typeof document === "undefined" || !api) return;
 
   // ------------------------------------------------------------------ widget glue
+  // ?colour_gene=<symbol> colours on arrival. Read now: the app rewrites the URL while it starts.
+  var urlGene = null;
+  try { var q0 = new URLSearchParams(root.location.search); urlGene = (q0.get("colour_gene") || q0.get("color_gene") || "").trim().slice(0, 60) || null; } catch (e) { urlGene = null; }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function isExtra(id) { return typeof id === "string" && id.indexOf(X.PREFIX) === 0; }
   function bar(w) { return document.getElementById(w.id + "_extra_bar"); }
@@ -195,7 +198,10 @@
 
   function handle(msg) {
     var w = enhance(api.instance(msg.id)); if (!w) return;
-    if (msg.op === "options") { w.extraOptions = msg; setCtx(w, msg.ctx); fillOptions(w); renderAxes(w); }
+    if (msg.op === "options") {
+      w.extraOptions = msg; setCtx(w, msg.ctx); fillOptions(w); renderAxes(w);
+      if (urlGene && !msg.active) { var g = urlGene; urlGene = null; request(w, "gene", g, g); }
+    }
     else if (msg.op === "ctx") setCtx(w, msg.ctx);
     else if (msg.op === "status") { w.extraPending = null; setStatus(w, msg.kind, msg.text); }
     else if (msg.op === "column") {

@@ -25,15 +25,10 @@ observatory_colour_by_ui <- function(umap_id) {
       shiny::tags$span(class = "rc-umap-extra-status", role = "status", `aria-live` = "polite")))
 }
 
-#' Gene named in the URL for the UMAP colouring (`?colour_gene=ALB`, also `color_gene`)
-#' @keywords internal
-rc_umap_extra_url_gene <- function(query) {
-  g <- query$colour_gene %||% query$color_gene
-  if (is.character(g) && length(g) == 1L && !is.na(g) && nzchar(trimws(g)) && nchar(g) <= 60L) trimws(g) else NULL
-}
-
 #' Server side of the extra colourings
 #'
+#' `?colour_gene=<symbol>` in the URL is read by the client (the app rewrites the URL while it starts) and arrives as an
+#' ordinary gene request after the first "options" message.
 #' @param input,output,session of the selector module (the UMAP is `umap_id` in its namespace)
 #' @param experiment reactive ORFik collection experiment
 #' @param umap_runs reactive character, Runs in payload order
@@ -46,7 +41,6 @@ observatory_colour_by_controller <- function(input, output, session, experiment,
                                              umap_id = "umap_view") {
   send <- function(...) session$sendCustomMessage("rcUmapExtra", list(id = session$ns(umap_id), ...))
   active <- shiny::reactiveVal(NULL)
-  url_gene <- rc_umap_extra_url_gene(shiny::isolate(shiny::getQueryString(session)))
   metrics <- shiny::reactive({
     df <- experiment()
     p <- tryCatch(global_metrics_path(ORFik::name(df), collection_dir = rc_collection_dir(df)), error = function(e) NULL)
@@ -93,15 +87,13 @@ observatory_colour_by_controller <- function(input, output, session, experiment,
 
   # A (new) payload is on screen: offer what this species has, the axis titles, and bring back the active colouring.
   shiny::observeEvent(input[[paste0(umap_id, "_ready")]], {
-    df <- experiment()
+    df <- experiment(); a <- shiny::isolate(active())
     spec <- rc_umap_metric_specs(metrics())
     axes <- tryCatch(rc_umap_axis_meaning(file.path(ORFik::refFolder(df), "UMAP"), embedding() %||% "2d", annotation_dirs = rc_umap_axis_dirs(df)), error = function(e) NULL)
     send(op = "options", n = length(umap_runs()),
          metrics = lapply(seq_len(nrow(spec)), function(i) list(id = spec$id[i], label = spec$label[i])),
-         grade = !is.null(getOption("RiboCrypt.library_qc")), axes = axes, ctx = ctx_gene())
-    a <- shiny::isolate(active())
+         grade = !is.null(getOption("RiboCrypt.library_qc")), axes = axes, ctx = ctx_gene(), active = !is.null(a))
     if (!is.null(a)) show(a$kind, a$value, user = FALSE)
-    else if (!is.null(url_gene)) { show("gene", url_gene); url_gene <<- NULL }
   }, ignoreNULL = TRUE)
   # A colouring belongs to one species.
   shiny::observeEvent(ORFik::name(experiment()), active(NULL), ignoreInit = TRUE)

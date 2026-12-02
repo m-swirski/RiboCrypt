@@ -91,16 +91,8 @@ rc_connect_feature <- function(state, out, session = shiny::getDefaultReactiveDo
     rc_apply_select_request(state, out$select_request(), session), ignoreNULL = TRUE)
   if (shiny::is.reactive(out$view_request)) shiny::observeEvent(out$view_request(),
     rc_apply_view_request(state, out$view_request(), session), ignoreNULL = TRUE)
+  if (shiny::is.reactive(out$heatmap_request)) shiny::observeEvent(out$heatmap_request(),  # study card (study_card.R)
+    rc_apply_heatmap_request(state, out$heatmap_request(), session), ignoreNULL = TRUE)
   invisible(NULL)
 }
 
-#' Add the selection "Report" button at the top of a tab (temporary place until the context bar has it)
-#' @param tab tabPanel
-#' @param id module id of rc_subset_report_server()
-#' @keywords internal
-rc_with_report_button <- function(tab, id) {
-  btn <- shiny::div(class = "rc-report-row", style = "display:flex; justify-content:flex-end; margin:4px 0;",
-                    rc_subset_report_button_ui(id, label = "Selection report"))
-  tab$children <- c(list(btn), tab$children)
-  tab
-}

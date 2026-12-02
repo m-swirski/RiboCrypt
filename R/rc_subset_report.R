@@ -423,12 +423,14 @@ rc_subset_study_table_ui <- function(studies, groups, max_rows = 300L) {
 #' @param id module id
 #' @param label button label
 #' @param class button classes
+#' @param link TRUE: a text link (the context bar, next to "Edit") instead of a button
 #' @keywords internal
-rc_subset_report_button_ui <- function(id, label = "Report", class = "btn btn-outline-primary btn-sm") {
+rc_subset_report_button_ui <- function(id, label = "Report", class = "btn btn-outline-primary btn-sm", link = FALSE) {
   ns <- shiny::NS(id)
+  title <- "Selection report: what is in the groups and is their comparison fair?"
   shiny::tagList(rc_pages_style(),
-    shiny::actionButton(ns("open"), label, icon = shiny::icon("scale-balanced"), class = class,
-                        title = "Selection report: what is in the groups and is their comparison fair?"))
+    if (link) shiny::actionLink(ns("open"), shiny::tagList(shiny::icon("scale-balanced"), label), class = class, title = title)
+    else shiny::actionButton(ns("open"), label, icon = shiny::icon("scale-balanced"), class = class, title = title))
 }
 
 #' Selection report server (modal)

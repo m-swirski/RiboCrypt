@@ -132,7 +132,7 @@ rc_home_ui <- function(home_html, all_exp, metadata = NULL) {
           shiny::h3("Open an experiment directly"),
           shiny::selectizeInput("home_experiment", NULL, choices = NULL, width = "100%",
             options = list(placeholder = "Study, merged track or collection", maxOptions = 200)),
-          shiny::actionButton("home_open", "Open in Browser", class = "btn-primary btn-sm")))),
+          shiny::actionButton("home_open", "Open in Tracks", class = "btn-primary btn-sm")))),
       shiny::div(class = "rc-home-foot", experimental_unlock_ui(shiny::NS(NULL), variant = "home"))))
 }
 

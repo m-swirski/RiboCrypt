@@ -33,7 +33,13 @@ test_that("feature outputs reach the shared state", {
   })
 })
 
-test_that("the report button is added to a tab", {
-  tab <- rc_with_report_button(shiny::tabPanel("Select", value = "Observatory", shiny::div("body")), "subset_report")
-  expect_match(as.character(tab), "subset_report-open")
+test_that("the selection report button lives in the context bar, not in a page wrapper (P1)", {
+  bar <- as.character(rc_context_bar_ui(report = rc_subset_report_button_ui("subset_report", link = TRUE, class = "rc-ctx-edit rc-ctx-report")))
+  expect_match(bar, "id=\"subset_report-open\"", fixed = TRUE)
+  expect_match(bar, "rc-ctx-report", fixed = TRUE)
+  expect_lt(regexpr("rc_ctx_edit", bar, fixed = TRUE), regexpr("subset_report-open", bar, fixed = TRUE))  # after "Edit"
+  expect_false(exists("rc_with_report_button", mode = "function"))
+  app <- paste(deparse(body(RiboCrypt_app)), collapse = "\n")
+  expect_match(app, "report = rc_subset_report_button_ui(\"subset_report\"", fixed = TRUE)
+  expect_match(app, "rc_subset_report_server(\"subset_report\"", fixed = TRUE)
 })

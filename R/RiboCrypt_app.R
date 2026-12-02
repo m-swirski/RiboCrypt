@@ -28,7 +28,9 @@
 #' - plot_on_start : Plot when starting, default: "FALSE"\cr
 #' - hide_settings : Hide settings bar in browser on start, default "TRUE"\cr
 #' @param init_tab_focus character, default "browser". Which tab to open on
-#' init.
+#' init. With a Home page (`home_html`), the bare app address ("/", no tab, level or
+#' other parameter in the URL) opens Home instead; links that name a tab or carry
+#' parameters are unchanged.
 #' @param home_html Optional path to a trusted HTML fragment for the Home page.
 #'   If NULL or absent, Home and logo navigation are disabled. The package
 #'   example is `system.file("home", "home.html", package = "RiboCrypt")`.
@@ -139,6 +141,7 @@ RiboCrypt_app <- function(
     plotly_startup_dependencies(browser_options[["plot_on_start"]]),
     rc_observatory_plotly_preload(!is.null(all_exp_meta) && nrow(all_exp_meta) > 0L,
                                    browser_options[["plot_on_start"]]),
+    rc_landing_script(home_enabled),  # "/" lands on Home (R/rc_landing.R); must run before any script that reads the hash
     rc_header_styling(),
     rc_header_image(),
     helper_button_redirect_call(),
@@ -149,15 +152,16 @@ RiboCrypt_app <- function(
       title = rc_title(home_enabled),
       theme = rc_theme(),
       selected = init_tab_focus,
+      collapsible = TRUE,  # narrow screens: the menu folds into a toggle (rc_context_bar_js() closes it after a choice)
       # row 2: active species / selection / gene + app search (rc_context_bar.R); hidden on Home
-      header = rc_context_bar_ui(app_search_ui("app_search")),
+      header = rc_context_bar_ui(app_search_ui("app_search"),
+        report = rc_subset_report_button_ui("subset_report", link = TRUE, class = "rc-ctx-edit rc-ctx-report")),
       if (home_enabled) rc_home_ui(home_html, all_exp, metadata),
       # App v2 (PLAN.md, PLAN_PHASE2.md section 1): Select -> levels. Tab values are unchanged (old URLs);
       # removed pages redirect (rc_legacy_tab_redirects()).
-      # phase 3 (F2): temporary "Selection report" button on Select; moves to the context bar (rc_subset_report_button_ui)
-      rc_with_report_button(observatory_ui("observatory", all_exp_meta, browser_options, metadata = metadata), "subset_report"),
+      observatory_ui("observatory", all_exp_meta, browser_options, metadata = metadata),
       navbarMenu("Single locus", icon = icon("dna"),
-        gene_card_ui("gene_card"),  # phase 3 F1: gene atlas card (tab value "gene_card")
+        rc_with_share_link(gene_card_ui("gene_card"), "share_gene_card"),  # phase 3 F1: gene atlas card (tab value "gene_card")
         browser_ui("browser", all_exp, browser_options, names_init, libs),
         rc_with_share_link(browser_allsamp_ui(
           "browser_allsamp", all_exp_meta, browser_options, metadata,
@@ -195,7 +199,7 @@ RiboCrypt_app <- function(
     )
     # App v2 shared state: one rc_subset for every level, view requests between tabs.
     v2 <- rc_app_v2_state()
-    rc_context_bar_server(input, output, session, v2)
+    rc_context_bar_server(input, output, session, v2, gene_index = gene_name_list)
     url_query <- shiny::isolate(shiny::getQueryString())
     session$userData$rc_url_query <- url_query  # start query for modules that open later (the URL is rewritten by then)
     url_request <- rc_view_request_from_url(url_query, shiny::isolate(session$clientData$url_hash))
@@ -306,8 +310,9 @@ RiboCrypt_app <- function(
         })
         on_first_tab(input, "gene_card", function() {  # phase 3 F1
           gc <- gene_card_server("gene_card", subset = v2$subset, collection = level_collection,
-                                 metadata = metadata, gene = v2$gene, browser_options = browser_options)
-          rc_connect_level(v2, gc, session = session)
+                                 metadata = metadata, gene = v2$gene, browser_options = browser_options,
+                                 request = v2$request)
+          rc_connect_level(v2, gc, session = session, level = "gene_card")
         })
         on_first_tab(input, "qc", function() {
           qc <- qc_explorer_server("qc", subset = v2$subset, collection = level_collection,

@@ -23,7 +23,7 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
   viewMode <- browser_options["default_view_mode"] == "genomic"
   introns_width <- as.numeric(browser_options["collapsed_introns_width"])
   tabPanel(
-    title = "MegaBrowser", icon = icon("chart-line"),
+    title = "Heatmap", value = "MegaBrowser", icon = icon("table-cells"),  # label per naming contract; value / links unchanged
     megabrowser_layout_assets(),
     div(id = ns("workspace"), class = "mega-workspace",
     # ---- HEAD with floating settings style ----

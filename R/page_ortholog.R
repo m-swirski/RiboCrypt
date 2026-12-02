@@ -9,7 +9,7 @@
 #' @keywords internal
 ortholog_ui <- function(id, label = "Ortholog") {
   ns <- NS(id)
-  tabPanel(label, value = id, sidebarLayout(
+  tabPanel(label, value = id, icon = icon("code-branch"), sidebarLayout(
     sidebarPanel(width = 3,
       selectizeInput(ns("ref_organism"), "Reference organism", choices = NULL),
       selectizeInput(ns("gene"), "Gene", choices = NULL,

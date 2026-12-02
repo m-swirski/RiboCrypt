@@ -94,10 +94,10 @@ const W = () => Object.values(window.RcUmap.instances)[0];
   await page.waitForFunction(() => Array.from(document.querySelectorAll('#rc-context-bar .rc-ctx-chip-name')).some(e => e.textContent === 'lasso A'), null, { timeout: 15000 }).catch(() => {});
   check('context bar shows the group', (await chips()).includes('lasso A'), (await chips()).join('|'));
 
-  // 5. clear the selection: table back to all, group kept
-  await page.locator('.rc-umap-toolbar button', { hasText: 'Clear highlight' }).click();
-  check('clear highlight: table shows all libraries again', await waitTable(n), await tableTotal());
-  check('clear highlight keeps the group', (await groupNames()).length === 1);
+  // 5. the highlight is cleared once it became a group: table back to all, group kept
+  check('after "New group": highlight cleared, table shows all libraries', await waitTable(n), await tableTotal());
+  check('UMAP highlight cleared', await page.waitForFunction(() => Object.values(window.RcUmap.instances)[0].nSelected === 0, null, { timeout: 15000 }).then(() => true).catch(() => false));
+  check('the group stays', (await groupNames()).length === 1);
 
   // 6. second group from a legend click (metadata category)
   await page.selectOption('.rc-umap-select', 'tissue');
@@ -119,11 +119,17 @@ const W = () => Object.values(window.RcUmap.instances)[0];
   await page.locator('.rc-selgroups-row').first().locator('.rc-selgroups-rename').dispatchEvent('change');
   await page.waitForFunction(() => document.querySelector('.rc-selgroups-row .rc-selgroups-rename').value === 'lasso renamed' && /lasso renamed/.test(document.querySelector('.rc-umap-legend').innerText), null, { timeout: 15000 }).catch(() => {});
   check('rename reaches the UMAP legend', /lasso renamed/.test(await page.locator('.rc-umap-legend').innerText()));
+  await page.selectOption('.rc-umap-select', 'tissue');
+  await page.locator('.rc-umap-legend-row').first().click();      // highlight the first category again for the set operation
+  await page.waitForFunction(() => /highlighted/.test(document.querySelector('.rc-selgroups-current').textContent) && !/Nothing/.test(document.querySelector('.rc-selgroups-current').textContent), null, { timeout: 15000 }).catch(() => {});
+  await page.waitForFunction(() => !document.querySelector('.rc-selgroups-row button:nth-child(4)').disabled, null, { timeout: 15000 }).catch(() => {});
   const before = await page.locator('.rc-selgroups-row').first().locator('.rc-selgroups-n').innerText();
   await page.locator('.rc-selgroups-row').first().locator('button').nth(3).click();
   await page.waitForTimeout(1500);
   const after = await page.locator('.rc-selgroups-row').first().locator('.rc-selgroups-n').innerText();
   check('set operation (exclude selection) is applied or refused with a notice', before !== after || /left unchanged|did not change/.test(await page.locator('body').innerText()), `${before} -> ${after}`);
+  await page.locator('.rc-umap-toolbar button', { hasText: 'Clear highlight' }).click();
+  check('clear highlight: table shows all libraries again', await waitTable(n), await tableTotal());
 
   // 8. level page gets the subset (the context bar and the page read the same shared selection)
   const expected = await groupNames();

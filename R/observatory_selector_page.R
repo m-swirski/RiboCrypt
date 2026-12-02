@@ -1356,6 +1356,7 @@ observatory_selector_server <- function(
       organism = shiny::reactive(as.character(BiocGenerics::organism(meta_experiment_df()))),
       selection = current_selection, metadata = libraries_df,
       select_runs = function(runs) current_plot_selection(as.character(runs)),
+      after_add = function() current_plot_selection(NULL),
       suggest = function() observatory_selection_hint(
         shiny::isolate(input$umap_view_selection), shiny::isolate(current_plot_selection()),
         shiny::isolate(current_table_filters()), shiny::isolate(groups$state())))

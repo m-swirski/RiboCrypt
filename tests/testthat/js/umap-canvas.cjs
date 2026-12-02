@@ -69,6 +69,12 @@ test('ring labels keep a minimum angular gap and their order',()=>{
   assert.deepEqual(U.ringLabelAngles([1],0.5),[1]); assert.deepEqual(U.ringLabelAngles([],0.5),[]);
 });
 
+test('label anchor: the densest point of a category and the share of the category around it',()=>{
+  const xs=[0,0.1,0.2,0.1,10], ys=[0,0.1,0,0.2,10], d=U.densestPoint(xs,ys,0.5);
+  assert.ok(d.index<4); assert.equal(d.share,0.8);
+  const spread=U.densestPoint([0,10,20,30],[0,10,20,30],0.5); assert.equal(spread.share,0.25);
+});
+
 test('number formatting for legends and tooltips',()=>{
   assert.equal(U.formatNumber(12345678),'12.3 M'); assert.equal(U.formatNumber(2e9),'2 B'); assert.equal(U.formatNumber(31),'31');
   assert.equal(U.formatNumber(0.4567),'0.457'); assert.equal(U.formatNumber(54321),'54,321'); assert.equal(U.formatNumber(NaN),'');

@@ -39,7 +39,7 @@ rc_umap_colour_columns <- function() {
     c("spots", "Sequenced reads", "num", "qc", "spots", "log", "reads"),
     c("unique_pct", "Uniquely mapped reads", "num", "qc", "Uniquely mapped reads %", "linear", "% of input reads"),
     c("top_readlength", "Most frequent footprint length", "num", "qc", "top_readlength", "linear", "nt"),
-    c("frame0", "Reads in the main frame", "num", "qc", "Frame_usage_0", "linear", "share of CDS reads"),
+    c("frame0", "Reads in the main frame", "num", "qc", "Frame_usage_0", "linear", "% of CDS reads"),
     c("cds_pct", "Reads in CDS", "num", "qc", "CDS_Pct_mRNA", "linear", "% of mRNA reads"),
     c("rrna_pct", "rRNA reads", "num", "qc", "rRNA_Pct", "linear", "% of mapped reads"),
     c("pc_genes", "Protein-coding genes with >= 10 reads", "num", "qc", "Active_PC_Genes_min10", "linear", "genes"))

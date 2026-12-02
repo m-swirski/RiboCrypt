@@ -23,7 +23,7 @@
   var GROUPS_ID = "__groups";
   // Abbreviations used in the INHIBITOR column of the metadata sheets
   var GLOSSARY = { chx: "cycloheximide", harr: "harringtonine", ltm: "lactimidomycin", tg: "thapsigargin", tm: "tunicamycin",
-    puro: "puromycin", ani: "anisomycin", eme: "emetine", frozen: "flash frozen, no drug" };
+    puro: "puromycin", ani: "anisomycin", eme: "emetine" };
 
   function hexToRgb(h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; }
   function sequentialLut(n) {
@@ -155,7 +155,7 @@
       for (var j = 0; j < n; j++) { var dx = xs[i] - xs[j], dy = ys[i] - ys[j]; if (dx * dx + dy * dy <= r2) count++; }
       if (count > bestCount) { bestCount = count; best = i; }
     }
-    return best;
+    return { index: best, share: n ? bestCount / n : 0 };
   }
 
   function median(values) {
@@ -422,8 +422,10 @@
       if (b.colors[k] === OTHER || b.colors[k] === MISSING || !b.counts[k]) continue;
       var xs = [], ys = [];
       for (i = 0; i < d.n; i++) if (b.bucket[i] === k) { xs.push(X[i]); ys.push(Y[i]); }
-      var best = densestPoint(xs, ys, this.frame.R * 0.08);
-      out.push({ name: b.names[k], x: xs[best], y: ys[best], color: b.colors[k] });
+      // a label points at the main cluster of its category; categories spread over the whole map get none
+      var dense = densestPoint(xs, ys, this.frame.R * 0.12);
+      if (dense.share < 0.25) continue;
+      out.push({ name: b.names[k], x: xs[dense.index], y: ys[dense.index], color: b.colors[k] });
     }
     var f = this.frame, gap = 2 * Math.PI / (out.length + 6);
     var angles = ringLabelAngles(out.map(function (o) { return Math.atan2(o.y - f.my, o.x - f.mx); }), gap);
@@ -633,14 +635,7 @@
     o.addEventListener("pointercancel", function () { if (drag && drag.frame) cancelAnimationFrame(drag.frame); drag = null; clearOverlay(); if (self.data) self.draw(); });
     o.addEventListener("pointerleave", function () { if (!drag) { self.tip.style.display = "none"; clearOverlay(); } });
     o.addEventListener("dblclick", function () { if (!self.data) return; if (self.nSelected) self.clearSelection(true); else self.resetView(); });
-    o.addEventListener("wheel", function (ev) {
-      if (!self.data || !(ev.ctrlKey || ev.metaKey)) return;   // plain wheel scrolls the page
-      ev.preventDefault();
-      var p = pos(ev), v = self.view, f = Math.exp(-ev.deltaY * 0.0015), x = v.cx + (p[0] - self.w / 2) / v.scale, y = v.cy - (p[1] - self.h / 2) / v.scale;
-      var scale = Math.max(self.home.scale * 0.8, Math.min(self.home.scale * 60, v.scale * f));
-      self.view = { cx: x - (p[0] - self.w / 2) / scale, cy: y + (p[1] - self.h / 2) / scale, scale: scale, home: false };
-      self.project(); self.draw();
-    }, { passive: false });
+    // no wheel handler: the mouse wheel always scrolls the page (app rule, test_scroll_behaviour.R); zoom = "Zoom" mode
   };
 
   Widget.prototype.nearest = function (p) {

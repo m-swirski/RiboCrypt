@@ -330,6 +330,7 @@ rc_selgroups_row <- function(ns, g, has_selection) {
 #' @param selection reactive character or NULL: the current selection (UMAP selection and table filter)
 #' @param metadata reactive data.frame of the collection's libraries (study counts, default names)
 #' @param select_runs function(runs): show these runs as the current selection (UMAP + table)
+#' @param after_add function() called after "New group" made a group (the Select page clears the UMAP highlight)
 #' @param suggest function(): NULL or list(name, description, source) for a group made from the current
 #' selection (e.g. the legend category that was clicked, "Lasso 2", the table filter)
 #' @return list(state (reactiveVal), subset (reactive rc_subset or NULL), import(x, append), add(runs, name, source),
@@ -337,7 +338,7 @@ rc_selgroups_row <- function(ns, g, has_selection) {
 #' @keywords internal
 rc_selgroups_server <- function(id, known_runs, organism, selection = shiny::reactive(NULL),
                                 metadata = shiny::reactive(NULL), select_runs = function(runs) NULL,
-                                suggest = function() NULL) {
+                                suggest = function() NULL, after_add = function() NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     state <- shiny::reactiveVal(rc_selgroups_empty())
     notify <- function(text, type = "message") shiny::showNotification(text, type = type, duration = 3)
@@ -371,7 +372,7 @@ rc_selgroups_server <- function(id, known_runs, organism, selection = shiny::rea
 
     shiny::observeEvent(input$add, {
       if (!length(current())) return(notify("Highlight libraries first: lasso or box on the UMAP, click a legend entry, or filter the table.", "warning"))
-      add_current(input$new_name)
+      if (isTRUE(add_current(input$new_name))) after_add()   # the highlight has done its job: show the groups
       shiny::updateTextInput(session, "new_name", value = "")
     })
     shiny::observeEvent(input$clear, state(rc_selgroups_clear(state())))

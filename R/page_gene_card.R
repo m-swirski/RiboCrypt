@@ -1,0 +1,420 @@
+# Gene atlas card (app v2 phase 3, builder F1; design_features/SPECS.md item 1): one page per gene:
+# where and how much it is translated across the public atlas, before any track is opened.
+# Data: product gene_by_library (R/gene_by_library.R), sample metadata, QC grades, translon table,
+# ortholog table. Summaries over study medians (R/gene_card_data.R); plots R/gene_card_plots.R;
+# "Best libraries" tab = R/library_recommender.R. Public collections only.
+
+#' CSS of the gene card (A's tokens with fallbacks; scoped to .rc-gene-page)
+#' @keywords internal
+gene_card_css <- function() {
+  "
+  .rc-gene-page { --g-ink: var(--rc-ink, #253f47); --g-muted: var(--rc-muted, #74888a); --g-accent: var(--rc-accent, #218477);
+    --g-surface: var(--rc-surface, #f6faf8); --g-border: var(--rc-border, #e2ebe8); --g-radius: var(--rc-radius, 14px);
+    color: var(--g-ink); max-width: 1280px; margin: 0 auto; padding: 8px 16px 32px; }
+  .rc-gene-page .rc-card { background: #fff; border: 1px solid var(--g-border); border-radius: var(--g-radius);
+    box-shadow: 0 6px 24px rgba(30,71,67,.06); padding: 16px 18px; margin-bottom: 14px; min-width: 0; }
+  .rc-gene-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 18px; }
+  .rc-gene-title { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -.01em; line-height: 1.1; }
+  .rc-gene-sub { color: var(--g-muted); font-size: 13px; margin: 4px 0 0; overflow-wrap: anywhere; }
+  .rc-gene-sub code { color: var(--g-ink); background: var(--g-surface); padding: 1px 5px; border-radius: 6px; font-size: 12px; }
+  .rc-gene-pick { margin-left: auto; min-width: 220px; max-width: 320px; flex: 1 1 220px; }
+  .rc-gene-pick .form-group { margin-bottom: 0; }
+  .rc-gene-pick label { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--g-muted); margin-bottom: 2px; }
+  .rc-gene-jumps, .rc-gene-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+  .rc-gene-badge { font-size: 12px; color: var(--g-muted); border: 1px solid var(--g-border); border-radius: 999px; padding: 2px 10px;
+    background: var(--g-surface); white-space: nowrap; }
+  .rc-gene-badge.live { color: #8a5a00; background: #fff7e6; border-color: #f1dfb8; }
+  .rc-gene-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .rc-gene-tile { background: #fff; border: 1px solid var(--g-border); border-radius: var(--g-radius); padding: 14px 16px; min-width: 0; }
+  .rc-gene-tile-label { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--g-muted); }
+  .rc-gene-tile-value { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; margin-top: 2px; overflow-wrap: anywhere; }
+  .rc-gene-tile-value small { font-size: 14px; font-weight: 500; color: var(--g-muted); }
+  .rc-gene-tile-sub { font-size: 12.5px; color: var(--g-muted); margin-top: 2px; }
+  .rc-gene-h { font-size: 16px; font-weight: 650; margin: 0 0 2px; }
+  .rc-gene-note { font-size: 12.5px; color: var(--g-muted); margin: 6px 0 0; }
+  .rc-gene-controls { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: flex-end; margin: 6px 0 4px; }
+  .rc-gene-controls .form-group { margin-bottom: 0; }
+  .rc-gene-page .rc-gene-controls label, .rc-gene-page .rc-gene-controls .control-label { font-size: 12px !important; color: var(--g-muted);
+    margin-bottom: 2px; font-weight: 500; }
+  .rc-gene-reco table.dataTable { font-size: 13px; }
+  .rc-gene-reco table.dataTable td, .rc-gene-reco table.dataTable th { white-space: nowrap; padding: 6px 10px; }
+  .rc-gene-reco .dataTables_info, .rc-gene-reco .dataTables_paginate { font-size: 13px; }
+  .rc-gene-row-head { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; justify-content: space-between; }
+  .rc-gene-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+  @media (max-width: 900px) { .rc-gene-two { grid-template-columns: minmax(0, 1fr); } .rc-gene-title { font-size: 24px; }
+    .rc-gene-page { padding: 6px 16px 24px; } .rc-gene-pick { margin-left: 0; max-width: none; } }
+  .rc-gene-chip { display: inline-flex; gap: 6px; align-items: center; font-size: 12.5px; border: 1px solid var(--g-border);
+    border-radius: 999px; padding: 2px 10px; background: var(--g-surface); margin: 2px 6px 2px 0; }
+  .rc-gene-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--g-muted); margin-top: 4px; }
+  .rc-gene-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; }
+  .rc-gene-table { width: 100%; font-size: 13px; }
+  .rc-gene-table th { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--g-muted); font-weight: 600;
+    border-bottom: 1px solid var(--g-border); padding: 4px 8px 4px 0; white-space: nowrap; }
+  .rc-gene-table td { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--g-border); font-variant-numeric: tabular-nums; }
+  .rc-gene-table tr:last-child td { border-bottom: 0; }
+  .rc-gene-picked { border-left: 3px solid var(--g-accent); background: var(--g-surface); border-radius: 8px; padding: 8px 12px; margin-top: 8px;
+    font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+  .rc-gene-page .nav-underline .nav-link { font-weight: 600; }
+  .rc-gene-page details.rc-gene-settings > summary { cursor: pointer; font-size: 13px; color: var(--g-muted); list-style: none; display: inline-flex;
+    gap: 6px; align-items: center; padding: 3px 10px; border: 1px solid var(--g-border); border-radius: 999px; }
+  .rc-gene-page details.rc-gene-settings[open] > summary { color: var(--g-accent); border-color: var(--g-accent); }
+  .rc-gene-settings-body { margin-top: 8px; padding: 12px; border: 1px solid var(--g-border); border-radius: var(--g-radius); background: #fff; }
+  "
+}
+
+#' Page settings drawer: Lead A's rc_page_settings() when it exists, else the same markup
+#' @keywords internal
+gene_card_settings <- function(id, ..., title = "Settings") {
+  fn <- get0("rc_page_settings", mode = "function")
+  if (!is.null(fn)) return(fn(id, ..., title = title))
+  shiny::tags$details(class = "rc-gene-settings", id = id,
+    shiny::tags$summary(title = title, shiny::icon("gear"), shiny::tags$span(title)),
+    shiny::tags$div(class = "rc-gene-settings-body", ...))
+}
+
+#' Gene card UI
+#' @param id module id (also the tab value: "gene_card")
+#' @param label tab label
+#' @param gene_input logical, show the page's own gene box (FALSE once the context bar's gene box
+#' writes `v2$gene`)
+#' @keywords internal
+gene_card_ui <- function(id = "gene_card", label = "Gene", gene_input = TRUE) {
+  ns <- shiny::NS(id)
+  tags <- shiny::tags
+  shiny::tabPanel(label, value = id, icon = shiny::icon("id-card"),
+    tags$style(shiny::HTML(gene_card_css())),
+    tags$div(class = "rc-gene-page",
+      tags$div(class = "rc-card",
+        tags$div(class = "rc-gene-head",
+          tags$div(shiny::uiOutput(ns("title"))),
+          if (gene_input) tags$div(class = "rc-gene-pick",
+            shiny::selectizeInput(ns("gene"), "Gene", choices = NULL, width = "100%",
+                                  options = list(placeholder = "Type a gene symbol or id", maxOptions = 50)))),
+        shiny::uiOutput(ns("jumps"))),
+      shiny::uiOutput(ns("notice")),
+      shiny::uiOutput(ns("tiles")),
+      bslib::navset_card_underline(id = ns("view"), selected = "expression",
+        bslib::nav_panel("Expression", value = "expression", icon = shiny::icon("chart-simple"),
+          tags$div(class = "rc-gene-row-head",
+            tags$div(tags$h3(class = "rc-gene-h", "Ribosome occupancy of the CDS by tissue | cell line"),
+                     tags$p(class = "rc-gene-note", style = "margin-top:0",
+                            "One dot = one study (median CPM of its libraries in the group). Box = quartiles over studies, drawn from 3 studies.")),
+            gene_card_settings(ns("settings"), title = "Plot settings",
+              tags$div(class = "rc-gene-controls",
+                shiny::radioButtons(ns("scale"), "CPM axis", c("log10" = "log", "linear" = "linear"), selected = "log", inline = TRUE),
+                shiny::selectInput(ns("rows"), "Groups shown", c("Top 30 (>= 3 studies)" = "top", "All with >= 3 studies" = "boxed",
+                                                                 "All groups (dots only below 3 studies)" = "all"), selected = "top", width = "260px"),
+                shiny::checkboxInput(ns("show_d"), "Include QC grade D libraries", value = FALSE),
+                shiny::radioButtons(ns("ratio_region"), "Ratio panel", c("Leader : CDS" = "leaders", "Trailer : CDS" = "trailers"),
+                                    selected = "leaders", inline = TRUE)))),
+          shiny::uiOutput(ns("chips")),
+          shinycssloaders::withSpinner(plotly::plotlyOutput(ns("expression"), height = "auto"), type = 8, size = 0.5, color = "#218477"),
+          shiny::uiOutput(ns("picked")),
+          tags$p(class = "rc-gene-note", "CPM = P-sites in the CDS of the gene's primary isoform per million gene-level mRNA P-sites of the library (all mappers).",
+                 "Ribo-seq CDS counts = mRNA level x translation: this plot cannot separate them (use Global / differential for RNA-matched comparisons).",
+                 "CPM compares one gene across libraries; do not rank different genes by it (no length normalisation). Descriptive, no test.")),
+        bslib::nav_panel("Best libraries", value = "libraries", icon = shiny::icon("ranking-star"),
+          library_recommender_ui(ns("reco")))),
+      tags$div(class = "rc-gene-two",
+        tags$div(class = "rc-card",
+          tags$h3(class = "rc-gene-h", shiny::textOutput(ns("ratio_title"), inline = TRUE)),
+          tags$p(class = "rc-gene-note", style = "margin-top:0", shiny::textOutput(ns("ratio_sub"), inline = TRUE)),
+          plotly::plotlyOutput(ns("ratio"), height = "auto"),
+          tags$div(class = "rc-gene-legend",
+            tags$span(tags$i(style = "background:#0b8f7c"), "elongation inhibitor / none"),
+            tags$span(tags$i(style = "background:#d0651f"), "initiation inhibitor (harringtonine, lactimidomycin)")),
+          tags$p(class = "rc-gene-note", "Initiation inhibitors raise start-site and leader signal by design, so they are never pooled with cycloheximide or untreated libraries.")),
+        tags$div(class = "rc-card",
+          tags$h3(class = "rc-gene-h", shiny::textOutput(ns("translon_title"), inline = TRUE)),
+          shiny::uiOutput(ns("translons")),
+          shiny::uiOutput(ns("orthologs"))))))
+}
+
+#' Gene card server
+#'
+#' @param id module id
+#' @param subset reactive rc_subset or NULL: its groups are drawn as extra rows on top of the
+#' expression plot (study medians of the selection's groups)
+#' @param collection reactive ORFik experiment of the active collection
+#' @param metadata sample metadata of the app (data.frame) or a reactive of it
+#' @param gene NULL, or a reactive / reactiveVal of the shared gene state: NULL or
+#' list(id = app gene value ("ATF4-ENSG00000128272", a gene id or a symbol), label). A reactiveVal
+#' is also written when the page's own gene box changes the gene (layout contract item 3).
+#' @param browser_options app options (default_gene_meta = gene shown first)
+#' @param request reactive rc_view_request or NULL (unused; module contract)
+#' @return list(subset_out = reactive rc_subset or NULL, view_request = reactive rc_view_request or NULL)
+#' @keywords internal
+gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), collection = shiny::reactive(NULL), metadata = NULL,
+                             gene = NULL, browser_options = c(), request = shiny::reactive(NULL)) {
+  shiny::moduleServer(id, function(input, output, session) {
+    ns <- session$ns
+    tags <- shiny::tags
+    is_phone <- rc_session_is_cellphone(session)
+    subset_out <- shiny::reactiveVal(NULL)
+    view_request_value <- shiny::reactiveVal(NULL)
+    # a nonce makes a repeated identical request (same button twice) a new value
+    view_request <- function(r) view_request_value(structure(r, nonce = stats::runif(1)))
+    meta <- shiny::reactive(if (shiny::is.reactive(metadata)) metadata() else metadata)
+
+    df <- shiny::reactive(shiny::req(collection()))
+    collection_name <- shiny::reactive(ORFik::name(df()))
+    public <- shiny::reactive(!grepl("^local", collection_name()))
+    organism <- shiny::reactive(as.character(BiocGenerics::organism(df())))
+    collection_dir <- shiny::reactive(rc_collection_dir(df()))
+    lib_sizes <- shiny::reactive(tryCatch(collection_lib_sizes(collection_lib_sizes_file(df())), error = function(e) NULL))
+    genes <- shiny::reactive({
+      shiny::req(public(), !is.null(lib_sizes()))
+      gene_by_library_gene_index(collection_dir(), df(), lib_sizes())
+    })
+
+    # ---- current gene: shared state > own box > URL (#gene_card?gene=ALB) > default ----
+    current <- shiny::reactiveVal(NULL)
+    url_gene <- shiny::isolate({
+      h <- session$clientData$url_hash
+      q <- if (is.character(h) && grepl("?", h, fixed = TRUE)) shiny::parseQueryString(sub("^[^?]*\\?", "", h)) else list()
+      q$gene %||% shiny::getQueryString(session)$gene
+    })
+    shiny::observe({
+      g <- genes()
+      wanted <- if (shiny::is.reactive(gene)) gene()$id else NULL
+      hit <- gene_by_library_resolve(wanted %||% "", g)
+      if (is.null(hit) && is.null(shiny::isolate(current()))) {
+        for (candidate in c(url_gene, browser_options[["default_gene_meta"]], browser_options[["default_gene"]], g$gene_id[1])) {
+          hit <- gene_by_library_resolve(candidate, g)
+          if (!is.null(hit)) break
+        }
+      }
+      if (!is.null(hit) && !identical(hit, shiny::isolate(current()))) current(hit)
+    })
+    choice_values <- function(g) stats::setNames(g$gene_id, ifelse(g$symbol == g$gene_id, g$gene_id, paste0(g$symbol, " (", g$gene_id, ")")))
+    shiny::observe({
+      g <- genes()
+      shiny::updateSelectizeInput(session, "gene", choices = choice_values(g), selected = shiny::isolate(current()), server = TRUE)
+    })
+    shiny::observeEvent(current(), {
+      if (!identical(input$gene, current())) {
+        g <- genes()
+        shiny::updateSelectizeInput(session, "gene", choices = choice_values(g), selected = current(), server = TRUE)
+      }
+    })
+    shiny::observeEvent(input$gene, {
+      shiny::req(nzchar(input$gene), !identical(input$gene, current()))
+      g <- genes()
+      shiny::req(input$gene %in% g$gene_id)
+      current(input$gene)
+      # the page changed the gene: write the shared state when it is writable (v2$gene)
+      if (inherits(gene, "reactiveVal")) {
+        row <- g[match(input$gene, gene_id)]
+        gene(list(id = paste0(row$symbol, "-", row$gene_id), label = row$symbol, input = ns("gene")))
+      }
+    }, ignoreInit = TRUE)
+
+    # ---- data ----
+    counts <- shiny::reactive({
+      shiny::req(current())
+      gene_by_library_read(collection_dir(), current(), df = df(), lib_sizes = lib_sizes())
+    })
+    gene_row <- shiny::reactive(attr(shiny::req(counts()), "gene"))
+    grades <- shiny::reactive(tryCatch(qc_collection_data(df())$table[, .(Run, grade)], error = function(e) NULL))
+    libs_all <- shiny::reactive(gene_card_libraries(shiny::req(counts()), meta(), grades(), hide_grade_d = FALSE))
+    libs <- shiny::reactive(if (isTRUE(input$show_d)) libs_all() else libs_all()[!grade %in% "D"])
+    studies <- shiny::reactive(libs()[, .(n_libraries = .N, value = stats::median(cpm)), by = .(group, study)])
+    group_stats <- shiny::reactive(gene_group_stats(studies()))
+    stats <- shiny::reactive(gene_card_stats(libs()))
+    selection <- shiny::reactive(gene_card_selection(libs(), subset()))
+    metrics <- shiny::reactive(tryCatch(global_metrics_load(df()), error = function(e) NULL))
+
+    # ---- header ----
+    output$title <- shiny::renderUI({
+      if (!public()) return(tags$h2(class = "rc-gene-title", "Not available for this collection"))
+      g <- gene_row()
+      tagList(
+        tags$h2(class = "rc-gene-title", g$symbol),
+        tags$p(class = "rc-gene-sub", tags$em(organism()), " · ", tags$code(g$gene_id), " · primary isoform ", tags$code(g$tx_name),
+               sprintf(" · CDS %s nt · leader %s nt · trailer %s nt", format(g$cds_len, big.mark = ","),
+                       format(g$utr5_len, big.mark = ","), format(g$utr3_len, big.mark = ","))))
+    })
+    output$jumps <- shiny::renderUI({
+      shiny::req(public(), gene_row())
+      info <- attr(counts(), "rc_product")
+      jump <- function(id, label, icon_name, help, primary = FALSE) shiny::actionButton(ns(id), label, icon = shiny::icon(icon_name),
+        class = paste("btn btn-sm", if (primary) "btn-primary" else "btn-outline-primary"), title = help)
+      tags$div(class = "rc-gene-jumps",
+        jump("jump_browser", "Browser", "chart-line", "Track browser at the primary isoform", TRUE),
+        jump("jump_megabrowser", "MegaBrowser", "table-cells", "All libraries at this gene, grouped by the active selection"),
+        jump("jump_metaloci", "Meta-loci", "layer-group", "Meta-loci around start codons (stored TIS set) with the active selection"),
+        jump("jump_ortholog", "Ortholog", "code-branch", "This gene next to its orthologs"),
+        jump("jump_translons", "Translons", "dna", "Translon table of this species"),
+        tags$span(class = paste("rc-gene-badge", if (identical(info$source, "live")) "live"),
+                  title = if (identical(info$source, "live")) paste0("Product gene_by_library: ", info$status, " (", info$reason, "). Counts were computed from the collection count table.")
+                          else paste("Product gene_by_library, built", info$built_at),
+                  if (identical(info$source, "live")) "computed live: product not built" else "precomputed"))
+    })
+    output$notice <- shiny::renderUI({
+      if (!public()) return(tags$div(class = "rc-card", "The gene card shows public collections only."))
+      if (is.null(lib_sizes())) return(tags$div(class = "rc-card", "This collection has no Run-keyed library sizes (QC_STATS/libSizes_gene_mrna.rds): CPM is not available."))
+      NULL
+    })
+
+    # ---- tiles ----
+    output$tiles <- shiny::renderUI({
+      s <- stats()
+      tile <- function(label, value, sub) tags$div(class = "rc-gene-tile", tags$div(class = "rc-gene-tile-label", label),
+                                                   tags$div(class = "rc-gene-tile-value", value), tags$div(class = "rc-gene-tile-sub", sub))
+      big <- function(x) format(x, big.mark = ",")
+      tags$div(class = "rc-gene-tiles",
+        tile(sprintf("Detected (>= %d P-sites)", as.integer(s$min_count)),
+             tagList(big(s$n_detected), tags$small(paste0(" / ", big(s$n_libraries), " libraries"))),
+             sprintf("%s of %s studies have a library with the gene", big(s$n_studies_detected), big(s$n_studies))),
+        tile("Median CPM (Ribo-seq, CDS)", gene_card_format_cpm(s$median),
+             sprintf("median of %s study medians; quartiles %s to %s", big(s$n_studies), gene_card_format_cpm(s$q25), gene_card_format_cpm(s$q75))),
+        tile("Specificity (tau)", if (is.na(s$tau)) "n/a" else tagList(sprintf("%.2f", s$tau), tags$small(paste0(" ", gene_tau_label(s$tau)))),
+             sprintf("over %d tissue | cell line groups with >= 3 studies; 0 = even, 1 = one group; descriptive", s$n_groups)),
+        tile("Highest group", if (is.na(s$top_group)) "n/a" else tags$span(style = "font-size:18px", s$top_group),
+             "by the median of its study medians"))
+    })
+    output$chips <- shiny::renderUI({
+      x <- libs_all()
+      sel <- selection()
+      chip <- function(...) tags$span(class = "rc-gene-chip", ...)
+      n_d <- attr(x, "n_grade_d")
+      tags$div(
+        if (!is.null(sel)) chip(tags$i(style = "display:inline-block;width:10px;height:10px;border-radius:50%;background:#d0651f"),
+                                sprintf("Active selection '%s': %d group%s on top", sel$label, nrow(sel$stats), if (nrow(sel$stats) == 1L) "" else "s")),
+        if (n_d > 0L) chip(if (isTRUE(input$show_d)) sprintf("QC grade D included (%s libraries)", format(n_d, big.mark = ","))
+                           else sprintf("QC grade D hidden (%s libraries; Plot settings)", format(n_d, big.mark = ","))),
+        if (attr(x, "n_no_metadata") > 0L) chip(sprintf("%s libraries without curated metadata not shown", format(attr(x, "n_no_metadata"), big.mark = ","))))
+    })
+
+    # ---- expression plot ----
+    rows <- shiny::reactive({
+      mode <- input$rows %||% "top"
+      rc_strip_rows(group_stats(), selection(), max_rows = if (identical(mode, "top")) 30L else 1000L, only_boxes = !identical(mode, "all"))
+    })
+    output$expression <- plotly::renderPlotly({
+      scale <- input$scale %||% "log"
+      rc_study_strip_plot(studies(), rows(), selection(), scale = scale,
+        x_title = paste0(if (is_phone) "CPM" else "CPM in the CDS", if (identical(scale, "log")) " (log scale)"),
+        value_label = "CPM", digits = 1L, is_cellphone = is_phone, source = ns("expr"))
+    })
+    picked <- shiny::reactiveVal(NULL)
+    shiny::observeEvent(current(), picked(NULL))
+    shiny::observeEvent(suppressWarnings(plotly::event_data("plotly_click", source = ns("expr"))), {
+      e <- plotly::event_data("plotly_click", source = ns("expr"))
+      key <- strsplit(as.character(e$customdata %||% ""), "\t", fixed = TRUE)[[1]]
+      shiny::req(length(key) == 3L)
+      picked(list(kind = key[1], group = key[2], study = key[3]))
+    }, ignoreInit = TRUE)
+    picked_runs <- shiny::reactive({
+      p <- shiny::req(picked())
+      x <- libs()[study == p$study]
+      if (identical(p$kind, "selection")) {
+        tab <- rc_subset_table(shiny::req(subset()))
+        x[Run %in% tab$Run[as.character(tab$group) == p$group]]
+      } else x[group == p$group]
+    })
+    output$picked <- shiny::renderUI({
+      p <- picked()
+      if (is.null(p)) return(tags$p(class = "rc-gene-note", "Click a dot to use the libraries of that study as the selection."))
+      x <- picked_runs()
+      tags$div(class = "rc-gene-picked",
+        tags$span(tags$strong(p$study), " · ", p$group, sprintf(" · %d librar%s · median CPM %s", nrow(x), if (nrow(x) == 1L) "y" else "ies",
+                                                                 gene_card_format_cpm(stats::median(x$cpm)))),
+        shiny::actionButton(ns("use_picked"), "Use these libraries as selection", icon = shiny::icon("layer-group"), class = "btn btn-primary btn-sm"),
+        shiny::actionButton(ns("study_picked"), "Study", icon = shiny::icon("book"), class = "btn btn-outline-primary btn-sm", title = "Open this study in Data > Studies"))
+    })
+    shiny::observeEvent(input$use_picked, {
+      p <- shiny::req(picked()); x <- picked_runs()
+      shiny::req(nrow(x) > 0L)
+      label <- sprintf("%s %s", p$study, p$group)
+      subset_out(rc_subset(stats::setNames(list(x$Run), label), organism(), source = "manual", label = label,
+                           recipe = list(gene_card = list(gene = gene_row()$symbol, study = p$study, group = p$group))))
+      shiny::showNotification(sprintf("Selection '%s' (%d libraries) is now active on every level.", label, nrow(x)), type = "message", duration = 4)
+    })
+    shiny::observeEvent(input$study_picked, view_request(rc_view_request("data", study = shiny::req(picked())$study)))
+
+    # ---- leader / trailer : CDS ----
+    ratio <- shiny::reactive(gene_card_ratio(libs(), gene_row(), input$ratio_region %||% "leaders"))
+    output$ratio_title <- shiny::renderText(if (identical(input$ratio_region, "trailers")) "Trailer : CDS occupancy by inhibitor" else "Leader : CDS occupancy by inhibitor")
+    output$ratio_sub <- shiny::renderText({
+      r <- ratio()
+      if (!is.null(r$message)) return(r$message)
+      sprintf("log2 of P-site density (per nt) in the %s over the CDS, per study; %s libraries with >= 30 CDS P-sites.",
+              if (identical(input$ratio_region, "trailers")) "trailer" else "leader", format(r$n_libraries, big.mark = ","))
+    })
+    output$ratio <- plotly::renderPlotly({
+      r <- ratio()
+      if (!is.null(r$message)) return(rc_empty_plot(""))
+      col <- gene_card_colours()
+      rows <- rc_strip_rows(r$stats, NULL, max_rows = 8L, only_boxes = sum(r$stats$box) > 0L)
+      colours <- stats::setNames(ifelse(gene_card_is_initiation_inhibitor(rows$group), col[["selection"]], col[["main"]]), rows$group)
+      rc_study_strip_plot(r$studies, rows, scale = "linear", x_title = if (is_phone) "log2 density ratio" else "log2 density ratio (0 = same density as the CDS)",
+                          value_label = "log2 ratio", digits = 2L, row_colours = colours, zero_line = TRUE, is_cellphone = is_phone)
+    })
+
+    # ---- translons + orthologs ----
+    translons <- shiny::reactive({
+      ref <- tryCatch(ORFik::refFolder(df()), error = function(e) NULL)
+      gene_card_translons(if (!is.null(ref)) translon_table_file(ref), gene_row()$gene_id)
+    })
+    output$translon_title <- shiny::renderText({
+      t <- translons()
+      if (is.null(t)) "Translons in this gene" else sprintf("Translons in this gene (n = %d)", nrow(t))
+    })
+    output$translons <- shiny::renderUI({
+      t <- translons()
+      if (is.null(t)) return(tags$p(class = "rc-gene-note", "No translon table for this species."))
+      if (!nrow(t)) return(tags$p(class = "rc-gene-note", "No predicted translon in this gene (published ORFik predictions on the merged track of all libraries)."))
+      shown <- utils::head(t, 8L)
+      link <- function(id) if (is.na(id) || !nzchar(id)) "" else tags$a(href = "#", class = "rc-gene-translon", `data-id` = id,
+        onclick = sprintf("Shiny.setInputValue('%s', {id: this.dataset.id, n: Math.random()}); return false;", ns("translon_click")), id)
+      tagList(
+        rc_scroll_x(tags$table(class = "rc-gene-table",
+          tags$thead(tags$tr(tags$th("Card"), tags$th("Class"), tags$th("Length"), tags$th("ORF score"), tags$th("In frame"), tags$th("P-sites"))),
+          tags$tbody(lapply(seq_len(nrow(shown)), function(i) tags$tr(
+            tags$td(link(shown$ID[i])), tags$td(shown$class[i]), tags$td(sprintf("%s aa", format(shown$length_aa[i], big.mark = ","))),
+            tags$td(if (is.na(shown$orf_score[i])) "" else sprintf("%.1f", shown$orf_score[i])),
+            tags$td(if (is.na(shown$in_frame[i])) "" else sprintf("%.0f %%", 100 * shown$in_frame[i])),
+            tags$td(format(round(shown$psites[i]), big.mark = ","))))))),
+        tags$p(class = "rc-gene-note", if (nrow(t) > nrow(shown)) sprintf("Top %d of %d by ORF score. ", nrow(shown), nrow(t)),
+               "Evidence columns are from the merged track of all libraries; open a card for usage across libraries."))
+    })
+    shiny::observeEvent(input$translon_click, {
+      id <- input$translon_click$id
+      shiny::req(is.character(id), nzchar(id))
+      view_request(rc_view_request("translons", subset(), translon = id, organism = organism()))
+    })
+    output$orthologs <- shiny::renderUI({
+      g <- gene_row()
+      src <- ortholog_table_source(collection_dir())
+      o <- tryCatch(gene_card_orthologs(ortholog_table_option(src), organism(), c(g$gene_id, g$symbol)), error = function(e) NULL)
+      if (is.null(o)) return(NULL)
+      tags$div(style = "margin-top:12px", tags$h3(class = "rc-gene-h", "Other species"),
+        lapply(seq_len(nrow(o)), function(i) tags$span(class = "rc-gene-chip", tags$em(o$organism[i]), o$gene[i])),
+        tags$p(class = "rc-gene-note", "From the collection's ortholog table; the Ortholog button aligns their tracks."))
+    })
+
+    # ---- jumps ----
+    locus <- function() list(id = gene_row()$tx_name, gene = gene_row()$gene_id)
+    shiny::observeEvent(input$jump_browser, view_request(rc_view_request("single_locus", subset(), locus = locus(), target = "browser")))
+    shiny::observeEvent(input$jump_megabrowser, view_request(rc_view_request("single_locus", subset(), locus = locus(), target = "megabrowser")))
+    shiny::observeEvent(input$jump_metaloci, view_request(rc_view_request("meta_loci", subset(), locus = locus(),
+                                                                         locus_set = list(source = "stored", id = "TIS"))))
+    shiny::observeEvent(input$jump_ortholog, view_request(rc_view_request("single_locus", subset(),
+      locus = list(id = gene_row()$gene_id, gene = gene_row()$gene_id), target = "ortholog")))
+    shiny::observeEvent(input$jump_translons, {
+      t <- translons()
+      view_request(if (!is.null(t) && nrow(t) && !is.na(t$ID[1]) && nzchar(t$ID[1]))
+        rc_view_request("translons", subset(), translon = t$ID[1], organism = organism())
+      else rc_view_request("translons", subset(), organism = organism()))
+    })
+
+    # ---- best libraries ----
+    reco <- library_recommender_server("reco", libs = libs_all, gene = gene_row, metrics = metrics, organism = organism)
+    shiny::observeEvent(reco$subset_out(), subset_out(reco$subset_out()), ignoreNULL = TRUE)
+    shiny::observeEvent(reco$view_request(), view_request(reco$view_request()), ignoreNULL = TRUE)
+
+    list(subset_out = shiny::reactive(subset_out()), view_request = shiny::reactive(view_request_value()),
+         gene = shiny::reactive(current()))
+  })
+}

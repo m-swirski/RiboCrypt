@@ -14,7 +14,7 @@ async function unfold(page) {
   return true;
 }
 const folded = async page => { await page.waitForTimeout(700); return page.evaluate(() => !document.querySelector('.navbar .navbar-collapse.show, .navbar .navbar-collapse.collapsing')); };
-const pageTop = page => page.evaluate(() => { const p = document.querySelector('.tab-content > .tab-pane.active'); return p ? Math.round(p.getBoundingClientRect().top + window.scrollY) : -1; });
+const pageTop = (page, value) => page.evaluate(v => { const p = [...document.querySelectorAll('.tab-content > .tab-pane.active')].find(x => x.getAttribute('data-value') === v && x.offsetParent !== null); return p ? Math.round(p.getBoundingClientRect().top + window.scrollY) : -1; }, value);
 // item under the centre of `sel`'s n-th dropdown item: is it the item itself (not the bar or anything else)?
 const probe = (page, value) => page.evaluate(v => {
   const a = document.querySelector(`#navbarID a.dropdown-item[data-value="${v}"]`);
@@ -58,17 +58,17 @@ run(async ctx => {
     }
   }
   if (mode === 'phone') {
-    const plain = await page.evaluate(() => [...document.querySelectorAll('#navbarID > li > a.nav-link[data-value]')].map(a => a.getAttribute('data-value')));
+    const plain = await page.evaluate(() => [...document.querySelectorAll('#navbarID > li > a.nav-link[data-value]:not(.dropdown-toggle)')].map(a => a.getAttribute('data-value')));
     check(plain.length >= 4, `navbar has ${plain.length} plain tabs`);
     for (const value of plain) {
       const isFolded = await page.evaluate(() => !document.querySelector('.navbar .navbar-collapse.show'));
       check(isFolded, `${value}: the menu is folded before the toggle is used`);
       check(await unfold(page), `${value}: toggle shown`);
-      await page.locator(`#navbarID > li > a.nav-link[data-value="${value}"]`).click({ timeout: 5000 });
+      await page.locator(`#navbarID > li > a.nav-link[data-value="${value}"]:not(.dropdown-toggle)`).click({ timeout: 5000 });
       await idle(page, 800, 60000);
       check((await tab(page)) === value, `toggle > ${value}: opens the tab`);
       check(await folded(page), `toggle > ${value}: navbar folded again`);
-      const top = await pageTop(page);
+      const top = await pageTop(page, value);
       check(top >= 0 && top <= 150, `${value}: page starts ${top} px from the top (<= 150)`);
       if (value === 'qc') await shot(page, 'phone_top_qc');
     }

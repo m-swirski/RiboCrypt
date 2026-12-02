@@ -19,7 +19,7 @@ const measure = page => page.evaluate(() => {
     }
   }
   return { hscroll: document.documentElement.scrollWidth - w, overflow: [...new Set(out)].slice(0, 6),
-           top: (() => { const p = document.querySelector('.tab-content > .tab-pane.active'); return p ? Math.round(p.getBoundingClientRect().top + scrollY) : -1; })() };
+           top: (() => { const p = [...document.querySelectorAll('.tab-content > .tab-pane.active')].find(x => x.offsetParent !== null); return p ? Math.round(p.getBoundingClientRect().top + scrollY) : -1; })() };
 });
 run(async ctx => {
   const errors = [];

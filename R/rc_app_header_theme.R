@@ -87,6 +87,8 @@ rc_header_styling <- function() {
     .navbar .navbar-brand img { height: 40px; }
     .navbar .navbar-toggle, .navbar .navbar-toggler { padding: 4px 10px; }
     .navbar .navbar-collapse { max-height: calc(100vh - 60px); overflow-y: auto; }
+    .navbar .navbar-collapse .navbar-nav > li > a { padding-top: 7px !important; padding-bottom: 7px !important; }
+    .navbar .navbar-collapse .navbar-nav { margin: 4px 0 6px; gap: 0; }
     .rc-context-bar { position: static; padding: 4px 12px; gap: 4px 8px; min-height: 0; margin-bottom: 4px; }
     .rc-ctx-chip { padding: 1px 8px; }
     .rc-ctx-desc { display: none; }

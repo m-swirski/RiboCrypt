@@ -67,7 +67,7 @@ test_that("the gene card shows the gene chip but its box (bare gene ids) is not 
 
 test_that("the app header holds the bar and the search box moved into it", {
   b <- paste(deparse(body(RiboCrypt_app)), collapse = "\n")
-  expect_match(b, "header = rc_context_bar_ui(app_search_ui(\"app_search\"))", fixed = TRUE)
+  expect_match(b, "header = rc_context_bar_ui(app_search_ui(\"app_search\")", fixed = TRUE)
   expect_false(grepl("nav_item(app_search_ui", b, fixed = TRUE))
 })
 

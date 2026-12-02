@@ -1,6 +1,6 @@
 # App v2 phase 3: the context bar (row 2 under the navbar, every tab except Home).
 #
-#   [species]  :  [group · n] [group · n] ... [Edit]                 [gene: ATF4]  [search box]
+#   [species]  :  [group · n] [group · n] ... [Edit] [Report]        [gene: ATF4]  [search box]
 #
 # It shows the one active selection that all levels read (v2$collection + v2$subset, rc_subset.R)
 # and the current gene (v2$gene), and holds the app search box (gene / translon / study / Run),
@@ -96,13 +96,15 @@ rc_context_bar_content <- function(m) {
     tags$span(class = "rc-ctx-desc", m$description))
 }
 
-#' Context bar UI (navbarPage(header = ...)); `search` is the app search box
+#' Context bar UI (navbarPage(header = ...)); `search` is the app search box, `report` the selection
+#' report link (rc_subset_report_button_ui(link = TRUE)) shown after "Edit"
 #' @noRd
-rc_context_bar_ui <- function(search = NULL) {
+rc_context_bar_ui <- function(search = NULL, report = NULL) {
   tags$div(id = "rc-context-bar", class = "rc-context-bar", role = "region", `aria-label` = "Active selection",
     tags$div(class = "rc-ctx-left", shiny::uiOutput("rc_ctx_selection", inline = TRUE),
       shiny::actionLink("rc_ctx_edit", tagList(shiny::icon("sliders"), "Edit"), class = "rc-ctx-edit",
-                        title = "Change the species or selection (Select)")),
+                        title = "Change the species or selection (Select)"),
+      report),
     tags$div(class = "rc-ctx-right",
       shiny::uiOutput("rc_ctx_gene", inline = TRUE),
       search),

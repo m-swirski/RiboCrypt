@@ -150,12 +150,12 @@ RiboCrypt_app <- function(
       theme = rc_theme(),
       selected = init_tab_focus,
       # row 2: active species / selection / gene + app search (rc_context_bar.R); hidden on Home
-      header = rc_context_bar_ui(app_search_ui("app_search")),
+      header = rc_context_bar_ui(app_search_ui("app_search"),
+        report = rc_subset_report_button_ui("subset_report", link = TRUE, class = "rc-ctx-edit rc-ctx-report")),
       if (home_enabled) rc_home_ui(home_html, all_exp, metadata),
       # App v2 (PLAN.md, PLAN_PHASE2.md section 1): Select -> levels. Tab values are unchanged (old URLs);
       # removed pages redirect (rc_legacy_tab_redirects()).
-      # phase 3 (F2): temporary "Selection report" button on Select; moves to the context bar (rc_subset_report_button_ui)
-      rc_with_report_button(observatory_ui("observatory", all_exp_meta, browser_options), "subset_report"),
+      observatory_ui("observatory", all_exp_meta, browser_options),
       navbarMenu("Single locus", icon = icon("dna"),
         rc_with_share_link(gene_card_ui("gene_card"), "share_gene_card"),  # phase 3 F1: gene atlas card (tab value "gene_card")
         browser_ui("browser", all_exp, browser_options, names_init, libs),

@@ -94,13 +94,3 @@ rc_connect_feature <- function(state, out, session = shiny::getDefaultReactiveDo
   invisible(NULL)
 }
 
-#' Add the selection "Report" button at the top of a tab (temporary place until the context bar has it)
-#' @param tab tabPanel
-#' @param id module id of rc_subset_report_server()
-#' @keywords internal
-rc_with_report_button <- function(tab, id) {
-  btn <- shiny::div(class = "rc-report-row", style = "display:flex; justify-content:flex-end; margin:4px 0;",
-                    rc_subset_report_button_ui(id, label = "Selection report"))
-  tab$children <- c(list(btn), tab$children)
-  tab
-}

@@ -182,11 +182,7 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
                                selected = if (isTRUE(input$group %in% choices)) input$group else "__all__")
     })
     if (is_phone) shiny::updateCheckboxInput(session, "all_sites", value = FALSE)
-    runs_of <- function(group = input$group) {
-      s <- selection()[used == TRUE]
-      if (!is.null(group) && !identical(group, "__all__") && group %in% s$group) s <- s[s$group == group]
-      s$Run
-    }
+    runs_of <- function(grp = input$group) codon_atlas_runs_of(selection(), grp)
     output$status <- shiny::renderUI({
       if (is.null(collection())) return(NULL)
       if (is.null(atlas())) {
@@ -451,4 +447,18 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
 
     list(current_view = current_view, shown_table = shown_table)
   })
+}
+
+#' Runs of one selection group among the used libraries of the codon atlas
+#'
+#' The argument is not called `group`: inside `[.data.table` a variable named like the column compares the
+#' column with itself and every library is returned (integration fix, phase 3).
+#' @param selection data.table with Run, group, used (codon_atlas_selection())
+#' @param grp character(1) group name, NULL or "__all__" for all used libraries
+#' @return character Runs
+#' @keywords internal
+codon_atlas_runs_of <- function(selection, grp = NULL) {
+  s <- selection[selection$used == TRUE, ]
+  if (!is.null(grp) && !identical(grp, "__all__") && grp %in% s$group) s <- s[as.character(s$group) == grp, ]
+  s$Run
 }

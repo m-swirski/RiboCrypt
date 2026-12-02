@@ -195,7 +195,7 @@ RiboCrypt_app <- function(
     rc_context_bar_server(input, output, session, v2)
     # phase 3 workflow (builder W, rc_flow.R): back-link, table row actions, onboarding, link notices
     rc_flow_server(input, output, session, v2, metadata = metadata, all_exp = all_exp,
-                   gene_index = gene_name_list, browser_options = browser_options)
+                   gene_index = gene_name_list, browser_options = browser_options, home_enabled = home_enabled)
     url_query <- shiny::isolate(shiny::getQueryString())
     url_request <- rc_view_request_from_url(url_query, shiny::isolate(session$clientData$url_hash))
     url_collection <- rc_url_collection(url_query, all_exp_meta$name)

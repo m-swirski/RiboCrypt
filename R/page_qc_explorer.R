@@ -100,9 +100,10 @@ qc_explorer_ui <- function(id, label = "QC") {
     "Library", value = "library",
     bslib::layout_columns(col_widths = c(6, 3, 3),
       shiny::selectizeInput(ns("run"), "Library (Run)", choices = NULL, width = "100%",
-                            options = list(placeholder = "Search a Run, study or grade")),
+                            options = list(placeholder = "Run (SRR...), study or grade")),
       shiny::div(shiny::br(), shiny::actionButton(ns("open_browser"), "Open in Tracks", icon = shiny::icon("chart-line"))),
       shiny::div(shiny::br(), shiny::actionButton(ns("show_study"), "Open study", icon = shiny::icon("table")))),
+    shiny::uiOutput(ns("example_note")),  # phase 3 T1: "Example library ..." while the default library is shown
     shiny::uiOutput(ns("library_card")),
     bslib::layout_columns(col_widths = c(6, 6),
       card("Frame usage per read length", mapper("lib_mapper"), spin(plotly::plotlyOutput(ns("lib_frames"), height = "340px")),
@@ -186,7 +187,13 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
     pending <- shiny::reactiveVal(NULL)
     shiny::observeEvent(data()$key, {
       want <- shiny::isolate(pending())
-      run_sel <- if (isTRUE(want$run %in% tab()$Run)) want$run else shiny::isolate(input$run) %||% tab()$Run[1]
+      # phase 3 T1: no blank page: without a chosen Run the page opens on an example library
+      # (rc_qc_example_run(): first library of the selection, else a median library of the collection)
+      current <- shiny::isolate(input$run)
+      run_sel <- if (isTRUE(want$run %in% tab()$Run)) want$run else if (isTRUE(current %in% tab()$Run)) current else {
+        example_run(rc_qc_example_run(tab(), shiny::isolate(subset())))
+        example_run()
+      }
       shiny::updateSelectizeInput(session, "run", choices = qc_library_choices(tab()), server = TRUE,
                                   selected = run_sel)
       shiny::updateSelectizeInput(session, "study", choices = qc_study_choices(tab()), server = TRUE,
@@ -198,11 +205,17 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
       shiny::updateSelectInput(session, "y", choices = m, selected = "frame0_top")
     })
 
+    example_run <- shiny::reactiveVal(NULL)
+    output$example_note <- shiny::renderUI({
+      if (!is.null(example_run()) && identical(input$run, example_run())) return(rc_qc_example_note())
+      if (!isTRUE(input$run %in% tab()$Run)) rc_empty_state("No library chosen. Search a Run or study above.", icon = "magnifying-glass")
+    })
     # Arrivals: rc_view_request(level = "qc", run = / study =)
     shiny::observeEvent(request(), {
       t <- qc_request_target(request())
       shiny::req(t)
       pending(t)
+      if (!is.null(t$run)) example_run(NULL)
       if (!is.null(t$run)) shiny::updateSelectizeInput(session, "run", choices = qc_library_choices(tab()),
                                                        selected = t$run, server = TRUE)
       if (!is.null(t$study)) shiny::updateSelectizeInput(session, "study", choices = qc_study_choices(tab()),

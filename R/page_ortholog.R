@@ -24,7 +24,7 @@ ortholog_ui <- function(id, label = "Ortholog") {
       numericInput(ns("retain_introns"), "Retain introns up to (nt; 0 = annotation)", value = 0,
                    min = 0, max = 100, step = 1),
       checkboxInput(ns("frames"), "Frame-coloured RFP tracks", value = FALSE),
-      actionButton(ns("go"), "Plot", class = "btn-primary")
+      actionButton(ns("go"), "Update plot", class = "btn-primary")
     ),
     mainPanel(width = 9,
       uiOutput(ns("notice")),
@@ -111,6 +111,15 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       ref_loci()[[input$ref_tx]]
     })
 
+    # phase 3 T1: draw on first open and when the gene / isoform changes (no "Plot" press); the button
+    # stays for the other inputs. Off: options(RiboCrypt.ortholog_autoplot = FALSE).
+    auto_draw <- reactiveVal(0L)
+    ref_tx_settled <- shiny::debounce(reactive(input$ref_tx), 400)
+    observeEvent(ref_tx_settled(), {
+      req(isTRUE(getOption("RiboCrypt.ortholog_autoplot", TRUE)), ref_tx_settled() %in% names(ref_loci()))
+      auto_draw(auto_draw() + 1L)
+    })
+
     target_res <- reactive({
       targets <- intersect(input$targets, organisms)
       stats::setNames(lapply(targets, ortholog_species_resources, species = species, exps_dir = exps_dir), targets)
@@ -159,7 +168,7 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
     }) %>%
       bindCache(input$ref_organism, input$ref_tx, chosen_targets(), input$modalities, flank(), retain(),
                 ortholog_table_key(table_source())) %>%
-      bindEvent(input$go, ignoreNULL = FALSE, ignoreInit = FALSE)
+      bindEvent(input$go, auto_draw(), ignoreNULL = FALSE, ignoreInit = FALSE)
 
     output$notice <- renderUI({
       msgs <- c(

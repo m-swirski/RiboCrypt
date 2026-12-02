@@ -268,7 +268,10 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
       }) %>% bindCache(table_key(), selected()$rc_row, ortholog_table_key(ortholog_table_source(rc_collection_dir(collection()))))
       output$card <- renderUI({
         row <- selected()
-        if (is.null(row)) return(tags$p(class = "text-muted", "Select a translon in the Table tab (click a row) to see its card."))
+        # phase 3 T1: empty state with one working example
+        if (is.null(row)) return(rc_empty_state(
+          "No translon chosen. Click a row in Table, or search a pep ID above (example: pep1).", icon = "id-card",
+          example = list(label = "pep1 (SAMD11 uORF)", href = "?level=translons&organism=Homo%20sapiens&translon=pep1")))
         url <- translon_classic_url(row, session)
         has_structure <- "ID" %in% names(row) && grepl("^pep", row$ID %|NA|% "")
         bslib::card(bslib::card_header(tags$h4(translon_card_title(row), tags$small(class = "text-muted", row$coordinates))),

@@ -98,7 +98,7 @@ test_that("phase 2 levels map to their tabs", {
 
 test_that("every removed tab value / hash redirects to a page of the phase 2 navbar", {
   navbar <- c("home", "Observatory", "browser", "MegaBrowser", "ortholog", "metalocus", "Motif metaplot", "global",
-              "Differential expression", "Translation", "Codon dwell time", "Predicted Translons", "qc",
+              "Differential expression", "Translation", "codon_atlas", "Predicted Translons", "qc",
               "Samples", "Studies", "tutorial")
   old <- c(`SRA search` = "Studies", UMAP = "Observatory", `FastQ report` = "qc", `Frame bias` = "qc",
            `QC / metadata` = "Studies", Tutorial = "tutorial")

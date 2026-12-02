@@ -167,7 +167,8 @@ RiboCrypt_app <- function(
         analysis_tabs$meta),
       navbarMenu("Global / differential", icon = icon("globe"),
         rc_with_share_link(global_ui("global"), "share_global"),
-        analysis_tabs$deg, analysis_tabs$translation, analysis_tabs$codon),
+        analysis_tabs$deg, analysis_tabs$translation,
+        rc_with_share_link(codon_atlas_ui("codon_atlas"), "share_codon_atlas")),
       rc_with_share_link(predicted_translons_ui("predicted_translons", predicted_translons_experiments(all_exp)),
                          "share_translons"),
       rc_with_share_link(qc_explorer_ui("qc"), "share_qc"),
@@ -281,6 +282,11 @@ RiboCrypt_app <- function(
                               extra_metrics = v2$metrics)
           rc_connect_level(v2, gl, session = session)
         })
+        on_first_tab(input, "codon_atlas", function() {
+          ca <- codon_atlas_server("codon_atlas", subset = v2$subset, collection = level_collection,
+                                   metadata = metadata, request = v2$request)
+          rc_connect_level(v2, ca, session = session, level = "codon_atlas")
+        })
         on_first_tab(input, "ortholog", function() {
           ortholog_server("ortholog", subset = v2$subset, collection = level_collection,
                           metadata = metadata, browser_options = browser_options,
@@ -301,7 +307,7 @@ RiboCrypt_app <- function(
       }
       all_exp_full <- all_exp
       on_first_tab(input, c("MegaBrowser", "Observatory", "metalocus", "global", "ortholog", "qc",
-                            "Predicted Translons"), function() {
+                            "Predicted Translons", "codon_atlas"), function() {
         collection_pages(input, output, session,
                          df = df_meta,
                          all_exp = all_exp_meta,

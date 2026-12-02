@@ -1,7 +1,8 @@
 # Level 3 of app v2, "Global / differential": each library of the selected subset reduced to
 # features over all genes (R/global_metrics.R), shown as a scatter of any two metrics, as
-# distributions per group and as a table; two groups compared on metrics, genes and codon
-# dwell times (R/global_differential.R). A lasso selection goes back to the selector.
+# distributions per group and as a table; two groups compared on metrics and genes
+# (R/global_differential.R); codon dwell times moved to the Codon atlas page (R/codon_atlas_*.R).
+# A lasso selection goes back to the selector.
 
 #' Scatter of two library metrics, one point per library
 #'
@@ -60,28 +61,6 @@ global_group_box_plot <- function(values, metric, colour, ytitle = names(global_
   plotly::config(p, displaylogo = FALSE)
 }
 
-#' Codon dwell difference heatmap: sites (rows) by codons grouped by amino acid (columns)
-#' @param res data.table from global_dwell_diff
-#' @keywords internal
-global_dwell_heatmap <- function(res) {
-  cod <- unique(res[order(aa, codon), .(aa, codon)])
-  sites <- levels(res$site)
-  z <- matrix(NA_real_, length(sites), nrow(cod), dimnames = list(sites, cod$codon))
-  z[cbind(match(as.character(res$site), sites), match(res$codon, cod$codon))] <- res$difference
-  zz <- z; zz[] <- NA_real_
-  zz[cbind(match(as.character(res$site), sites), match(res$codon, cod$codon))] <- res$z
-  hover <- matrix(sprintf("%s (%s) at %s<br>difference %.3f<br>z %.1f", rep(cod$codon, each = length(sites)),
-                          rep(cod$aa, each = length(sites)), rep(sites, nrow(cod)), z, zz), nrow = length(sites))
-  lim <- max(abs(z), na.rm = TRUE)
-  p <- plotly::plot_ly(x = paste0(cod$codon, " ", cod$aa), y = sites, z = z, type = "heatmap",
-                       text = hover, hoverinfo = "text", zmin = -lim, zmax = lim,
-                       colorscale = list(c(0, "#2166AC"), c(0.5, "#F7F7F7"), c(1, "#B2182B")),
-                       colorbar = list(title = "log dwell<br>difference"))
-  p <- plotly::layout(p, xaxis = list(title = "", tickangle = -90, tickfont = list(size = 9)),
-                      yaxis = list(title = "Site"))
-  plotly::config(p, displaylogo = FALSE)
-}
-
 #' Use SVG traces (phones): turn scattergl into scatter in a built plotly object
 #' @keywords internal
 global_svg_traces <- function(p) {
@@ -116,9 +95,12 @@ global_ui <- function(id, label = "Global / differential") {
                     shiny::textOutput(ns("lasso_info")))),
     shiny::uiOutput(ns("product_note")),
     spin(plotly::plotlyOutput(ns("scatter"), height = "560px")),
-    shiny::helpText("Pause scores: log2 P-site coverage at Pro-Pro motifs (0 to 5 nt) and stop codons (-8 to -2 nt)",
-                    "relative to their flanks, from the collection motif tables. Raw pause scores reflect the arrest",
-                    "protocol: compare libraries within studies (Differential tab)."),
+    shiny::helpText("Pause scores: log2 mean P-sites per nt at Pro-Pro motifs (0 to 5 nt from the first Pro nt) and before",
+                    "stop codons (the last two sense codons, -6 to 0 nt from the first stop-codon nt) relative to a CDS flank",
+                    "(Pro-Pro: 90 to 300 nt downstream; stop: 58 to 148 nt upstream), pseudocount 0.5, from the collection",
+                    "motif tables. Libraries with few P-sites there are noisy (see the depth metric). Raw pause scores",
+                    "reflect the arrest protocol: compare libraries within studies (Differential tab).",
+                    "Gene-set scores are mean log2(CPM + 1) of the set, minus the mean of the library's study."),
     shiny::h4("Distribution of the Y metric"),
     spin(plotly::plotlyOutput(ns("box"), height = "380px")),
     shiny::h4("Library metrics table"),
@@ -137,8 +119,10 @@ global_ui <- function(id, label = "Global / differential") {
     shiny::actionButton(ns("run_genes"), "Compute gene-level differences"),
     spin(plotly::plotlyOutput(ns("gene_plot"), height = "520px")),
     DT::DTOutput(ns("gene_table")),
-    shiny::h4("Codon dwell time at the E, P and A sites"),
-    shiny::uiOutput(ns("dwell_ui")))
+    shiny::h4("Codon dwell time"),
+    shiny::p("Codon dwell times of the subset groups, with study-aware intervals, are on the ",
+             shiny::tags$a(href = "#", onclick = "var a=document.querySelector('a[data-value=\"codon_atlas\"]');if(a)a.click();return false;",
+                           "Codon atlas"), " page."))
   shiny::tabPanel(label, value = id, shiny::tabsetPanel(id = ns("tabs"), metrics_tab, diff_tab))
 }
 
@@ -282,27 +266,6 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
       d <- gene_diff()[, .(id, LFC, meanCounts, pvalue = signif(pvalue, 2), padj = signif(padj, 2), Regulation)]
       DT::datatable(d, rownames = FALSE, options = list(pageLength = 10, scrollX = TRUE))
     })
-
-    dwell_path <- shiny::reactive(global_dwell_path(ORFik::name(collection()),
-                                                    collection_dir = rc_collection_dir(collection())))
-    output$dwell_ui <- shiny::renderUI({
-      if (is.null(dwell_path())) {
-        return(shiny::div(class = "alert alert-secondary",
-          "Codon dwell comparison is off.", rc_missing_product_message("codon_dwell", "RiboCrypt.dwell_store")))
-      }
-      shiny::tagList(shiny::actionButton(ns("run_dwell"), "Compare codon dwell times"),
-                     shinycssloaders::withSpinner(plotly::plotlyOutput(ns("dwell_plot"), height = "320px"), color = "#0dc5c1"),
-                     shiny::helpText("Log dwell, comparison minus reference; z uses the coefficient standard errors",
-                                     "(technical spread, not a P value). Codon effects are relative within each library,",
-                                     "so interpret within-study differences."))
-    })
-    dwell_diff <- shiny::reactive({
-      pair_ready(); shiny::req(dwell_path())
-      v <- global_pair_table(values(), input$ref, input$cmp, isTRUE(input$within))
-      global_dwell_diff(global_dwell_read(dwell_path()), v, input$ref, input$cmp, isTRUE(input$within))
-    }) |> shiny::bindCache(dwell_path(), file.mtime(dwell_path()), subset_hash(), input$ref, input$cmp, input$within) |>
-      shiny::bindEvent(input$run_dwell)
-    output$dwell_plot <- plotly::renderPlotly(global_dwell_heatmap(dwell_diff()))
 
     list(subset_out = shiny::reactive(subset_out()))
   })

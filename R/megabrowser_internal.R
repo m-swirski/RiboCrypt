@@ -355,7 +355,9 @@ megabrowser_plotly_heatmap_data <- function(table, color_mult = 3, max_rows = me
     n_rows = nrow(mat),
     relative_cap = attr(table, "relative_log2"),
     relative_reference = attr(table, "relative_reference"),
-    zscore_cap = megabrowser_zscore_cap(table, mat, frame_view || scored)
+    zscore_cap = megabrowser_zscore_cap(table, mat, frame_view || scored),
+    normalization = attr(table, "normalization"),
+    bin_nt = ratio
   )
   data <- megabrowser_bin_heatmap_rows(data, rep(seq_along(orders), lengths(orders)), max_rows)
   data$type <- megabrowser_heatmap_renderer(length(data$z), isTRUE(attr(table, "collapsed_clusters")))
@@ -623,6 +625,10 @@ megabrowser_configure_plotly_heatmap <- function(plot, heatmap_data) {
       showscale = TRUE, colorbar = list(title = list(text = "z-score", font = list(size = 10)),
         x = 1.01, xpad = 0, thickness = 14, tickfont = list(size = 10)))
   }
+  # Plain modes: a colour bar in the unit of the normalisation (megabrowser_value_scale.R)
+  colorbar <- megabrowser_colorbar_spec(heatmap_data)
+  if (!is.null(colorbar)) plot <- plotly::style(plot, showscale = TRUE,
+    colorbar = c(colorbar, list(x = 1.01, xpad = 0, thickness = 14, tickfont = list(size = 10))))
   do.call(plotly::layout, c(list(plot), megabrowser_heatmap_layout(heatmap_data))) %>%
     plotly::config(doubleClick = FALSE)
 }

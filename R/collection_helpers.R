@@ -342,8 +342,19 @@ compute_collection_table_grouping <- function(metadata, df, metadata_field, tabl
   return(ordering_vector)
 }
 
-clustering_megabrowser <- function(table, clusters = 1) {
-  km <- kmeans(t(if (is.matrix(table)) table else as.matrix(table)), centers = clusters)
+#' K-means row clusters of the megabrowser table (libraries = observations, positions = features)
+#'
+#' Euclidean k-means (Hartigan-Wong, one random start) on the normalised display matrix. The start
+#' is seeded, so the same table gives the same clusters on every Plot, in every session and in share
+#' links; the caller's random number stream is left untouched.
+#' @param table positions x libraries matrix from normalize_collection()
+#' @param clusters integer, number of clusters
+#' @param seed integer, seed of the random start (option `RiboCrypt.megabrowser_kmeans_seed`, default 1)
+#' @return table with attributes km, row_order_list, clusters
+#' @keywords internal
+clustering_megabrowser <- function(table, clusters = 1,
+                                   seed = getOption("RiboCrypt.megabrowser_kmeans_seed", 1L)) {
+  km <- rc_with_seed(seed, kmeans(t(if (is.matrix(table)) table else as.matrix(table)), centers = clusters))
   row_clusters <- split(seq_along(km$cluster), km$cluster)
   setattr(table, "km", km)
   setattr(table, "row_order_list", row_clusters)

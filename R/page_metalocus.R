@@ -212,10 +212,13 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
     output$summary <- shiny::renderUI({
       res <- result()
       missing <- attr(groups(), "missing")
-      shiny::tags$p(sprintf("%d libraries in %d group(s)%s%s. Position 0 = first nt of the anchor codon.",
+      shiny::tags$p(sprintf(paste("%d libraries in %d group(s)%s%s. Position 0 = first nt of the anchor codon.",
+                                  "Peak score = mean P-sites per nt at %d to %d / mean of the plotted window",
+                                  "(1 = no peak; changes with the window)."),
                             nrow(res$counts), nlevels(droplevels(res$groups$group)),
                             if (res$n_low) sprintf("; %d below the P-site minimum", res$n_low) else "",
-                            if (length(missing)) sprintf("; %d without collection data", length(missing)) else ""))
+                            if (length(missing)) sprintf("; %d without collection data", length(missing)) else "",
+                            min(res$peak_at), max(res$peak_at)))
     })
     output$heatmap <- plotly::renderPlotly(metalocus_heatmap_plot(result(), input$heatmap_mode, row_cap))
     output$profile <- plotly::renderPlotly(libmatrix_frame_profile_plot(result()$profile, metalocus_value_label(result()$normalise)))
@@ -254,14 +257,16 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
       agg <- if (input$source == "stored") stored_loci() else aggregated()
       keep <- agg$positions >= input$window[1] & agg$positions <= input$window[2]
       agg$loci <- agg$loci[, keep, , drop = FALSE]
-      metalocus_loci_rows(agg, if (isTruthy(input$loci_group)) input$loci_group else NULL, input$normalise)
+      metalocus_loci_rows(agg, if (isTruthy(input$loci_group)) input$loci_group else NULL, input$normalise,
+                          metalocus_peak_positions(anchor_kind()))
     })
     output$loci <- plotly::renderPlotly({
       rows <- loci_rows()
       groups <- factor(rep(sprintf("%d loci", nrow(rows$values)), nrow(rows$values)))
       zlim <- c(0, stats::quantile(rows$values, 0.995, names = FALSE))
       p <- libmatrix_heatmap_plot(rows$values, groups, "Viridis", zlim, row_cap, side = rows$score,
-                                  side_title = "Peak score", row_label = "Loci", source = "metalocus_loci")
+                                  side_title = metalocus_peak_label(metalocus_peak_positions(anchor_kind())),
+                                  row_label = "Loci", source = "metalocus_loci")
       focus <- match(focus_locus(), rownames(rows$values))
       if (!is.na(focus) && nrow(rows$values) <= row_cap) p <- plotly::layout(p, annotations = list(list(
         x = 0, xref = "paper", y = focus, text = "\u25B6", showarrow = FALSE, xanchor = "right")))

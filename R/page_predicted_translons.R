@@ -138,6 +138,12 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
         load_species(isolate(input$dff))
         bslib::nav_select("view", "table")
       })
+      # First visit of Table without a loaded species: load the selected one, so the subtab is never
+      # empty waiting for "Load" (UI test 2026-12-02). "Load" still switches species later.
+      observeEvent(input$view, {
+        req(identical(input$view, "table"), is.null(md()), isTruthy(input$dff))
+        load_species(input$dff)
+      })
       table_key <- reactive({
         req(md(), md()$df)
         path <- translon_table_file(refFolder(md()$df))

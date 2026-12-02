@@ -98,3 +98,19 @@ test_that("allsamples_meta_stats returns the study-aware effect, without the '/3
   expect_s3_class(dt, "datatables")
   expect_true("Difference (pp)" %in% names(dt$x$data))
 })
+
+test_that("blank and missing metadata terms do not break the enrichment (Factor enrichment, UI test 2026-12-02)", {
+  term <- c("a", "", NA, "a", "b", "")
+  cluster <- factor(c(1, 2, 1, 2, 1, 2))
+  study <- c("s1", "s2", "s1", "s3", "s4", "s5")
+  res <- suppressWarnings(RiboCrypt:::megabrowser_study_enrichment(term, cluster, study))
+  expect_equal(nrow(res), 3L * 2L)   # terms "", "a", "b" x 2 clusters
+  blank <- res[Term == "" & Cluster == "2"]
+  expect_equal(blank$Libraries, 2L)
+  expect_equal(blank$Studies, 2L)
+  expect_true(is.finite(blank$Share_term_pct))
+  meta <- data.table::data.table(Run = paste0("r", 1:6), grouping = term, cluster = cluster)
+  attr(meta, "runIDs") <- data.table::data.table(Run = meta$Run, BioProject = study)
+  stats <- suppressWarnings(RiboCrypt:::allsamples_meta_stats(meta))
+  expect_true("" %in% rownames(stats))
+})

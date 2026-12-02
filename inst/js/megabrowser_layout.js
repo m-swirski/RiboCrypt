@@ -99,6 +99,36 @@
     plot.rcMegaZoomFn = function (event) { onZoom(plot, event); };
     plot.on('plotly_relayout', plot.rcMegaZoomFn);
   }
+  // A click on a heatmap cell becomes input <ns>mb_click only after the double-click window has passed:
+  // plotly emits plotly_click for both clicks of a double-click (zoom reset), which opened two stacked
+  // "Open library" dialogs (UI test 2026-12-02). A second click / double-click cancels the pending one.
+  const CLICK_DELAY_MS = 300;
+  function bindClick(plot, tries) {
+    if (!plot || typeof plot.on !== 'function' || !plot.data) {
+      if (tries > 0) setTimeout(function () { bindClick(plot, tries - 1); }, 200);
+      return;
+    }
+    if (plot.rcMegaClickFn) plot.removeListener('plotly_click', plot.rcMegaClickFn);
+    if (plot.rcMegaDblFn) plot.removeListener('plotly_doubleclick', plot.rcMegaDblFn);
+    const prefix = plot.id.replace(/myPlotlyPlot$/, '');
+    const cancel = function () { clearTimeout(plot.rcMegaClickTimer); plot.rcMegaClickTimer = null; };
+    plot.rcMegaClickFn = function (data) {
+      const second = data && data.event && data.event.detail > 1;
+      const recentDouble = plot.rcMegaDblAt && Date.now() - plot.rcMegaDblAt < 2 * CLICK_DELAY_MS;
+      cancel();
+      if (second || recentDouble) return;
+      const point = data && data.points && data.points[0];
+      if (!point) return;
+      const value = {x: point.x, y: point.y, nonce: Date.now()};
+      plot.rcMegaClickTimer = setTimeout(function () {
+        plot.rcMegaClickTimer = null;
+        if (window.Shiny) window.Shiny.setInputValue(prefix + 'mb_click', value, {priority: 'event'});
+      }, CLICK_DELAY_MS);
+    };
+    plot.rcMegaDblFn = function () { plot.rcMegaDblAt = Date.now(); cancel(); };
+    plot.on('plotly_click', plot.rcMegaClickFn);
+    plot.on('plotly_doubleclick', plot.rcMegaDblFn);
+  }
   if (window.Shiny && window.Shiny.addCustomMessageHandler) {
     window.Shiny.addCustomMessageHandler('rc-mega-rows', function (msg) {
       const plot = document.getElementById(msg.id);
@@ -140,7 +170,7 @@
   });
   jQuery(document).on('shiny:value', function (event) {
     const target = event.target && typeof event.target.closest === 'function' ? event.target : document.getElementById(event.name);
-    if (target && /myPlotlyPlot$/.test(target.id || '')) setTimeout(function () { bindZoom(target, 10); }, 0);
+    if (target && /myPlotlyPlot$/.test(target.id || '')) setTimeout(function () { bindZoom(target, 10); bindClick(target, 10); }, 0);
     const workspace = target && target.closest('.mega-workspace');
     if (workspace && workspace.clientWidth < 600) setTimeout(function () {resize(workspace);}, 150);
   });

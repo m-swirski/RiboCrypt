@@ -75,7 +75,12 @@ test_that("megabrowser widget JSON: inline base64 without the route, a reference
     jsonlite::fromJSON(megabrowser_widget_json(payload()), simplifyVector = FALSE)))
   ref <- by_ref$x$data[[1]]$meta$rc_blob$z
   expect_identical(c(ref$rows, ref$cols), c(5L, 8L))
-  expect_identical(by_ref$x$data[[1]]$z, list(list(NULL)))              # placeholder until the client has the bytes
+  # placeholder until the client has the bytes: one number (an all-null z made heatmapgl throw on the first draw)
+  expect_identical(by_ref$x$data[[1]]$z, list(list(0L)))
+  with_zmin <- payload(); with_zmin$x$data[[1]]$zmin <- 0.25
+  by_ref_zmin <- withr::with_options(list(RiboCrypt.blob_min_bytes = 1), shiny::withReactiveDomain(real,
+    jsonlite::fromJSON(megabrowser_widget_json(with_zmin), simplifyVector = FALSE)))
+  expect_identical(by_ref_zmin$x$data[[1]]$z, list(list(0.25)))
   expect_length(by_ref$evals, 0L)
   expect_identical(by_ref$x$data[[1]]$meta$rc_mega_rows, 5L)
   expect_null(by_ref$x$attrs)

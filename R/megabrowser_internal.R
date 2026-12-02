@@ -525,7 +525,11 @@ megabrowser_widget_json <- function(x, ...) {
     if (by_reference && length(value) * 4 >= rc_blob_min_bytes()) {
       # large matrix: the client fetches the bytes (gzip over HTTP) and restyles the trace (speed_blob_route.R)
       x$x$data[[i]]$meta$rc_blob[[field]] <- rc_matrix_ref(value)
-      x$x$data[[i]][[field]] <- if (field == "z") list(list(NA)) else NULL
+      # placeholder z needs one number: plotly marks an all-null z invalid (trace invisible, calcdata without z)
+      # and heatmapgl then throws "Cannot read properties of undefined (reading '0')" on the first draw
+      # (Translons -> Heatmap jump, UI test 2026-12-02). zmin draws as the background colour.
+      zmin <- suppressWarnings(as.numeric(x$x$data[[i]]$zmin))
+      x$x$data[[i]][[field]] <- if (field == "z") list(list(if (length(zmin) == 1L && is.finite(zmin)) zmin else 0)) else NULL
       next
     }
     x$x$data[[i]][[field]] <- megabrowser_matrix_js(value)

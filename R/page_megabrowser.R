@@ -471,8 +471,10 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       # Navigation (app v2): requests for other views, and incoming single-locus requests.
       view_request <- reactiveVal(NULL)
       clicked_library <- reactiveVal(NULL)
-      observeEvent(get_plotly_session_event(session, "plotly_click", "mb_mid"), {
-        run <- megabrowser_clicked_library(get_plotly_session_event(session, "plotly_click", "mb_mid"), display_table()$table)
+      # input$mb_click (megabrowser_layout.js): a single click only, after the double-click window, so a
+      # double-click (zoom reset) opens no dialog and a click opens exactly one.
+      observeEvent(input$mb_click, {
+        run <- megabrowser_clicked_library(input$mb_click, display_table()$table)
         req(run)
         clicked_library(run)
         showModal(modalDialog(title = run, easyClose = TRUE,

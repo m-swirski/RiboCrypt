@@ -67,3 +67,30 @@ test('a y zoom on a binned heatmap asks for full rows, a full view restores the 
   assert.deepEqual(plain(env.restyles[1].z), [[[1]]]);
   assert.deepEqual(plain(env.restyles[1].y), [[2.5]]);
 });
+
+test('heatmap clicks: one click sends one mb_click after the delay, a double-click sends none', () => {
+  const listeners = {}, timers = [];
+  const plot = {id:'mb-myPlotlyPlot', data:[{z:[[1]], meta:{}}],
+    on:(name, fn)=>listeners[name]=fn, removeListener:()=>{}, closest:()=>null};
+  const env = loadLayout({
+    setTimeout:callback=>{ if (/bindZoom|bindClick/.test(String(callback))) callback(); else timers.push(callback); return timers.length; },
+    clearTimeout:id=>{ if (id) timers[id - 1] = null; }
+  });
+  const flush = () => { const run = timers.splice(0); run.forEach(cb => cb && cb()); };
+  env.handlers['shiny:value']({target:plot});
+  assert.equal(typeof listeners.plotly_click, 'function');
+  // double-click: click (detail 1), plotly_doubleclick, click (detail 2)
+  listeners.plotly_click({points:[{x:3, y:7}], event:{detail:1}});
+  listeners.plotly_doubleclick();
+  listeners.plotly_click({points:[{x:3, y:7}], event:{detail:2}});
+  flush();
+  assert.equal(env.inputs.filter(i => i[0] === 'mb-mb_click').length, 0);
+  // single click (after the double-click window)
+  plot.rcMegaDblAt = 0;
+  listeners.plotly_click({points:[{x:4, y:9}], event:{detail:1}});
+  flush();
+  const clicks = plain(env.inputs.filter(i => i[0] === 'mb-mb_click'));
+  assert.equal(clicks.length, 1);
+  assert.equal(clicks[0][1].x, 4);
+  assert.equal(clicks[0][1].y, 9);
+});

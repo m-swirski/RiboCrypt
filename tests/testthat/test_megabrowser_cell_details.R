@@ -135,7 +135,7 @@ test_that("cell modal is lazy, ratios respond to fields, and display changes cle
   }, {
     session$setInputs(version = 1)
     expect_null(selected())
-    session$setInputs(`plotly_click-mb_mid` = '{"x":1,"y":1}', region_min_coverage = 1, enrichment_metadata = "grouping")
+    session$setInputs(mb_click = list(x = 1, y = 1, nonce = 1), region_min_coverage = 1, enrichment_metadata = "grouping")
     expect_equal(selected()$runs, "b")
     session$setInputs(cell_metric = "Ratio", cell_reference = "R2", cell_metadata = "CONDITION", cell_tabs = "Ratio by metadata")
     expect_match(output$cell_summary$html, "1 libraries")

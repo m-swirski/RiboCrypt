@@ -51,13 +51,16 @@ megabrowser_study_enrichment <- function(term, cluster, study = NULL, min_studie
   share <- counts / rowSums(counts)
   n_units <- tabulate(unit_term, nbins = length(terms))                   # studies per term
   total <- length(units)
-  sum_term <- rowsum(share, unit_term, reorder = TRUE)[terms, , drop = FALSE]
+  # Rows by term via match(), not x[terms, ]: a blank term ("") is a valid group but can never be
+  # selected by name (subscript out of bounds in Factor enrichment, UI test 2026-12-02).
+  by_term <- function(x) { s <- rowsum(x, unit_term, reorder = TRUE); s[match(terms, rownames(s)), , drop = FALSE] }
+  sum_term <- by_term(share)
   mean_term <- sum_term / n_units
   mean_other <- sweep(-sum_term, 2L, colSums(share), "+") / ifelse(total - n_units > 0, total - n_units, NA_real_)
   # Wilcoxon rank-sum of each term's units against all other units, per cluster (vectorised)
   ranks <- apply(share, 2L, rank)
   if (is.null(dim(ranks))) ranks <- matrix(ranks, nrow = total)
-  w <- rowsum(ranks, unit_term, reorder = TRUE)[terms, , drop = FALSE]
+  w <- by_term(ranks)
   n1 <- n_units; n2 <- total - n_units
   u <- w - n1 * (n1 + 1) / 2
   ties <- apply(share, 2L, function(x) { t <- tabulate(match(x, unique(x))); sum(t^3 - t) })
@@ -66,9 +69,9 @@ megabrowser_study_enrichment <- function(term, cluster, study = NULL, min_studie
   z <- (z - sign(z) * 0.5) / sigma
   p <- 2 * stats::pnorm(-abs(z))
   p[!(n1 >= min_studies & n2 >= min_studies) | !is.finite(p)] <- NA_real_
-  studies_cell <- rowsum((counts > 0) + 0L, unit_term, reorder = TRUE)[terms, , drop = FALSE]
+  studies_cell <- by_term((counts > 0) + 0L)
   # libraries of the largest study in each cell
-  largest <- vapply(seq_along(cl_levels), function(k) as.numeric(tapply(counts[, k], unit_term, max)[terms]),
+  largest <- vapply(seq_along(cl_levels), function(k) { m <- tapply(counts[, k], unit_term, max); as.numeric(m[match(terms, names(m))]) },
                     numeric(length(terms)))
   out[, `:=`(Studies = as.integer(as.vector(studies_cell)), Studies_term = rep(as.integer(n1), length(cl_levels)),
              Largest_study_pct = ifelse(as.vector(n_cell) > 0, 100 * as.vector(largest) / as.vector(n_cell), NA_real_),

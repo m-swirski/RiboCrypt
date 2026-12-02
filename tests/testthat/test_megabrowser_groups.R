@@ -333,9 +333,10 @@ test_that("view controls are scoped and layout preferences are client-only", {
   expect_match(layout, "calc(var(--mega-height, 700px) * 0.750000)", fixed = TRUE)
   static_layout <- as.character(renderMegabrowser("ggplot2", shiny::NS("mb"), height = "var(--mega-height, 700px)"))
   expect_match(static_layout, "calc(var(--mega-height, 700px) * 1)", fixed = TRUE)
-  # layout preferences stay in the browser; the only server input is the zoom request for full rows
+  # layout preferences stay in the browser; the only server inputs are the zoom request for full rows
+  # and the (double-click filtered) heatmap cell click
   js <- fetchJS("megabrowser_layout.js")
-  # (two calls: the y zoom, and the whole view when a matrix reference could not be fetched)
-  expect_identical(unique(regmatches(js, gregexpr("Shiny\\.setInputValue\\([^,]+", js))[[1]]),
-                   "Shiny.setInputValue(prefix + 'mb_zoom_rows'")
+  # (two zoom calls: the y zoom, and the whole view when a matrix reference could not be fetched)
+  expect_setequal(unique(regmatches(js, gregexpr("Shiny\\.setInputValue\\([^,]+", js))[[1]]),
+                  c("Shiny.setInputValue(prefix + 'mb_zoom_rows'", "Shiny.setInputValue(prefix + 'mb_click'"))
 })

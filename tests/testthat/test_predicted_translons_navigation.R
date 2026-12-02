@@ -29,3 +29,20 @@ test_that("Data server registers Samples and Studies only (SRA search and UMAP r
   expect_match(html, "Data", fixed = TRUE)
   expect_false(grepl("SRA search|UMAP", html))
 })
+
+test_that("Translons Table loads the selected species on its first visit (no Load press needed)", {
+  loaded <- character()
+  testthat::local_mocked_bindings(load_data = function(name) { loaded <<- c(loaded, name); list(df = NULL) },
+                                  .package = "RiboCrypt")
+  all_exp <- data.table::data.table(name = c("all_merged-Homo_sapiens", "all_merged-Mus_musculus"),
+                                    libtypes = "RFP", organism = c("Homo sapiens", "Mus musculus"))
+  suppressWarnings(shiny::testServer(predicted_translons_server,   # mock-session request / plotly source notes
+                    args = list(all_exp = all_exp, browser_options = c(default_experiment_translon = "all_merged-Homo_sapiens")), {
+    session$setInputs(dff = "all_merged-Homo_sapiens", view = "atlas")
+    expect_length(loaded, 0L)
+    session$setInputs(view = "table")
+    expect_identical(loaded, "all_merged-Homo_sapiens")
+    session$setInputs(view = "atlas"); session$setInputs(view = "table")   # already loaded: no second load
+    expect_identical(loaded, "all_merged-Homo_sapiens")
+  }))
+})

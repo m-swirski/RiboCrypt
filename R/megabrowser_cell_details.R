@@ -126,8 +126,8 @@ megabrowser_show_cell_modal <- function(session, cell, regions, fields, field) {
 megabrowser_cell_outputs <- function(input, output, session, view, display, grouped, metadata) {
   selected <- reactiveVal(NULL)
   observeEvent(display(), {if (!is.null(selected())) {selected(NULL); removeModal()}}, ignoreInit = TRUE, priority = 100)
-  observeEvent(get_plotly_session_event(session, "plotly_click", "mb_mid"), {
-    event <- get_plotly_session_event(session, "plotly_click", "mb_mid")
+  observeEvent(input$mb_click, {   # single clicks only (megabrowser_layout.js), not both clicks of a double-click
+    event <- input$mb_click
     cell <- megabrowser_cell_selection(event, view(), display(), grouped()$meta)
     if (is.null(cell)) return()
     selected(cell)

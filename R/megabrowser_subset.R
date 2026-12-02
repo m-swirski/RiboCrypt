@@ -140,28 +140,37 @@ megabrowser_group_profile_plot <- function(profiles, x_range) {
                  legend = list(orientation = "h", x = 0, y = 1.15, font = list(size = 10), bgcolor = "rgba(0,0,0,0)"))
 }
 
-#' Median CDS share per group, difference to the reference group and a two-sided Wilcoxon test
+#' Median CDS share per group and its difference to the reference group, paired within study
 #'
-#' Descriptive: each library is one observation, and libraries of one study are not independent, so
-#' the P values are too small when groups mix studies. They are corrected for the number of groups
-#' compared (Benjamini-Hochberg) and always shown next to the effect size (difference of medians).
+#' `difference_vs_reference` is the difference of library medians (descriptive). Libraries of one
+#' study are not independent, so the test is made over studies: for each study with libraries in
+#' both the group and the reference, the difference of the two medians; `study_difference` is the
+#' median of these per-study differences, `p_vs_reference` a Wilcoxon signed-rank test over the
+#' studies (only from 6 paired studies), corrected for the number of groups (Benjamini-Hochberg).
+#' Without study ids or with fewer paired studies no P value is given.
 #' @param share named numeric (megabrowser_cds_share), names = Run
 #' @param groups named list of Run ids (display order)
-#' @return data.frame(group, libraries, median_cds_share, difference_vs_reference, p_vs_reference,
-#' p_adjusted_BH, reference)
+#' @param study named character (Run -> study) or NULL
+#' @return data.frame(group, libraries, median_cds_share, difference_vs_reference, paired_studies,
+#' study_difference, p_vs_reference, p_adjusted_BH, reference)
 #' @keywords internal
-megabrowser_cds_share_stats <- function(share, groups, reference = names(groups)[1]) {
+megabrowser_cds_share_stats <- function(share, groups, reference = names(groups)[1], study = NULL) {
   values <- lapply(groups, function(runs) stats::na.omit(share[intersect(runs, names(share))]))
   ref <- values[[reference]]
-  p <- vapply(names(values), function(g) {
-    if (identical(g, reference) || length(values[[g]]) < 2L || length(ref) < 2L) return(NA_real_)
-    suppressWarnings(stats::wilcox.test(values[[g]], ref)$p.value)
-  }, numeric(1))
+  paired <- lapply(names(values), function(g) {
+    if (identical(g, reference) || is.null(study)) return(list(Paired_studies = if (is.null(study)) NA_integer_ else 0L, Study_difference = NA_real_, P = NA_real_))
+    megabrowser_paired_study_test(as.numeric(values[[g]]), as.numeric(ref), study[names(values[[g]])], study[names(ref)])
+  })
+  p <- vapply(paired, `[[`, numeric(1), "P")
   med <- vapply(values, function(v) if (length(v)) stats::median(v) else NA_real_, numeric(1))
   difference <- med - med[[reference]]
   difference[names(values) == reference] <- NA_real_
+  n_paired <- vapply(paired, function(x) as.integer(x$Paired_studies), integer(1))
+  n_paired[names(values) == reference] <- NA_integer_
   data.frame(group = names(values), libraries = lengths(values), median_cds_share = med,
              difference_vs_reference = difference,
+             paired_studies = n_paired,
+             study_difference = vapply(paired, `[[`, numeric(1), "Study_difference"),
              p_vs_reference = signif(p, 3), p_adjusted_BH = signif(stats::p.adjust(p, "BH"), 3),
              reference = reference, row.names = NULL)
 }

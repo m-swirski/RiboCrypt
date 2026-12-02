@@ -31,12 +31,12 @@ test_that("enrichment bars name the statistic and show studies next to libraries
   stats <- suppressMessages(RiboCrypt:::allsamples_meta_stats(enrichment_fixture()))
   p <- suppressMessages(RiboCrypt:::allsamples_enrich_bar_plotly(stats))
   expect_identical(p$x$layout$yaxis$title, RiboCrypt:::megabrowser_enrichment_axis_title())
-  expect_match(RiboCrypt:::megabrowser_enrichment_axis_title(), "chi-squared, libraries")
+  expect_match(RiboCrypt:::megabrowser_enrichment_axis_title(), "percentage points")
   text <- unlist(lapply(p$x$data, `[[`, "text"))
   hela <- grep("Category : HeLa", text, value = TRUE)
-  expect_true(any(grepl("Samples: 8/8<br>Studies: 1 \\(fewer than 3\\)", hela)))
+  expect_true(any(grepl("Samples: 8/8<br>Studies: 1/1 \\(fewer than 3: not tested\\)", hela)))
   hek <- grep("Category : HEK293", text, value = TRUE)
-  expect_true(any(grepl("Samples: 4/8<br>Studies: 4$", hek)))
+  expect_true(any(grepl("Samples: 4/8<br>Studies: 4/4<br>", hek)))
 })
 
 test_that("count view (no clusters) keeps its axis title and has no study line", {

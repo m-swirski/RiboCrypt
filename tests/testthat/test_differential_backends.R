@@ -40,7 +40,7 @@ backend_check <- function(tab, truth, min_power = 0.5, max_fdp = 0.15) {
   expect_gt(stats::ks.test(tab$pvalue[!planted & is.finite(tab$pvalue)], "punif")$p.value, 1e-4)
 }
 
-backends_to_test <- c("deseq2", "edger", "limma", "glmgampoi", "deseq2_gp")
+backends_to_test <- c("deseq2", "edger", "edger4", "limma", "glmgampoi", "deseq2_gp")
 
 test_that("backends are registered through the engine interface", {
   for (b in backends_to_test) {

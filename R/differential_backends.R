@@ -7,6 +7,10 @@
 #
 #  edger      edgeR quasi-likelihood: NB trend dispersion (estimateDisp), glmQLFit(robust = TRUE),
 #             glmQLFTest(contrast = w). Small-sample F test with moderated QL dispersion.
+#  edger4     the edgeR v4 pipeline (Chen et al. 2025): no estimateDisp; glmQLFit(legacy = FALSE)
+#             takes one NB dispersion from the most highly expressed genes and puts all gene-wise
+#             variation into the moderated QL dispersion (bias-adjusted deviances). Same test.
+#             About 40% less time than "edger" on real studies, near-identical calls.
 #  limma      limma-voom: precision weights from the mean-variance trend, lmFit, contrasts.fit,
 #             eBayes(robust = TRUE). Moderated t.
 #  glmgampoi  glmGamPoi::glm_gp + test_de: Gamma-Poisson GLM with quasi-likelihood F test.
@@ -41,8 +45,8 @@ differential_backend_need <- function(pkg) {
 
 # Which backends can run in this R session
 differential_backends_available <- function() {
-  need <- list(deseq2 = "DESeq2", edger = "edgeR", limma = c("limma", "edgeR"), glmgampoi = "glmGamPoi",
-               deseq2_gp = c("DESeq2", "glmGamPoi"))
+  need <- list(deseq2 = "DESeq2", edger = "edgeR", edger4 = "edgeR", limma = c("limma", "edgeR"),
+               glmgampoi = "glmGamPoi", deseq2_gp = c("DESeq2", "glmGamPoi"))
   names(need)[vapply(need, function(p) all(vapply(p, requireNamespace, logical(1), quietly = TRUE)), logical(1))]
 }
 
@@ -107,6 +111,16 @@ differential_backend_test_edger <- function(fit, w, alpha, shrink) {
   tab <- edgeR::glmQLFTest(m$fit, contrast = differential_backend_weights(w, colnames(m$X)))$table
   differential_backend_table(rownames(m$counts), tab$logFC, sign(tab$logFC) * sqrt(pmax(tab$F, 0)), tab$PValue, shrink)
 }
+
+differential_backend_fit_edger4 <- function(counts, cd, design, size_factors, fit_type) {
+  differential_backend_need("edgeR")
+  if (utils::packageVersion("edgeR") < "4.0.0") stop("Backend 'edger4' needs edgeR >= 4")
+  X <- stats::model.matrix(design, cd)
+  y <- edgeR::DGEList(counts, lib.size = differential_backend_lib_size(counts, size_factors))
+  list(counts = counts, X = X, fit = edgeR::glmQLFit(y, X, robust = TRUE, legacy = FALSE))
+}
+
+differential_backend_test_edger4 <- function(fit, w, alpha, shrink) differential_backend_test_edger(fit, w, alpha, shrink)
 
 # limma-voom ---------------------------------------------------------------------------------------
 

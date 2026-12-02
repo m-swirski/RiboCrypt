@@ -20,7 +20,8 @@ observatory_server <- function(
   clusters = shiny::reactive(NULL),
   subset_in = shiny::reactive(NULL),
   request = shiny::reactive(NULL),
-  collection_request = shiny::reactive(NULL)
+  collection_request = shiny::reactive(NULL),
+  gene = shiny::reactive(NULL)
 ) {
   shiny::moduleServer(id, function(input, output, session) {
     observatory_url_state <- shiny::reactiveVal(
@@ -54,7 +55,7 @@ observatory_server <- function(
       templates = templates,
       clusters = clusters,
       subset_in = subset_in,
-      collection_request = collection_request
+      collection_request = collection_request, gene = gene
     )
 
     # App v2: a track-browser request shows its own subset (e.g. one clicked library) until the

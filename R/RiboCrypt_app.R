@@ -268,7 +268,7 @@ RiboCrypt_app <- function(
             metadata, browser_options, rv,
             templates = templates,
             clusters = v2$clusters, subset_in = v2$subset_back, request = v2$request,
-            collection_request = v2$collection_request
+            collection_request = v2$collection_request, gene = v2$gene
           )
           shiny::observe(v2$subset(obs$subset())) |> shiny::bindEvent(obs$subset(), ignoreNULL = FALSE, ignoreInit = TRUE)
           shiny::observe(v2$collection(obs$collection())) |> shiny::bindEvent(obs$collection())

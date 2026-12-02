@@ -130,3 +130,25 @@ rc_mem_info <- function() {
   data.table::setcolorder(out, c("store", "key"))
   out[order(-used)]
 }
+
+#' loadRegion() with the whole region kept in the shared memory cache (speed 2026-12-02)
+#'
+#' The MegaBrowser controller read the leaders file of the collection (all transcripts, readRDS of ~18 MB
+#' in memory for human) on every plot of a new locus: 0.2 s warm file cache, ~1 s cold. The whole region is
+#' now read once per process (key: optimized annotation file + modification time) and subset per locus
+#' like ORFik::loadRegion() does.
+#' @param df ORFik experiment
+#' @param part character(1), region (e.g. "leaders")
+#' @param names.keep character, transcripts to keep (NULL: all)
+#' @return GRangesList, identical to loadRegion(df, part, names.keep = names.keep)
+#' @keywords internal
+rc_load_region_cached <- function(df, part, names.keep = NULL) {
+  path <- tryCatch(ORFik:::optimized_txdb_path(df, stop.error = FALSE), error = function(e) NULL)
+  files <- if (is.null(path)) character() else paste0(path, "_", ORFik:::regionAliasMapSubset(part), c(".qs", ".rds"))
+  files <- files[file.exists(files)]
+  if (!length(files)) return(loadRegion(df, part = part, names.keep = names.keep))
+  key <- paste(files[1], as.numeric(file.mtime(files[1])), part, sep = "|")
+  region <- rc_mem_get("region", key)
+  if (is.null(region)) region <- rc_mem_set("region", key, loadRegion(df, part = part), max_n = 4L)
+  ORFik:::subsetRegion(region, names.keep, part)
+}

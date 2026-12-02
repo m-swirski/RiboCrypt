@@ -355,7 +355,10 @@ input_to_list <- function(input, user_info = NULL) {
   # The unlock code box is never part of a cache key (it holds the typed code).
   a <- a[!(names(a) %in% to_ignore | grepl(resize_input_pattern, names(a)) |
              grepl("experimental_unlock_", names(a), fixed = TRUE) |
-             startsWith(names(a), "share-"))]  # "Copy link" button (rc_browser_share_server())
+             startsWith(names(a), "share-") |  # "Copy link" button (rc_browser_share_server())
+             # shinyjs::delay() timers: a new random id per call, so every session (and every locus
+             # request) had its own key and the controller cache never hit across sessions
+             startsWith(names(a), "shinyjs-delay-"))]
   if (identical(a$display_mode, "dynamic") && !is.null(a$dynamic_view)) a$dynamic_go <- input$go
   a <- c(a, user.info = cache_user_info)
   # Plot caches are app-wide: unlocked and locked sessions must not share entries.

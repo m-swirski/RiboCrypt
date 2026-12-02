@@ -191,3 +191,31 @@ test_that("the page script opens the tab the server would switch to (hash tabs a
   expect_identical(jsonlite::fromJSON(system2(node, c("-e", shQuote(hashes)), stdout = TRUE)),
                    c("home", "Samples", "Predicted Translons", "null", "null", "null"))
 })
+
+test_that("megabrowser_request_start: same gene only selects the isoform, same locus plots at once", {
+  locus <- list(gene = "ATF4-ENSG00000128272", tx = "ENST00000337304")
+  expect_identical(RiboCrypt:::megabrowser_request_start(NULL, NULL, locus), "gene")  # module starting
+  expect_identical(RiboCrypt:::megabrowser_request_start("", "", locus), "gene")
+  expect_identical(RiboCrypt:::megabrowser_request_start("GAPDH-ENSG00000111640", "ENST00000337304", locus), "gene")
+  expect_identical(RiboCrypt:::megabrowser_request_start("ATF4-ENSG00000128272", "ENST00000674920", locus), "tx")
+  expect_identical(RiboCrypt:::megabrowser_request_start("ATF4-ENSG00000128272", "", locus), "tx")
+  expect_identical(RiboCrypt:::megabrowser_request_start("ATF4-ENSG00000128272", "ENST00000337304", locus), "plot")
+})
+
+test_that("on_first_tab prewarm_on: modules are built after a visit to the trigger tab, before their own tab", {
+  skip_if_not_installed("later")
+  built <- 0L
+  shiny::testServer(function(input, output, session) {
+    RiboCrypt:::on_first_tab(input, "MegaBrowser", function() built <<- built + 1L,
+                             prewarm = 0, session = session, prewarm_on = "tutorial")
+  }, {
+    session$setInputs(navbarID = "home")
+    later::run_now(0.2)
+    expect_identical(built, 0L)          # not prewarmed outside the trigger tab
+    session$setInputs(navbarID = "tutorial")
+    for (i in 1:5) later::run_now(0.1)
+    expect_identical(built, 1L)          # prewarmed on the Tutorial
+    session$setInputs(navbarID = "MegaBrowser")
+    expect_identical(built, 1L)          # built once
+  })
+})

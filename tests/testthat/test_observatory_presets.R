@@ -251,3 +251,28 @@ test_that("the browser side of the last selection: save, load, forget; blocked s
   html <- as.character(observatory_presets_ui(shiny::NS("sel")))
   expect_match(html, 'id="sel-presets"', fixed = TRUE); expect_match(html, 'id="sel-restore_notice"', fixed = TRUE)
 })
+
+test_that("controller: QC grades are read only once the Select page shows (not in a background prewarm)", {
+  md <- data.table::as.data.table(preset_meta())
+  testthat::local_mocked_bindings(name = function(x) x, .package = "ORFik")
+  testthat::local_mocked_bindings(organism = function(object) "Homo sapiens", .package = "BiocGenerics")
+  reads <- 0L
+  host <- function(input, output, session) {
+    groups <- rc_selgroups_server("groups", shiny::reactive(md$Run), shiny::reactive("Homo sapiens"))
+    observatory_presets_controller(input, output, session, libraries_df = shiny::reactive(md), experiment = shiny::reactive("coll"),
+      groups = groups, grades = function(df) { reads <<- reads + 1L; data.frame(Run = c("SRR1", "SRR2"), grade = c("A", "B")) },
+      grade_delay = 0)
+  }
+  session <- shiny::MockShinySession$new()
+  session$clientData <- shiny::reactiveValues(url_search = "", url_hash = "")
+  shiny::testServer(host, {
+    session$setInputs(navbarID = "tutorial")
+    session$flushReact()
+    expect_identical(reads, 0L)            # hidden: nothing read
+    session$setInputs(navbarID = "Observatory")
+    session$flushReact()
+    expect_identical(reads, 1L)            # shown: read once
+    session$setInputs(navbarID = "tutorial"); session$setInputs(navbarID = "Observatory")
+    expect_identical(reads, 1L)
+  }, session = session)
+})

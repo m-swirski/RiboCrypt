@@ -25,3 +25,19 @@ megabrowser_pending_locus_step <- function(pending, gene, tx, now = Sys.time()) 
 #' (`options(RiboCrypt.megabrowser_request_settle_ms = 150)`)
 #' @keywords internal
 megabrowser_request_settle_ms <- function() as.numeric(getOption("RiboCrypt.megabrowser_request_settle_ms", 150))
+
+#' First step of a MegaBrowser locus request (speed 2026-12-02)
+#'
+#' A request for the gene already selected (e.g. a showcase card for the default gene ATF4 in a session
+#' whose MegaBrowser is built) only selects the isoform: updating the gene select as well emptied it, the
+#' gene observer then reset the isoform, and the request re-applied it (3-4 extra round trips). A request
+#' for the locus already shown plots at once instead of after the 0.9 s fallback.
+#' @param gene,tx current values of the gene and isoform inputs (NULL while the module starts)
+#' @param locus list(gene, tx), the requested locus
+#' @return "plot" (gene and isoform selected), "tx" (gene selected, select the isoform) or "gene"
+#' @keywords internal
+megabrowser_request_start <- function(gene, tx, locus) {
+  ok <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
+  if (!ok(gene) || !identical(gene, locus$gene)) return("gene")
+  if (ok(tx) && identical(tx, locus$tx)) "plot" else "tx"
+}

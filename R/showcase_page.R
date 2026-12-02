@@ -167,7 +167,8 @@ showcase_card_ui <- function(card) {
     shiny::div(class = "rc-show-foot",
       shiny::tags$span(shiny::tags$em(card$organism), " · ", showcase_level_label(card$level, card$target), " · ", sel,
                        shiny::tags$br(), cite),
-      shiny::tags$a(class = "btn btn-primary btn-sm rc-show-open", href = card$url, shiny::icon("arrow-right"), "Open view")))
+      shiny::tags$a(class = "btn btn-primary btn-sm rc-show-open", href = card$url, `data-card` = card$id,
+                    shiny::icon("arrow-right"), "Open view")))
 }
 
 #' Showcase section (phase 4: part of the Tutorial page; Home stays fast)
@@ -181,7 +182,44 @@ showcase_section_ui <- function(id) {
     shiny::p(class = "rc-page-sub", "Published biology, reproduced in one click from public data. Each card opens a real view of the atlas ",
              "with its libraries selected; the claim is the cited paper's, the view lets you check it. The selection report of the opened view ",
              "shows which studies are compared."),
+    shiny::tags$script(shiny::HTML(showcase_open_js(ns("open")))),
     shiny::uiOutput(ns("cards")))
+}
+
+#' Client: a plain left click on "Open view" opens the card in this session (speed 2026-12-02)
+#'
+#' The link keeps its href (new tab, copy link, middle / modifier click and no-JS work as before). A plain
+#' click is sent to the server instead (`input$open`), which applies the card's view request in the running
+#' session: no page reload and no new Shiny session (ATF4 card, click to heatmap 3.7-4.9 s -> see
+#' showcase_open_target()).
+#' @param input_id namespaced input id
+#' @return character(1) JavaScript
+#' @keywords internal
+showcase_open_js <- function(input_id) {
+  sprintf("(function(){ if (window.rcShowcaseOpenBound) return; window.rcShowcaseOpenBound = true;
+  document.addEventListener('click', function(e){
+    var a = e.target && e.target.closest ? e.target.closest('a.rc-show-open[data-card]') : null;
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (!window.Shiny || !Shiny.setInputValue || !Shiny.shinyapp || !Shiny.shinyapp.isConnected()) return;
+    e.preventDefault();
+    Shiny.setInputValue(%s, {id: a.getAttribute('data-card'), url: a.getAttribute('href')}, {priority: 'event'});
+  }, true); })();", jsonlite::toJSON(input_id, auto_unbox = TRUE))
+}
+
+#' Where a clicked card opens
+#'
+#' In the running session when the card's view request can be read from its link and its collection is the
+#' active one (or it names none); otherwise the link is opened as before (page load), e.g. a card of another
+#' species, whose collection the page must load at start.
+#' @param url character(1), the card's share link
+#' @param active_collection character(1) or NULL, name of the active collection
+#' @return list(mode = "session", request) or list(mode = "load", url)
+#' @keywords internal
+showcase_open_target <- function(url, active_collection = NULL) {
+  parsed <- tryCatch(app_share_link_parse(url), error = function(e) NULL)
+  same <- is.null(parsed$collection) || identical(parsed$collection, active_collection)
+  if (!is.null(parsed$request) && same) return(list(mode = "session", request = parsed$request))
+  list(mode = "load", url = url)
 }
 
 #' Showcase UI as its own tab (value "showcase"; the app shows the section inside the Tutorial instead)
@@ -195,8 +233,10 @@ showcase_ui <- function(id) {
 #' @param id module id
 #' @param metadata sample metadata (public)
 #' @param collections character, collection names of the app
+#' @param collection reactive, the active collection (ORFik experiment) or NULL
+#' @return list(view_request = reactive(rc_view_request or NULL)): a clicked card opened in this session
 #' @keywords internal
-showcase_server <- function(id, metadata, collections = NULL) {
+showcase_server <- function(id, metadata, collections = NULL, collection = shiny::reactive(NULL)) {
   shiny::moduleServer(id, function(input, output, session) {
     public <- showcase_cards(showcase_read(), metadata, collections)
     private <- shiny::reactive({
@@ -211,6 +251,18 @@ showcase_server <- function(id, metadata, collections = NULL) {
       if (!nrow(cards)) return(shiny::p(class = "rc-card-note", "No showcase card fits the data of this app."))
       shiny::div(class = "rc-showcase-grid", lapply(seq_len(nrow(cards)), function(i) showcase_card_ui(as.list(cards[i]))))
     })
-    invisible(NULL)
+    # "Open view" clicked (showcase_open_js): open the card in this session when possible
+    view_request <- shiny::reactiveVal(NULL)
+    shiny::observeEvent(input$open, {
+      cards <- data.table::rbindlist(list(public, private()), fill = TRUE)
+      hit <- which(cards$id == input$open$id)
+      shiny::req(length(hit) == 1L)
+      url <- cards$url[hit]
+      active <- tryCatch(name(collection()), error = function(e) NULL)
+      target <- showcase_open_target(url, active)
+      if (identical(target$mode, "session")) { view_request(NULL); view_request(target$request) }  # same card twice opens twice
+      else shinyjs::runjs(sprintf("window.location.assign(%s);", jsonlite::toJSON(target$url, auto_unbox = TRUE)))
+    })
+    list(view_request = shiny::reactive(view_request()))
   })
 }

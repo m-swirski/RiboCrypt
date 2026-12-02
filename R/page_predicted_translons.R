@@ -109,11 +109,13 @@ predicted_translons_ui <- function(id, all_exp_translons, label = "predicted_tra
 #' @param collection reactive ORFik experiment of the active collection (ortholog table lookup)
 #' @param request reactive rc_view_request or NULL: level "translons" opens the species of
 #'  `organism` (else the selected one) and the card of `translon` (pep ID of the table)
-#' @return list(subset_out = reactive(NULL), view_request = reactive, current_view = reactive
+#' @param metadata sample metadata of the app (Run, BioProject, TISSUE, ...) for the card's "Usage across
+#'  libraries" block (translon_usage.R); NULL = the QC library table
+#' @return list(subset_out = reactive (libraries where a translon is seen, from the usage block), view_request = reactive, current_view = reactive
 #'  rc_view_request of the shown species / card, for share links)
 #' @keywords internal
 predicted_translons_server <- function(id, all_exp, browser_options, subset = reactive(NULL),
-                                       collection = reactive(NULL), request = reactive(NULL)) {
+                                       collection = reactive(NULL), request = reactive(NULL), metadata = NULL) {
   moduleServer(
     id,
     function(input, output, session) {
@@ -272,8 +274,11 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
         url <- translon_classic_url(row, session)
         has_structure <- "ID" %in% names(row) && grepl("^pep", row$ID %|NA|% "")
         bslib::card(bslib::card_header(tags$h4(translon_card_title(row), tags$small(class = "text-muted", row$coordinates))),
-          translon_card_body(row, translon_evidence_items(row), ti(), conservation(), ns, url, has_structure))
+          translon_card_body(row, translon_evidence_items(row), ti(), conservation(), ns, url, has_structure),
+          translon_usage_ui(ns("usage")))  # phase 3 F1: usage across libraries (translon_usage.R)
       })
+      usage <- translon_usage_server("usage", row = selected, ranges = ranges, collection = collection,
+                                     organism = organism, subset = subset, metadata = metadata)
       jump <- function(kind) {
         r <- translon_view_request(kind, req(selected()), subset())
         if (is.null(r)) {
@@ -381,7 +386,7 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
         rc_view_request("translons", organism = org,
                         translon = if (length(id) == 1L && !is.na(id) && nzchar(id)) as.character(id))
       })
-      list(subset_out = reactive(NULL), view_request = reactive(view_request()), current_view = current_view)
+      list(subset_out = usage$subset_out, view_request = reactive(view_request()), current_view = current_view)
     }
   )
 }
@@ -457,12 +462,14 @@ translon_request_experiment <- function(organism, experiments, current = NULL) {
   if (length(experiments)) experiments[1] else NULL
 }
 
-#' Row of a translon id (pep ID, case-insensitive) in a prepared table, or NULL
+#' Row of a translon id (pep ID, case-insensitive; else exact coordinates) in a prepared table, or NULL
 #' @param x translon table (translon_prepare_table)
 #' @param id character(1)
 #' @keywords internal
 translon_request_row <- function(x, id) {
   if (!"ID" %in% names(x) || !is.character(id) || length(id) != 1L) return(NULL)
   i <- which(toupper(as.character(x$ID)) == toupper(id))
+  # translons without a pep ID are addressed by their coordinates (gene card links)
+  if (!length(i) && "coordinates" %in% names(x)) i <- which(as.character(x$coordinates) == id)
   if (length(i)) x[i[1]] else NULL
 }

@@ -156,6 +156,7 @@ RiboCrypt_app <- function(
       # removed pages redirect (rc_legacy_tab_redirects()).
       observatory_ui("observatory", all_exp_meta, browser_options),
       navbarMenu("Single locus", icon = icon("dna"),
+        gene_card_ui("gene_card"),  # phase 3 F1: gene atlas card (tab value "gene_card")
         browser_ui("browser", all_exp, browser_options, names_init, libs),
         rc_with_share_link(browser_allsamp_ui(
           "browser_allsamp", all_exp_meta, browser_options, metadata,
@@ -292,6 +293,11 @@ RiboCrypt_app <- function(
                           metadata = metadata, browser_options = browser_options,
                           all_exp = all_exp_full, exps_dir = exps_dir, request = v2$request)
         })
+        on_first_tab(input, "gene_card", function() {  # phase 3 F1
+          gc <- gene_card_server("gene_card", subset = v2$subset, collection = level_collection,
+                                 metadata = metadata, gene = v2$gene, browser_options = browser_options)
+          rc_connect_level(v2, gc, session = session)
+        })
         on_first_tab(input, "qc", function() {
           qc <- qc_explorer_server("qc", subset = v2$subset, collection = level_collection,
                                    metadata = metadata, browser_options = browser_options,
@@ -301,13 +307,13 @@ RiboCrypt_app <- function(
         on_first_tab(input, "Predicted Translons", function() {
           tr <- predicted_translons_server("predicted_translons", all_exp_full, browser_options,
                                            subset = v2$subset, collection = level_collection,
-                                           request = v2$request)
+                                           request = v2$request, metadata = metadata)
           rc_connect_level(v2, tr, session = session, level = "translons")
         })
       }
       all_exp_full <- all_exp
       on_first_tab(input, c("MegaBrowser", "Observatory", "metalocus", "global", "ortholog", "qc",
-                            "Predicted Translons", "codon_atlas"), function() {
+                            "Predicted Translons", "codon_atlas", "gene_card"), function() {
         collection_pages(input, output, session,
                          df = df_meta,
                          all_exp = all_exp_meta,

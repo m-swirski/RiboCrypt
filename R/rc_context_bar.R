@@ -12,7 +12,7 @@
 rc_context_gene_inputs <- function() {
   c(browser = "browser-gene", MegaBrowser = "browser_allsamp-gene", ortholog = "ortholog-gene",
     Observatory = "observatory-browser_obs-gene", `Motif metaplot` = "Heatmap-gene",
-    `Codon dwell time` = "Codon-gene")
+    `Codon dwell time` = "Codon-gene", gene_card = "gene_card-gene")
 }
 
 #' Tabs whose page shows one gene (the bar shows the gene chip there)

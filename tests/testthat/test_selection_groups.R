@@ -136,11 +136,11 @@ test_that("module: selection -> group -> subset; clear, reselect and edits leave
       select_runs = function(r) shown$runs <- r), {
     r <- session$getReturned()
     expect_null(r$subset()); expect_identical(r$target_runs(), runs)
-    expect_match(output$current, "No selection")
+    expect_match(output$current, "Nothing highlighted")
     session$setInputs(add = 1)                                   # nothing selected: no group
     expect_length(r$state()$groups, 0L)
     sel(c("SRR1", "SRR2", "SRR3")); session$flushReact()
-    expect_match(output$current, "3 libraries selected")
+    expect_match(output$current, "3 libraries highlighted")
     expect_identical(r$target_runs(), c("SRR1", "SRR2", "SRR3"))   # level chooser counts the selection ...
     expect_null(r$subset())                                        # ... but the shared subset waits for a group
     session$setInputs(new_name = "first", add = 2)
@@ -212,6 +212,7 @@ test_that("subset builder with groups: sources replace or extend the groups; lev
     session$setInputs(`b-filter_column` = "", `b-split` = "INHIBITOR", `b-classes` = "raw", `b-min_libs` = 1, `b-label` = "")
     session$setInputs(`b-use_metadata` = 1)
     expect_identical(rc_subset_group_names(b$subset()), c("chx", "harr"))
+    expect_identical(b$subset()$label, "By INHIBITOR")                 # named after the recipe
     expect_identical(b$subset()$source, "metadata")
     expect_identical(rc_selgroups_names(groups$state()), c("chx", "harr"))
     sel(c("SRR1", "SRR2")); session$flushReact(); groups$add(sel(), "mine"); session$flushReact()
@@ -221,6 +222,12 @@ test_that("subset builder with groups: sources replace or extend the groups; lev
     expect_length(groups$state()$groups, 5L)
     session$setInputs(`b-paste` = "SRR9,x\nSRR10,y", `b-use_paste` = 1)     # replace
     expect_identical(b$subset()$groups, list(x = "SRR9", y = "SRR10"))
+    session$setInputs(`b-filter_column` = "INHIBITOR", `b-filter_values` = "harr", `b-split` = "none", `b-use_metadata` = 2)
+    expect_identical(rc_subset_group_names(b$subset()), "harr")        # T12: filter value = group name
+    session$setInputs(`b-filter_values` = c("harr", "chx"), `b-use_metadata` = 3)
+    expect_identical(rc_subset_group_names(b$subset()), "INHIBITOR: harr, chx")
+    session$setInputs(`b-quick_inhibitor` = 1, `b-level_qc` = 1)
+    expect_identical(b$level()$level, "qc")
     back(rc_subset(list(lasso = c("SRR4", "SRR5")), "Homo sapiens", source = "umap", label = "Global lasso"))
     session$flushReact()                                            # subset sent back from a level
     expect_identical(b$subset()$label, "Global lasso"); expect_identical(rc_selgroups_names(groups$state()), "lasso")
@@ -234,4 +241,44 @@ test_that("subset builder with groups: sources replace or extend the groups; lev
     q <- rc_subset_to_json(b$subset()); again <- rc_subset_from_json(q, runs)
     expect_identical(again$groups, b$subset()$groups)
   })
+})
+
+test_that("recipe names and group descriptions", {
+  expect_identical(rc_selection_recipe_name(list(filters = list(TISSUE = "liver"))), "liver")
+  expect_identical(rc_selection_recipe_name(list(filters = list(TISSUE = c("liver", "kidney")))), "TISSUE: liver, kidney")
+  expect_identical(rc_selection_recipe_name(list(filters = list(TISSUE = letters[1:5]))), "TISSUE: a, b, c +2")
+  expect_identical(rc_selection_recipe_name(list(filters = list(TISSUE = "liver"), split = "INHIBITOR")), "liver by INHIBITOR")
+  expect_identical(rc_selection_recipe_name(list(filters = list(), split = "INHIBITOR")), "By INHIBITOR")
+  expect_identical(rc_selection_recipe_name(list(filters = list())), "All libraries")
+  st <- rc_selgroups_add(rc_selgroups_empty(), c("SRR1", "SRR2"), "a")
+  expect_match(st$groups[[1]]$description, "Picked on the UMAP \\(2 libraries when made\\)")
+  st <- rc_selgroups_add(st, c("SRR2", "SRR3"), "b", description = "Tissue = liver")
+  st <- rc_selgroups_combine(st, c("g1", "g2"), "exclude")
+  expect_identical(st$groups[[3]]$description, "a without: b")
+  x <- rc_selgroups_to_subset(st, "Homo sapiens")
+  expect_identical(x$recipe$group_descriptions$b, "Tissue = liver")       # context bar chip tooltip
+  m <- rc_context_model(NULL, x)
+  expect_identical(m$groups$description[m$groups$name == "b"], "Tissue = liver")
+  back <- rc_selgroups_from_subset(x)
+  expect_identical(back$groups[[2]]$description, "Tissue = liver")
+  meta <- rc_subset_from_metadata(data.frame(Run = runs, TISSUE = "liver"), "Homo sapiens", filters = list(TISSUE = "liver"), label = "liver")
+  expect_match(rc_selgroups_from_subset(meta)$groups[[1]]$description, "TISSUE = liver")
+})
+
+test_that("default group names: legend category, numbered lassos, table filter", {
+  none <- list(global = "", columns = c("", ""))
+  st <- rc_selgroups_empty()
+  ev <- list(idx = list(0, 1, 2), source = "legend", label = "kidney", column = "Tissue")
+  h <- observatory_selection_hint(ev, c("a", "b", "c"), none, st)
+  expect_identical(h$name, "kidney"); expect_identical(h$description, "Tissue = kidney"); expect_identical(h$source, "metadata")
+  expect_identical(observatory_selection_hint(list(idx = list(0, 1), source = "lasso"), c("a", "b"), none, st)$name, "Lasso 1")
+  st <- rc_selgroups_add(st, "a", "Lasso 1")
+  expect_identical(observatory_selection_hint(list(idx = list(0, 1), source = "box"), c("a", "b"), none, st)$name, "Lasso 2")
+  # a stale legend event (the highlight was changed by "Show" of a group) is not used
+  expect_identical(observatory_selection_hint(ev, c("a", "b"), none, st)$name, "Lasso 2")
+  tab <- observatory_selection_hint(NULL, NULL, list(global = "", columns = c("hek293", "")), st)
+  expect_identical(tab$name, "hek293"); expect_identical(tab$source, "table"); expect_match(tab$description, "Table filter: hek293")
+  both <- observatory_selection_hint(ev, c("a", "b", "c"), list(global = "chx", columns = ""), st)
+  expect_identical(both$name, "kidney, chx"); expect_identical(both$source, "manual")
+  expect_null(observatory_selection_hint(NULL, NULL, none, st)$name)
 })

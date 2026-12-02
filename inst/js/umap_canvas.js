@@ -21,6 +21,9 @@
   // Sequential ramp, one hue, light -> dark.
   var SEQ_STOPS = ["#d6e3f3", "#a9c5e8", "#77a3d8", "#4a82c6", "#2a62a8", "#184682", "#0c2b57"];
   var GROUPS_ID = "__groups";
+  // Abbreviations used in the INHIBITOR column of the metadata sheets
+  var GLOSSARY = { chx: "cycloheximide", harr: "harringtonine", ltm: "lactimidomycin", tg: "thapsigargin", tm: "tunicamycin",
+    puro: "puromycin", ani: "anisomycin", eme: "emetine", frozen: "flash frozen, no drug" };
 
   function hexToRgb(h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; }
   function sequentialLut(n) {
@@ -143,6 +146,18 @@
     return out;
   }
 
+  // Index of the point with most neighbours within `radius` (a sample of 400 candidates for large categories):
+  // the leader of a label ends in the main cluster of its category, not between two clusters.
+  function densestPoint(xs, ys, radius) {
+    var n = xs.length, stepc = Math.max(1, Math.floor(n / 400)), best = 0, bestCount = -1, r2 = radius * radius;
+    for (var i = 0; i < n; i += stepc) {
+      var count = 0;
+      for (var j = 0; j < n; j++) { var dx = xs[i] - xs[j], dy = ys[i] - ys[j]; if (dx * dx + dy * dy <= r2) count++; }
+      if (count > bestCount) { bestCount = count; best = i; }
+    }
+    return best;
+  }
+
   function median(values) {
     var a = Array.prototype.slice.call(values).sort(function (x, y) { return x - y; }), m = a.length >> 1;
     return a.length ? (a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2) : NaN;
@@ -169,7 +184,7 @@
   var api = { PALETTE: PALETTE, GROUP_PALETTE: GROUP_PALETTE, GROUPS_ID: GROUPS_ID, decodePayload: decodePayload,
     colourBuckets: colourBuckets, pointInPolygon: pointInPolygon, selectPolygon: selectPolygon,
     ringLabelAngles: ringLabelAngles, sequentialLut: sequentialLut, formatNumber: formatNumber, numericValue: numericValue,
-    median: median, instances: {} };
+    median: median, densestPoint: densestPoint, instances: {} };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.RcUmap = api;
   if (typeof document === "undefined") return;
@@ -211,10 +226,11 @@
     lab.appendChild(this.colourSelect); t.appendChild(lab);
     var modes = el("div", "btn-group btn-group-sm rc-umap-modes"); modes.setAttribute("role", "group");
     this.modeButtons = {};
-    [["tap", "Tap", "Tap a library for details; the page scrolls normally"], ["lasso", "Lasso", "Draw around libraries to select them (Shift adds, Alt removes)"],
-      ["box", "Box", "Drag a rectangle to select libraries (Shift adds, Alt removes)"], ["zoom", "Zoom", "Drag a rectangle to zoom in; double click resets"]]
+    [["tap", "Tap", "Tap a library for details; the page scrolls normally"], ["lasso", "Lasso", "Draw around libraries to highlight them (Shift adds, Alt removes)"],
+      ["box", "Box", "Drag a rectangle to highlight libraries (Shift adds, Alt removes)"], ["zoom", "Zoom", "Drag a rectangle to zoom in; double click resets"]]
       .forEach(function (m) {
         if (m[0] === "tap" && !self.phone) return;
+        if ((m[0] === "lasso" || m[0] === "box") && self.phone) return;   // phones: legend taps and the Selection panel pick libraries
         var b = el("button", "btn btn-outline-secondary", m[1]); b.type = "button"; b.title = m[2]; b.dataset.mode = m[0];
         b.addEventListener("click", function () { self.setMode(m[0]); });
         self.modeButtons[m[0]] = b; modes.appendChild(b);
@@ -223,7 +239,7 @@
     var mk = function (text, title, fn, cls) { var b = el("button", "btn btn-sm " + (cls || "btn-outline-secondary"), text); b.type = "button"; b.title = title; b.addEventListener("click", fn); t.appendChild(b); return b; };
     this.resetButton = mk("Reset view", "Show all libraries again", function () { self.resetView(); });
     this.labelButton = mk("Labels", "Show or hide the category labels", function () { self.showLabels = !self.showLabels; self.fit(); self.draw(); });
-    this.clearButton = mk("Clear selection", "Deselect all libraries (double click on the plot does the same)", function () { self.clearSelection(true); });
+    this.clearButton = mk("Clear highlight", "Remove the highlight (double click on the plot does the same); groups stay", function () { self.clearSelection(true); });
     this.status = el("span", "rc-umap-status"); t.appendChild(this.status);
     this.setMode(this.mode);
   };
@@ -238,7 +254,7 @@
 
   Widget.prototype.load = function (msg) {
     var self = this, t0 = performance.now();
-    this.loadKey = msg.key; this.message.textContent = "Loading libraries ..."; this.message.style.display = "";
+    this.loadKey = msg.key; this.message.textContent = "Loading libraries ..."; this.message.style.display = ""; this.message.classList.remove("rc-umap-error");
     var plain = function () { return fetch(msg.url, { cache: msg.gz ? "force-cache" : "default" }).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); }); };
     var inflate = function () {
       return fetch(msg.url + ".gz", { cache: "force-cache" }).then(function (r) {
@@ -300,7 +316,9 @@
   Widget.prototype.resize = function (force) {
     var w = Math.floor(this.stage.clientWidth);
     if (!w) return;
-    var h = this.phone ? Math.round(Math.min(w, window.innerHeight * 0.7)) : Math.round(Math.max(420, Math.min(680, w * 0.72)));
+    // phones: at most 70 % of the viewport; desktop: the whole plot stays inside the first screen
+    var h = this.phone ? Math.round(Math.min(w, window.innerHeight * 0.7)) : Math.round(Math.max(380, Math.min(680, w * 0.9, window.innerHeight - 330)));
+    this.root.classList.toggle("rc-umap-narrow", this.root.clientWidth < 700);
     if (!force && w === this.w && h === this.h) return;
     var dpr = window.devicePixelRatio || 1; this.w = w; this.h = h; this.dpr = dpr;
     [this.canvas, this.overlay].forEach(function (c) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.width = w + "px"; c.style.height = h + "px"; });
@@ -376,9 +394,7 @@
       if (b.colors[k] === OTHER || b.colors[k] === MISSING || !b.counts[k]) continue;
       var xs = [], ys = [];
       for (i = 0; i < d.n; i++) if (b.bucket[i] === k) { xs.push(X[i]); ys.push(Y[i]); }
-      // anchor = the library closest to the per-axis median, so the leader ends on a real point of the category
-      var mx = median(xs), my = median(ys), best = 0, bd = Infinity;
-      for (i = 0; i < xs.length; i++) { var dd = (xs[i] - mx) * (xs[i] - mx) + (ys[i] - my) * (ys[i] - my); if (dd < bd) { bd = dd; best = i; } }
+      var best = densestPoint(xs, ys, this.frame.R * 0.08);
       out.push({ name: b.names[k], x: xs[best], y: ys[best], color: b.colors[k] });
     }
     var f = this.frame, gap = 2 * Math.PI / (out.length + 6);
@@ -425,7 +441,7 @@
   Widget.prototype.updateStatus = function () {
     if (!this.data) return;
     var n = this.data.n.toLocaleString("en-US");
-    this.status.textContent = this.nSelected ? this.nSelected.toLocaleString("en-US") + " of " + n + " libraries selected" : n + " libraries";
+    this.status.textContent = this.nSelected ? this.nSelected.toLocaleString("en-US") + " of " + n + " libraries highlighted" : n + " libraries";
     this.clearButton.disabled = !this.nSelected;
     this.resetButton.disabled = !!(this.view && this.view.home);
     this.labelButton.classList.toggle("active", this.showLabels);
@@ -454,18 +470,22 @@
       (function (k) {
         var isOther = b.kind === "cat" && b.colors[k] === OTHER;
         var row = self.legendRow(b.colors[k], isOther ? "Other (" + self.otherLevels().length + " categories)" : b.names[k], b.counts[k]);
-        row.title = isOther ? "Show the other categories" : "Select these libraries (Shift adds, Alt removes)";
+        row.title = isOther ? "Show the other categories" : "Highlight these libraries (Shift adds, Alt removes)";
         row.addEventListener("click", function (ev) {
           if (isOther) { self.expanded = !self.expanded; self.renderLegend(); return; }
-          self.selectWhere(function (i) { return b.bucket[i] === k; }, ev);
+          self.selectWhere(function (i) { return b.bucket[i] === k; }, ev, b.kind === "cat" ? b.names[k] : null);
         });
         list.appendChild(row);
       })(k);
     }
-    if (b.kind === "groups" && b.names.length === 1) list.appendChild(el("div", "rc-umap-legend-note", "No groups yet: select libraries and press \"New group\"."));
+    if (b.kind === "groups" && b.names.length === 1) list.appendChild(el("div", "rc-umap-legend-note", "No groups yet: highlight libraries and press \"New group\"."));
     L.appendChild(list);
     if (b.kind === "cat" && this.expanded) this.renderOtherLevels(L);
-    if (b.kind === "cat") L.appendChild(el("div", "rc-umap-legend-note", "Click a category to select its libraries."));
+    if (b.kind === "cat") L.appendChild(el("div", "rc-umap-legend-note", "Click a category to highlight its libraries."));
+    if (b.kind === "cat" && b.column.id === "inhibitors") {
+      var known = b.column.levels.map(function (v) { return GLOSSARY[String(v).toLowerCase()] ? v + " = " + GLOSSARY[String(v).toLowerCase()] : null; }).filter(Boolean);
+      if (known.length) L.appendChild(el("div", "rc-umap-legend-note", known.slice(0, 8).join(", ")));
+    }
   };
 
   Widget.prototype.legendRow = function (colour, name, count) {
@@ -490,7 +510,7 @@
         if (q && c.levels[code].toLowerCase().indexOf(q) < 0) return;
         if (++shown > 200) return;
         var row = self.legendRow(OTHER, c.levels[code], c.counts[code]);
-        row.addEventListener("click", function (ev) { self.selectWhere(function (i) { return c.codes[i] === code; }, ev); });
+        row.addEventListener("click", function (ev) { self.selectWhere(function (i) { return c.codes[i] === code; }, ev, c.levels[code]); });
         list.appendChild(row);
       });
       if (shown > 200) list.appendChild(el("div", "rc-umap-legend-note", (shown - 200) + " more: type to search"));
@@ -501,7 +521,7 @@
   };
 
   // ---- selection
-  Widget.prototype.selectWhere = function (test, ev) {
+  Widget.prototype.selectWhere = function (test, ev, label) {
     var n = this.data.n, out = new Uint8Array(n), add = ev && ev.shiftKey, sub = ev && ev.altKey, i, all = true;
     for (i = 0; i < n; i++) if (test(i) && !this.selected[i]) { all = false; break; }
     for (i = 0; i < n; i++) {
@@ -510,7 +530,10 @@
     }
     // a second click on an exactly selected category clears it
     if (!add && !sub && all && this.nSelected === out.reduce(function (a, v) { return a + v; }, 0)) out = new Uint8Array(n);
+    // a plain click on one category tells the server its name (default name of a group made from it)
+    this.pickLabel = (!add && !sub && label) ? { label: label, column: this.buckets.title } : null;
     this.setSelection(out, true, "legend");
+    this.pickLabel = null;
   };
 
   Widget.prototype.setSelection = function (mask, user, source) {
@@ -527,7 +550,9 @@
   Widget.prototype.emitSelection = function (source) {
     this.metrics.selection_sent_at = performance.now();
     if (!(root.Shiny && Shiny.setInputValue)) return;
-    Shiny.setInputValue(this.id + "_selection", { idx: this.selectedIndices(), n: this.nSelected, source: source || "plot", nonce: ++this.nonce }, { priority: "event" });
+    var msg = { idx: this.selectedIndices(), n: this.nSelected, source: source || "plot", nonce: ++this.nonce };
+    if (this.pickLabel && this.nSelected) { msg.label = this.pickLabel.label; msg.column = this.pickLabel.column; }
+    Shiny.setInputValue(this.id + "_selection", msg, { priority: "event" });
   };
 
   Widget.prototype.resetView = function () { if (!this.data) return; this.view = null; this.fit(); this.draw(); };
@@ -659,7 +684,9 @@
       api.handler = true;
       Shiny.addCustomMessageHandler("rcUmap", function (msg) {
         var w = instance(msg.id); if (!w) return;
-        if (msg.op === "load") w.load(msg); else w.set(msg);
+        if (msg.op === "load") w.load(msg);
+        else if (msg.op === "error") { w.loadKey = null; w.message.textContent = msg.message || "The UMAP is not available."; w.message.style.display = ""; w.message.classList.add("rc-umap-error"); }
+        else w.set(msg);
       });
     }
   }

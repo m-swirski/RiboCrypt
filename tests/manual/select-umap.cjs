@@ -47,6 +47,15 @@ const W = () => Object.values(window.RcUmap.instances)[0];
   check('no plotly UMAP on the Select page', await page.locator('[id$="libraries_umap_plot"]').count() === 0);
   const n = m.n;
   check('table lists every library', await waitTable(n), await tableTotal());
+  if (mode === 'desktop') {
+    const bb = await page.locator('[id$="subset_builder-use_metadata"]').boundingBox();
+    check('"Use as selection" is inside the first screen', bb && bb.y + bb.height < 1000, bb ? Math.round(bb.y) : 'not found');
+  } else {
+    const order = await page.evaluate(() => { const y = s => document.querySelector(s).getBoundingClientRect().top; return [y('.rc-selection-panel'), y('.rc-umap'), y('.rc-umap-legend'), y('.rc-umap-stage'), y('[id$="libraries_data_table"]')]; });
+    check('phone order: Selection panel, UMAP, legend below the plot, table', order[0] < order[1] && order[2] > order[3] && order[4] > order[2], order.map(Math.round).join(','));
+    check('phone: no page-level sideways scroll', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+  }
+  const chips = () => page.evaluate(() => Array.from(document.querySelectorAll('#rc-context-bar .rc-ctx-chip-name')).map(e => e.textContent));
   await shot('1_first_paint');
 
   // 2. recolour without a server round trip
@@ -59,20 +68,21 @@ const W = () => Object.values(window.RcUmap.instances)[0];
     if (id !== 'tissue') await shot('2_colour_' + id);
   }
 
-  // 3. lasso -> table and counts follow
-  if (mode === 'phone') {
-    check('phone starts in tap mode (page scroll kept)', m.mode === 'tap', m.mode);
-    await page.locator('.rc-umap-modes button[data-mode="lasso"]').click();
-  }
+  // 3. highlight libraries: lasso on desktop, a legend tap on phones (no lasso tools there) -> table and counts follow
   await page.locator('.rc-umap').scrollIntoViewIfNeeded();
-  await drag([[0.30, 0.30], [0.62, 0.28], [0.66, 0.62], [0.34, 0.66], [0.30, 0.30]]);
+  if (mode === 'phone') {
+    check('phone starts in tap mode without lasso tools', m.mode === 'tap' && await page.locator('.rc-umap-modes button[data-mode="lasso"]').count() === 0, m.mode);
+    await page.locator('.rc-umap-legend-row').nth(2).click();
+  } else {
+    await drag([[0.30, 0.30], [0.62, 0.28], [0.66, 0.62], [0.34, 0.66], [0.30, 0.30]]);
+  }
   const nSel = await page.evaluate(() => Object.values(window.RcUmap.instances)[0].nSelected);
-  check('lasso selects libraries', nSel > 0 && nSel < n, nSel);
-  check('table follows the lasso', await waitTable(nSel), await tableTotal());
+  check('libraries highlighted', nSel > 0 && nSel < n, nSel);
+  check('table follows the highlight', await waitTable(nSel), await tableTotal());
   const current = async () => page.locator('.rc-selgroups-current').innerText();
   await page.waitForFunction((k) => document.querySelector('.rc-selgroups-current').textContent.replace(/,/g, '').includes(String(k)), nSel, { timeout: 15000 }).catch(() => {});
-  check('group panel counts the selection', (await current()).replace(/,/g, '').includes(String(nSel)), await current());
-  await shot('3_lasso');
+  check('Selection panel counts the highlight', (await current()).replace(/,/g, '').includes(String(nSel)), await current());
+  await shot('3_highlight');
 
   // 4. group from the selection; it becomes the shared subset and the colouring
   await page.fill('[id$="groups-new_name"]', 'lasso A');
@@ -81,13 +91,13 @@ const W = () => Object.values(window.RcUmap.instances)[0];
   check('group created with its name', (await groupNames()).join('|') === 'lasso A', (await groupNames()).join('|'));
   await page.waitForFunction(() => Object.values(window.RcUmap.instances)[0].colorBy === '__groups', null, { timeout: 15000 }).catch(() => {});
   check('first group switches the colouring to selection groups', await page.evaluate(() => Object.values(window.RcUmap.instances)[0].colorBy) === '__groups');
-  await page.waitForFunction(() => /Active subset:\s*lasso A/.test(document.body.innerText), null, { timeout: 15000 }).catch(() => {});
-  check('active subset = the group', /Active subset:\s*lasso A/.test(await page.locator('body').innerText()));
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('#rc-context-bar .rc-ctx-chip-name')).some(e => e.textContent === 'lasso A'), null, { timeout: 15000 }).catch(() => {});
+  check('context bar shows the group', (await chips()).includes('lasso A'), (await chips()).join('|'));
 
   // 5. clear the selection: table back to all, group kept
-  await page.locator('.rc-umap-toolbar button', { hasText: 'Clear selection' }).click();
-  check('clear selection: table shows all libraries again', await waitTable(n), await tableTotal());
-  check('clear selection keeps the group', (await groupNames()).length === 1);
+  await page.locator('.rc-umap-toolbar button', { hasText: 'Clear highlight' }).click();
+  check('clear highlight: table shows all libraries again', await waitTable(n), await tableTotal());
+  check('clear highlight keeps the group', (await groupNames()).length === 1);
 
   // 6. second group from a legend click (metadata category)
   await page.selectOption('.rc-umap-select', 'tissue');
@@ -100,7 +110,7 @@ const W = () => Object.values(window.RcUmap.instances)[0];
   await page.click('[id$="groups-add"]');
   await page.waitForFunction(() => document.querySelectorAll('.rc-selgroups-row').length === 2, null, { timeout: 15000 });
   const names2 = await groupNames();
-  check('second group, named after the category', names2.length === 2, names2.join('|'));
+  check('second group, named after the category', names2.length === 2 && names2[1] === catName, names2.join('|'));
   await page.selectOption('.rc-umap-select', '__groups');
   await shot('4_two_groups');
 
@@ -110,7 +120,7 @@ const W = () => Object.values(window.RcUmap.instances)[0];
   await page.waitForFunction(() => document.querySelector('.rc-selgroups-row .rc-selgroups-rename').value === 'lasso renamed' && /lasso renamed/.test(document.querySelector('.rc-umap-legend').innerText), null, { timeout: 15000 }).catch(() => {});
   check('rename reaches the UMAP legend', /lasso renamed/.test(await page.locator('.rc-umap-legend').innerText()));
   const before = await page.locator('.rc-selgroups-row').first().locator('.rc-selgroups-n').innerText();
-  await page.locator('.rc-selgroups-row').first().locator('button', { hasText: 'selection' }).nth(2).click();
+  await page.locator('.rc-selgroups-row').first().locator('button').nth(3).click();
   await page.waitForTimeout(1500);
   const after = await page.locator('.rc-selgroups-row').first().locator('.rc-selgroups-n').innerText();
   check('set operation (exclude selection) is applied or refused with a notice', before !== after || /left unchanged|did not change/.test(await page.locator('body').innerText()), `${before} -> ${after}`);
@@ -155,7 +165,23 @@ const W = () => Object.values(window.RcUmap.instances)[0];
   await page.locator('[id$="groups-clear"]').scrollIntoViewIfNeeded();
   await page.click('[id$="groups-clear"]');
   await page.waitForFunction(() => document.querySelectorAll('.rc-selgroups-row').length === 0, null, { timeout: 15000 }).catch(() => {});
-  check('remove all groups: no active subset', /Active subset: none/.test(await page.locator('body').innerText()));
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('#rc-context-bar .rc-ctx-chip-name')).some(e => e.textContent === 'All libraries'), null, { timeout: 15000 }).catch(() => {});
+  check('clear selection: context bar back to all libraries', (await chips()).join('|') === 'All libraries', (await chips()).join('|'));
+  // quick filter + recipe name (T12): Tissue -> first value -> "Use as selection" names the group after the value
+  await page.click('[id$="subset_builder-quick_tissue"]');
+  await page.waitForFunction(() => document.querySelector('[id$="subset_builder-filter_column"]').value === 'TISSUE', null, { timeout: 15000 }).catch(() => {});
+  check('quick filter opens the tissue filter', await page.evaluate(() => document.querySelector('[id$="subset_builder-filter_column"]').value) === 'TISSUE');
+  await page.waitForTimeout(800);
+  await page.evaluate(() => { const sel = document.querySelector('[id$="subset_builder-filter_values"]').selectize; sel.load(cb => cb()); });
+  await page.locator('.rc-selection-panel .selectize-input input').last().fill('liver');
+  await page.waitForSelector('.selectize-dropdown-content .option', { timeout: 15000 }).catch(() => {});
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(700);
+  await page.click('[id$="subset_builder-use_metadata"]');
+  await page.waitForFunction(() => document.querySelectorAll('.rc-selgroups-row').length === 1, null, { timeout: 15000 }).catch(() => {});
+  check('metadata filter TISSUE = liver makes a group named "liver"', (await groupNames()).join('|') === 'liver', (await groupNames()).join('|'));
+  await shot('7_metadata_group');
+  await page.click('[id$="groups-clear"]');
   await page.goto(base + '?level=select&collection=all_samples-Mus_musculus', { timeout: 120000 });
   await ready();
   const mouse = await page.evaluate(() => { const w = Object.values(window.RcUmap.instances)[0]; return { n: w.data.n, coll: w.data.collection, sel: w.nSelected, groups: w.groups.length }; });

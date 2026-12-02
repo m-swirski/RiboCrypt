@@ -86,9 +86,12 @@ test_that("renderer messages: selections travel as indices, legacy colour values
   expect_match(ui, 'id="sel-umap"'); expect_match(ui, "rc-umap")
 })
 
-test_that("Select page UI: canvas UMAP, selection groups and the builder without the old named selections", {
+test_that("Select page UI: canvas UMAP, Selection panel with groups, naming contract", {
   ui <- as.character(observatory_selector_ui("obs", data.frame(name = "all_samples-Test"), c(default_experiment_meta = "all_samples-Test")))
   expect_match(ui, 'id="obs-umap_view" class="rc-umap"'); expect_match(ui, "obs-groups-add"); expect_match(ui, "Add as groups")
+  expect_match(ui, "Use as selection"); expect_match(ui, ">Species<"); expect_match(ui, "obs-subset_builder-quick_tissue")
   expect_false(grepl("libraries_umap_plot", ui)); expect_false(grepl("obs-subset_builder-selection_ids", ui))
+  expect_false(grepl("Organism|Generate Plot|Use as subset|Share this recipe", ui))
+  expect_lt(regexpr("rc-select-main", ui), regexpr("rc-select-side", ui))                   # UMAP left, panel right (CSS reorders on phones)
   expect_match(as.character(rc_subset_builder_ui("b")), "b-selection_ids")                  # default builder unchanged
 })

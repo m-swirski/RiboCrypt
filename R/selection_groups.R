@@ -61,9 +61,10 @@ rc_selgroups_signature <- function(state) {
 #' @param name character or NULL (NULL / "" = "Group <n>"); made unique
 #' @param source character, where the group came from ("umap", "table", "metadata", "upload", ...)
 #' @param colour hex colour or NULL (next palette colour)
+#' @param description character, one short line on how the group was made (context bar tooltip)
 #' @return state
 #' @keywords internal
-rc_selgroups_add <- function(state, runs, name = NULL, source = "umap", colour = NULL) {
+rc_selgroups_add <- function(state, runs, name = NULL, source = "umap", colour = NULL, description = NULL) {
   runs <- rc_selgroups_clean_runs(runs)
   if (!length(runs)) return(state)
   id <- paste0("g", state$next_id)
@@ -74,9 +75,21 @@ rc_selgroups_add <- function(state, runs, name = NULL, source = "umap", colour =
     colour <- if (length(free)) free[1] else pal[(state$next_id - 1L) %% length(pal) + 1L]
   }
   state$groups[[length(state$groups) + 1L]] <- list(id = id, name = rc_selgroups_unique_name(state, name),
-    colour = tolower(colour), runs = runs, source = as.character(source)[1])
+    colour = tolower(colour), runs = runs, source = as.character(source)[1],
+    description = rc_selgroups_description(description, source, length(runs)))
   state$next_id <- state$next_id + 1L
   state
+}
+
+#' Short description of a group; default from its source
+#' @keywords internal
+rc_selgroups_description <- function(description, source, n) {
+  description <- trimws(as.character(description %||% "")[1])
+  if (!is.na(description) && nzchar(description)) return(substr(description, 1L, 160L))
+  labels <- c(umap = "Picked on the UMAP", table = "Table filter", metadata = "Metadata filter", cluster = "Heatmap cluster",
+              upload = "Uploaded list", saved = "Saved selection", combined = "Combined groups", manual = "Manual selection")
+  source <- as.character(source)[1]
+  sprintf("%s (%s libraries when made)", if (source %in% names(labels)) labels[[source]] else "Selection", format(n, big.mark = ","))
 }
 
 #' @keywords internal
@@ -151,8 +164,11 @@ rc_selgroups_combine <- function(state, ids, op = c("union", "intersect", "exclu
     nm <- rc_selgroups_names(state)[match(ids, rc_selgroups_ids(state))]
     name <- paste(nm, collapse = switch(op, union = " + ", intersect = " & ", exclude = " - "))
   }
+  nm <- rc_selgroups_names(state)[match(ids, rc_selgroups_ids(state))]
+  description <- paste0(switch(op, union = "In any of: ", intersect = "In all of: ", exclude = paste0(nm[1], " without: ")),
+                        paste(if (op == "exclude") nm[-1] else nm, collapse = ", "))
   if (!isTRUE(keep)) for (id in ids) state <- rc_selgroups_remove(state, id)
-  rc_selgroups_add(state, runs, name, source = "combined")
+  rc_selgroups_add(state, runs, name, source = "combined", description = description)
 }
 
 #' Keep only runs that exist in the collection; emptied groups are dropped
@@ -210,8 +226,9 @@ rc_selgroups_to_subset <- function(state, organism, label = NULL) {
   sources <- unique(vapply(state$groups, function(g) g$source, character(1)))
   source <- if (length(sources) == 1L && sources %in% c("umap", "metadata", "cluster", "upload", "saved")) sources else "manual"
   if (is.null(label) || !nzchar(label)) label <- if (length(groups) == 1L) names(groups) else "Selection groups"
+  descriptions <- stats::setNames(lapply(state$groups, function(g) g$description %||% ""), rc_selgroups_names(state))
   rc_subset(groups, organism, source = source, label = label,
-            recipe = list(selection_groups = names(groups)))
+            recipe = list(selection_groups = names(groups), group_descriptions = descriptions[names(groups)]))
 }
 
 #' Replace (or extend) the groups with the groups of a subset
@@ -222,7 +239,10 @@ rc_selgroups_to_subset <- function(state, organism, label = NULL) {
 rc_selgroups_from_subset <- function(x, state = rc_selgroups_empty(), append = FALSE) {
   if (is.null(x)) return(state)
   if (!append) state <- rc_selgroups_clear(state)
-  for (g in rc_subset_group_names(x)) state <- rc_selgroups_add(state, x$groups[[g]], g, source = x$source %||% "manual")
+  described <- x$recipe$group_descriptions
+  whole <- tryCatch(rc_subset_describe(x), error = function(e) NULL)
+  for (g in rc_subset_group_names(x)) state <- rc_selgroups_add(state, x$groups[[g]], g, source = x$source %||% "manual",
+    description = if (is.list(described) && !is.null(described[[g]])) described[[g]] else whole)
   if (!append) { state$origin <- x; state$origin_signature <- rc_selgroups_signature(state) }
   state
 }
@@ -271,16 +291,11 @@ rc_selgroups_default_name <- function(runs, metadata) {
 rc_selgroups_ui <- function(id) {
   ns <- shiny::NS(id)
   shiny::div(class = "rc-selgroups",
-    shiny::div(class = "rc-selgroups-head",
-      shiny::tags$b("Selection groups"),
-      shiny::tags$small(class = "text-muted",
-        " Named sets of libraries. They are the subset every analysis level uses; without groups all libraries are used.")),
     shiny::div(class = "rc-selgroups-new",
       shiny::span(class = "rc-selgroups-current", shiny::textOutput(ns("current"), inline = TRUE)),
-      shiny::div(class = "rc-selgroups-name", shiny::textInput(ns("new_name"), NULL, placeholder = "Group name (optional)", width = "220px")),
+      shiny::div(class = "rc-selgroups-name", shiny::textInput(ns("new_name"), NULL, placeholder = "Group name (optional)", width = "190px")),
       shiny::actionButton(ns("add"), "New group", class = "btn-primary btn-sm", icon = shiny::icon("plus"),
-                          title = "Make a group from the selected libraries (UMAP selection and table filter)"),
-      shiny::actionButton(ns("clear"), "Remove all groups", class = "btn-outline-secondary btn-sm")),
+                          title = "Make a group from the highlighted libraries (UMAP lasso / box / legend click, or the table filter)")),
     shiny::uiOutput(ns("list")),
     shiny::uiOutput(ns("combine")))
 }
@@ -292,7 +307,7 @@ rc_selgroups_row <- function(ns, g, has_selection) {
     "Shiny.setInputValue('%s', {op: '%s', id: '%s'%s, nonce: Date.now()}, {priority: 'event'});", ns("action"), op, g$id, extra)
   btn <- function(label, op, title, disabled = FALSE) shiny::tags$button(type = "button", label,
     class = "btn btn-outline-secondary btn-sm", title = title, onclick = act(op), disabled = if (disabled) NA else NULL)
-  shiny::div(class = "rc-selgroups-row", `data-group` = g$id,
+  shiny::div(class = "rc-selgroups-row", `data-group` = g$id, title = g$description,
     shiny::tags$input(type = "color", value = g$colour, class = "rc-selgroups-colour", title = "Colour of the group",
                       `aria-label` = paste("Colour of", g$name), onchange = act("recolour", ", value: this.value")),
     shiny::tags$input(type = "text", value = g$name, class = "form-control form-control-sm rc-selgroups-rename",
@@ -301,11 +316,11 @@ rc_selgroups_row <- function(ns, g, has_selection) {
       if (!is.na(g$studies)) sprintf(", %d %s", g$studies, if (g$studies == 1L) "study" else "studies") else ""),
       if (g$counted != g$libraries) shiny::tags$small(class = "text-muted", sprintf(" (%s counted here)", format(g$counted, big.mark = ",")))),
     shiny::div(class = "btn-group btn-group-sm",
-      btn("Show", "select", "Select the libraries of this group on the UMAP and in the table"),
-      btn("+ selection", "union", "Add the selected libraries to this group", !has_selection),
-      btn("∩ selection", "intersect", "Keep only libraries that are also selected", !has_selection),
-      btn("− selection", "exclude", "Remove the selected libraries from this group", !has_selection),
-      btn("×", "remove", "Remove this group")))
+      btn("Show", "select", "Highlight the libraries of this group on the UMAP and in the table"),
+      btn("+", "union", "Add the highlighted libraries to this group", !has_selection),
+      btn("\u2229", "intersect", "Keep only libraries of this group that are highlighted", !has_selection),
+      btn("\u2212", "exclude", "Remove the highlighted libraries from this group", !has_selection),
+      btn("\u00d7", "remove", "Remove this group")))
 }
 
 #' Selection-group server
@@ -315,11 +330,14 @@ rc_selgroups_row <- function(ns, g, has_selection) {
 #' @param selection reactive character or NULL: the current selection (UMAP selection and table filter)
 #' @param metadata reactive data.frame of the collection's libraries (study counts, default names)
 #' @param select_runs function(runs): show these runs as the current selection (UMAP + table)
+#' @param suggest function(): NULL or list(name, description, source) for a group made from the current
+#' selection (e.g. the legend category that was clicked, "Lasso 2", the table filter)
 #' @return list(state (reactiveVal), subset (reactive rc_subset or NULL), import(x, append), add(runs, name, source),
 #' commit_selection() (group from the current selection when there is no group), target_runs (reactive))
 #' @keywords internal
 rc_selgroups_server <- function(id, known_runs, organism, selection = shiny::reactive(NULL),
-                                metadata = shiny::reactive(NULL), select_runs = function(runs) NULL) {
+                                metadata = shiny::reactive(NULL), select_runs = function(runs) NULL,
+                                suggest = function() NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     state <- shiny::reactiveVal(rc_selgroups_empty())
     notify <- function(text, type = "message") shiny::showNotification(text, type = type, duration = 3)
@@ -328,12 +346,17 @@ rc_selgroups_server <- function(id, known_runs, organism, selection = shiny::rea
       if (is.null(s) || !length(s)) character() else as.character(s)
     })
 
-    add <- function(runs, name = NULL, source = "umap") {
+    add <- function(runs, name = NULL, source = "umap", description = NULL) {
       runs <- intersect(rc_selgroups_clean_runs(runs), known_runs())
       if (!length(runs)) return(invisible(FALSE))
-      if (is.null(name) || !nzchar(trimws(name))) name <- rc_selgroups_default_name(runs, metadata())
-      state(rc_selgroups_add(state(), runs, name, source))
+      state(rc_selgroups_add(state(), runs, name, source, description = description))
       invisible(TRUE)
+    }
+    # group from the highlighted libraries, named after how they were picked unless the user typed a name
+    add_current <- function(name = NULL) {
+      hint <- tryCatch(suggest(), error = function(e) NULL)
+      if (is.null(name) || !nzchar(trimws(name))) name <- hint$name
+      add(current(), name, source = hint$source %||% "umap", description = hint$description)
     }
     import <- function(x, append = FALSE) {
       x <- rc_subset_restrict(x, known_runs())
@@ -343,12 +366,12 @@ rc_selgroups_server <- function(id, known_runs, organism, selection = shiny::rea
     }
     commit_selection <- function() {
       if (length(state()$groups) || !length(current())) return(invisible(FALSE))
-      add(current(), source = "umap")
+      add_current()
     }
 
     shiny::observeEvent(input$add, {
-      if (!length(current())) return(notify("Select libraries first: lasso or box on the UMAP, click a legend entry, or filter the table.", "warning"))
-      add(current(), input$new_name)
+      if (!length(current())) return(notify("Highlight libraries first: lasso or box on the UMAP, click a legend entry, or filter the table.", "warning"))
+      add_current(input$new_name)
       shiny::updateTextInput(session, "new_name", value = "")
     })
     shiny::observeEvent(input$clear, state(rc_selgroups_clear(state())))
@@ -363,8 +386,8 @@ rc_selgroups_server <- function(id, known_runs, organism, selection = shiny::rea
         select = { select_runs(st$groups[[rc_selgroups_index(st, a$id)]]$runs); st },
         st)
       if (a$op %in% c("union", "intersect", "exclude") && isTRUE(attr(new, "unchanged"))) {
-        notify(if (!length(current())) "No libraries are selected." else
-          if (a$op == "intersect") "No library of this group is selected: the group was left unchanged." else "The group did not change.", "warning")
+        notify(if (!length(current())) "No libraries are highlighted." else
+          if (a$op == "intersect") "No library of this group is highlighted: the group was left unchanged." else "The group did not change.", "warning")
       }
       attr(new, "unchanged") <- NULL
       state(new)
@@ -378,21 +401,27 @@ rc_selgroups_server <- function(id, known_runs, organism, selection = shiny::rea
     # A group belongs to one collection: drop runs (and groups) the open collection does not have.
     shiny::observeEvent(known_runs(), {
       new <- rc_selgroups_restrict(state(), known_runs())
-      if (!identical(new, state())) state(new)
+      if (identical(new, state())) return()
+      lost <- length(state()$groups) - length(new$groups)
+      if (lost > 0L) notify(sprintf("%d %s of the previous species removed.", lost, if (lost == 1L) "group" else "groups"))
+      state(new)
     }, ignoreNULL = FALSE)
 
     output$current <- shiny::renderText({
       n <- length(current())
-      if (n) sprintf("%s libraries selected", format(n, big.mark = ",")) else "No selection"
+      if (n) sprintf("%s libraries highlighted", format(n, big.mark = ",")) else "Nothing highlighted"
     })
     output$list <- shiny::renderUI({
       st <- state()
       if (!length(st$groups)) return(shiny::tags$p(class = "text-muted rc-selgroups-empty",
-        "No groups: all libraries are analysed as one group. Select libraries on the UMAP (lasso, box, legend click) or with the table filter, then press \"New group\"."))
+        "No groups yet: every page uses all libraries as one group. Use a filter above, or highlight libraries on the UMAP (lasso, box, legend click) or with the table filter and press \"New group\"."))
       tab <- rc_selgroups_table(st, metadata())
       shared <- rc_selgroups_n_shared(st)
       shiny::tagList(
-        lapply(seq_len(nrow(tab)), function(i) rc_selgroups_row(session$ns, as.list(tab[i, ]), length(current()) > 0L)),
+        lapply(seq_len(nrow(tab)), function(i) rc_selgroups_row(session$ns,
+          c(as.list(tab[i, ]), list(description = st$groups[[i]]$description)), length(current()) > 0L)),
+        shiny::div(class = "rc-selgroups-foot", shiny::actionButton(session$ns("clear"), "Clear selection", class = "btn-outline-danger btn-sm",
+                                                                   title = "Remove all groups: every page uses all libraries again")),
         if (shared) shiny::tags$small(class = "text-muted", sprintf(
           "%s %s in more than one group and counted for the smallest of them (analysis groups are disjoint).",
           format(shared, big.mark = ","), if (shared == 1L) "library is" else "libraries are")),

@@ -68,36 +68,51 @@ observatory_selector_ui <- function(id, meta_experiment_list, browser_options) {
   shiny::tabPanel(
     "Select libraries",
     observatory_selector_dt_style(),
-    shiny::fluidRow(
-      shiny::column(
-        2,
-        experiment_input_select(meta_experiment_list$name, ns, browser_options,
-                                "default_experiment_meta", label = "Organism")
-      ),
+    rc_umap_view_dependency(),
+    # One species state: this switch sets the collection every level and the context bar read.
+    shiny::div(class = "rc-select-head",
+      shiny::div(class = "rc-select-species",
+        experiment_input_select(meta_experiment_list$name, ns, browser_options, "default_experiment_meta", label = "Species")),
+      shiny::div(class = "rc-select-dims", shiny::selectInput(ns("umap_embedding"), "UMAP dimensions", choices=setNames(paste0(2:6, "d"), 2:6), selected="2d", width = "130px")),
+      shiny::conditionalPanel(condition="input.umap_embedding != '2d'", ns=ns, class = "rc-select-axes",
+        shiny::selectInput(ns("umap_x"), "X axis", choices=1:6, selected=1, width = "80px"),
+        shiny::selectInput(ns("umap_y"), "Y axis", choices=1:6, selected=2, width = "80px")),
+      shiny::tags$small(class = "text-muted rc-select-note", "One point = one library, placed by its gene-level counts. Each dimensionality is a separately optimised UMAP fit; components are not ordered like principal components. Human axis descriptions are exploratory associations ((+) / (-): correlation direction)."),
       # The colour column is chosen in the UMAP toolbar (client side, inst/js/umap_canvas.js); this hidden
       # input keeps the `color_by` of Observatory URLs and share links.
       shiny::div(style = "display:none;",
-        shiny::selectInput(
-          ns("color_by"),
-          "Color by",
-          umap_column_names,
-          selected = umap_column_names[1:2],
-          multiple = TRUE
-        )
-      ),
-      shiny::column(1, shiny::selectInput(ns("umap_embedding"), "Dimensions", choices=setNames(paste0(2:6, "d"), 2:6), selected="2d")),
-      shiny::conditionalPanel(condition="input.umap_embedding != '2d'", ns=ns,
-        shiny::column(1, shiny::selectInput(ns("umap_x"), "X axis", choices=1:6, selected=1)),
-        shiny::column(1, shiny::selectInput(ns("umap_y"), "Y axis", choices=1:6, selected=2))
-      ),
-      shiny::column(1, plot_button(ns("go"))),
-      shiny::column(5, shiny::tags$small(class = "text-muted", "One point = one library, placed by its gene-level counts. Each dimensionality is a separately optimised UMAP fit; components are not ordered like principal components. Human axis descriptions are exploratory associations ((+) / (-): correlation direction)."))
-    ),
-    rc_umap_view_ui(ns("umap_view")),
-    rc_selgroups_ui(ns("groups")),
-    rc_scroll_x(DT::DTOutput(ns("libraries_data_table"))),
-    rc_subset_builder_ui(ns("subset_builder"), groups = TRUE)
+        shiny::selectInput(ns("color_by"), "Color by", umap_column_names, selected = umap_column_names[1:2], multiple = TRUE))),
+    shiny::div(class = "rc-select-layout",
+      shiny::div(class = "rc-select-main", rc_umap_view_ui(ns("umap_view"))),
+      shiny::div(class = "rc-select-side", rc_selection_panel_ui(ns("subset_builder"), rc_selgroups_ui(ns("groups"))))),
+    rc_scroll_x(DT::DTOutput(ns("libraries_data_table")))
   )
+}
+
+#' Name, description and source of a group made from the highlighted libraries
+#'
+#' Legend click: the category ("kidney", "Tissue = kidney"); lasso / box: "Lasso <k>"; table filter: its terms.
+#' @param event input$<umap>_selection (list(idx, source, label, column)) or NULL
+#' @param plot_selection character, Runs highlighted on the UMAP (NULL = none)
+#' @param filters list(global, columns) of the table
+#' @param state selection-group state (numbers the lassos)
+#' @return list(name, description, source)
+#' @keywords internal
+observatory_selection_hint <- function(event, plot_selection, filters, state) {
+  terms <- observatory_table_filter_terms(filters$columns, filters$global)
+  n_plot <- length(plot_selection)
+  from_event <- n_plot > 0L && !is.null(event) && length(unlist(event$idx)) == n_plot
+  plot_part <- if (from_event && identical(event$source, "legend") && nzchar(event$label %||% "")) {
+    list(name = event$label, description = sprintf("%s = %s", event$column %||% "Category", event$label), source = "metadata")
+  } else if (n_plot > 0L) {
+    k <- sum(grepl("^Lasso [0-9]+", rc_selgroups_names(state))) + 1L
+    list(name = paste("Lasso", k), description = "Drawn on the UMAP", source = "umap")
+  }
+  if (!length(terms)) return(plot_part %||% list(name = NULL, description = NULL, source = "umap"))
+  table_text <- paste(terms, collapse = " | ")
+  if (is.null(plot_part)) return(list(name = substr(table_text, 1L, 60L), description = paste("Table filter:", table_text), source = "table"))
+  list(name = substr(paste0(plot_part$name, ", ", table_text), 1L, 60L),
+       description = paste0(plot_part$description, "; table filter: ", table_text), source = "manual")
 }
 
 #' Named Observatory selections (UMAP lasso + table filter) as a named list of Run ids
@@ -385,9 +400,9 @@ observatory_selector_data_table_shiny <- function(libraries_df, table_id = "libr
         "    if ($actions.length === 0 || $actions.data('observatoryButtonsInstalled')) return;",
         "    $actions.data('observatoryButtonsInstalled', true);",
         "    var buttonClass = 'btn btn-outline-secondary btn-sm observatory-dt-action';",
-        "    var $selectedOnly = $('<button/>', {type: 'button', text: 'Subset to selected', 'class': buttonClass, title: 'Use clicked table rows as this selection'});",
-        "    var $pageOnly = $('<button/>', {type: 'button', text: 'Subset to page', 'class': buttonClass, title: 'Use rows on the current table page as this selection'});",
-        "    var $removeSubset = $('<button/>', {type: 'button', text: 'Remove subset', 'class': buttonClass, title: 'Show all libraries again'});",
+        "    var $selectedOnly = $('<button/>', {type: 'button', text: 'Highlight clicked rows', 'class': buttonClass, title: 'Highlight the clicked table rows (table and UMAP); then press New group'});",
+        "    var $pageOnly = $('<button/>', {type: 'button', text: 'Highlight this page', 'class': buttonClass, title: 'Highlight the rows of the current table page'});",
+        "    var $removeSubset = $('<button/>', {type: 'button', text: 'Show all', 'class': buttonClass, title: 'Remove the highlight: show all libraries again'});",
         "    $selectedOnly.on('click', function() {",
         "      var runs = collectSelectedRunsFromTable();",
         "      if (runs.length === 0) {",
@@ -1154,14 +1169,23 @@ observatory_selector_server <- function(
     # ---- UMAP canvas (phase 3): the browser fetches a compact payload once and colours / selects client side
     umap_runs <- shiny::reactiveVal(character())   # Runs in payload order (selection indices refer to it)
     umap_colour <- shiny::reactiveVal(NULL)
+    umap_last <- NULL
+    # Species switch and arrival draw without a button press.
+    shiny::observeEvent(name(meta_experiment_df()), {
+      url_state_autogo_counter(shiny::isolate(url_state_autogo_counter()) + 1L)
+    }, ignoreInit = TRUE)
     shiny::observeEvent(list(observatory_module(), input$umap_embedding), {
       embedding <- input$umap_embedding %||% "2d"
       payload <- tryCatch(
         rc_umap_payload_session_url(session, meta_experiment_df(), embedding, libraries_df(), qc_library_table()),
-        error = function(e) { message("UMAP payload: ", conditionMessage(e)); NULL })
+        error = function(e) {
+          session$sendCustomMessage("rcUmap", list(id = session$ns("umap_view"), op = "error", message = conditionMessage(e)))
+          umap_last <<- NULL; NULL })
       if (is.null(payload)) return()
+      if (identical(umap_last, payload$url)) return()   # the browser already shows this payload
+      umap_last <<- payload$url
       umap_runs(payload$runs)
-      st <- shiny::isolate(obs_state())
+      st <- shiny::isolate(observatory_url_state())   # not obs_state(): it cancels silently without a URL state
       colour <- shiny::isolate(umap_colour()) %||% if (!is.null(st$color_by) && length(st$color_by)) rc_umap_view_colour_id(st$color_by)
       rc_umap_view_load(session, "umap_view", payload, color_by = colour)
       timer_done_nice_print(sprintf("-- UMAP payload (%s, %d libraries, %.0f ms build): ", payload$source, payload$n, payload$build_ms), Sys.time())
@@ -1321,7 +1345,10 @@ observatory_selector_server <- function(
       known_runs = shiny::reactive(as.character(libraries_df()$Run)),
       organism = shiny::reactive(as.character(BiocGenerics::organism(meta_experiment_df()))),
       selection = current_selection, metadata = libraries_df,
-      select_runs = function(runs) current_plot_selection(as.character(runs)))
+      select_runs = function(runs) current_plot_selection(as.character(runs)),
+      suggest = function() observatory_selection_hint(
+        shiny::isolate(input$umap_view_selection), shiny::isolate(current_plot_selection()),
+        shiny::isolate(current_table_filters()), shiny::isolate(groups$state())))
     # The canvas shows what the server holds: the current selection (table filters change it too) ...
     shiny::observe({
       runs <- current_selection()

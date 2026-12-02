@@ -80,12 +80,22 @@ app_share_link_ui <- function(id, label = "Copy link") {
 #' @param id module id
 #' @param request reactive returning the view to share (rc_view_request) or NULL
 #' @param collection reactive returning the active collection (ORFik experiment or its name) or NULL
+#' @param url NULL, or a reactive returning the finished link (pages whose state is not an
+#'  rc_view_request, e.g. the classic track browser: "?dff=&gene=&tx=&library=&go=TRUE#browser")
 #' @return reactive with the last copied URL (NULL before the first click)
 #' @keywords internal
-app_share_link_server <- function(id, request, collection = shiny::reactive(NULL)) {
+app_share_link_server <- function(id, request = shiny::reactive(NULL), collection = shiny::reactive(NULL),
+                                  url = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     last <- shiny::reactiveVal(NULL)
     shiny::observeEvent(input$copy, {
+      if (!is.null(url)) {
+        url <- tryCatch(url(), error = function(e) NULL)
+        if (!(is.character(url) && length(url) == 1L && nzchar(url))) {
+          shiny::showNotification("Nothing to share yet: open a view first.", type = "warning", duration = 3)
+          return()
+        }
+      } else {
       r <- request()
       if (!is_rc_view_request(r)) {
         shiny::showNotification("Nothing to share yet: open a view first.", type = "warning", duration = 3)
@@ -94,6 +104,7 @@ app_share_link_server <- function(id, request, collection = shiny::reactive(NULL
       col <- collection()
       if (!is.null(col) && !is.character(col)) col <- name(col)
       url <- app_share_link_url(r, base = getHostFromURL(session), collection = col)
+      }
       last(url)
       session$sendCustomMessage("ribocrypt-copy-url",
                                 list(text = url, resultInputId = session$ns("copy_result")))

@@ -133,7 +133,6 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
     fluidRow(
       column(12,
              jqui_resizable(plotlyOutput(ns(main_plot_output_id), height = main_plot_height)) %>% shinycssloaders::withSpinner(color="#0dc5c1"),
-             if (include_aux_outputs) plotlyOutput(ns("e"), height = "50px"),
              if (include_aux_outputs) uiOutput(ns("proteinStruct")),
              if (include_aux_outputs) plotlyOutput(ns("d")) %>% shinycssloaders::withSpinner(color="#0dc5c1")
       )
@@ -144,7 +143,7 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
 
 browser_ui <- function(id, all_exp, browser_options, gene_names_init,
                        libs, label = "Browser") {
-  browser_ui_shared(
+  tab <- browser_ui_shared(
     id = id,
     browser_options = browser_options,
     gene_names_init = gene_names_init,
@@ -162,6 +161,30 @@ browser_ui <- function(id, all_exp, browser_options, gene_names_init,
     main_plot_output_id = "c",
     main_plot_height = "550px"
   )
+  # "Copy link" row (joins the page-group switch row, rc_page_group_member()); the link is the classic
+  # browser API (?dff=&gene=&tx=&library=&go=TRUE#browser), server: rc_browser_share_server()
+  tab$children <- c(list(rc_browser_share_row(NS(id))), tab$children)
+  tab
+}
+
+#' "Copy link" / "?" row of the track browser page
+#' @param ns namespace of the browser module
+#' @noRd
+rc_browser_share_row <- function(ns) {
+  help <- rc_help_sections()[["share_tracks"]]
+  shiny::div(class = "rc-share-row", style = "display:flex; justify-content:flex-end; align-items:center; margin:4px 0;",
+             app_share_link_ui(ns("share")), rc_help_button(help))
+}
+
+#' "Copy link" server of the track browser: the link reopens the experiment, gene, isoform,
+#' libraries and display settings, and draws (go=TRUE)
+#' @param input,session module session of the browser
+#' @noRd
+rc_browser_share_server <- function(input, session) {
+  app_share_link_server("share", url = shiny::reactive({
+    shiny::req(nzchar(input$tx %||% ""))
+    clipboard_url_text(input, session, mode = "browser")
+  }))
 }
 
 browser_server <- function(id, all_experiments, env, df, experiments,
@@ -205,10 +228,84 @@ browser_server <- function(id, all_experiments, env, df, experiments,
       # Additional outputs
       browser_coverage_download(output, mainPlotControls, browser_plot, input)
       module_additional_browser(input, output, session)
+      # Draw on arrival (independent of plot_on_start): first visit, Home "Open in Tracks", deep links
+      rc_browser_arrival_server(input, session, kickoff, rv)
+      rc_browser_share_server(input, session)
 
       return(rv)
     }
   )
+}
+
+#' Should the track browser draw when the page is shown? (pure; tested)
+#'
+#' @param visible logical, the Tracks tab is the active navbar tab
+#' @param pending logical, a draw is owed (first arrival, or a new experiment from another page)
+#' @param gene,tx,library current inputs of the page
+#' @param experiment,wanted_experiment current experiment input and the experiment the request asked for
+#'  (NULL: any)
+#' @return logical(1)
+#' @noRd
+rc_browser_arrival_ready <- function(visible, pending, gene, tx, library,
+                                     experiment = NULL, wanted_experiment = NULL) {
+  ok <- function(x) is.character(x) && length(x) >= 1L && !anyNA(x) && all(nzchar(x))
+  if (!isTRUE(visible) || !isTRUE(pending)) return(FALSE)
+  if (!ok(gene) || !ok(tx) || !ok(library)) return(FALSE)
+  if (ok(wanted_experiment) && !identical(experiment, wanted_experiment)) return(FALSE)
+  TRUE
+}
+
+#' Is a draw owed when the page starts? (pure; tested)
+#'
+#' An explicit "go=FALSE" in the link opts out; otherwise the first arrival draws. With plot_on_start
+#' (or "go=TRUE") go_when_input_is_ready() draws at app start and the arrival draw is skipped.
+#' @param url_go value of the "go" query parameter or NULL
+#' @noRd
+rc_browser_arrival_initial <- function(url_go = NULL) {
+  go <- suppressWarnings(as.logical(url_go))
+  !(length(go) == 1L && identical(go, FALSE))
+}
+
+#' Track browser: draw on arrival
+#'
+#' The plot is drawn the first time the Tracks page is shown, and again when another page changed its
+#' experiment (Home "Open an experiment directly" -> Open in Tracks) while it was hidden. It presses the
+#' page's own "Update plot" once the isoform select has settled on the client and the app is idle
+#' (rc-click-when-ready, rc_flow_js()): the same cached path as a user click.
+#' @param input,session module session of the browser
+#' @param kickoff reactiveVal of the plot_on_start draw (browser_specific_url_checker())
+#' @param rv shared reactiveValues (rv$exp: experiment chosen on another page)
+#' @param tab navbar value of the page
+#' @param visible NULL (the root navbar shows `tab`) or a reactive returning logical (tests)
+#' @noRd
+rc_browser_arrival_server <- function(input, session, kickoff, rv, tab = "browser", visible = NULL) {
+  ns <- session$ns
+  if (is.null(visible)) {
+    root_input <- tryCatch(session$rootScope()$input, error = function(e) NULL)
+    visible <- shiny::reactive(is.null(root_input) || identical(root_input$navbarID, tab))
+  }
+  url_go <- tryCatch(shiny::isolate(shiny::getQueryString())[["go"]], error = function(e) NULL)
+  pending <- shiny::reactiveVal(rc_browser_arrival_initial(url_go))
+  wanted <- shiny::reactiveVal(NULL)
+  shiny::observeEvent(input$go, pending(FALSE), ignoreInit = TRUE)
+  shiny::observeEvent(kickoff(), if (isTRUE(kickoff())) pending(FALSE))
+  # an experiment chosen on another page while Tracks is hidden is drawn when the page is shown
+  shiny::observeEvent(rv$exp, {
+    if (!shiny::isolate(visible()) && !identical(rv$exp, shiny::isolate(input$dff))) {
+      wanted(rv$exp)
+      pending(TRUE)
+    }
+  }, ignoreInit = TRUE)
+  ready <- shiny::debounce(shiny::reactive(list(visible(), pending(), input$gene, input$tx,
+                                                input$library, input$dff)), 300)
+  shiny::observeEvent(ready(), {
+    shiny::req(rc_browser_arrival_ready(visible(), pending(), input$gene, input$tx, input$library,
+                                        input$dff, wanted()))
+    pending(FALSE)
+    wanted(NULL)
+    session$sendCustomMessage("rc-click-when-ready", list(button = ns("go"), select = ns("tx")))
+  })
+  invisible(pending)
 }
 
 #' Cache schema for session-independent browser controller snapshots.
@@ -248,7 +345,7 @@ go_when_input_is_ready <- function(input, browser_options, fired, kickoff, libs,
 input_to_list <- function(input, user_info = NULL) {
 
   a <- reactiveValuesToList(input, TRUE)
-  to_ignore <- c("go", "toggle_settings", "select_all_btn")
+  to_ignore <- c("go", "toggle_settings", "select_all_btn", "clip_button", "clipboard_copy_result")
   resize_input_pattern <- "(__shinyjquiBookmarkState__resizable|_is_resizing|_size)$"
   # Client dimensions arrive after initial render and vary per session. They do
   # not affect browser plot construction, so they must not fragment the cache.
@@ -257,7 +354,8 @@ input_to_list <- function(input, user_info = NULL) {
 
   # The unlock code box is never part of a cache key (it holds the typed code).
   a <- a[!(names(a) %in% to_ignore | grepl(resize_input_pattern, names(a)) |
-             grepl("experimental_unlock_", names(a), fixed = TRUE))]
+             grepl("experimental_unlock_", names(a), fixed = TRUE) |
+             startsWith(names(a), "share-"))]  # "Copy link" button (rc_browser_share_server())
   if (identical(a$display_mode, "dynamic") && !is.null(a$dynamic_view)) a$dynamic_go <- input$go
   a <- c(a, user.info = cache_user_info)
   # Plot caches are app-wide: unlocked and locked sessions must not share entries.

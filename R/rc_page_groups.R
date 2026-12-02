@@ -167,7 +167,9 @@ rc_page_group_assets <- function() {
 #' @return list(gene, tx) or NULL
 #' @keywords internal
 rc_locus_mode_locus <- function(input, tab) {
-  ns <- c(browser = "browser", MegaBrowser = "browser_allsamp")[[tab]]
+  modules <- c(browser = "browser", MegaBrowser = "browser_allsamp")
+  if (!(is.character(tab) && length(tab) == 1L && tab %in% names(modules))) return(NULL)  # other tabs show no locus
+  ns <- modules[[tab]]
   gene <- input[[paste0(ns, "-gene")]]; tx <- input[[paste0(ns, "-tx")]]
   ok <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
   if (!ok(gene) || !ok(tx)) return(NULL)

@@ -165,7 +165,9 @@ RiboCrypt_app <- function(
         ortholog_ui("ortholog")),
       navbarMenu("Meta-loci", icon = icon("align-center"),
         rc_with_share_link(metalocus_ui("metalocus", label = "Meta-loci (collection)"), "share_meta_loci"),
-        analysis_tabs$meta),
+        analysis_tabs$meta,
+        rc_with_share_link(stop_atlas_ui("stop_atlas"), "share_stop_atlas"),  # phase 3 F3
+        rc_with_share_link(tis_atlas_ui("tis_atlas"), "share_tis_atlas")),
       navbarMenu("Global / differential", icon = icon("globe"),
         rc_with_share_link(global_ui("global"), "share_global"),
         analysis_tabs$deg, analysis_tabs$translation,
@@ -288,6 +290,16 @@ RiboCrypt_app <- function(
                                    metadata = metadata, request = v2$request)
           rc_connect_level(v2, ca, session = session, level = "codon_atlas")
         })
+        on_first_tab(input, "stop_atlas", function() {  # phase 3 F3
+          sa <- stop_atlas_server("stop_atlas", subset = v2$subset, collection = level_collection,
+                                  metadata = metadata, request = v2$request)
+          rc_connect_level(v2, sa, session = session, level = "stop_atlas")
+        })
+        on_first_tab(input, "tis_atlas", function() {  # phase 3 F3
+          ta <- tis_atlas_server("tis_atlas", subset = v2$subset, collection = level_collection,
+                                 metadata = metadata, request = v2$request)
+          rc_connect_level(v2, ta, session = session, level = "tis_atlas")
+        })
         on_first_tab(input, "ortholog", function() {
           ortholog_server("ortholog", subset = v2$subset, collection = level_collection,
                           metadata = metadata, browser_options = browser_options,
@@ -313,7 +325,7 @@ RiboCrypt_app <- function(
       }
       all_exp_full <- all_exp
       on_first_tab(input, c("MegaBrowser", "Observatory", "metalocus", "global", "ortholog", "qc",
-                            "Predicted Translons", "codon_atlas", "gene_card"), function() {
+                            "Predicted Translons", "codon_atlas", "gene_card", "stop_atlas", "tis_atlas"), function() {
         collection_pages(input, output, session,
                          df = df_meta,
                          all_exp = all_exp_meta,

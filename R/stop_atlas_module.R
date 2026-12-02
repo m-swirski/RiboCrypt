@@ -16,6 +16,7 @@ site_atlas_css <- function() {
 .sa-headline .ca-tile .v{font-size:1.05rem}
 .sa-headline .ca-tile .s{font-size:0.76rem;color:#5d5c58;line-height:1.3;margin-top:2px}
 .sa-page .rc-page-settings{align-self:flex-end;margin-bottom:2px}
+.sa-page .ca-controls > .btn{align-self:flex-end;font-size:0.86rem;padding:4px 12px;margin-bottom:1px}
 @media (max-width: 1100px){.sa-three{grid-template-columns:minmax(0,1fr);max-width:560px}.sa-three .sa-cap{min-height:0}}
 @media (max-width: 760px){.sa-two{grid-template-columns:minmax(0,1fr)}}")))
 }

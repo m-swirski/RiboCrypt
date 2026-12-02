@@ -52,7 +52,8 @@ differential_wide <- function(results, use_shrunk = TRUE) {
   w <- data.table::dcast(results, id + gene ~ measure, value.var = c("lfc", "se", "shrunk", "padj", "pvalue", "mean"))
   for (m in unique(results$measure)) {
     lfc <- w[[paste0("lfc_", m)]]; sh <- w[[paste0("shrunk_", m)]]
-    data.table::set(w, j = paste0("v_", m), value = if (use_shrunk && any(is.finite(sh))) ifelse(is.finite(sh), sh, lfc) else lfc)
+    # one estimator per axis: never a per-gene mix of shrunken and unshrunken values
+    data.table::set(w, j = paste0("v_", m), value = if (use_shrunk && any(is.finite(sh))) sh else lfc)
   }
   cls <- results[!is.na(class), .(id, class)]
   w[, class := cls$class[match(id, cls$id)]]
@@ -154,7 +155,7 @@ differential_layout <- function(p, title, subtitle, xaxis, yaxis, shapes = NULL,
                  x = 0, xanchor = "left", xref = "paper", font = list(size = 15), pad = list(l = 2)),
     xaxis = axis(xaxis), yaxis = axis(yaxis), shapes = shapes, annotations = annotations,
     legend = if (is_cellphone) list(orientation = "h", y = -0.22, font = list(size = 10)) else
-      list(orientation = "v", x = 1.01, y = 1, bgcolor = "rgba(255,255,255,0.6)", font = list(size = 11)),
+      list(orientation = "v", x = 1.01, y = 1, bgcolor = "rgba(255,255,255,0.6)", font = list(size = 11), traceorder = "reversed"),
     margin = list(t = 70, l = 60, r = if (is_cellphone) 10 else 20, b = 55), hoverlabel = list(bgcolor = "#ffffff", bordercolor = "#b5b4ae",
                                                                                        font = list(size = 12, color = "#0b0b0b"), align = "left"),
     dragmode = if (is_cellphone) FALSE else "zoom")
@@ -268,7 +269,10 @@ differential_plot_2d <- function(w, mx, my, alpha = 0.05, use_shrunk = TRUE, lab
   pl <- differential_class_traces(pl, w[ok], x[ok], y[ok], style = style, hover = hover[ok], type = type, classes = cl[ok])
   pl <- differential_highlight(pl, w[ok], x[ok], y[ok], label_ids, set_ids, set_name, type,
                                ex = w[[paste0("se_", mx)]][ok], ey = w[[paste0("se_", my)]][ok])
-  lim <- max(abs(stats::quantile(c(x[ok], y[ok]), c(0.0005, 0.9995), names = FALSE)), 1) * 1.08
+  # range: the bulk of the cloud, widened to hold every coloured gene (up to |log2 FC| 12)
+  coloured <- ok & !cl %in% c("No change", "Not significant", "Not tested", "Effect size only")
+  lim <- max(abs(stats::quantile(c(x[ok], y[ok]), c(0.0005, 0.9995), names = FALSE)), 1,
+             min(max(abs(c(x[coloured], y[coloured])), 0), 12)) * 1.08
   shapes <- list(differential_line(-lim, lim, 0, 0, "solid", "#b5b4ae"), differential_line(0, 0, -lim, lim, "solid", "#b5b4ae"),
                  differential_line(-lim, lim, -lim, lim, "dash"))
   same_scale <- list(range = c(-lim, lim), zeroline = FALSE)
@@ -279,8 +283,7 @@ differential_plot_2d <- function(w, mx, my, alpha = 0.05, use_shrunk = TRUE, lab
                  if (by_class) sprintf("; classes at FDR %s (RNA, Ribo and TE tests)", format(alpha)) else sprintf("; colour: FDR < %s", format(alpha)))
   differential_layout(pl, title, sub,
                       c(list(title = list(text = differential_axis_title(sub("\\..*", "", mx), differential_uses_shrunk(w, mx, use_shrunk), tags[1]))), same_scale),
-                      c(list(title = list(text = differential_axis_title(sub("\\..*", "", my), differential_uses_shrunk(w, my, use_shrunk), tags[2])),
-                             scaleanchor = "x", scaleratio = 1), same_scale),
+                      c(list(title = list(text = differential_axis_title(sub("\\..*", "", my), differential_uses_shrunk(w, my, use_shrunk), tags[2]))), same_scale),
                       shapes, ann, is_cellphone, paste0("RC_differential_", mx, "_vs_", my))
 }
 
@@ -336,7 +339,7 @@ differential_plot_3d <- function(w, mx, my, mz, alpha = 0.05, use_shrunk = TRUE,
                  x = 0, xanchor = "left", xref = "paper", font = list(size = 15)),
     scene = list(xaxis = ax(mx), yaxis = ax(my), zaxis = ax(mz), aspectmode = "cube",
                  camera = list(eye = list(x = 1.55, y = -1.55, z = 0.9))),
-    legend = list(x = 1.0, y = 0.95, font = list(size = 11), itemsizing = "constant"), margin = list(t = 60, l = 0, r = 0, b = 0))
+    legend = list(x = 1.0, y = 0.95, font = list(size = 11), itemsizing = "constant", traceorder = "reversed"), margin = list(t = 60, l = 0, r = 0, b = 0))
   plotly::config(pl, displaylogo = FALSE, toImageButtonOptions = list(format = "png", filename = "RC_differential_3d", scale = 2))
 }
 

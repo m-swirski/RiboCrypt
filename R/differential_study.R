@@ -391,8 +391,8 @@ differential_study_get <- function(collection_dir, study, exp_dir = NULL, availa
   index <- rc_product_get("differential_index", collection_dir, study, compute = function() live_all()$index, cache = FALSE)
   list(index = index,
        qc = function() rc_product_get("differential_qc", collection_dir, study, compute = function() live_all()$qc, cache = FALSE),
-       results = function(contrast_id, measures) {
-         rows <- index[index$contrast_id == contrast_id & index$measure %in% measures]
+       results = function(contrast, measures) {
+         rows <- index[index$contrast_id %in% contrast & index$measure %in% measures]
          data.table::rbindlist(lapply(seq_len(nrow(rows)), function(i) {
            rc_product_get("differential_results", collection_dir, study, compute = function() live_all()$results,
                           rows = c(rows$row_from[i], rows$row_to[i]), cache = FALSE)

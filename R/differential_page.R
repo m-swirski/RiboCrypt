@@ -37,12 +37,12 @@ differential_study_choices <- function(studies, catalog = NULL) {
     lab <- differential_measure_labels(short = TRUE)
     cs <- data.table::as.data.table(catalog)[study %in% studies,
       .(n = data.table::uniqueN(contrast_id), tested = data.table::uniqueN(contrast_id[tested]),
-        measures = paste(lab[intersect(names(lab), unique(measure))], collapse = ", ")), by = study]
+        measures = paste(lab[intersect(names(differential_modalities()), unique(measure))], collapse = " + ")), by = study]
     d[cs, on = "study", `:=`(n = i.n, tested = i.tested, measures = i.measures, pre = TRUE)]
   }
-  d <- d[order(-pre, -(tested > 0L), -data.table::uniqueN(strsplit(measures, ", ")), -tested, study)]
-  d[, label := ifelse(pre, sprintf("%s  |  %d contrast%s (%d tested)  |  %s", sub("-[a-z_]+$", "", study), n, ifelse(n == 1L, "", "s"), tested, measures),
-                      sprintf("%s  |  not precomputed (live)", sub("-[a-z_]+$", "", study)))]
+  d <- d[order(-pre, -(tested > 0L), -lengths(strsplit(measures, " + ", fixed = TRUE)), -tested, study)]
+  d[, label := ifelse(pre, sprintf("%s | %s | %d contrast%s", sub("-[a-z_]+$", "", study), measures, n, ifelse(n == 1L, "", "s")),
+                      sprintf("%s | not precomputed (live)", sub("-[a-z_]+$", "", study)))]
   stats::setNames(d$study, d$label)
 }
 
@@ -52,9 +52,9 @@ differential_contrast_choices <- function(index) {
   if (is.null(index) || !nrow(index)) return(character())
   lab <- differential_measure_labels(short = TRUE)
   d <- data.table::as.data.table(index)[, .(label = label[1], tested = any(tested),
-                                            m = paste(lab[intersect(names(lab), measure)], collapse = ", "),
+                                            m = paste(lab[intersect(names(differential_modalities()), measure)], collapse = " + "),
                                             n = paste0(max(n_cmp), " vs ", max(n_ref))), by = contrast_id]
-  stats::setNames(d$contrast_id, sprintf("%s  |  %s  |  n %s%s", d$label, d$m, d$n, ifelse(d$tested, "", "  |  effect sizes only")))
+  stats::setNames(d$contrast_id, sprintf("%s | %s | n %s%s", d$label, d$m, d$n, ifelse(d$tested, "", " | effect sizes only")))
 }
 
 #' Default measures of a view
@@ -119,7 +119,10 @@ differential_ui <- function(id) {
   views <- c(Volcano = "volcano", MA = "ma", `2D` = "2d", `3D` = "3d")
   shiny::tagList(
     shiny::tags$style(shiny::HTML(paste0(
-      ".rc-diff .form-group{margin-bottom:8px}.rc-diff label{font-size:12px;color:#52514e;font-weight:600}",
+      ".rc-diff .form-group{margin-bottom:6px}.rc-diff label{font-size:12px;color:#52514e;font-weight:600;margin-bottom:2px}",
+      ".rc-diff .rc-diff-bar .form-control,.rc-diff .rc-diff-bar .form-select,.rc-diff .rc-diff-bar .selectize-input{font-size:13px;min-height:32px;padding:4px 8px}",
+      ".rc-diff .rc-diff-bar .selectize-input{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rc-diff .selectize-dropdown{font-size:13px}",
+      ".rc-diff .rc-page-settings{margin:2px 0 8px}",
       ".rc-diff .rc-diff-bar{background:#f7f7f5;border:1px solid #e3e2dd;border-radius:8px;padding:10px 12px 2px;margin-bottom:10px}",
       ".rc-diff .rc-diff-status{margin:6px 0 4px;font-size:13px;line-height:1.7}",
       ".rc-diff .rc-diff-card{border:1px solid #e3e2dd;border-radius:8px;padding:8px 12px;margin:6px 0;background:#fff;font-size:13px}",
@@ -128,16 +131,14 @@ differential_ui <- function(id) {
       shiny::div(class = "rc-diff-bar",
         shiny::fluidRow(
           shiny::column(3, shiny::radioButtons(ns("source"), "Contrast from", inline = TRUE,
-                                               choices = c(`Study design` = "study", `Subset groups (live)` = "groups"))),
+                                               choices = c(`Study design` = "study", `Selection groups (live)` = "groups"))),
           shiny::column(9, shiny::conditionalPanel("input.source == 'study'", ns = ns, shiny::fluidRow(
             shiny::column(6, shiny::selectizeInput(ns("study"), "Study", choices = NULL, width = "100%",
                                                    options = list(placeholder = "Type a BioProject / GEO id"))),
             shiny::column(6, shiny::selectizeInput(ns("contrast"), "Contrast (comparison vs reference)", choices = NULL, width = "100%")))),
             shiny::conditionalPanel("input.source == 'groups'", ns = ns, shiny::fluidRow(
-              shiny::column(3, shiny::selectInput(ns("g_ref"), "Reference group", choices = NULL)),
-              shiny::column(3, shiny::selectInput(ns("g_cmp"), "Comparison group", choices = NULL)),
-              shiny::column(3, shiny::br(), shiny::checkboxInput(ns("g_within"), "Within study (study as blocking term)", TRUE)),
-              shiny::column(3, shiny::br(), shiny::actionButton(ns("g_run"), "Compute (DESeq2)", class = "btn-primary btn-sm")))))),
+              shiny::column(8, shiny::uiOutput(ns("g_text"))),
+              shiny::column(4, shiny::br(), shiny::actionButton(ns("g_run"), "Update plot", class = "btn-primary btn-sm")))))),
         shiny::fluidRow(
           shiny::column(3, shinyWidgets::radioGroupButtons(ns("view"), "View", choices = views, selected = "2d", size = "sm")),
           shiny::column(2, shiny::selectInput(ns("mx"), "X / measure", choices = NULL)),
@@ -149,13 +150,14 @@ differential_ui <- function(id) {
                                                                       options = list(placeholder = "same contrast")))),
           shiny::column(3, shiny::selectizeInput(ns("genes"), "Find / label genes", choices = NULL, multiple = TRUE,
                                                  options = list(placeholder = "Gene symbols", maxOptions = 50)))),
-        shiny::fluidRow(
-          shiny::column(3, shiny::selectInput(ns("gene_set"), "Gene set overlay", choices = c(None = "", names(differential_gene_sets()), `Pasted list` = "custom"))),
-          shiny::column(3, shiny::conditionalPanel("input.gene_set == 'custom'", ns = ns,
-                                                   shiny::textInput(ns("gene_list"), "Genes (comma or space separated)", ""))),
-          shiny::column(2, shiny::numericInput(ns("top_n"), "Label top genes", 10, min = 0, max = 50, step = 1)),
-          shiny::column(2, shiny::numericInput(ns("min_lfc"), "Min |log2 FC| (1D colour)", 0, min = 0, max = 5, step = 0.5)),
-          shiny::column(2, shiny::br(), shiny::checkboxInput(ns("shrunk"), "Shrunken log2 FC", TRUE)))),
+        rc_page_settings(ns("settings"), title = "Plot options",
+          shiny::fluidRow(
+            shiny::column(3, shiny::selectInput(ns("gene_set"), "Gene set overlay", choices = c(None = "", names(differential_gene_sets()), `Pasted list` = "custom"))),
+            shiny::column(3, shiny::conditionalPanel("input.gene_set == 'custom'", ns = ns,
+                                                     shiny::textInput(ns("gene_list"), "Genes (comma or space separated)", ""))),
+            shiny::column(2, shiny::numericInput(ns("top_n"), "Label top genes", 10, min = 0, max = 50, step = 1)),
+            shiny::column(2, shiny::numericInput(ns("min_lfc"), "Min |log2 FC| (volcano / MA colour)", 0, min = 0, max = 5, step = 0.5)),
+            shiny::column(2, shiny::br(), shiny::checkboxInput(ns("shrunk"), "Shrunken log2 FC", TRUE))))),
       shiny::div(class = "rc-diff-status", shiny::uiOutput(ns("status"))),
       spin(plotly::plotlyOutput(ns("plot"), height = "620px")),
       shiny::uiOutput(ns("gene_card")),
@@ -203,10 +205,12 @@ differential_method_text <- function() {
 #' @param subset reactive, rc_subset or NULL
 #' @param collection reactive, ORFik experiment of the collection
 #' @param metadata data.frame or reactive (Run, study / BioProject)
+#' @param pair reactive, NULL or list(ref, cmp, within): the two selection groups chosen on the
+#'  Differential tab (source "Selection groups")
 #' @param active reactive logical, the tab is visible (data is loaded lazily)
 #' @return list(view_request = reactive)
 #' @keywords internal
-differential_server <- function(id, subset, collection, metadata, active = shiny::reactive(TRUE)) {
+differential_server <- function(id, subset, collection, metadata, pair = shiny::reactive(NULL), active = shiny::reactive(TRUE)) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
     is_phone <- rc_session_is_cellphone(session)
@@ -263,19 +267,21 @@ differential_server <- function(id, subset, collection, metadata, active = shiny
       runs <- if (is.null(subset())) character() else rc_subset_table(subset())$Run
       g <- if (is.null(subset())) NULL else rc_subset_table(subset())
       shiny::validate(shiny::need(!is.null(g) && data.table::uniqueN(g$group) >= 2L,
-                                  "Build a subset with at least two groups in Select to compare groups."))
+                                  "Comparisons need two groups: split the selection above."))
       g[, study := as.character(m$BioProject[match(Run, m$Run)])]
       g
     })
-    shiny::observe({
-      g <- unique(as.character(group_tab()$group))
-      shiny::updateSelectInput(session, "g_ref", choices = g, selected = g[1])
-      shiny::updateSelectInput(session, "g_cmp", choices = g, selected = g[min(2L, length(g))])
+    output$g_text <- shiny::renderUI({
+      p <- pair()
+      if (is.null(p)) return(shiny::tags$p(style = "margin-top:22px; color:#a8641a;", "Comparisons need two groups: split the selection above."))
+      shiny::tags$p(style = "margin-top:22px;", shiny::tags$b(p$cmp), " vs ", shiny::tags$b(p$ref), " (reference)",
+                    if (p$within) ", inside the studies holding both groups (study as blocking term)" else ", all libraries",
+                    ". Ribo-seq CDS counts of the collection, DESeq2, computed live.")
     })
     custom <- shiny::reactive({
-      tab <- group_tab()
-      shiny::req(input$g_ref, input$g_cmp, input$g_ref != input$g_cmp)
-      x <- global_pair_table(tab, input$g_ref, input$g_cmp, isTRUE(input$g_within))
+      tab <- group_tab(); p <- pair()
+      shiny::validate(shiny::need(!is.null(p), "Comparisons need two groups: split the selection above."))
+      x <- global_pair_table(tab, p$ref, p$cmp, p$within)
       cost <- differential_live_cost(nrow(x), getOption("RiboCrypt.differential_custom_max", 200L))
       shiny::validate(shiny::need(nrow(x) > 0, "No libraries left: the groups share no study (untick 'Within study')."),
                       shiny::need(cost$ok, sub("Not precomputed, and ", "", cost$message)))
@@ -285,11 +291,12 @@ differential_server <- function(id, subset, collection, metadata, active = shiny
         counts <- counts[, colnames(counts) %in% x$Run, drop = FALSE]
         sym <- ORFik::symbols(df)
         genes <- differential_gene_rows(rownames(counts), rowSums(counts), sym)
-        res <- differential_custom(counts[genes$id, , drop = FALSE], tab, input$g_ref, input$g_cmp, isTRUE(input$g_within))
+        res <- differential_custom(counts[genes$id, , drop = FALSE], tab, p$ref, p$cmp, p$within)
         res$table[, gene := genes$gene[match(id, genes$id)]]
+        res$label <- paste(p$cmp, "vs", p$ref)
         res
       })
-    }) |> shiny::bindCache(ORFik::name(collection()), if (is.null(subset())) "All" else subset()$hash, input$g_ref, input$g_cmp, input$g_within) |>
+    }) |> shiny::bindCache(ORFik::name(collection()), if (is.null(subset())) "All" else subset()$hash, pair()) |>
       shiny::bindEvent(input$g_run)
 
     # Index rows + long results of what is shown
@@ -297,7 +304,7 @@ differential_server <- function(id, subset, collection, metadata, active = shiny
       if (input$source == "groups") {
         r <- custom()
         return(data.table::data.table(study = "subset", contrast_id = "custom", measure = "ribo", kind = "modality",
-          label = paste(input$g_cmp, "vs", input$g_ref), n_cmp = r$n_cmp, n_ref = r$n_ref, tested = r$tested,
+          label = r$label, n_cmp = r$n_cmp, n_ref = r$n_ref, tested = r$tested,
           n_genes = nrow(r$table), n_sig = sum(r$table$padj < 0.05, na.rm = TRUE), design = r$design, batch = FALSE,
           fit_type = differential_method(), stat_scale = differential_stat_scale(r$table$stat), note = r$note))
       }
@@ -321,8 +328,13 @@ differential_server <- function(id, subset, collection, metadata, active = shiny
     # Sensible x when switching between 1D and 2D / 3D
     shiny::observe({
       m <- shiny::isolate(index()$measure)
-      if (input$view %in% c("volcano", "ma")) shiny::updateSelectInput(session, "mx", selected = differential_default_measures(m, "volcano")) else
-        shiny::updateSelectInput(session, "mx", selected = differential_default_measures(m, "2d")[1])
+      d <- differential_default_measures(m, if (input$view %in% c("2d", "3d")) input$view else "volcano")
+      # keep the measure when it stays valid for a 1D view; 2D / 3D start from their default axes
+      if (input$view %in% c("volcano", "ma")) { if (!isTRUE(input$mx %in% m)) shiny::updateSelectInput(session, "mx", selected = d[1]) } else {
+        shiny::updateSelectInput(session, "mx", selected = d[1])
+        shiny::updateSelectInput(session, "my", selected = d[min(2L, length(d))])
+        if (input$view == "3d") shiny::updateSelectInput(session, "mz", selected = d[min(3L, length(d))])
+      }
     }) |> shiny::bindEvent(input$view, ignoreInit = TRUE)
 
     shown <- shiny::reactive({
@@ -411,7 +423,7 @@ differential_server <- function(id, subset, collection, metadata, active = shiny
           two <- "v_" %in% substr(names(w), 1, 2) && any(grepl("\\.2$", names(w)))
           my <- if (two) paste0(input$my, ".2") else v[2]
           tags <- if (two) { ch <- differential_contrast_choices(study()$index)
-            c(sub("  \\|.*", "", names(ch)[ch == input$contrast]), sub("  \\|.*", "", names(ch)[ch == input$contrast2])) } else c("", "")
+            c(sub(" \\|.*", "", names(ch)[ch == input$contrast]), sub(" \\|.*", "", names(ch)[ch == input$contrast2])) } else c("", "")
           differential_plot_2d(w, v[1], my, 0.05, isTRUE(input$shrunk), label_ids(), set_ids(), set_name, title(), tags,
                                classes = !two && all(c("rna", "ribo") %in% v), is_cellphone = is_phone, source = ns("plot"))
         },
@@ -433,9 +445,9 @@ differential_server <- function(id, subset, collection, metadata, active = shiny
     view_request <- shiny::reactiveVal(NULL)
     output$gene_card <- shiny::renderUI({
       ids <- clicked()
-      if (!length(ids)) return(shiny::tags$small(style = "color:#8f8e88", "Click a gene to label it and open it in the browser."))
-      w <- wide(); id <- utils::tail(ids, 1L); r <- w[w$id == id]
-      if (!nrow(r)) return(NULL)
+      if (!length(ids)) return(shiny::tags$small(style = "color:#8f8e88", "Click a gene to label it and to open it in Tracks or Heatmap."))
+      w <- wide(); r <- w[match(utils::tail(ids, 1L), w$id)]
+      if (is.na(r$id)) return(NULL)
       lab <- differential_measure_labels(short = TRUE)
       ms <- sub("^lfc_", "", grep("^lfc_[a-z_]+$", names(w), value = TRUE))
       shiny::div(class = "rc-diff-card",
@@ -443,7 +455,7 @@ differential_server <- function(id, subset, collection, metadata, active = shiny
         lapply(ms, function(m) shiny::tags$span(style = "margin-right:12px;", sprintf("%s %s (FDR %s)", lab[[m]], differential_fmt(r[[paste0("lfc_", m)]]),
                                                                                    differential_fmt_p(r[[paste0("padj_", m)]])))),
         if (!is.na(r$class)) shiny::tags$span(style = "margin-right:12px; font-weight:600;", r$class),
-        shiny::actionButton(ns("open_browser"), "Browser", class = "btn-sm"), shiny::actionButton(ns("open_mega"), "MegaBrowser", class = "btn-sm"),
+        shiny::actionButton(ns("open_browser"), "Open in Tracks", class = "btn-outline-secondary btn-sm"), shiny::actionButton(ns("open_mega"), "Open in Heatmap", class = "btn-outline-secondary btn-sm"),
         shiny::actionButton(ns("clear_labels"), "Clear labels", class = "btn-sm btn-link"))
     })
     jump <- function(target) {
@@ -457,9 +469,17 @@ differential_server <- function(id, subset, collection, metadata, active = shiny
     shiny::observeEvent(input$open_mega, jump("megabrowser"))
     shiny::observeEvent(input$clear_labels, clicked(character()))
 
-    table <- shiny::reactive(differential_table(wide(), sub("^lfc_", "", grep("^lfc_", names(wide()), value = TRUE))))
-    output$table <- DT::renderDT(DT::datatable(table(), rownames = FALSE, selection = "single", filter = "top",
-                                               options = list(pageLength = 15, scrollX = TRUE, dom = "tip")))
+    table <- shiny::reactive({
+      ms <- sub("^lfc_", "", grep("^lfc_", names(wide()), value = TRUE))
+      differential_table(wide(), ms[order(match(sub("\\..*", "", ms), names(differential_measure_labels())))])
+    })
+    output$table <- DT::renderDT({
+      t <- table()
+      small <- grep("_(p|FDR)$", names(t), value = TRUE)
+      dt <- DT::datatable(t, rownames = FALSE, selection = "single", filter = "top",
+                          options = list(pageLength = 15, scrollX = TRUE, dom = "tip"))
+      if (length(small)) DT::formatSignif(dt, small, digits = 2) else dt
+    })
     shiny::observeEvent(input$table_rows_selected, {
       id <- table()$id[input$table_rows_selected]
       if (length(id) == 1L && !id %in% clicked()) clicked(c(clicked(), id))
@@ -501,6 +521,13 @@ differential_server <- function(id, subset, collection, metadata, active = shiny
       DT::datatable(s, rownames = FALSE, options = list(pageLength = 10, scrollX = TRUE, dom = "tip"))
     })
 
-    list(view_request = shiny::reactive(view_request()))
+    # Last clicked gene for the shared gene state of the app (v2$gene): list(id, label, organism)
+    gene_out <- shiny::reactive({
+      id <- utils::tail(clicked(), 1L)
+      if (!length(id)) return(NULL)
+      w <- wide()
+      list(id = id, label = w$gene[match(id, w$id)], organism = BiocGenerics::organism(collection()))
+    })
+    list(view_request = shiny::reactive(view_request()), gene = gene_out)
   })
 }

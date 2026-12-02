@@ -132,23 +132,36 @@ write_catalog <- function(status) {
 }
 
 t_start <- proc.time()[["elapsed"]]
-chunks <- split(todo, ceiling(seq_along(todo) / (workers * 2L)))
-n_done <- 0L
-for (chunk in chunks) {
-  rows <- parallel::mclapply(chunk, build_one, mc.cores = workers, mc.preschedule = FALSE)
-  for (i in seq_along(rows)) {
-    r <- rows[[i]]
-    if (!is.list(r)) r <- list(study = chunk[i], status = "failed", reason = "worker died", n_contrasts = 0L, n_tested = 0L,
-                               modalities = "", n_libraries = 0L, seconds = NA_real_)
-    status[study == r$study, names(r) := r]
-  }
-  n_done <- n_done + length(chunk)
+# One forked worker per study, no chunks (a large study must not block the others); every worker
+# appends its own progress line. The catalog is refreshed by a side process every 5 minutes.
+counter <- tempfile("diffcount_", tmpdir = dirname(progress_file))
+file.create(counter)
+build_logged <- function(study) {
+  r <- build_one(study)
+  cat(study, "\n", file = counter, append = TRUE, sep = "")
+  n <- length(readLines(counter, warn = FALSE))
   el <- proc.time()[["elapsed"]] - t_start
-  say("PROGRESS %d/%d studies (built %d, no_contrasts %d, failed %d); elapsed %.0f min; ETA %.0f min", n_done, length(todo),
-      sum(status$status == "built"), sum(status$status == "no_contrasts"), sum(status$status == "failed"), el / 60,
-      el / n_done * (length(todo) - n_done) / 60)
-  write_catalog(status)
+  say("PROGRESS %d/%d studies; %s %s (%s libraries, %.0f s); elapsed %.0f min; ETA %.0f min", n, length(todo), study, r$status,
+      r$n_libraries, r$seconds, el / 60, el / n * (length(todo) - n) / 60)
+  r
 }
+refresher <- parallel::mcparallel({
+  repeat {
+    Sys.sleep(300)
+    done_now <- sub("\\.index\\.fst$", "", list.files(file.path(out_dir, "differential"), "\\.index\\.fst$"))
+    st <- copy(status); st[study %in% rc("rc_product_safe_key")(done_now) | study %in% done_now, status := "built"]
+    try(write_catalog(st[status != "todo"]), silent = TRUE)
+  }
+}, detached = TRUE)
+rows <- parallel::mclapply(todo, build_logged, mc.cores = workers, mc.preschedule = FALSE)
+try(tools::pskill(refresher$pid), silent = TRUE)
+for (i in seq_along(rows)) {
+  r <- rows[[i]]
+  if (!is.list(r)) r <- list(study = todo[i], status = "failed", reason = "worker died", n_contrasts = 0L, n_tested = 0L,
+                             modalities = "", n_libraries = 0L, seconds = NA_real_)
+  status[study == r$study, names(r) := r]
+}
+unlink(counter)
 write_catalog(status)
 fwrite(status, file.path(out_root, paste0("differential_studies_", basename(collection), ".csv")))
 say("DONE %s: built %d, no_contrasts %d, failed %d, unstable %d; %.0f min", basename(collection), sum(status$status == "built"),

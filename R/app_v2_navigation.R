@@ -34,6 +34,7 @@ rc_legacy_tab_redirects <- function() {
     `Frame bias` = "qc", quality = "qc", QC = "qc",
     `QC / metadata` = "Studies", metadata = "Studies", Metadata = "Studies",
     Translons = "Predicted Translons", predicted_translons = "Predicted Translons",
+    `Differential expression` = "global", DEG = "global",
     Tutorial = "tutorial", Select = "Observatory", Home = "home")
 }
 

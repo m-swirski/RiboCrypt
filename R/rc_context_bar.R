@@ -139,10 +139,11 @@ rc_context_bar_js <- function() {
   var geneTabs = %s;
   function mark(v){ if(!v) return; document.body.setAttribute('data-rc-tab', v);
     document.body.classList.toggle('rc-tab-gene', geneTabs.indexOf(v) >= 0); }
-  function current(){ var a = document.querySelector('#navbarID .nav-link.active[data-value], #navbarID .dropdown-item.active[data-value]');
+  // the active tab, never a menu toggle: Bootstrap also marks the toggle of the open item's menu ('Single locus') active
+  function current(){ var a = document.querySelector('#navbarID .dropdown-item.active[data-value], #navbarID .nav-link.active[data-value]:not(.dropdown-toggle)');
     return a ? a.getAttribute('data-value') : null; }
   document.addEventListener('shown.bs.tab', function(e){ var v = e.target && e.target.getAttribute('data-value');
-    if (v && e.target.closest('#navbarID')) mark(v); });
+    if (v && e.target.closest('#navbarID') && !e.target.classList.contains('dropdown-toggle')) mark(v); });
   document.addEventListener('DOMContentLoaded', function(){ mark(current()); });
   $(document).on('shiny:inputchanged', function(e){ if (e.name === 'navbarID') mark(e.value); });
   // A tab shown from the server or the URL (?level=, #tab) leaves its navbar menu open (Bootstrap's Tab adds 'show'
@@ -156,6 +157,13 @@ rc_context_bar_js <- function() {
   document.addEventListener('shown.bs.tab', function(e){ if (!(e.target && e.target.closest('#navbarID'))) return;
     var c = document.querySelector('.navbar .navbar-collapse.show');
     if (c && window.bootstrap && bootstrap.Collapse) bootstrap.Collapse.getOrCreateInstance(c, {toggle: false}).hide(); });
+  // The sticky bar must not hide what is scrolled into view (focus, anchors, scrollIntoView): its height is the
+  // page's scroll padding (CSS var --rc-ctx-h, rc_header_styling()), kept current while the bar wraps or hides.
+  function barHeight(){ var b = document.getElementById('rc-context-bar');
+    document.documentElement.style.setProperty('--rc-ctx-h', (b ? b.offsetHeight : 0) + 'px'); }
+  document.addEventListener('DOMContentLoaded', function(){ barHeight(); var b = document.getElementById('rc-context-bar');
+    if (b && window.ResizeObserver) new ResizeObserver(barHeight).observe(b); });
+  document.addEventListener('shown.bs.tab', function(){ setTimeout(barHeight, 0); });
   // open a share link of the app (study card: Heatmap of another species)
   $(document).on('shiny:connected', function(){ Shiny.addCustomMessageHandler('rc-navigate', function(url){
     if (typeof url === 'string' && /^[?#]/.test(url)) window.location.assign(window.location.pathname + url); }); });

@@ -25,7 +25,8 @@
 #' - default_isoform_meta : Which isoform to select for meta analysis,
 #'    default: first one\cr
 #' - translons : Use translon annotation, default "FALSE"\cr
-#' - plot_on_start : Plot when starting, default: "FALSE"\cr
+#' - plot_on_start : Draw the Tracks plot at app start, before the page is visited, default: "FALSE".
+#'   The Tracks page always draws on its first visit (and after Home "Open in Tracks"); a link with "go=FALSE" opts out\cr
 #' - hide_settings : Hide settings bar in browser on start, default "TRUE"\cr
 #' @param init_tab_focus character, default "browser". Which tab to open on
 #' init. With a Home page (`home_html`), the bare app address ("/", no tab, level or
@@ -141,6 +142,7 @@ RiboCrypt_app <- function(
   ui <- tagList(
     rc_landing_script(home_enabled),  # "/" lands on Home (R/rc_landing.R); must run before any script that reads the hash
     rc_early_tab_script(),  # "#<tab>" URLs open their tab while the page loads (speed budget)
+    rc_selectize_type_replace_script(),  # single selectize boxes: typing replaces the value (no Backspace first)
     rc_home_preload_ui(home_enabled, all_exp, metadata, all_exp_meta$name),  # atlas data in the page
     plotly_startup_dependencies(browser_options[["plot_on_start"]]),
     rc_observatory_plotly_preload(!is.null(all_exp_meta) && nrow(all_exp_meta) > 0L,

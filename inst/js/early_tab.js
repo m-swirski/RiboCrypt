@@ -21,7 +21,12 @@
     if (!hash || hash.length < 2 || hash.indexOf('?') !== -1) return null;
     try { return decodeURIComponent(hash.slice(1)); } catch (e) { return null; }
   }
-  if (typeof module !== 'undefined' && module.exports) { module.exports = {tabForQuery: tabForQuery, tabForHash: tabForHash}; return; }
+  // Pane selector of a navbar link: its href when that names an element ("#tab-123-1"), else null. A dropdown toggle
+  // ("Single locus", href "#") can be the last parsed link while the page loads: querySelector('#') throws.
+  function paneSelector(href) {
+    return typeof href === 'string' && /^#[A-Za-z][\w-]*$/.test(href) ? href : null;
+  }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = {tabForQuery: tabForQuery, tabForHash: tabForHash, paneSelector: paneSelector}; return; }
 
   var opened = false;
   function openTab() {
@@ -46,7 +51,8 @@
     if (done) return;
     var links = document.querySelectorAll('#navbarID a[data-value]');
     var last = links.length ? links[links.length - 1] : null;
-    var pane = last && last.getAttribute('href') ? document.querySelector(last.getAttribute('href')) : null;
+    var sel = last ? paneSelector(last.getAttribute('href')) : null;
+    var pane = sel ? document.querySelector(sel) : null;
     if (document.readyState !== 'loading' || (pane && window.bootstrap)) { done = true; openTab(); return; }
     window.requestAnimationFrame(attempt);
   }

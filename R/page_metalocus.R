@@ -51,8 +51,9 @@ metalocus_ui <- function(id, label = "Meta-loci") {
       mainPanel(
         width = 9,
         # Export menu (R/rc_export.R): figure of the open tab + its plotted table with provenance
-        div(class = "rc-metaloci-export", style = "display:flex; justify-content:flex-end; margin-bottom:-34px; position:relative; z-index:2;",
-            rc_export_ui(ns("export"), label = "Download")),
+        # the row overlays the subtab strip (negative margin): only the menu itself takes clicks, not the empty row
+        div(class = "rc-metaloci-export", style = "display:flex; justify-content:flex-end; margin-bottom:-34px; position:relative; z-index:2; pointer-events:none;",
+            div(style = "pointer-events:auto;", rc_export_ui(ns("export"), label = "Download"))),
         tabsetPanel(
           id = ns("tabs"),
           tabPanel("Libraries", plotly::plotlyOutput(ns("heatmap"), height = "750px") %>%

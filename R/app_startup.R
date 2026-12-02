@@ -141,3 +141,15 @@ rc_early_tab_script <- function() {
   shiny::tags$script(shiny::HTML(paste(readLines(system.file("js", "early_tab.js", package = "RiboCrypt"), warn = FALSE),
                                        collapse = "\n")))
 }
+
+#' Single-choice selectize boxes: typing replaces the current value (inst/js/selectize_type_replace.js)
+#'
+#' One document-level script for every single selectize input of the app (gene, species, transcript, ...):
+#' the first typed character clears the shown value so it starts a new search; leaving without a choice
+#' restores it. Opt out with class "rc-no-type-replace" on a parent.
+#' @return a script tag
+#' @keywords internal
+rc_selectize_type_replace_script <- function() {
+  shiny::tags$script(shiny::HTML(paste(readLines(system.file("js", "selectize_type_replace.js", package = "RiboCrypt"),
+                                                 warn = FALSE), collapse = "\n")))
+}

@@ -59,8 +59,7 @@ rc_selection_panel_ui <- function(id, groups_ui) {
             shiny::actionButton(ns("add_metadata"), "Add as groups", class = "btn-outline-secondary btn-sm",
                                 title = "Keep the existing groups and add these")),
           rc_scroll_x(shiny::tableOutput(ns("metadata_preview"))),
-          shiny::div(class = "rc-selection-link",
-            shiny::tags$small("Copy link: "), shiny::tags$small(shiny::textOutput(ns("recipe_link"), inline = TRUE)))),
+          rc_selection_copy_link(ns("recipe_link"))),
       tab("Clusters",
           shiny::textOutput(ns("cluster_status")),
           shiny::actionButton(ns("use_clusters"), "Use as selection", class = "btn-primary btn-sm")),
@@ -76,4 +75,22 @@ rc_selection_panel_ui <- function(id, groups_ui) {
           shiny::downloadButton(ns("download_csv"), "Run / group table (CSV)", class = "btn-outline-secondary btn-sm"))),
     groups_ui,
     shiny::uiOutput(ns("levels")))
+}
+
+#' Compact "Copy link" button of the metadata filter (the link text is kept in a visually hidden
+#' text output, so it stays computed; app_share_link_ui() can replace this)
+#' @param output_id namespaced id of the text output that holds the link
+#' @keywords internal
+rc_selection_copy_link <- function(output_id) {
+  js <- paste0(
+    "var b=this,o=document.getElementById('", output_id, "'),t=o?o.textContent.trim():'';",
+    "var done=function(ok){var s=b.querySelector('span');var old=s.textContent;s.textContent=ok?'Link copied':'Copy blocked: '+t;",
+    "setTimeout(function(){s.textContent=old;},ok?1500:8000);};if(!t){done(false);return;}",
+    "if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(t).then(function(){done(true);},function(){done(false);});}",
+    "else{var a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);a.select();",
+    "var ok=false;try{ok=document.execCommand('copy');}catch(e){}document.body.removeChild(a);done(ok);}")
+  shiny::div(class = "rc-selection-link",
+    shiny::tags$button(type = "button", class = "btn btn-outline-primary btn-sm rc-copy-recipe", onclick = js,
+                       title = "Copy a link that reopens Select with this filter and split", shiny::icon("link"), shiny::tags$span("Copy link")),
+    shiny::tags$span(class = "visually-hidden", `aria-hidden` = "true", shiny::textOutput(output_id, inline = TRUE)))
 }

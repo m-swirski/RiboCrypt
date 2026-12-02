@@ -20,6 +20,9 @@ gene_card_css <- function() {
   .rc-gene-pick { margin-left: auto; min-width: 220px; max-width: 320px; flex: 1 1 220px; }
   .rc-gene-pick .form-group { margin-bottom: 0; }
   .rc-gene-pick label { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--g-muted); margin-bottom: 2px; }
+  .rc-gene-jump-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 12px; }
+  .rc-gene-jump-row > .shiny-html-output { flex: 1 1 auto; min-width: 0; }
+  .rc-gene-jump-row .rc-export { margin-top: 12px; }
   .rc-gene-jumps, .rc-gene-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
   .rc-gene-badge { font-size: 12px; color: var(--g-muted); border: 1px solid var(--g-border); border-radius: 999px; padding: 2px 10px;
     background: var(--g-surface); white-space: nowrap; }
@@ -90,7 +93,7 @@ gene_card_ui <- function(id = "gene_card", label = "Gene", gene_input = TRUE) {
           if (gene_input) tags$div(class = "rc-gene-pick",
             shiny::selectizeInput(ns("gene"), "Gene", choices = NULL, width = "100%",
                                   options = list(placeholder = "Type a gene symbol or id", maxOptions = 50)))),
-        shiny::uiOutput(ns("jumps"))),
+        tags$div(class = "rc-gene-jump-row", shiny::uiOutput(ns("jumps")), rc_export_ui(ns("export")))),
       shiny::uiOutput(ns("notice")),
       shiny::uiOutput(ns("tiles")),
       bslib::navset_card_underline(id = ns("view"), selected = "expression",
@@ -141,8 +144,10 @@ gene_card_ui <- function(id = "gene_card", label = "Gene", gene_input = TRUE) {
 #' list(id = app gene value ("ATF4-ENSG00000128272", a gene id or a symbol), label). A reactiveVal
 #' is also written when the page's own gene box changes the gene (layout contract item 3).
 #' @param browser_options app options (default_gene_meta = gene shown first)
-#' @param request reactive rc_view_request or NULL (unused; module contract)
-#' @return list(subset_out = reactive rc_subset or NULL, view_request = reactive rc_view_request or NULL)
+#' @param request reactive rc_view_request or NULL: a request of level "gene_card" with a locus (gene symbol or
+#' id) opens that gene (`?level=gene_card&locus=ALB`; `#gene_card?gene=ALB` also works)
+#' @return list(subset_out = reactive rc_subset or NULL, view_request = reactive rc_view_request or NULL,
+#' gene = reactive gene id, current_view = reactive rc_view_request of the page (share link))
 #' @keywords internal
 gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), collection = shiny::reactive(NULL), metadata = NULL,
                              gene = NULL, browser_options = c(), request = shiny::reactive(NULL)) {
@@ -167,25 +172,52 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
       gene_by_library_gene_index(collection_dir(), df(), lib_sizes())
     })
 
-    # ---- current gene: shared state > own box > URL (#gene_card?gene=ALB) > default ----
+    # ---- current gene (two-way with the shared gene `v2$gene`) ----
+    # On start: a view request of this level (?level=gene_card&locus=ALB) > the link's gene (#gene_card?gene=ALB,
+    # ?gene=) > the shared gene > the app default. Afterwards the last change wins: a new request, the shared gene
+    # (gene chosen on another page) or the page's own box. Every change made here is written to the shared gene.
     current <- shiny::reactiveVal(NULL)
     url_gene <- shiny::isolate({
       h <- session$clientData$url_hash
       q <- if (is.character(h) && grepl("?", h, fixed = TRUE)) shiny::parseQueryString(sub("^[^?]*\\?", "", h)) else list()
       q$gene %||% shiny::getQueryString(session)$gene
     })
+    request_gene <- function() {
+      r <- request()
+      if (is_rc_view_request(r) && identical(r$level, "gene_card")) r$locus$gene %||% r$locus$id else NULL
+    }
+    shared_gene <- function() if (shiny::is.reactive(gene)) gene()$id else NULL
+    share <- function(gid, g) {
+      if (!inherits(gene, "reactiveVal")) return(invisible(NULL))
+      row <- g[match(gid, gene_id)]
+      value <- list(id = paste0(row$symbol, "-", row$gene_id), label = row$symbol, input = ns("gene"))
+      if (!identical(shiny::isolate(gene())$id, value$id)) gene(value)
+    }
+    set_current <- function(x, g, write = TRUE) {
+      hit <- gene_by_library_resolve(x %||% "", g)
+      if (is.null(hit)) return(FALSE)
+      if (!identical(hit, shiny::isolate(current()))) current(hit)
+      if (write) share(hit, g)
+      TRUE
+    }
+    started <- FALSE
     shiny::observe({
       g <- genes()
-      wanted <- if (shiny::is.reactive(gene)) gene()$id else NULL
-      hit <- gene_by_library_resolve(wanted %||% "", g)
-      if (is.null(hit) && is.null(shiny::isolate(current()))) {
-        for (candidate in c(url_gene, browser_options[["default_gene_meta"]], browser_options[["default_gene"]], g$gene_id[1])) {
-          hit <- gene_by_library_resolve(candidate, g)
-          if (!is.null(hit)) break
-        }
-      }
-      if (!is.null(hit) && !identical(hit, shiny::isolate(current()))) current(hit)
+      if (started) return()
+      started <<- TRUE
+      found <- FALSE
+      asked <- shiny::isolate(c(request_gene(), url_gene))
+      for (candidate in asked) if (!found) found <- set_current(candidate, g)
+      for (candidate in c(shiny::isolate(shared_gene()), browser_options[["default_gene_meta"]], browser_options[["default_gene"]], g$gene_id[1]))
+        if (!found) found <- set_current(candidate, g)  # also the default gene: the bar chip shows the card's gene
     })
+    shiny::observeEvent(request(), {
+      x <- request_gene()
+      if (started && !is.null(x)) set_current(x, genes())
+    }, ignoreInit = TRUE)
+    shiny::observeEvent(shared_gene(), {
+      if (started) set_current(shared_gene(), genes(), write = FALSE)
+    }, ignoreInit = TRUE)
     choice_values <- function(g) stats::setNames(g$gene_id, ifelse(g$symbol == g$gene_id, g$gene_id, paste0(g$symbol, " (", g$gene_id, ")")))
     shiny::observe({
       g <- genes()
@@ -201,12 +233,7 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
       shiny::req(nzchar(input$gene), !identical(input$gene, current()))
       g <- genes()
       shiny::req(input$gene %in% g$gene_id)
-      current(input$gene)
-      # the page changed the gene: write the shared state when it is writable (v2$gene)
-      if (inherits(gene, "reactiveVal")) {
-        row <- g[match(input$gene, gene_id)]
-        gene(list(id = paste0(row$symbol, "-", row$gene_id), label = row$symbol, input = ns("gene")))
-      }
+      set_current(input$gene, g)  # the page changed the gene: also written to the shared state (v2$gene)
     }, ignoreInit = TRUE)
 
     # ---- data ----
@@ -240,9 +267,9 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
       jump <- function(id, label, icon_name, help, primary = FALSE) shiny::actionButton(ns(id), label, icon = shiny::icon(icon_name),
         class = paste("btn btn-sm", if (primary) "btn-primary" else "btn-outline-primary"), title = help)
       tags$div(class = "rc-gene-jumps",
-        jump("jump_browser", "Browser", "chart-line", "Track browser at the primary isoform", TRUE),
-        jump("jump_megabrowser", "MegaBrowser", "table-cells", "All libraries at this gene, grouped by the active selection"),
-        jump("jump_metaloci", "Meta-loci", "layer-group", "Meta-loci around start codons (stored TIS set) with the active selection"),
+        jump("jump_browser", "Tracks", "chart-line", "Open in Tracks: the track browser at the primary isoform", TRUE),
+        jump("jump_megabrowser", "Heatmap", "table-cells", "Open in Heatmap (MegaBrowser): all libraries at this gene, grouped by the active selection"),
+        jump("jump_metaloci", "Meta-loci", "align-center", "Meta-loci around start codons (stored TIS set) with the active selection"),
         jump("jump_ortholog", "Ortholog", "code-branch", "This gene next to its orthologs"),
         jump("jump_translons", "Translons", "dna", "Card of the gene's top translon (by ORF score), or the translon table of this species"),
         tags$span(class = paste("rc-gene-badge", if (identical(info$source, "live")) "live"),
@@ -414,12 +441,37 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
       else rc_view_request("translons", subset(), organism = organism()))
     })
 
+    # ---- export (rc_export.R): expression figure, study medians behind it, methods text ----
+    rc_export_server("export", plot_id = ns("expression"),
+      data = shiny::reactive({
+        g <- gene_row()
+        data.table::data.table(gene = g$symbol, gene_id = g$gene_id, studies()[, .(group, study, n_libraries, median_cpm = signif(value, 5))])
+      }),
+      provenance = shiny::reactive({
+        g <- gene_row()
+        rc_export_provenance(page = "Gene", collection = df(), subset = subset(), metadata = meta(),
+          n_libraries = nrow(libs()), n_studies = length(unique(libs()$study)),
+          sentence = paste0("Ribosome occupancy of the ", g$symbol, " (", g$gene_id, ") coding sequence, primary isoform ", g$tx_name,
+                            ", by tissue | cell line: one value per study and group (median over its libraries)",
+                            if (isTRUE(input$show_d)) "" else "; libraries with QC grade D excluded", "."),
+          normalisation = "CPM (P-sites in the CDS per million gene-level mRNA P-sites of the library, all mappers)",
+          request = rc_view_request("gene_card", subset(), locus = g$gene_id))
+      }),
+      filename = shiny::reactive(paste0("ribocrypt_gene_", gene_row()$symbol)))
+
     # ---- best libraries ----
     reco <- library_recommender_server("reco", libs = libs_all, gene = gene_row, metrics = metrics, organism = organism)
     shiny::observeEvent(reco$subset_out(), subset_out(reco$subset_out()), ignoreNULL = TRUE)
     shiny::observeEvent(reco$view_request(), view_request(reco$view_request()), ignoreNULL = TRUE)
 
     list(subset_out = shiny::reactive(subset_out()), view_request = shiny::reactive(view_request_value()),
-         gene = shiny::reactive(current()))
+         gene = shiny::reactive(current()),
+         current_view = shiny::reactive({
+           g <- tryCatch(gene_row(), error = function(e) NULL)
+           if (is.null(g)) return(NULL)
+           # the symbol reads better in a link; the gene id when the symbol is not unique in this species
+           unique_symbol <- sum(toupper(genes()$symbol) == toupper(g$symbol)) == 1L
+           rc_view_request("gene_card", subset(), locus = if (unique_symbol) g$symbol else g$gene_id)
+         }))
   })
 }

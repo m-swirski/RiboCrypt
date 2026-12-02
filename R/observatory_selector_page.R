@@ -72,7 +72,8 @@ observatory_selector_ui <- function(id, meta_experiment_list, browser_options, m
     # One species state: this switch sets the collection every level and the context bar read.
     shiny::div(class = "rc-select-head",
       shiny::div(class = "rc-select-species",
-        experiment_input_select(meta_experiment_list$name, ns, browser_options, "default_experiment_meta", label = "Species")),
+        experiment_input_select(meta_experiment_list$name, ns, browser_options, "default_experiment_meta", label = "Species",
+                                render = rc_collection_select_render(meta_experiment_list$name, meta_experiment_list$samples))),
       shiny::div(class = "rc-select-dims", shiny::selectInput(ns("umap_embedding"), "UMAP dimensions", choices=setNames(paste0(2:6, "d"), 2:6), selected="2d", width = "130px")),
       shiny::conditionalPanel(condition="input.umap_embedding != '2d'", ns=ns, class = "rc-select-axes",
         shiny::selectInput(ns("umap_x"), "X axis", choices=1:6, selected=1, width = "80px"),
@@ -83,11 +84,11 @@ observatory_selector_ui <- function(id, meta_experiment_list, browser_options, m
       shiny::div(style = "display:none;",
         shiny::selectInput(ns("color_by"), "Color by", umap_column_names, selected = umap_column_names[1:2], multiple = TRUE))),
     shiny::div(class = "rc-select-layout",
-      shiny::div(class = "rc-select-main", rc_umap_view_ui(ns("umap_view"),
+      shiny::div(class = "rc-select-main", observatory_colour_by_ui(ns("umap_view")), rc_umap_view_ui(ns("umap_view"),
         manifest = tryCatch(rc_umap_view_manifest(as.character(browser_options["default_experiment_meta"]), metadata, qc_library_table()),
                             error = function(e) NULL),
         collection = as.character(browser_options["default_experiment_meta"]))),
-      shiny::div(class = "rc-select-side", rc_selection_panel_ui(ns("subset_builder"), rc_selgroups_ui(ns("groups"))))),
+      shiny::div(class = "rc-select-side", observatory_presets_ui(ns), rc_selection_panel_ui(ns("subset_builder"), rc_selgroups_ui(ns("groups"))))),
     rc_scroll_x(DT::DTOutput(ns("libraries_data_table")))
   )
 }
@@ -1073,7 +1074,8 @@ observatory_selector_server <- function(
   templates = NULL,
   clusters = shiny::reactive(NULL),
   subset_in = shiny::reactive(NULL),
-  collection_request = shiny::reactive(NULL)
+  collection_request = shiny::reactive(NULL),
+  gene = shiny::reactive(NULL)
 ) {
   shiny::moduleServer(id, function(input, output, session) {
     allsamples_observer_controller(input, output, session)
@@ -1374,6 +1376,12 @@ observatory_selector_server <- function(
                        color_by = if (groups_drawn == 0L && length(st$groups)) "__groups")
       groups_drawn <<- length(st$groups)
     }) |> shiny::bindEvent(groups$state(), input$umap_view_ready, ignoreInit = TRUE)
+
+    # B2: colour by gene / library metric / QC grade + axis titles; preset chips + last selection per species
+    observatory_colour_by_controller(input, output, session, experiment = meta_experiment_df, umap_runs = umap_runs,
+                                     embedding = shiny::reactive(input$umap_embedding %||% "2d"), gene = gene)
+    observatory_presets_controller(input, output, session, libraries_df = libraries_df, experiment = meta_experiment_df,
+                                   groups = groups, subset_in = subset_in)
 
     selected_libraries_snapshot <- shiny::reactive({
       st <- groups$state()

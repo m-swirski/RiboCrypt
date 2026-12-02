@@ -1,0 +1,14 @@
+/* Select page: preset chips and the "restored" notice (R/observatory_presets.R) */
+.rc-presets { margin: 0 0 8px 0; }
+.rc-presets-title { display: block; color: var(--rc-muted, #5f6b76); font-weight: 600; margin-bottom: 4px; }
+.rc-presets-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.rc-preset-chip { display: inline-flex; flex-direction: column; align-items: flex-start; text-align: left; max-width: 100%;
+  border: 1px solid var(--rc-border, #dde3e8); background: var(--rc-surface, #ffffff); color: var(--rc-ink, #1d2730);
+  border-radius: 12px; padding: 5px 10px; min-height: 44px; line-height: 1.25; cursor: pointer; }
+.rc-preset-chip:hover, .rc-preset-chip:focus-visible { border-color: var(--rc-accent, #218477); outline: none; box-shadow: 0 0 0 2px rgba(33, 132, 119, 0.18); }
+.rc-preset-label { font-size: 0.85rem; font-weight: 600; }
+.rc-preset-count { font-size: 0.75rem; color: var(--rc-muted, #5f6b76); font-variant-numeric: tabular-nums; }
+.rc-restore-notice { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 8px 0; padding: 6px 10px; font-size: 0.9rem;
+  border: 1px solid var(--rc-accent, #218477); border-left-width: 4px; border-radius: 8px; background: rgba(33, 132, 119, 0.07); }
+.rc-restore-notice > span { flex: 1 1 200px; }
+.rc-restore-close { margin-left: auto; font-size: 0.7rem; }

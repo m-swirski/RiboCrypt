@@ -99,3 +99,12 @@ test_that("home server resolves clicks and the search again from the species nam
     expect_equal(shiny::isolate(rv$exp), "PRJ1-homo_sapiens")
   })
 })
+
+test_that("Home holds the app search (same module as the context bar, second placement)", {
+  src <- paste(deparse(RiboCrypt:::rc_home_ui), collapse = "\n")
+  expect_match(src, 'app_search_ui("app_search"', fixed = TRUE)
+  expect_match(src, 'instance = "home"', fixed = TRUE)
+  expect_match(src, "ATF4, pep1, SRR14421803", fixed = TRUE)
+  css <- readLines(system.file("home", "home.css", package = "RiboCrypt"), warn = FALSE)
+  expect_true(any(grepl(".rc-home-search", css, fixed = TRUE)))
+})

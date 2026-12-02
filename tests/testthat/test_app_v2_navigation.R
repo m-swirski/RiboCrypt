@@ -239,3 +239,48 @@ test_that("subset_index product gives per-level library coverage for the level c
   other <- file.path(tempfile("coll"), "all_samples-Other")
   expect_equal(nrow(rc_subset_index(other, option = file.path(dir, "app_products"))), 3L)
 })
+
+# Phase 3, T3: browser history (one entry per tab switch, Back / Forward only select the tab)
+test_that("a tab switch is one history entry with the tab in the hash", {
+  expect_identical(RiboCrypt:::rc_history_entry("qc"), "?#qc")
+  expect_identical(RiboCrypt:::rc_history_entry("MegaBrowser", "?level=single_locus&locus=ENST1"),
+                   "?level=single_locus&locus=ENST1#MegaBrowser")
+  expect_identical(RiboCrypt:::rc_history_entry("qc", "level=qc&run=SRR1#old"), "?level=qc&run=SRR1#qc")
+  a <- RiboCrypt:::rc_history_action("browser", "qc", "browser")
+  expect_identical(a, list(mode = "push", entry = "?#qc"))
+  # first switch away from the landing entry (no hash yet)
+  expect_identical(RiboCrypt:::rc_history_action("", "qc", "browser")$mode, "push")
+})
+
+test_that("Back / Forward and the landing entry add no history entry", {
+  # hash already names the tab: the switch came from the URL (Back / Forward / start)
+  expect_identical(RiboCrypt:::rc_history_action("qc", "qc", "browser")$mode, "none")
+  # an old hash that redirects to the tab
+  expect_identical(RiboCrypt:::rc_history_action("FastQ report", "qc", "browser")$mode, "none")
+  # Back to the landing entry (no hash) selects the landing tab without a new entry
+  expect_identical(RiboCrypt:::rc_history_action("", "browser", "browser")$mode, "none")
+  expect_identical(RiboCrypt:::rc_history_action("tutorial", "qc", "browser", from_history = TRUE)$mode, "none")
+  expect_identical(RiboCrypt:::rc_history_action("qc", NULL, "browser")$mode, "none")
+})
+
+test_that("a view request's query travels in the entry of its tab switch", {
+  a <- RiboCrypt:::rc_history_action("Predicted Translons", "MegaBrowser", "browser",
+                                     pending = list(query = "?level=single_locus&locus=ENST1", mode = "push"))
+  expect_identical(a, list(mode = "push", entry = "?level=single_locus&locus=ENST1#MegaBrowser"))
+  # the request read from the URL at start replaces the landing entry (no second entry)
+  a <- RiboCrypt:::rc_history_action("", "Predicted Translons", "browser",
+                                     pending = list(query = "?level=translons&translon=pep1", mode = "replace"))
+  expect_identical(a, list(mode = "replace", entry = "?level=translons&translon=pep1#Predicted Translons"))
+})
+
+test_that("reactive_url no longer replaces the entry with '?' before the push", {
+  src <- paste(deparse(RiboCrypt:::reactive_url), collapse = "\n")
+  expect_false(grepl('updateQueryString("?", mode = "replace"', src, fixed = TRUE))
+  expect_true(grepl("rc_history_action", src, fixed = TRUE))
+})
+
+test_that("popstate is reported to Shiny as a hash change (entries of view requests differ in the query)", {
+  js <- RiboCrypt:::rc_history_js()
+  expect_match(js, "popstate", fixed = TRUE)
+  expect_match(js, "trigger('hashchange')", fixed = TRUE)
+})

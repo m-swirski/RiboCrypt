@@ -172,9 +172,9 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
       filtered <- reactive(translon_apply_filters(tab(), filters()))
       plot_key <- reactive(list(table_key(), filters()))
       output$table_kpis <- renderUI(predicted_translons_kpis(filtered(), nrow(tab())))
-      output$plot_classes <- renderPlotly(translon_plot_classes(filtered())) %>% bindCache(plot_key(), "classes")
-      output$plot_lengths <- renderPlotly(translon_plot_lengths(filtered())) %>% bindCache(plot_key(), "lengths")
-      output$plot_starts <- renderPlotly(translon_plot_starts(filtered())) %>% bindCache(plot_key(), "starts")
+      output$plot_classes <- rc_render_plotly(translon_plot_classes(filtered())) %>% bindCache(plot_key(), "classes")
+      output$plot_lengths <- rc_render_plotly(translon_plot_lengths(filtered())) %>% bindCache(plot_key(), "lengths")
+      output$plot_starts <- rc_render_plotly(translon_plot_starts(filtered())) %>% bindCache(plot_key(), "starts")
       regions <- reactive(list(leaders = loadRegion(md()$df, "leaders"), mrna = loadRegion(md()$df, "mrna")))  # per session
       cds_offsets <- reactive({  # per row of tab(), NA without ranges / CDS
         x <- tab()
@@ -182,11 +182,11 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
         starts <- translon_tx_starts(ranges(), regions()$mrna, x$ensembl_tx_name)
         translon_cds_offset(starts, x$ensembl_tx_name, ORFik::widthPerGroup(regions()$leaders, keep.names = TRUE))
       }) %>% bindCache(table_key(), "cds_offsets")
-      output$plot_position <- renderPlotly({
+      output$plot_position <- rc_render_plotly({
         x <- filtered()
         translon_plot_position(x, cds_offsets()[x$rc_row])
       }) %>% bindCache(plot_key(), "position")
-      output$plot_score <- renderPlotly(translon_plot_score_length(filtered(), is_cellphone = is_phone, source = ns("score_plot"))) %>%
+      output$plot_score <- rc_render_plotly(translon_plot_score_length(filtered(), is_cellphone = is_phone, source = ns("score_plot"))) %>%
         bindCache(plot_key(), "score", is_phone)
       observeEvent(suppressWarnings(plotly::event_data("plotly_click", source = ns("score_plot"))), ignoreInit = TRUE, {
         e <- plotly::event_data("plotly_click", source = ns("score_plot"))
@@ -196,7 +196,12 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
 
       output$translon_table <- DT::renderDT({
         req(plot_triggered())
-        render_translon_datatable(translon_display_columns(filtered()), session, selection = "single")
+        # table with links: once per table, filter set and app URL for all sessions (speed_app_memo.R)
+        host <- getHostFromURL(session)
+        shown <- rc_app_memo(rlang::hash(list(plot_key(), host, attr(tab(), "exp"), rc_access_memo_scope())),
+                             translon_table_with_links(translon_display_columns(filtered()), host),
+                             store = "translon_display", max_n = 4L)
+        render_translon_datatable(shown, session, add_links = FALSE, selection = "single")
       }, server = TRUE)
       observeEvent(input$translon_table_rows_selected, {
         i <- input$translon_table_rows_selected
@@ -270,7 +275,10 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
       }) %>% bindCache(table_key(), selected()$rc_row, ortholog_table_key(ortholog_table_source(rc_collection_dir(collection()))))
       output$card <- renderUI({
         row <- selected()
-        if (is.null(row)) return(tags$p(class = "text-muted", "Select a translon in the Table tab (click a row) to see its card."))
+        # phase 3 T1: empty state with one working example
+        if (is.null(row)) return(rc_empty_state(
+          "No translon chosen. Click a row in Table, or search a pep ID above (example: pep1).", icon = "id-card",
+          example = list(label = "pep1 (SAMD11 uORF)", href = "?level=translons&organism=Homo%20sapiens&translon=pep1")))
         url <- translon_classic_url(row, session)
         has_structure <- "ID" %in% names(row) && grepl("^pep", row$ID %|NA|% "")
         bslib::card(bslib::card_header(tags$h4(translon_card_title(row), tags$small(class = "text-muted", row$coordinates))),
@@ -324,15 +332,19 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
       })
       atlas <- reactive({
         root <- atlas_root()
-        tables <- translon_atlas_tables(root)
-        withProgress(message = "Summarising translon tables", value = 0, {
-          s <- translon_atlas_summary(tables, translon_atlas_product_path(root),
-                                      progress = function(i, n, sp) incProgress(1 / n, detail = sp))
-        })
-        translon_atlas_species(s)
+        # One species table per process and 10 minutes (new / rebuilt translon tables appear after that):
+        # every session used to list the species directories, read the product and reshape it (~1 s).
+        rc_app_memo(paste(root, rc_access_memo_scope(), floor(as.numeric(Sys.time()) / 600)), {
+          tables <- translon_atlas_tables(root)
+          withProgress(message = "Summarising translon tables", value = 0, {
+            s <- translon_atlas_summary(tables, translon_atlas_product_path(root),
+                                        progress = function(i, n, sp) incProgress(1 / n, detail = sp))
+          })
+          translon_atlas_species(s)
+        }, store = "translon_atlas", max_n = 4L)
       })
       output$atlas_kpis <- renderUI(predicted_translons_atlas_kpis(atlas()))
-      output$atlas_plot <- renderPlotly(translon_atlas_plot(atlas(), input$atlas_mode, is_phone, source = ns("atlas")))
+      output$atlas_plot <- rc_render_plotly(translon_atlas_plot(atlas(), input$atlas_mode, is_phone, source = ns("atlas")))
       output$atlas_table <- DT::renderDT(DT::datatable(atlas(), rownames = FALSE, filter = "top",
                                                        options = list(scrollX = TRUE, pageLength = 15)))
       observeEvent(suppressWarnings(plotly::event_data("plotly_click", source = ns("atlas"))), ignoreInit = TRUE, {

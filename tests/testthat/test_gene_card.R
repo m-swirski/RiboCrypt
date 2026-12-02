@@ -193,3 +193,42 @@ test_that("gene card server: local collections are refused; UI has the tab value
     expect_error(genes())
   })
 })
+
+test_that("gene card level: URL grammar, link gene and requests beat the shared gene at start, then the last change wins (P1)", {
+  r <- rc_view_request("gene_card", locus = "ALB")
+  expect_equal(rc_view_request_tab(r), "gene_card")
+  expect_equal(rc_view_request_url(r), "?level=gene_card&locus=ALB")
+  back <- rc_view_request_from_url(list(level = "gene_card", locus = "ALB"), "")
+  expect_equal(back$level, "gene_card"); expect_equal(back$locus$id, "ALB")
+  expect_equal(rc_view_request_from_url(list(level = "gene_card"), "")$level, "gene_card")  # no gene: current gene
+  expect_null(rc_view_request_from_url(list(), "#gene_card?gene=ALB"))                      # read by the page itself
+  app <- paste(deparse(body(RiboCrypt_app)), collapse = "\n")
+  expect_match(app, "share_gene_card", fixed = TRUE)
+  expect_match(app, "level = \"gene_card\"", fixed = TRUE)
+
+  fx <- gene_card_fixture()
+  df <- ORFik::ORFik.template.experiment()
+  testthat::local_mocked_bindings(
+    rc_collection_dir = function(df) fx$collection,
+    collection_lib_sizes_file = function(dff) file.path(fx$collection, "QC_STATS", "libSizes_gene_mrna.rds"),
+    qc_collection_data = function(df) list(table = data.table::data.table(Run = fx$runs, grade = factor(c("D", rep("A", 11))))),
+    global_metrics_load = function(df, qc = NULL) data.table::data.table(Run = fx$runs, frame0 = 60, read_length_mode = 29, unique_pct = 80),
+    ortholog_table_source = function(collection_dir = NULL) NULL)
+  withr::local_options(RiboCrypt.gene_by_library = fx$out)
+  # the shared gene was set by another page's default gene before the card opened: the request wins
+  gene <- shiny::reactiveVal(list(id = "ALPHA-G1", label = "ALPHA"))
+  request <- shiny::reactiveVal(rc_view_request("gene_card", locus = "BETA"))
+  shiny::testServer(gene_card_server, args = list(id = "gene_card", collection = shiny::reactive(df), metadata = fx$metadata,
+                                                   gene = gene, request = request), {
+    session$flushReact()
+    expect_equal(current(), "G2")
+    expect_equal(gene()$id, "BETA-G2"); expect_equal(gene()$label, "BETA")   # bar chip: the symbol
+    expect_equal(session$returned$current_view()$locus$id, "BETA")
+    gene(list(id = "ALPHA-G1", label = "ALPHA")); session$flushReact()       # gene chosen on another page
+    expect_equal(current(), "G1")
+    request(rc_view_request("gene_card", locus = "G3")); session$flushReact() # a later request
+    expect_equal(current(), "G3"); expect_equal(gene()$id, "G3-G3")
+    request(rc_view_request("qc")); session$flushReact()                      # requests of other levels are ignored
+    expect_equal(current(), "G3")
+  })
+})

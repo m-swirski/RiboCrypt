@@ -6,7 +6,8 @@
 // (RC_PLAYWRIGHT, default /tmp/ribocrypt_browser_bench/node_modules/playwright).
 // Steps: first paint -> recolour (categorical, numeric) -> lasso -> group -> second group from a legend click ->
 // set operation -> shared subset reaches a level page (MegaBrowser reference groups) -> back: groups persist ->
-// share link round trip -> clear -> collection switch. Exits 1 when a check fails.
+// share link round trip -> clear -> collection switch. B2: colour by gene / metric / QC grade, axis titles (2b),
+// preset chips (13), last selection per species in localStorage (14). Exits 1 when a check fails.
 const { chromium } = require(process.env.RC_PLAYWRIGHT || '/tmp/ribocrypt_browser_bench/node_modules/playwright');
 const base = process.env.RC_APP_URL || 'http://127.0.0.1:7791/';
 const mode = process.argv[2] || 'desktop';
@@ -67,6 +68,63 @@ const W = () => Object.values(window.RcUmap.instances)[0];
     check('recolour ' + id, r.ms < 200 && r.title.length > 0, `${r.ms} ms, legend "${r.title}", ${r.rows} rows`);
     if (id !== 'tissue') await shot('2_colour_' + id);
   }
+
+  // 2b. extra colourings (B2.1): gene, context-bar gene, library metric, QC grade, axis titles
+  const extra = () => page.evaluate(() => { const w = Object.values(window.RcUmap.instances)[0]; const c = w.buckets.column || {}; return { colour: w.colorBy, label: c.label, ms: w.metrics.extra_ms, round: w.metrics.extra_round_ms, n: w.metrics.extra_n || 0, state: w.root.dataset.extra,
+    title: w.legend.querySelector('.rc-umap-legend-title').textContent, note: (w.legend.querySelector('.rc-umap-legend-note') || {}).textContent || '', status: document.querySelector('.rc-umap-extra-status').textContent }; });
+  const waitExtra = (k) => page.waitForFunction((k) => { const w = Object.values(window.RcUmap.instances)[0]; return (w.metrics.extra_n || 0) >= k && w.root.dataset.extra !== 'busy'; }, k, { timeout: 90000 }).then(() => true).catch(() => false);
+  check('gene box is on the page', await page.locator('.rc-umap-extra-gene').count() === 1);
+  await page.waitForFunction(() => !!Object.values(window.RcUmap.instances)[0].extraOptions, null, { timeout: 30000 }).catch(() => {});
+  await page.fill('.rc-umap-extra-gene', 'ALB');
+  await page.click('.rc-umap-extra-go');
+  const busy = await page.evaluate(() => document.querySelector('.rc-umap-extra-status').textContent);
+  check('gene request shows a loading state at once', /Loading ALB/.test(busy) || (await extra()).colour === 'x:gene', busy);
+  check('ALB values arrive', await waitExtra(1));
+  let e1 = await extra();
+  check('UMAP is coloured by ALB, legend with units', e1.colour === 'x:gene' && /ALB/.test(e1.title) && /log10\(CPM \+ 1\)/.test(e1.note), `${e1.title}; ${e1.note.slice(0, 90)}`);
+  check('recolour after the values arrived < 300 ms', e1.ms < 300, `${e1.ms} ms on the client (decode + recolour + draw); ${e1.round} ms from the click to the picture`);
+  const alb = await page.evaluate(() => { const w = Object.values(window.RcUmap.instances)[0]; const g = w.data.columns.find(c => c.id === 'x:gene'), t = w.data.columns.find(c => c.id === 'tissue'), cl = w.data.columns.find(c => c.id === 'cell_line');
+    const med = (a) => { a.sort((x, y) => x - y); return a.length ? a[a.length >> 1] : null; };
+    const liver = [], hep = [], rest = []; const li = t ? t.levels.indexOf('liver') : -1, hi = cl ? cl.levels.findIndex(v => /^hep ?g2$/i.test(v)) : -1;
+    for (let i = 0; i < w.data.n; i++) { if (g.q[i] === 255) continue; if (hi >= 0 && cl.codes[i] === hi) hep.push(g.q[i]); if (li >= 0 && t.codes[i] === li) liver.push(g.q[i]); else rest.push(g.q[i]); }
+    return { liver: med(liver), nLiver: liver.length, hepg2: med(hep), nHep: hep.length, rest: med(rest), hi: g.hi, missing: Array.from(g.q).filter(v => v === 255).length }; });
+  check('ALB lights up liver and HepG2 (median colour step of 254)', alb.liver > alb.rest + 80 && alb.hepg2 > alb.rest + 80, JSON.stringify(alb));
+  await shot('8_gene_ALB');
+  await page.fill('.rc-umap-extra-gene', 'NOTAGENE1');
+  await page.locator('.rc-umap-extra-gene').press('Enter');
+  await page.waitForFunction(() => document.querySelector('.rc-umap-extra-status').classList.contains('rc-umap-extra-error'), null, { timeout: 30000 }).catch(() => {});
+  e1 = await extra();
+  check('unknown gene: message, colouring unchanged', /not a gene/.test(e1.status) && e1.colour === 'x:gene', e1.status);
+  const hasCtx = await page.evaluate(() => { const b = document.querySelector('.rc-umap-extra-ctx'); return b.style.display !== 'none' ? b.textContent : ''; });
+  if (hasCtx) {
+    await page.click('.rc-umap-extra-ctx');
+    await waitExtra(2); e1 = await extra();
+    check('one click colours by the context-bar gene', e1.colour === 'x:gene' && e1.title.indexOf(hasCtx.replace('Colour by ', '')) === 0, `${hasCtx} -> ${e1.title}`);
+  } else check('one click colours by the context-bar gene', true, 'no gene in the context bar yet: skipped');
+  const k0 = (await extra()).n;
+  const metricIds = await page.evaluate(() => Array.from(document.querySelectorAll('.rc-umap-select optgroup[data-extra] option')).map(o => o.value));
+  check('library metrics and QC grade are offered', metricIds.includes('x:grade') && metricIds.includes('x:metric:frame0') && metricIds.includes('x:metric:score_TOP'), metricIds.length + ' options');
+  await page.selectOption('.rc-umap-select', 'x:metric:score_TOP');
+  await waitExtra(k0 + 1); e1 = await extra();
+  check('colour by a library metric (5\'TOP score)', e1.colour === 'x:metric:score_TOP' && /TOP/.test(e1.title) && e1.ms < 300, `${e1.title}; ${e1.ms} ms; ${e1.note.slice(0, 80)}`);
+  await shot('8_metric_TOP');
+  await page.selectOption('.rc-umap-select', 'x:grade');
+  await waitExtra(k0 + 2); e1 = await extra();
+  const gradeRows = await page.evaluate(() => Array.from(document.querySelectorAll('.rc-umap-legend-row')).map(r => r.querySelector('.rc-umap-legend-name').textContent + ':' + r.querySelector('.rc-umap-swatch').style.background));
+  check('QC grade is categorical with its own colours', e1.colour === 'x:grade' && gradeRows.length >= 4 && /^A:rgb\(24, 79, 149\)/.test(gradeRows[0]), gradeRows.join(' '));
+  await shot('8_grade');
+  const axes = await page.evaluate(() => Array.from(document.querySelectorAll('.rc-umap-axis-title')).map(b => ({ text: b.textContent, tip: b.title })));
+  if (axes.length) {
+    check('axis titles carry the stored meaning; tooltip gives the within-study correlation', axes.length === 2 && /^UMAP 1/.test(axes[0].text) && /Within-study Pearson correlation/.test(axes[0].tip) && /[+-]0\.\d\d/.test(axes[0].tip), axes.map(a => a.text).join(' | '));
+    const weakKept = await page.evaluate(() => { const o = Object.values(window.RcUmap.instances)[0].extraOptions.axes; return o.every(a => !/weak/.test(a.label) || document.querySelector('.rc-umap-axis-caption').textContent.includes(a.label)); });
+    check('the word "weak" of the annotation is kept', weakKept);
+    await page.locator('.rc-umap-axis-title').first().click();
+    check('tap on an axis title shows the explanation (phones have no hover)', await page.locator('.rc-umap-axis-detail').isVisible());
+    await page.locator('.rc-umap-axis-title').first().click();
+  } else check('axis titles', true, 'no axis annotation for the current UMAP fit: nothing shown (correct)');
+  await page.selectOption('.rc-umap-select', 'tissue');
+  check('back to a payload column', (await extra()).colour === 'tissue');
+  if (mode === 'phone') check('phone: gene box does not widen the page', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
 
   // 3. highlight libraries: lasso on desktop, a legend tap on phones (no lasso tools there) -> table and counts follow
   await page.locator('.rc-umap').scrollIntoViewIfNeeded();
@@ -197,6 +255,78 @@ const W = () => Object.values(window.RcUmap.instances)[0];
   check('collection switch: mouse UMAP, no selection, no groups', mouse.coll === 'all_samples-Mus_musculus' && mouse.sel === 0 && mouse.groups === 0, JSON.stringify(mouse));
   check('collection switch: table lists the mouse libraries', await waitTable(mouse.n), await tableTotal());
   await shot('6_mouse');
+
+  // 13. preset chips (B2.2): live counts, a click makes named groups
+  const chipList = () => page.evaluate(() => Array.from(document.querySelectorAll('.rc-preset-chip')).map(c => ({ id: c.dataset.preset, label: c.querySelector('.rc-preset-label').textContent, count: c.querySelector('.rc-preset-count').textContent })));
+  await page.waitForFunction(() => document.querySelectorAll('.rc-preset-chip').length >= 3, null, { timeout: 30000 }).catch(() => {});
+  const mouseChips = await chipList();
+  check('mouse: preset chips with libraries and studies', mouseChips.length >= 3 && mouseChips.every(c => /^[\d,]+ libraries · [\d,]+ stud(y|ies)$/.test(c.count)), mouseChips.map(c => c.label + ' [' + c.count + ']').join('; '));
+  await page.goto(base + '?level=select&collection=all_samples-Homo_sapiens', { timeout: 120000 });
+  await ready();
+  await page.waitForFunction(() => !!document.querySelector('.rc-preset-chip[data-preset="frozen_chx"]'), null, { timeout: 30000 }).catch(() => {});
+  await page.waitForFunction(() => !!document.querySelector('.rc-preset-chip[data-preset="grade_a"]'), null, { timeout: 30000 }).catch(() => {});
+  const humanChips = await chipList();
+  check('human: presets incl. the QC grade one (grades arrive a moment later)', humanChips.some(c => c.id === 'grade_a') && humanChips.some(c => c.id === 'frozen_chx'), humanChips.map(c => c.label + ' [' + c.count + ']').join('; '));
+  check('no group restored on a first visit', (await groupNames()).length === 0 && await page.locator('.rc-restore-notice').count() === 0);
+  if (mode === 'desktop') {
+    const order = await page.evaluate(() => [document.querySelector('.rc-presets').getBoundingClientRect().top, document.querySelector('.rc-selection-panel').getBoundingClientRect().top]);
+    check('chips sit above the selection builder', order[0] < order[1], order.map(Math.round).join(' < '));
+  }
+  await shot('9_presets');
+  const chip = humanChips.find(c => c.id === 'frozen_chx');
+  await page.click('.rc-preset-chip[data-preset="frozen_chx"]');
+  await page.waitForFunction(() => document.querySelectorAll('.rc-selgroups-row').length === 2, null, { timeout: 15000 }).catch(() => {});
+  const presetGroups = await groupNames();
+  const presetN = await page.evaluate(() => Array.from(document.querySelectorAll('.rc-selgroups-row .rc-selgroups-n')).map(e => Number(e.textContent.replace(/,/g, '').match(/\d+/)[0])));
+  check('preset click makes named groups', presetGroups.join('|') === 'frozen|chx', presetGroups.join('|'));
+  check('chip count = libraries of its groups', chip && presetN.reduce((a, b) => a + b, 0) === Number(chip.count.replace(/,/g, '').match(/^(\d+)/)[1]), `${chip && chip.count} vs ${presetN.join(' + ')}`);
+  await page.waitForFunction(() => { try { return !!localStorage.getItem('rc.select.last::all_samples-Homo_sapiens'); } catch (e) { return false; } }, null, { timeout: 15000 }).catch(() => {});
+  await shot('9_preset_groups');
+
+  // 14. the last selection of the species comes back after a reload, with a dismissible notice
+  await page.goto(base + '?level=select&collection=all_samples-Homo_sapiens', { timeout: 120000 });
+  await ready();
+  await page.waitForFunction(() => document.querySelectorAll('.rc-selgroups-row').length === 2, null, { timeout: 30000 }).catch(() => {});
+  check('reload: last selection restored', (await groupNames()).join('|') === 'frozen|chx', (await groupNames()).join('|'));
+  const noticeText = await page.locator('.rc-restore-notice').innerText().catch(() => '');
+  check('notice "Restored your last selection"', /Restored your last selection/.test(noticeText), noticeText.replace(/\s+/g, ' '));
+  await shot('9_restored');
+  await page.click('.rc-restore-close');
+  await page.waitForFunction(() => !document.querySelector('.rc-restore-notice'), null, { timeout: 15000 }).catch(() => {});
+  check('notice dismissed, groups stay', await page.locator('.rc-restore-notice').count() === 0 && (await groupNames()).length === 2);
+  // a selection that arrives by URL is never overridden
+  if (link) {
+    const u = new URL(link);
+    await page.goto(base.replace(/\/$/, '') + '/' + u.search + u.hash, { timeout: 120000 });
+    await page.waitForFunction(() => window.Shiny && Shiny.shinyapp && Shiny.shinyapp.isConnected(), null, { timeout: 60000 });
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('#rc-context-bar .rc-ctx-chip-name')).some(e => e.textContent === 'liver'), null, { timeout: 30000 }).catch(() => {});
+    await page.evaluate(() => { const a = Array.from(document.querySelectorAll('.navbar a')).find(x => /Select/.test(x.textContent)); if (a) a.click(); });
+    await page.waitForFunction(() => document.querySelectorAll('.rc-selgroups-row').length >= 1, null, { timeout: 60000 }).catch(() => {});
+    await page.waitForTimeout(2500);
+    check('selection from the URL wins over the stored one', (await groupNames()).join('|') === 'liver' && await page.locator('.rc-restore-notice').count() === 0, (await groupNames()).join('|'));
+  }
+  // "Start empty" removes the restored groups and forgets them
+  await page.goto(base + '?level=select&collection=all_samples-Homo_sapiens', { timeout: 120000 });
+  await ready();
+  await page.waitForSelector('.rc-restore-notice', { timeout: 30000 }).catch(() => {});
+  await page.locator('.rc-restore-notice a').click().catch(() => {});
+  await page.waitForFunction(() => document.querySelectorAll('.rc-selgroups-row').length === 0, null, { timeout: 15000 }).catch(() => {});
+  await page.waitForFunction(() => { try { return !localStorage.getItem('rc.select.last::all_samples-Homo_sapiens'); } catch (e) { return true; } }, null, { timeout: 15000 }).catch(() => {});
+  await page.goto(base + '?level=select&collection=all_samples-Homo_sapiens', { timeout: 120000 });
+  await ready();
+  await page.waitForTimeout(3000);
+  check('"Start empty" forgets the stored selection', (await groupNames()).length === 0 && await page.locator('.rc-restore-notice').count() === 0);
+  // blocked storage (private windows): the page works, nothing is restored
+  const ctx2 = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+  await ctx2.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } }); });
+  const p3 = await ctx2.newPage(); const errors3 = []; p3.on('pageerror', e => errors3.push(String(e)));
+  await p3.goto(base + '?level=select&collection=all_samples-Homo_sapiens', { timeout: 120000 });
+  await ready(p3);
+  await p3.waitForFunction(() => !!document.querySelector('.rc-preset-chip[data-preset="mito"]'), null, { timeout: 30000 }).catch(() => {});
+  await p3.click('.rc-preset-chip[data-preset="mito"]');
+  const okBlocked = await p3.waitForFunction(() => document.querySelectorAll('.rc-selgroups-row').length === 1, null, { timeout: 15000 }).then(() => true).catch(() => false);
+  check('blocked localStorage: presets and groups still work, no script error', okBlocked && errors3.length === 0, errors3.slice(0, 2).join(' | '));
+  await ctx2.close();
 
   check('no JavaScript errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();

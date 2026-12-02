@@ -147,8 +147,9 @@ showcase_cards <- function(cards, metadata, collections = NULL) {
 #' Name of a level for the card foot
 #' @keywords internal
 showcase_level_label <- function(level, target = "") {
-  if (level == "single_locus") return(c(megabrowser = "MegaBrowser", browser = "Browser", ortholog = "Ortholog")[[if (nzchar(target)) target else "megabrowser"]])
-  c(meta_loci = "Meta-loci", global = "Global", translons = "Translons", qc = "QC", data = "Data")[[level]]
+  if (level == "single_locus") return(c(megabrowser = "Heatmap", browser = "Tracks", ortholog = "Ortholog")[[if (nzchar(target)) target else "megabrowser"]])
+  c(meta_loci = "Meta-loci", global = "Global", translons = "Translons", qc = "QC", data = "Data", gene_card = "Gene",
+    codon_atlas = "Codon atlas")[[level]]
 }
 
 #' One showcase card (HTML)

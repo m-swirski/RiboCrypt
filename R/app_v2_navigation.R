@@ -6,7 +6,7 @@
 #' @keywords internal
 rc_level_tabs <- function() c(single_locus = "MegaBrowser", meta_loci = "metalocus", global = "global",
                               translons = "Predicted Translons", qc = "qc", data = "Studies",
-                              codon_atlas = "codon_atlas")
+                              codon_atlas = "codon_atlas", gene_card = "gene_card", select = "Observatory")
 
 #' Navbar tab of a view request
 #' @param r rc_view_request
@@ -17,6 +17,7 @@ rc_view_request_tab <- function(r) {
   if (identical(r$level, "single_locus") && identical(r$target, "browser")) return("Observatory")
   if (identical(r$level, "single_locus") && identical(r$target, "ortholog")) return("ortholog")
   if (identical(r$level, "data") && !is.null(r$run) && is.null(r$study)) return("Samples")
+  if (identical(r$level, "select")) return("Observatory")
   rc_level_tabs()[[r$level]]
 }
 
@@ -58,7 +59,7 @@ rc_legacy_tab <- function(tab) {
 #' @keywords internal
 rc_url_collection <- function(query, collections) {
   x <- query[["collection"]]
-  if (is.character(x) && length(x) == 1L && x %in% collections) x else NULL
+  if (is.character(x) && length(x) == 1L && x %in% collections) x else rc_url_org_collection(query, collections)
 }
 
 #' Read a view request from the page URL
@@ -94,7 +95,8 @@ rc_app_v2_state <- function() {
        subset_back = shiny::reactiveVal(NULL), clusters = shiny::reactiveVal(NULL),
        request = shiny::reactiveVal(NULL), metrics = shiny::reactiveVal(NULL),
        collection_request = shiny::reactiveVal(NULL), views = shiny::reactiveValues(),
-       gene = shiny::reactiveVal(NULL))  # gene: NULL or list(id, label, input), rc_context_bar.R
+       gene = shiny::reactiveVal(NULL),  # gene: NULL or list(id, label, input), rc_context_bar.R
+       origin = shiny::reactiveVal(NULL))  # origin: NULL or list(tab, label): page a jump came from (rc_back_link.R)
 }
 
 #' Apply a view request: share its subset, remember it for the target module and switch tab
@@ -104,6 +106,7 @@ rc_app_v2_state <- function() {
 #' @keywords internal
 rc_apply_view_request <- function(state, r, session = shiny::getDefaultReactiveDomain()) {
   if (!is_rc_view_request(r)) return(invisible(NULL))
+  r <- rc_view_request_resolve_isoform(r)  # phase 3 T5: isoform= names the transcript the page opens
   # A track-browser request carries a one-off subset (the clicked library); it does not replace the
   # active subset of the levels.
   if (!is.null(r$subset) && !identical(r$target, "browser")) {
@@ -118,8 +121,11 @@ rc_apply_view_request <- function(state, r, session = shiny::getDefaultReactiveD
       state$collection_request(list(name = paste0("all_samples-", gsub(" ", "_", r$organism)), n = n))
     }
   }
+  rc_back_link_note(state, r, session)  # phase 3 T6: remember the page the jump came from
   state$request(r)
+  rc_history_note_request(state, r, session)  # phase 3 T3/T5: the address bar holds the view's link
   rc_switch_tab(session, rc_view_request_tab(r))
+  rc_view_request_apply_tab(r, session)  # phase 3 T5: tab= selects the page's sub-tab
   invisible(r)
 }
 
@@ -196,8 +202,10 @@ rc_app_cache_setup <- function(mb = getOption("RiboCrypt.app_cache_mb", 1024)) {
 #' @return the tab with the button in its first row
 #' @keywords internal
 rc_with_share_link <- function(tab, id) {
-  btn <- shiny::div(class = "rc-share-row", style = "display:flex; justify-content:flex-end; margin:4px 0;",
-                    app_share_link_ui(id))
+  # phase 3 T8: "?" of the page next to "Copy link" (popover with the tutorial section; rc_onboarding.R)
+  help <- rc_help_sections()[id]
+  btn <- shiny::div(class = "rc-share-row", style = "display:flex; justify-content:flex-end; align-items:center; margin:4px 0;",
+                    app_share_link_ui(id), if (!is.na(help)) rc_help_button(unname(help)))
   tab$children <- c(list(btn), tab$children)
   tab
 }
@@ -220,7 +228,7 @@ rc_metalocus_input_locus_set <- function(source, motif = NULL, class = NULL, cod
 #' `current_view` (Translons) are read from state$views.
 #' @param input app input
 #' @param state rc_app_v2_state()
-#' @return named list of reactives (rc_view_request or NULL): single_locus, meta_loci, global, translons, qc
+#' @return named list of reactives (rc_view_request or NULL): single_locus, meta_loci, global, select, tracks, translons, qc
 #' @keywords internal
 rc_level_current_views <- function(input, state) {
   ok <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
@@ -235,9 +243,20 @@ rc_level_current_views <- function(input, state) {
                                         input[["metalocus-anchor"]])
       if (!is.null(s)) rc_view_request("meta_loci", state$subset(), locus_set = s)
     }),
-    global = shiny::reactive(rc_view_request("global", state$subset())),
+    global = shiny::reactive(rc_view_request("global", state$subset(),
+                                             tab = if (identical(input[["global-tabs"]], "Differential")) "Differential")),
+    # phase 3 T5: Select (collection + selection) and the track view of Select > Browse (gene, isoform,
+    # and the library / selection it shows)
+    select = shiny::reactive(rc_view_request("select", state$subset())),
+    tracks = shiny::reactive({
+      tx <- input[["observatory-browser_obs-tx"]]
+      last <- state$request()
+      sub <- if (is_rc_view_request(last) && identical(last$target, "browser") && !is.null(last$subset)) last$subset else state$subset()
+      if (ok(tx)) rc_view_request("single_locus", sub, locus = tx, target = "browser")
+    }),
     translons = shiny::reactive(state$views$translons %||% rc_view_request("translons")),
     codon_atlas = shiny::reactive(state$views$codon_atlas %||% rc_view_request("codon_atlas", state$subset())),
+    gene_card = shiny::reactive(state$views$gene_card %||% rc_view_request("gene_card", state$subset())),
     qc = shiny::reactive({
       if (identical(input[["qc-tabs"]], "study") && ok(input[["qc-study"]])) return(rc_view_request("qc", study = input[["qc-study"]]))
       if (identical(input[["qc-tabs"]], "collection")) return(rc_view_request("qc"))

@@ -1,6 +1,6 @@
 # App v2 phase 3: the context bar (row 2 under the navbar, every tab except Home).
 #
-#   [species]  :  [group · n] [group · n] ... [Edit]                 [gene: ATF4]  [search box]
+#   [species]  :  [group · n] [group · n] ... [Edit] [Report]        [gene: ATF4]  [search box]
 #
 # It shows the one active selection that all levels read (v2$collection + v2$subset, rc_subset.R)
 # and the current gene (v2$gene), and holds the app search box (gene / translon / study / Run),
@@ -12,18 +12,39 @@
 rc_context_gene_inputs <- function() {
   c(browser = "browser-gene", MegaBrowser = "browser_allsamp-gene", ortholog = "ortholog-gene",
     Observatory = "observatory-browser_obs-gene", `Motif metaplot` = "Heatmap-gene",
-    `Codon dwell time` = "Codon-gene", gene_card = "gene_card-gene")
+    `Codon dwell time` = "Codon-gene")
 }
 
-#' Tabs whose page shows one gene (the bar shows the gene chip there)
+#' Tabs whose page shows one gene (the bar shows the gene chip there). The gene card is one of them but is
+#' not in rc_context_gene_inputs(): its box holds a bare gene id, so the page writes `v2$gene` itself
+#' (symbol label) and follows it (gene_card_server(gene = v2$gene)).
 #' @noRd
-rc_context_gene_tabs <- function() names(rc_context_gene_inputs())
+rc_context_gene_tabs <- function() c(names(rc_context_gene_inputs()), "gene_card")
 
 #' Label of a gene input value ("ATF4-ENSG00000128272" -> "ATF4")
 #' @noRd
 rc_context_gene_label <- function(x) {
   if (!is.character(x) || length(x) != 1L || is.na(x) || !nzchar(x)) return(NULL)
   sub("-(ENS[A-Z]*G|FBgn|WBGene|Y[A-P][LR])[0-9A-Za-z.]*$", "", x)
+}
+
+#' Shared gene value of a gene box value
+#'
+#' Gene boxes hold "SYMBOL-geneid" (browser, megabrowser) or a bare gene id (Ortholog): the bare id
+#' is looked up in the app gene list, so the bar shows the symbol.
+#' @param x character(1) input value
+#' @param gene_index data.table(value, label = "SYMBOL-geneid") or NULL
+#' @return list(id, label) or NULL
+#' @noRd
+rc_context_gene_value <- function(x, gene_index = NULL) {
+  label <- rc_context_gene_label(x)
+  if (is.null(label) || tolower(label) %in% c("all", "none")) return(NULL)  # "all" = no single gene (Motif metaplot)
+  if (identical(label, x) && !is.null(gene_index) && length(gene_index$label)) {
+    labels <- unique(as.character(gene_index$label))
+    hit <- labels[endsWith(labels, paste0("-", x))]
+    if (length(hit)) return(list(id = hit[1], label = rc_context_gene_label(hit[1])))
+  }
+  list(id = x, label = label)
 }
 
 #' Source of a subset in words
@@ -97,13 +118,15 @@ rc_context_bar_content <- function(m) {
     tags$span(class = "rc-ctx-desc", m$description))
 }
 
-#' Context bar UI (navbarPage(header = ...)); `search` is the app search box
+#' Context bar UI (navbarPage(header = ...)); `search` is the app search box, `report` the selection
+#' report link (rc_subset_report_button_ui(link = TRUE)) shown after "Edit"
 #' @noRd
-rc_context_bar_ui <- function(search = NULL) {
+rc_context_bar_ui <- function(search = NULL, report = NULL) {
   tags$div(id = "rc-context-bar", class = "rc-context-bar", role = "region", `aria-label` = "Active selection",
     tags$div(class = "rc-ctx-left", shiny::uiOutput("rc_ctx_selection", inline = TRUE),
       shiny::actionLink("rc_ctx_edit", tagList(shiny::icon("sliders"), "Edit"), class = "rc-ctx-edit",
-                        title = "Change the species or selection (Select)")),
+                        title = "Change the species or selection (Select)"),
+      report),
     tags$div(class = "rc-ctx-right",
       shiny::uiOutput("rc_ctx_gene", inline = TRUE),
       search),
@@ -123,23 +146,48 @@ rc_context_bar_js <- function() {
     if (v && e.target.closest('#navbarID')) mark(v); });
   document.addEventListener('DOMContentLoaded', function(){ mark(current()); });
   $(document).on('shiny:inputchanged', function(e){ if (e.name === 'navbarID') mark(e.value); });
+  // A tab shown from the server or the URL (?level=, #tab) leaves its navbar menu open (Bootstrap's Tab adds 'show'
+  // to the menu of a dropdown item): close every menu whose toggle was not opened by the user.
+  function closeMenus(){ document.querySelectorAll('#navbarID .dropdown-menu.show').forEach(function(m){
+    var t = m.parentElement && m.parentElement.querySelector('.dropdown-toggle');
+    if (!t || !t.classList.contains('show')) { m.classList.remove('show'); if (m.parentElement) m.parentElement.setAttribute('aria-expanded', 'false'); } }); }
+  document.addEventListener('shown.bs.tab', function(e){ if (e.target && e.target.closest('#navbarID')) setTimeout(closeMenus, 0); });
+  document.addEventListener('DOMContentLoaded', function(){ setTimeout(closeMenus, 0); });
+  // narrow screens: the folded navbar menu closes after a tab was chosen (by touch or from the server)
+  document.addEventListener('shown.bs.tab', function(e){ if (!(e.target && e.target.closest('#navbarID'))) return;
+    var c = document.querySelector('.navbar .navbar-collapse.show');
+    if (c && window.bootstrap && bootstrap.Collapse) bootstrap.Collapse.getOrCreateInstance(c, {toggle: false}).hide(); });
+  // open a share link of the app (study card: Heatmap of another species)
+  $(document).on('shiny:connected', function(){ Shiny.addCustomMessageHandler('rc-navigate', function(url){
+    if (typeof url === 'string' && /^[?#]/.test(url)) window.location.assign(window.location.pathname + url); }); });
 })();", jsonlite::toJSON(rc_context_gene_tabs()))
 }
 
 #' Context bar server
 #' @param input,output,session root session
 #' @param v2 rc_app_v2_state() (collection, subset, gene)
+#' @param gene_index reactive app gene list (value, label) or NULL: symbols for gene boxes that hold bare gene ids
 #' @noRd
-rc_context_bar_server <- function(input, output, session, v2) {
+rc_context_bar_server <- function(input, output, session, v2, gene_index = NULL) {
   output$rc_ctx_selection <- shiny::renderUI(rc_context_bar_content(rc_context_model(v2$collection(), v2$subset())))
-  # the gene last chosen on any gene page
-  for (inp in rc_context_gene_inputs()) local({
+  # The gene of the gene page the user is on: its gene box when it changes, and again when the tab is shown.
+  # Gene boxes of pages that are not shown are not read: they get their default gene while the app starts, which
+  # would replace the gene of a link (#gene_card?gene=ALB) or of the page the user is on.
+  inputs <- rc_context_gene_inputs()
+  take <- function(id) {
+    index <- if (shiny::is.reactive(gene_index)) tryCatch(shiny::isolate(gene_index()), error = function(e) NULL) else NULL
+    g <- rc_context_gene_value(input[[id]], index)
+    if (!is.null(g) && !identical(shiny::isolate(v2$gene())$id, g$id)) v2$gene(list(id = g$id, label = g$label, input = id))
+  }
+  shown_input <- function() {
+    tab <- input$navbarID
+    if (is.character(tab) && length(tab) == 1L && tab %in% names(inputs)) inputs[[tab]] else NULL
+  }
+  for (inp in inputs) local({
     id <- inp
-    shiny::observeEvent(input[[id]], {
-      label <- rc_context_gene_label(input[[id]])
-      if (!is.null(label)) v2$gene(list(id = input[[id]], label = label, input = id))
-    }, ignoreInit = TRUE)
+    shiny::observeEvent(input[[id]], if (is.null(input$navbarID) || identical(shown_input(), id)) take(id), ignoreInit = TRUE)
   })
+  shiny::observeEvent(input$navbarID, if (!is.null(shown_input())) take(shown_input()))
   output$rc_ctx_gene <- shiny::renderUI({
     g <- v2$gene()
     if (is.null(g)) return(NULL)

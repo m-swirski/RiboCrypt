@@ -9,7 +9,7 @@
 #' @keywords internal
 ortholog_ui <- function(id, label = "Ortholog") {
   ns <- NS(id)
-  tabPanel(label, value = id, sidebarLayout(
+  tabPanel(label, value = id, icon = icon("code-branch"), sidebarLayout(
     sidebarPanel(width = 3,
       selectizeInput(ns("ref_organism"), "Reference organism", choices = NULL),
       selectizeInput(ns("gene"), "Gene", choices = NULL,
@@ -24,7 +24,7 @@ ortholog_ui <- function(id, label = "Ortholog") {
       numericInput(ns("retain_introns"), "Retain introns up to (nt; 0 = annotation)", value = 0,
                    min = 0, max = 100, step = 1),
       checkboxInput(ns("frames"), "Frame-coloured RFP tracks", value = FALSE),
-      actionButton(ns("go"), "Plot", class = "btn-primary")
+      actionButton(ns("go"), "Update plot", class = "btn-primary")
     ),
     mainPanel(width = 9,
       uiOutput(ns("notice")),
@@ -73,6 +73,25 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       if (!is.na(hit)) updateSelectizeInput(session, "gene", selected = hit,
                                             choices = stats::setNames(g$gene_id, ifelse(is.na(g$symbol), g$gene_id,
                                               paste0(g$symbol, " (", g$gene_id, ")"))), server = TRUE)
+      # a request asks for a plot: it is drawn once its gene, isoform and default species are selected
+      wanted$gene <- if (!is.na(hit)) hit else NA_character_
+      wanted$plot <- TRUE
+    })
+    # Plot when ready (speed budget, app v2 phase 3): a Plot press or a request that arrives before the
+    # selectors are filled used to be dropped (the page stayed empty until Plot was pressed again).
+    wanted <- reactiveValues(plot = FALSE, gene = NULL, first_done = FALSE)
+    plot_trigger <- reactiveVal(0L)
+    observeEvent(input$go, wanted$plot <- TRUE)
+    observe({
+      req(wanted$plot)
+      locus <- ref_locus()                               # gene and isoform selected and consistent
+      req(ortholog_plot_ready(wanted$gene, input$gene, input$targets, wanted$first_done,
+                              ortholog_default_targets(organisms, ref_res()$organism)))
+      chosen_targets()
+      isolate({
+        wanted$plot <- FALSE; wanted$gene <- NULL; wanted$first_done <- TRUE
+        plot_trigger(plot_trigger() + 1L)
+      })
     })
     retain <- reactive(as.integer(max(0, input$retain_introns %||% 0, na.rm = TRUE)))
     flank <- reactive(as.integer(min(200, max(0, input$flank %||% 0, na.rm = TRUE))))
@@ -85,14 +104,13 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       g <- unique(ref_res()$genes[, .(gene_id, symbol)])
       choices <- stats::setNames(g$gene_id, ifelse(is.na(g$symbol), g$gene_id, paste0(g$symbol, " (", g$gene_id, ")")))
       default <- ortholog_request_gene(isolate(requested_gene()), g)
+      if (!is.na(default) && isTRUE(isolate(wanted$plot))) wanted$gene <- default   # request seen before the gene table
       if (is.na(default)) default <- g$gene_id[which(toupper(g$symbol) == "XBP1")[1]]
       if (is.na(default)) default <- g$gene_id[1]
       updateSelectizeInput(session, "gene", choices = choices, selected = default, server = TRUE)
       others <- setdiff(organisms, ref_res()$organism)
-      preferred <- getOption("RiboCrypt.ortholog_default_species",
-                             c("Homo sapiens", "Mus musculus", "Rattus norvegicus"))
       updateSelectizeInput(session, "targets", choices = others,
-                           selected = utils::head(intersect(preferred, others), 2))
+                           selected = ortholog_default_targets(organisms, ref_res()$organism))
     })
 
     ref_loci <- reactive({
@@ -109,6 +127,16 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
     ref_locus <- reactive({
       req(input$ref_tx %in% names(ref_loci()))
       ref_loci()[[input$ref_tx]]
+    })
+
+    # phase 3 T1: draw on first open and when the gene / isoform changes (no "Plot" press); the button
+    # stays for the other inputs. Off: options(RiboCrypt.ortholog_autoplot = FALSE).
+    auto_draw <- reactiveVal(0L)
+    ref_tx_settled <- shiny::debounce(reactive(input$ref_tx), 400)
+    observeEvent(ref_tx_settled(), {
+      req(isTRUE(getOption("RiboCrypt.ortholog_autoplot", TRUE)), ref_tx_settled() %in% names(ref_loci()))
+      auto_draw(auto_draw() + 1L)
+      wanted$plot <- TRUE  # through the "plot when ready" gate (speed_ortholog_ready.R)
     })
 
     target_res <- reactive({
@@ -159,7 +187,7 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
     }) %>%
       bindCache(input$ref_organism, input$ref_tx, chosen_targets(), input$modalities, flank(), retain(),
                 ortholog_table_key(table_source())) %>%
-      bindEvent(input$go, ignoreNULL = FALSE, ignoreInit = FALSE)
+      bindEvent(plot_trigger(), ignoreInit = TRUE)
 
     output$notice <- renderUI({
       msgs <- c(

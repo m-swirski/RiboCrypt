@@ -1,0 +1,7 @@
+id,label,description,filters,split,paired,min_libs
+organs4,"Liver, brain, heart, testis","Four well covered organs, one group per tissue.","{""TISSUE"":[""liver"",""brain"",""heart"",""testis""]}",TISSUE,FALSE,1
+tissues,"Tissues with >= 3 studies (top 8)","One group per tissue of origin that at least 3 studies profiled; the 8 tissues with most studies.","{""TISSUE"":{""min_studies"":3,""top"":8}}",TISSUE,FALSE,1
+initiation,"Initiation inhibitors: harr, lactim vs chx","Harringtonine and lactimidomycin (ribosomes held at start codons) against cycloheximide (elongating ribosomes), one group per inhibitor.","{""INHIBITOR"":[""harr"",""lactim"",""chx""]}",INHIBITOR,FALSE,1
+frozen_chx,"Flash-frozen vs CHX, paired studies","Flash-frozen (no drug) against cycloheximide libraries, only from studies that have both.","{""INHIBITOR"":[""frozen"",""chx""]}",INHIBITOR,TRUE,1
+mito,"Mitoribosome profiling","Libraries of the mitochondrial fraction (FRACTION = mito).","{""FRACTION"":[""mito""]}",,FALSE,1
+grade_a,"QC grade A only","Libraries with QC grade A (strong periodicity, start-codon peak and depth; rules on the QC page).","{""QC_GRADE"":[""A""]}",,FALSE,1

@@ -1,0 +1,23 @@
+/* Select-page UMAP: gene box, loading state and axis titles (inst/js/umap_colour_extra.js) */
+.rc-umap-extra { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 6px 0; }
+.rc-umap-extra-label { font-weight: 600; margin: 0; font-size: 0.9rem; }
+.rc-umap-extra-gene.form-control { width: 190px; max-width: 100%; flex: 0 1 190px; min-height: 31px; }
+.rc-umap-extra-status { font-size: 0.85rem; color: var(--rc-muted, #5f6b76); flex: 1 1 160px; min-width: 0; }
+.rc-umap-extra-status.rc-umap-extra-error { color: #a12b1e; }
+.rc-umap-extra-status.rc-umap-extra-busy::before { content: ""; display: inline-block; width: 0.8em; height: 0.8em; margin-right: 6px;
+  border: 2px solid var(--rc-accent, #218477); border-right-color: transparent; border-radius: 50%; vertical-align: -1px;
+  animation: rc-umap-extra-spin 0.7s linear infinite; }
+@keyframes rc-umap-extra-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rc-umap-extra-status.rc-umap-extra-busy::before { animation: none; } }
+.rc-umap.rc-umap-busy .rc-umap-stage { cursor: progress; }
+.rc-umap-axis-caption { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
+.rc-umap-axis-title { border: 0; background: none; padding: 2px 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: help; }
+.rc-umap-axis-title:focus-visible { outline: 2px solid var(--rc-accent, #218477); outline-offset: 2px; border-radius: 4px; }
+.rc-umap-axis-name { font-weight: 600; margin-right: 6px; white-space: nowrap; }
+.rc-umap-axis-label { text-decoration: underline dotted; text-underline-offset: 3px; }
+.rc-umap-axis-detail { flex-basis: 100%; font-size: 0.85rem; color: var(--rc-muted, #5f6b76); background: var(--rc-surface, #f6f8f9);
+  border: 1px solid var(--rc-border, #dde3e8); border-radius: 8px; padding: 6px 10px; }
+@media (max-width: 640px) {
+  .rc-umap-extra-gene.form-control { flex: 1 1 140px; width: auto; }
+  .rc-umap-extra-status { flex-basis: 100%; }
+}

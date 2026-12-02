@@ -103,3 +103,19 @@ test_that("showcase UI", {
   h <- as.character(showcase_card_ui(card))
   expect_match(h, "Open view"); expect_match(h, "pubmed.ncbi.nlm.nih.gov"); expect_match(h, "12 libraries . 3 studies")
 })
+
+test_that("gene card showcase card and the stop-codon card wording (P1)", {
+  cards <- showcase_read()
+  alb <- as.list(cards[id == "alb_liver"])
+  r <- showcase_request(alb, show_meta())
+  expect_identical(r$level, "gene_card"); expect_identical(r$locus$id, "ALB"); expect_null(r$subset)
+  out <- showcase_cards(cards[id == "alb_liver"], show_meta(), "all_samples-Homo_sapiens")
+  expect_identical(out$url, "?level=gene_card&locus=ALB&collection=all_samples-Homo_sapiens")
+  html <- gsub("\\s+", " ", as.character(showcase_card_ui(as.list(out))))
+  expect_match(html, "· Gene · all libraries", fixed = TRUE)
+  expect_identical(showcase_level_label("single_locus", "megabrowser"), "Heatmap")
+  expect_identical(showcase_level_label("single_locus", "browser"), "Tracks")
+  stop <- cards[id == "stop_codon"]
+  expect_match(stop$claim, "not pre-treated with an elongation inhibitor", fixed = TRUE)   # what Ingolia 2011 Fig. 1D shows
+  expect_false(grepl("slower than elongation", stop$claim, fixed = TRUE))
+})

@@ -202,7 +202,7 @@ rc_export_r_snippet <- function(prov) {
 #' @param figure logical, show the figure items (FALSE for pages without a plotly graph)
 #' @param label button label
 #' @keywords internal
-rc_export_ui <- function(id, figure = TRUE, label = "Export") {
+rc_export_ui <- function(id, figure = TRUE, label = "Download") {
   ns <- shiny::NS(id)
   item <- function(input_id, text, note = NULL, icon = NULL) shiny::tags$li(shiny::tags$button(
     id = ns(input_id), type = "button", class = "dropdown-item action-button", shiny::icon(icon), text,

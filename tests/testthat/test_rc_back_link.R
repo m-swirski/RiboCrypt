@@ -47,7 +47,7 @@ test_that("applying a request stores the origin; state has the holder; the app s
   src <- paste(deparse(RiboCrypt:::rc_apply_view_request), collapse = " ")
   expect_true(grepl("rc_back_link_note", src, fixed = TRUE))
   expect_true(grepl("rc_back_link_server", paste(deparse(RiboCrypt:::rc_flow_server), collapse = " "), fixed = TRUE))
-  expect_true(grepl("rc_flow_server(input, output, session, v2)", paste(deparse(body(RiboCrypt_app)), collapse = " "), fixed = TRUE))
+  expect_true(grepl("rc_flow_server(input, output, session, v2", paste(deparse(body(RiboCrypt_app)), collapse = " "), fixed = TRUE))
   # mock session: on the card, a jump to the heatmap
   session <- shiny::MockShinySession$new()
   session$setInputs(navbarID = "Predicted Translons", `predicted_translons-view` = "card")

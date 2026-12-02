@@ -2,6 +2,7 @@ study_info_ui <- function(id, label = "study_info") {
   ns <- NS(id)
   tabPanel(title = "Studies", icon = icon("rectangle-list"),
            h2("Supported studies overview"),
+           rc_row_actions_hint("study"),  # phase 3 T4: row click -> "Open in ..." (rc_open_in.R)
            mainPanel(
              DT::DTOutput(ns("metadata")) %>% shinycssloaders::withSpinner(color="#0dc5c1")
            )

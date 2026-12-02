@@ -91,6 +91,64 @@ differential_metadata <- function(runs, sources = getOption("RiboCrypt.different
   unique(x, by = c("Run", "LIBRARYTYPE"))
 }
 
+#' Files holding ALL sheet rows (KEEP = FALSE included) next to the metadata sources
+#'
+#' Default: `next_round_manual.csv` (local copy of the curated sheet) in the folder of each
+#' metadata source; options(RiboCrypt.differential_duplicate_sources =) overrides it, FALSE disables
+#' duplicate links.
+#' @keywords internal
+differential_duplicate_sources <- function(metadata_sources = getOption("RiboCrypt.differential_metadata"),
+                                           sources = getOption("RiboCrypt.differential_duplicate_sources")) {
+  if (isFALSE(sources)) return(character())
+  if (is.null(sources)) sources <- file.path(dirname(path.expand(as.character(metadata_sources))), "next_round_manual.csv")
+  sources <- unique(path.expand(as.character(sources)))
+  sources[file.exists(sources)]
+}
+
+#' Duplicate links: KEEP = FALSE libraries that are re-uploads of a kept library of ANOTHER study
+#'
+#' A library deposited twice (SRA re-accession, double deposition) is kept once in the sheets
+#' (KEEP = FALSE, COMMENT "duplicate of <Run>" / "identical reads/alignments to <Run>"), so masters,
+#' collections and counts use it once. Its own study still needs it for its design (e.g. the WT Ribo
+#' of a KO study whose WT reads were first deposited with an earlier study): the source design pairs
+#' it with that study's RNA. The link lets the differential design of the study use the library
+#' under its own Run and labels, with the data of the kept copy; nothing in the sheets, FINAL lists,
+#' experiments or merges changes (Håkon 2026-12-02 decision 3).
+#' @param meta data.frame of sheet rows with Run, BioProject, LIBRARYTYPE, KEEP, COMMENT (+ design columns)
+#' @return data.table: the KEEP = FALSE rows with a link, plus kept, kept_bioproject
+#' @keywords internal
+differential_duplicate_links <- function(meta) {
+  x <- data.table::as.data.table(meta)
+  empty <- x[0][, `:=`(kept = character(), kept_bioproject = character())]
+  if (!nrow(x) || !all(c("Run", "BioProject", "LIBRARYTYPE", "KEEP", "COMMENT") %in% names(x))) return(empty)
+  keep <- toupper(as.character(x$KEEP)) %in% c("TRUE", "T", "1")
+  hit <- regmatches(x$COMMENT, regexec("(?i)(duplicate of|identical reads/alignments to)\\s+([SED]RR[0-9]+)", x$COMMENT, perl = TRUE))
+  target <- vapply(hit, function(z) if (length(z) == 3L) z[3] else NA_character_, character(1))
+  links <- x[!keep & !is.na(target)]
+  if (!nrow(links)) return(empty)
+  links[, kept := target[!keep & !is.na(target)]]
+  kept_rows <- unique(x[keep, .(kept = Run, kept_bioproject = BioProject, kept_modality = differential_modality_of(LIBRARYTYPE))], by = "kept")
+  links <- merge(links, kept_rows, by = "kept", sort = FALSE)
+  links <- links[BioProject != kept_bioproject & differential_modality_of(LIBRARYTYPE) %in% kept_modality]
+  links[, kept_modality := NULL]
+  unique(links, by = c("Run", "LIBRARYTYPE"))
+}
+
+#' Duplicate-linked rows of some BioProjects (see differential_duplicate_links())
+#' @keywords internal
+differential_duplicate_rows <- function(bioprojects, sources = differential_duplicate_sources()) {
+  if (!length(sources)) return(NULL)
+  cols <- c("Run", "Experiment", "BioProject", "LIBRARYTYPE", "KEEP", "COMMENT", differential_bio_factors(), differential_protocol_factors(),
+            "REPLICATE", "BATCH")
+  tabs <- lapply(sources, function(f) differential_cached_read(f, function(p) {
+    head <- names(data.table::fread(p, nrows = 0L))
+    differential_duplicate_links(data.table::fread(p, select = intersect(cols, head), colClasses = "character", showProgress = FALSE))
+  }))
+  x <- data.table::rbindlist(tabs, fill = TRUE)
+  if (!nrow(x)) return(NULL)
+  x[BioProject %in% bioprojects]
+}
+
 #' Experiments of a study by modality
 #'
 #' The Ribo-seq experiment carries the study name; companions are `<study>_RNA-seq`,
@@ -132,7 +190,8 @@ differential_gene_rows <- function(ids, totals, tx2gene, canonical = NULL) {
 #'  gene), genes (id, gene_id, gene), inputs (files for the staleness check), design_source)
 #' @keywords internal
 differential_study_inputs <- function(study, exp_dir = NULL, available = NULL,
-                                      metadata_sources = getOption("RiboCrypt.differential_metadata")) {
+                                      metadata_sources = getOption("RiboCrypt.differential_metadata"),
+                                      duplicate_sources = differential_duplicate_sources(metadata_sources)) {
   read_exp <- function(name) {
     args <- list(name, validate = FALSE, output.env = new.env())
     if (!is.null(exp_dir)) args$in.dir <- exp_dir
@@ -145,39 +204,80 @@ differential_study_inputs <- function(study, exp_dir = NULL, available = NULL,
   exps <- differential_study_experiments(study, available)
   if (!length(exps)) stop("No experiment found for study ", study)
   regions <- differential_count_regions()
-  counts <- list(); samples <- list(); inputs <- character(); ref_dir <- NULL
-  for (m in names(exps)) {
-    df <- read_exp(exps[[m]])
-    if (is.null(ref_dir)) ref_dir <- dirname(df@txdb)
-    if (!"Run" %in% colnames(df)) next
+  ref_dir <- NULL
+  # count matrix (genes x Runs) of one experiment, NULL when missing or not matching its rows
+  read_counts <- function(name, m) {
+    df <- read_exp(name)
+    if (is.null(ref_dir)) ref_dir <<- dirname(df@txdb)
+    if (!"Run" %in% colnames(df)) return(NULL)
     path <- file.path(ORFik::QCfolder(df), paste0("countTable_", regions[[m]], c(".qs", ".rds")))
     path <- path[file.exists(path)][1]
-    if (is.na(path)) next
+    if (is.na(path)) return(NULL)
     se <- suppressMessages(ORFik::countTable(df, regions[[m]], type = "summarized"))
     mat <- SummarizedExperiment::assay(se)
     if (ncol(mat) != nrow(df) || !identical(colnames(mat), ORFik::bamVarName(df))) {
-      warning("Count table of ", exps[[m]], " does not match the experiment rows: modality left out", call. = FALSE)
-      next
+      warning("Count table of ", name, " does not match the experiment rows: modality left out", call. = FALSE)
+      return(NULL)
     }
     colnames(mat) <- as.character(df$Run)
-    design <- differential_samples_from_experiment(df)
+    list(df = df, mat = mat, path = path)
+  }
+  counts <- list(); samples <- list(); inputs <- character()
+  for (m in names(exps)) {
+    ct <- read_counts(exps[[m]], m)
+    if (is.null(ct)) next
+    design <- differential_samples_from_experiment(ct$df)
     keep <- design$modality == m & !duplicated(design$Run)
     design <- design[keep]
     if (!nrow(design)) next
-    counts[[m]] <- mat[, design$Run, drop = FALSE]
+    counts[[m]] <- ct$mat[, design$Run, drop = FALSE]
     samples[[m]] <- design
-    inputs <- c(inputs, path)
+    inputs <- c(inputs, ct$path)
   }
   if (!length(counts)) stop("No count table found for study ", study)
   samples <- data.table::rbindlist(samples)
   design_source <- "experiment"
+  duplicates <- data.table::data.table(Run = character(), modality = character(), data_run = character(), data_experiment = character())
   meta <- differential_metadata(samples$Run, metadata_sources)
   units <- NULL
   if (!is.null(meta) && nrow(meta)) {
+    # Duplicate links (differential_duplicate_links()): this study's re-uploaded libraries join its
+    # design under their own Run and labels, with the counts of the kept copy when the experiment of
+    # this study does not hold them.
+    dups <- if (length(duplicate_sources)) differential_duplicate_rows(unique(c(meta$BioProject, sub("-.*$", "", study))), duplicate_sources)
+    if (!is.null(dups) && nrow(dups)) {
+      dups <- dups[!Run %in% meta$Run & !kept %in% samples$Run]
+      suffix <- sub("^[^-]*", "", study)
+      for (i in seq_len(nrow(dups))) {
+        d <- dups[i]; m <- differential_modality_of(d$LIBRARYTYPE)
+        if (is.na(m)) next
+        if (m %in% names(counts) && d$Run %in% colnames(counts[[m]])) {
+          src <- exps[[m]]
+        } else {
+          src <- differential_study_experiments(paste0(d$kept_bioproject, suffix), available)[m]
+          if (is.na(src)) next
+          ct <- read_counts(src, m)
+          if (is.null(ct) || !d$kept %in% colnames(ct$mat)) next
+          col <- ct$mat[, d$kept]
+          if (m %in% names(counts)) {
+            if (!all(rownames(counts[[m]]) %in% names(col))) next
+            counts[[m]] <- cbind(counts[[m]], col[rownames(counts[[m]])])
+            colnames(counts[[m]])[ncol(counts[[m]])] <- d$Run
+          } else {
+            counts[[m]] <- matrix(col, ncol = 1L, dimnames = list(names(col), d$Run))
+          }
+          inputs <- c(inputs, ct$path)
+        }
+        samples <- rbind(samples, data.table::data.table(Run = d$Run, modality = m), fill = TRUE)
+        meta <- rbind(meta, d[, intersect(names(meta), names(d)), with = FALSE], fill = TRUE)
+        duplicates <- rbind(duplicates, data.table::data.table(Run = d$Run, modality = m, data_run = d$kept, data_experiment = src))
+      }
+      if (nrow(duplicates)) inputs <- c(inputs, duplicate_sources)
+    }
     meta[, modality := differential_modality_of(LIBRARYTYPE)]
     if ("Experiment" %in% names(meta)) units <- unique(meta[, .(Run, modality, unit = as.character(Experiment))], by = c("Run", "modality"))
     meta <- differential_samples(meta)
-    samples <- merge(samples[, .(Run, modality)], meta, by = c("Run", "modality"))
+    samples <- merge(unique(samples[, .(Run, modality)]), meta, by = c("Run", "modality"))
     design_source <- "metadata"
     inputs <- c(inputs, metadata_sources[file.exists(path.expand(as.character(metadata_sources)))])
   }
@@ -200,7 +300,7 @@ differential_study_inputs <- function(study, exp_dir = NULL, available = NULL,
   genes <- differential_gene_rows(ids, totals, tx2gene, canonical)
   counts <- lapply(counts, function(m) m[genes$id, , drop = FALSE])
   list(study = study, samples = samples, counts = counts, genes = genes, inputs = unique(inputs),
-       design_source = design_source, experiments = exps, runs = tech$runs)
+       design_source = design_source, experiments = exps, runs = tech$runs, duplicates = duplicates)
 }
 
 #' Sum technical runs of one sequencing library
@@ -262,7 +362,8 @@ differential_collapse_runs <- function(samples, counts, units) {
 differential_params <- function(alpha = 0.05, max_contrasts = 40L, min_count = 10L, method = differential_method()) {
   list(alpha = alpha, max_contrasts = as.integer(max_contrasts), min_count = as.integer(min_count),
        regions = differential_count_regions(), ratios = names(differential_ratios()),
-       method = method, technical_runs = "summed per SRA Experiment within a cell", isoform = "canonical_isoforms.txt, else highest count", shrink = "ashr (modalities only)",
+       method = method, technical_runs = "summed per SRA Experiment within a cell", design = differential_design_version(),
+       isoform = "canonical_isoforms.txt, else highest count", shrink = "ashr (modalities only)",
        ratio_fit = "local", size_factors = "median of ratios per modality")
 }
 
@@ -432,6 +533,7 @@ differential_study_run <- function(inputs, alpha = 0.05, max_contrasts = 40L, pr
   out$qc$params$design_source <- inputs$design_source
   if (!is.null(inputs$runs)) out$qc$params$technical_runs <- as.data.frame(inputs$runs[Run != library])
   out$qc$params$experiments <- inputs$experiments
+  out$qc$params$duplicates <- inputs$duplicates
   out
 }
 

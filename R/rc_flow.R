@@ -32,5 +32,19 @@ rc_flow_js <- function() {
         if (t && t.getAttribute('aria-expanded') === 'true') return;
         m.classList.remove('show'); });
     }, 0);
-  }); }"
+  });
+  // Click a button once a select has a value that stayed the same for two polls and Shiny is idle
+  // (auto-draw on arrival: the gene / isoform selects are refilled while a page starts).
+  function clickWhenReady(m, n, last){
+    var sel = document.getElementById(m.select), btn = document.getElementById(m.button);
+    var v = sel ? (sel.selectize ? sel.selectize.getValue() : sel.value) : '';
+    var idle = !document.documentElement.classList.contains('shiny-busy');
+    if (btn && v && idle && last === v && (!m.value || v === m.value)) { btn.click(); return; }
+    if (n < 240) setTimeout(function(){ clickWhenReady(m, n + 1, (v && idle) ? v : null); }, 200);
+  }
+  function reg(){ if (window.rcFlowHandlers || !window.Shiny || !Shiny.addCustomMessageHandler) return;
+    window.rcFlowHandlers = true;
+    Shiny.addCustomMessageHandler('rc-click-when-ready', function(m){ clickWhenReady(m, 0, null); }); }
+  reg(); if (window.jQuery) jQuery(document).on('shiny:connected shiny:sessioninitialized', reg);
+  }"
 }

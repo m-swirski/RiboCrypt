@@ -33,7 +33,7 @@ metalocus_ui <- function(id, label = "Meta-loci") {
         conditionalPanel(on_demand,
                          numericInput(ns("max_loci"), "Maximum loci", value = 500, min = 1, step = 100),
                          uiOutput(ns("cost")),
-                         actionButton(ns("aggregate"), "Aggregate", icon = icon("play"))),
+                         actionButton(ns("aggregate"), "Update plot", icon = icon("play"))),
         sliderInput(ns("window"), "Window (nt from anchor)", min = -300, max = 299, value = c(-60, 90), step = 3),
         radioButtons(ns("normalise"), "Normalisation per library",
                      choices = c("Share of window P-sites" = "share", "z-score" = "z", "P-sites" = "raw"), selected = "share"),
@@ -124,7 +124,10 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
       if (s$source == "upload") updateTextAreaInput(session, "region_text", value = paste(s$regions, collapse = "\n"))
       if (!is.null(s$anchor)) updateRadioButtons(session, "anchor", selected = s$anchor)
       focus_locus(r$locus$id)
+      pending_set(s)  # phase 3 T2: an on-demand locus set of a request is aggregated on arrival
     })
+    pending_set <- reactiveVal(NULL)
+    rc_metalocus_arrival_server(input, session, pending_set)
 
     all_runs <- reactive(fst::metadata_fst(files()[[1]])$columnNames)
     groups <- reactive({
@@ -189,7 +192,7 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
       }
       agg <- aggregated()
       keep <- agg$positions >= input$window[1] & agg$positions <= input$window[2]
-      validate(need(any(keep), "Press Aggregate for the new window"))
+      validate(need(any(keep), "Press 'Update plot' for the new window"))
       agg$counts[, keep, drop = FALSE]
     })
     anchor_kind <- reactive(if (input$source == "stored") input$motif else if (input$anchor == "stop") "TTS" else "TIS")

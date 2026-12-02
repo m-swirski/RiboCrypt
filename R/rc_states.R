@@ -14,6 +14,7 @@ rc_states_css <- function() {
      .rc-empty-example { font-size:.92rem; color:var(--rc-muted,#74888a); }
      .rc-note { color:var(--rc-muted,#74888a); font-size:.9rem; margin:4px 0 8px 0; }
      .rc-note .fa, .rc-note svg { margin-right:6px; }
+     .rc-when-busy { display:none; } html.shiny-busy .rc-when-busy { display:block; }
      .rc-error { background:#fdf3f2; border-color:#f0c9c5; }
      .rc-error .rc-empty-icon { color:#b3402f; }
      .rc-error details { font-size:.85rem; color:var(--rc-muted,#74888a); margin-top:6px; }

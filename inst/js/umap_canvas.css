@@ -28,7 +28,7 @@
 .rc-umap-gradient-ends { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; margin-top: 2px; }
 .rc-umap-caption { color: var(--rc-muted); font-size: 12px; margin-top: 4px; min-height: 1em; }
 @media (max-width: 760px) {
-  .rc-umap-body { flex-direction: column; }
+  .rc-umap-body { flex-direction: column; align-items: stretch; }
   .rc-umap-legend { flex: 1 1 auto; max-width: 100%; width: 100%; }
   .rc-umap-legend-list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; }
   .rc-umap-status { margin-left: 0; flex-basis: 100%; }
@@ -50,7 +50,7 @@
 .rc-selgroups-combine .checkbox { margin: 0; }
 .rc-selgroups-empty { margin: 4px 0 0; }
 .rc-umap-error { color: #a12b2b; padding: 0 24px; text-align: center; }
-.rc-umap-narrow .rc-umap-body { flex-direction: column; }
+.rc-umap-narrow .rc-umap-body { flex-direction: column; align-items: stretch; }
 .rc-umap-narrow .rc-umap-legend { flex: 1 1 auto; max-width: 100%; width: 100%; }
 .rc-umap-narrow .rc-umap-legend-list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; }
 /* Select page layout (workflow spec T12): UMAP left, Selection panel right; phones: panel first, UMAP, table */
@@ -82,3 +82,6 @@
 .rc-selgroups-foot { margin-top: 6px; }
 .rc-level-chooser { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid #eef0f2; padding-top: 8px; }
 .rc-level-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.rc-selection-panel .btn, .rc-select-head .btn { font-size: 13px; padding: 3px 10px; }
+.rc-selection-panel label, .rc-selection-panel .control-label, .rc-select-head label, .rc-select-head .control-label { font-size: 13px !important; margin-bottom: 1px; }
+.rc-selection-panel .form-control, .rc-selection-panel .form-select, .rc-selection-panel .selectize-input, .rc-select-head .form-select, .rc-select-head .selectize-input { font-size: 14px !important; padding: 4px 8px; min-height: 0; }

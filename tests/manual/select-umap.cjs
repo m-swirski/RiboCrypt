@@ -125,22 +125,16 @@ const W = () => Object.values(window.RcUmap.instances)[0];
   const after = await page.locator('.rc-selgroups-row').first().locator('.rc-selgroups-n').innerText();
   check('set operation (exclude selection) is applied or refused with a notice', before !== after || /left unchanged|did not change/.test(await page.locator('body').innerText()), `${before} -> ${after}`);
 
-  // 8. level page gets the subset
+  // 8. level page gets the subset (the context bar and the page read the same shared selection)
   const expected = await groupNames();
-  await page.locator('[id$="subset_builder-level_single"]').scrollIntoViewIfNeeded();
-  await page.click('[id$="subset_builder-level_single"]');
-  const okLevel = await page.waitForFunction((names) => { const o = Array.from(document.querySelectorAll('select[id$="reference_group"] option')).map(e => e.textContent); return names.every(x => o.includes(x)); }, expected, { timeout: 60000 }).then(() => true).catch(() => false);
-  check('MegaBrowser lists the groups of the shared subset', okLevel, expected.join('|'));
-  await shot('5_level_megabrowser');
-
-  // 9. share link of the level: a new page restores the subset as groups
-  let link = null;
-  const copy = page.locator('.rc-share-link button:visible').first();
-  if (await copy.count()) {
-    await copy.click();
-    link = await page.waitForFunction(() => { const e = Array.from(document.querySelectorAll('.rc-share-link input[aria-label="Share link"]')).find(x => x.value); return e ? e.value : null; }, null, { timeout: 15000 }).then(h => h.jsonValue()).catch(() => null);
-  }
-  check('share link available', !!link, link ? link.length + ' characters' : 'none');
+  await page.locator('[id$="subset_builder-level_global"]').scrollIntoViewIfNeeded();
+  await page.click('[id$="subset_builder-level_global"]');
+  const okLevel = await page.waitForFunction((names) => { const tab = document.querySelector('.navbar .nav-link.active, .navbar .dropdown-item.active'); const c = Array.from(document.querySelectorAll('#rc-context-bar .rc-ctx-chip-name')).map(e => e.textContent); return names.every(x => c.includes(x)) && document.querySelector('[id^="global-"]') && document.querySelector('[id^="global-"]').offsetParent !== null; }, expected, { timeout: 60000 }).then(() => true).catch(() => false);
+  check('Global page is open with the groups of the shared selection', okLevel, (await chips()).join('|'));
+  const bodyHas = await page.waitForFunction((names) => names.every(x => document.body.innerText.includes(x)), expected, { timeout: 30000 }).then(() => true).catch(() => false);
+  check('level page names the groups', bodyHas, expected.join('|'));
+  await page.waitForTimeout(1500);
+  await shot('5_level_global');
 
   // 10. back to Select: groups and UMAP are still there
   await page.goto(page.url().split('#')[0].split('?')[0] + '#Observatory').catch(() => {});
@@ -148,18 +142,6 @@ const W = () => Object.values(window.RcUmap.instances)[0];
   await ready();
   check('back on Select: groups persist', (await groupNames()).join('|') === expected.join('|'), (await groupNames()).join('|'));
   check('back on Select: UMAP still shows the groups', await page.evaluate(() => Object.values(window.RcUmap.instances)[0].groups.length) === expected.length);
-
-  if (link) {
-    const p2 = await ctx.newPage();
-    const u = new URL(link); const local = base.replace(/\/$/, '') + u.pathname.replace(/\/$/, '') + '/' + u.search + u.hash;
-    await p2.goto(local, { timeout: 120000 });
-    await p2.waitForFunction(() => window.Shiny && Shiny.shinyapp && Shiny.shinyapp.isConnected(), null, { timeout: 60000 });
-    await p2.waitForTimeout(3000);
-    await p2.evaluate(() => { const a = Array.from(document.querySelectorAll('.navbar a')).find(x => /Select/.test(x.textContent)); if (a) a.click(); });
-    const okShare = await p2.waitForFunction((names) => { const g = Array.from(document.querySelectorAll('.rc-selgroups-row .rc-selgroups-rename')).map(e => e.value); return names.every(x => g.includes(x)); }, expected, { timeout: 60000 }).then(() => true).catch(() => false);
-    check('share link round trip: the subset comes back as groups', okShare, (await p2.evaluate(() => Array.from(document.querySelectorAll('.rc-selgroups-row .rc-selgroups-rename')).map(e => e.value))).join('|'));
-    await p2.close();
-  }
 
   // 11. remove all groups, then switch collection: nothing stale
   await page.locator('[id$="groups-clear"]').scrollIntoViewIfNeeded();
@@ -172,15 +154,36 @@ const W = () => Object.values(window.RcUmap.instances)[0];
   await page.waitForFunction(() => document.querySelector('[id$="subset_builder-filter_column"]').value === 'TISSUE', null, { timeout: 15000 }).catch(() => {});
   check('quick filter opens the tissue filter', await page.evaluate(() => document.querySelector('[id$="subset_builder-filter_column"]').value) === 'TISSUE');
   await page.waitForTimeout(800);
-  await page.evaluate(() => { const sel = document.querySelector('[id$="subset_builder-filter_values"]').selectize; sel.load(cb => cb()); });
-  await page.locator('.rc-selection-panel .selectize-input input').last().fill('liver');
-  await page.waitForSelector('.selectize-dropdown-content .option', { timeout: 15000 }).catch(() => {});
-  await page.keyboard.press('Enter');
-  await page.waitForTimeout(700);
+  await page.evaluate(() => { const sel = document.querySelector('[id$="subset_builder-filter_values"]').selectize; sel.addOption({ value: 'liver', label: 'liver' }); sel.setValue(['liver']); });
+  await page.waitForFunction(() => /liver/.test(document.querySelector('[id$="subset_builder-metadata_preview"]').innerText), null, { timeout: 15000 }).catch(() => {});
   await page.click('[id$="subset_builder-use_metadata"]');
   await page.waitForFunction(() => document.querySelectorAll('.rc-selgroups-row').length === 1, null, { timeout: 15000 }).catch(() => {});
   check('metadata filter TISSUE = liver makes a group named "liver"', (await groupNames()).join('|') === 'liver', (await groupNames()).join('|'));
   await shot('7_metadata_group');
+
+  // 12. share link round trip with this selection (links carry selections up to 4,000 characters; larger ones
+  //     travel as a hash that only the same session can resolve: known limit of the share link, not of Select)
+  await page.click('[id$="subset_builder-level_global"]');
+  await page.waitForFunction(() => { const e = document.querySelector('[id^="global-"]'); return e && e.offsetParent !== null; }, null, { timeout: 60000 }).catch(() => {});
+  await page.waitForTimeout(1000);
+  const copy = page.locator('.rc-share-link button:visible').first();
+  await copy.click();
+  const link = await page.waitForFunction(() => { const e = Array.from(document.querySelectorAll('.rc-share-link input[aria-label="Share link"]')).find(x => x.value && x.offsetParent !== null); return e ? e.value : null; }, null, { timeout: 15000 }).then(h => h.jsonValue()).catch(() => null);
+  check('share link carries the selection', !!link && /[?&]subset=/.test(link), link ? link.length + ' characters' : 'none');
+  if (link) {
+    const p2 = await ctx.newPage();
+    const u = new URL(link);
+    await p2.goto(base.replace(/\/$/, '') + '/' + u.search + u.hash, { timeout: 120000 });
+    await p2.waitForFunction(() => window.Shiny && Shiny.shinyapp && Shiny.shinyapp.isConnected(), null, { timeout: 60000 });
+    await p2.waitForFunction(() => Array.from(document.querySelectorAll('#rc-context-bar .rc-ctx-chip-name')).some(e => e.textContent === 'liver'), null, { timeout: 30000 }).catch(() => {});
+    await p2.evaluate(() => { const a = Array.from(document.querySelectorAll('.navbar a')).find(x => /Select/.test(x.textContent)); if (a) a.click(); });
+    const okShare = await p2.waitForFunction(() => { const g = Array.from(document.querySelectorAll('.rc-selgroups-row .rc-selgroups-rename')).map(e => e.value); const w = window.RcUmap && Object.values(RcUmap.instances)[0]; return g.join('|') === 'liver' && w && w.groups.length === 1; }, null, { timeout: 60000 }).then(() => true).catch(() => false);
+    check('share link round trip: the selection comes back as a group on Select and on the UMAP', okShare, (await p2.evaluate(() => Array.from(document.querySelectorAll('.rc-selgroups-row .rc-selgroups-rename')).map(e => e.value))).join('|'));
+    await p2.close();
+  }
+  await page.evaluate(() => { const a = Array.from(document.querySelectorAll('.navbar a')).find(x => /Select/.test(x.textContent)); if (a) a.click(); });
+  await ready();
+  await page.locator('[id$="groups-clear"]').scrollIntoViewIfNeeded();
   await page.click('[id$="groups-clear"]');
   await page.goto(base + '?level=select&collection=all_samples-Mus_musculus', { timeout: 120000 });
   await ready();

@@ -13,9 +13,42 @@ rc_umap_view_dependency <- function() {
 #' @param id input id; the renderer sets `<id>_selection` (list(idx = 0-based indices, n, source, nonce)),
 #' `<id>_color` (colour column chosen by the user) and `<id>_ready` (payload drawn)
 #' @keywords internal
-rc_umap_view_ui <- function(id) {
+rc_umap_view_ui <- function(id, manifest = NULL, collection = NULL) {
   shiny::tagList(rc_umap_view_dependency(),
-                 shiny::div(id = id, class = "rc-umap", `data-rc-umap` = "1"))
+                 shiny::div(id = id, class = "rc-umap", `data-rc-umap` = "1",
+                            `data-collection` = collection,
+                            `data-manifest` = if (length(manifest)) as.character(jsonlite::toJSON(manifest, auto_unbox = TRUE))))
+}
+
+#' Payload URLs known when the page is built (early paint of the Select UMAP)
+#'
+#' The default collection's payload is built (or found) now; other collections are listed from the
+#' product directory by file name (newest file per collection). The renderer fetches the matching file as
+#' soon as the Select tab is visible; the server's own "load" message confirms or replaces it, so a stale
+#' product file is corrected within the session start. NULL in access-filtered apps (payloads are per session).
+#' @param default character, name of the default collection
+#' @param libraries,qc data.frames with `Run` or NULL
+#' @return named list(collection = list(url, gz)) or NULL
+#' @keywords internal
+rc_umap_view_manifest <- function(default = NULL, libraries = NULL, qc = NULL) {
+  if (!is.null(rc_access_context()) || !isTRUE(getOption("RiboCrypt.umap_early_paint", TRUE))) return(NULL)
+  out <- list()
+  dir <- getOption("RiboCrypt.umap_payload_dir")
+  if (is.character(dir) && length(dir) == 1L && dir.exists(dir)) {
+    pattern <- paste0("^(.+)_2d_s", rc_umap_payload_schema(), "_[0-9a-f]{32}\\.json$")
+    files <- list.files(dir, pattern = pattern, full.names = TRUE)
+    files <- files[order(file.info(files)$mtime, decreasing = TRUE)]
+    for (f in files) {
+      collection <- sub(pattern, "\\1", basename(f))
+      if (is.null(out[[collection]])) out[[collection]] <- list(url = rc_umap_payload_url(f), gz = file.exists(paste0(f, ".gz")))
+    }
+  }
+  if (is.character(default) && length(default) == 1L && !is.na(default)) {
+    f <- tryCatch(suppressWarnings(rc_umap_payload_file(rc_read_experiment(default, validate = FALSE), "2d", libraries, qc)),
+                  error = function(e) NULL)
+    if (!is.null(f)) out[[default]] <- list(url = rc_umap_payload_url(f$path), gz = file.exists(paste0(f$path, ".gz")))
+  }
+  if (length(out)) out else NULL
 }
 
 #' Tell the renderer to fetch and draw a payload
@@ -23,7 +56,7 @@ rc_umap_view_ui <- function(id) {
 #' @keywords internal
 rc_umap_view_load <- function(session, id, payload, color_by = NULL) {
   session$sendCustomMessage("rcUmap", list(id = session$ns(id), op = "load", url = payload$url,
-    gz = isTRUE(payload$gz), key = paste(payload$key, payload$url), colorBy = color_by))
+    gz = isTRUE(payload$gz), key = payload$url, colorBy = color_by))
 }
 
 #' Change what the renderer shows without sending data again

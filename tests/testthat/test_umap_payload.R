@@ -26,8 +26,8 @@ test_that("numeric columns: percentile limits, 255 = missing, log scale drops no
 
 test_that("payload: quantised coordinates keep one scale, columns without content are dropped", {
   dt <- umap_dt()
-  meta <- data.frame(Run = rev(dt$sample), CONDITION = rep(c("wt", "ko"), 15), FRACTION = "", spots = 1e6 * (1:30), YEAR = 2020)
-  qc <- data.frame(Run = dt$sample[1:20], Frame_usage_0 = seq(0.4, 0.8, length.out = 20), check.names = FALSE)
+  meta <- data.frame(Run = rev(dt$sample), CONDITION = rep(c("wt", "ko"), 15), FRACTION = "", YEAR = 2020)
+  qc <- data.frame(Run = dt$sample, Frame_usage_0 = c(seq(0.4, 0.8, length.out = 20), rep(NA, 10)), spots = 1e6 * (1:30), check.names = FALSE)
   p <- rc_umap_payload(dt, meta, qc, "all_samples-Test", "2d")
   expect_identical(p$schema, rc_umap_payload_schema()); expect_identical(p$n, 30L); expect_identical(p$runs, dt$sample)
   ids <- vapply(p$columns, function(x) x$id, "")

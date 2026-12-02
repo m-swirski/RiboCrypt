@@ -252,8 +252,35 @@
     this.overlay.style.cursor = mode === "tap" ? "default" : "crosshair";
   };
 
+  // Early paint: the page carries the payload URLs of the stored products (data-manifest, R: rc_umap_view_manifest()),
+  // so the default (or ?collection=) UMAP is fetched as soon as the Select tab is visible, without waiting for the
+  // websocket and the server module. The server's "load" message later confirms it (same URL) or replaces it.
+  Widget.prototype.early = function () {
+    if (this.data || this.loadKey || this.earlyTried || !this.stage.clientWidth) return;
+    this.earlyTried = true;
+    var manifest = null;
+    try { manifest = JSON.parse(this.root.dataset.manifest || "null"); } catch (e) { manifest = null; }
+    if (!manifest) return;
+    var wanted = new URLSearchParams(window.location.search).get("collection") || this.root.dataset.collection;
+    var hit = manifest[wanted];
+    if (!hit || /exp=|explorer_recipe/.test(window.location.hash + window.location.search)) return;
+    this.provisional = true;
+    this.load({ url: hit.url, gz: !!hit.gz, key: hit.url });
+  };
+
+  Widget.prototype.confirm = function () {
+    this.provisional = false;
+    if (this.data && root.Shiny && Shiny.setInputValue) Shiny.setInputValue(this.id + "_ready", { key: this.loadKey, n: this.data.n, nonce: Date.now() }, { priority: "event" });
+  };
+
   Widget.prototype.load = function (msg) {
     var self = this, t0 = performance.now();
+    if (msg.key === this.loadKey && !msg.early) {     // already fetched (early paint) or being fetched: only confirm
+      if (msg.colorBy && this.data && msg.colorBy !== this.colorBy) this.setColour(msg.colorBy, false);
+      else if (msg.colorBy) this.colorBy = msg.colorBy;
+      return Promise.resolve(this.confirm());
+    }
+    this.provisional = !!this.provisional && !this.loadKey;
     this.loadKey = msg.key; this.message.textContent = "Loading libraries ..."; this.message.style.display = ""; this.message.classList.remove("rc-umap-error");
     var plain = function () { return fetch(msg.url, { cache: msg.gz ? "force-cache" : "default" }).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); }); };
     var inflate = function () {
@@ -271,7 +298,7 @@
       self.setData(decodePayload(JSON.parse(text)), msg);
       self.metrics.fetch_ms = Math.round(t1 - t0); self.metrics.decode_ms = Math.round(performance.now() - t1);
       self.metrics.loaded_at = performance.now(); self.metrics.key = msg.key;
-      if (root.Shiny && Shiny.setInputValue) Shiny.setInputValue(self.id + "_ready", { key: msg.key, n: self.data.n, nonce: Date.now() }, { priority: "event" });
+      if (!self.provisional) self.confirm();
     }).catch(function (e) {
       self.message.textContent = "The UMAP could not be loaded: " + e.message; self.message.style.display = "";
     });
@@ -316,6 +343,7 @@
   Widget.prototype.resize = function (force) {
     var w = Math.floor(this.stage.clientWidth);
     if (!w) return;
+    this.early();
     // phones: at most 70 % of the viewport; desktop: the whole plot stays inside the first screen
     var h = this.phone ? Math.round(Math.min(w, window.innerHeight * 0.7)) : Math.round(Math.max(380, Math.min(680, w * 0.9, window.innerHeight - 330)));
     this.root.classList.toggle("rc-umap-narrow", this.root.clientWidth < 700);
@@ -552,6 +580,7 @@
     if (!(root.Shiny && Shiny.setInputValue)) return;
     var msg = { idx: this.selectedIndices(), n: this.nSelected, source: source || "plot", nonce: ++this.nonce };
     if (this.pickLabel && this.nSelected) { msg.label = this.pickLabel.label; msg.column = this.pickLabel.column; }
+    if (this.provisional) return;   // not confirmed by the server yet: its Run order is unknown
     Shiny.setInputValue(this.id + "_selection", msg, { priority: "event" });
   };
 
@@ -679,7 +708,7 @@
   api.instance = instance;
 
   function boot() {
-    Array.prototype.forEach.call(document.querySelectorAll(".rc-umap"), function (node) { instance(node.id); });
+    Array.prototype.forEach.call(document.querySelectorAll(".rc-umap"), function (node) { var w = instance(node.id); if (w) w.early(); });
     if (root.Shiny && Shiny.addCustomMessageHandler && !api.handler) {
       api.handler = true;
       Shiny.addCustomMessageHandler("rcUmap", function (msg) {

@@ -14,7 +14,7 @@ test_that("the renderer reads the payload the R builder writes", {
                                tissue = c("kidney", "kidney", "liver", NA), BioProject = c("P1", "P2", "P2", "P2"))
   meta <- data.frame(Run = dt$sample, spots = c(1e5, 1e6, 1e7, NA))
   file <- withr::local_tempfile(fileext = ".json")
-  writeLines(rc_umap_payload_json(rc_umap_payload(dt, meta)), file)
+  writeLines(rc_umap_payload_json(rc_umap_payload(dt, qc = meta)), file)
   js <- sprintf("const u=require(%s);const d=u.decodePayload(JSON.parse(require('fs').readFileSync(%s,'utf8')));
     const b=u.colourBuckets(d,'tissue',[]);console.log(JSON.stringify({n:d.n,x:Array.from(d.coords[0]).map(v=>Math.round(v*100)/100),
     ids:d.columns.map(c=>c.id),names:b.names,idx:d.runIndex.get('SRR3'),q:Array.from(d.columns[2].q)}));",

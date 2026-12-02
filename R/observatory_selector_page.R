@@ -55,7 +55,7 @@ observatory_selector_dt_style <- function() {
   "))
 }
 
-observatory_selector_ui <- function(id, meta_experiment_list, browser_options) {
+observatory_selector_ui <- function(id, meta_experiment_list, browser_options, metadata = NULL) {
   umap_column_names <- c(
     "Tissue" = "tissue",
     "Cell line" = "cell_line",
@@ -83,7 +83,10 @@ observatory_selector_ui <- function(id, meta_experiment_list, browser_options) {
       shiny::div(style = "display:none;",
         shiny::selectInput(ns("color_by"), "Color by", umap_column_names, selected = umap_column_names[1:2], multiple = TRUE))),
     shiny::div(class = "rc-select-layout",
-      shiny::div(class = "rc-select-main", rc_umap_view_ui(ns("umap_view"))),
+      shiny::div(class = "rc-select-main", rc_umap_view_ui(ns("umap_view"),
+        manifest = tryCatch(rc_umap_view_manifest(as.character(browser_options["default_experiment_meta"]), metadata, qc_library_table()),
+                            error = function(e) NULL),
+        collection = as.character(browser_options["default_experiment_meta"]))),
       shiny::div(class = "rc-select-side", rc_selection_panel_ui(ns("subset_builder"), rc_selgroups_ui(ns("groups"))))),
     rc_scroll_x(DT::DTOutput(ns("libraries_data_table")))
   )
@@ -1176,6 +1179,13 @@ observatory_selector_server <- function(
     }, ignoreInit = TRUE)
     shiny::observeEvent(list(observatory_module(), input$umap_embedding), {
       embedding <- input$umap_embedding %||% "2d"
+      source <- tryCatch(suppressWarnings(rc_umap_source_file(meta_experiment_df())), error = function(e) NA_character_)
+      if (!isTRUE(file.exists(source))) {
+        session$sendCustomMessage("rcUmap", list(id = session$ns("umap_view"), op = "error",
+          message = "This species has no UMAP yet. Use the Selection panel or the table to choose libraries."))
+        umap_last <<- NULL; umap_runs(character())
+        return()
+      }
       payload <- tryCatch(
         rc_umap_payload_session_url(session, meta_experiment_df(), embedding, libraries_df(), qc_library_table()),
         error = function(e) {

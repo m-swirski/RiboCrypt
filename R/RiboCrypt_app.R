@@ -155,7 +155,7 @@ RiboCrypt_app <- function(
       # App v2 (PLAN.md, PLAN_PHASE2.md section 1): Select -> levels. Tab values are unchanged (old URLs);
       # removed pages redirect (rc_legacy_tab_redirects()).
       # phase 3 (F2): temporary "Selection report" button on Select; moves to the context bar (rc_subset_report_button_ui)
-      rc_with_report_button(observatory_ui("observatory", all_exp_meta, browser_options), "subset_report"),
+      rc_with_report_button(observatory_ui("observatory", all_exp_meta, browser_options, metadata = metadata), "subset_report"),
       navbarMenu("Single locus", icon = icon("dna"),
         gene_card_ui("gene_card"),  # phase 3 F1: gene atlas card (tab value "gene_card")
         browser_ui("browser", all_exp, browser_options, names_init, libs),

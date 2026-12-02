@@ -79,6 +79,11 @@ rc_study_strip_plot <- function(studies, rows, selection = NULL, scale = "log", 
   ticktext <- sprintf("%s%s <span style='color:%s'>· %s</span>", ifelse(rows$kind == "selection", "<b>", ""),
                       paste0(htmltools::htmlEscape(short(rows$group)), ifelse(rows$kind == "selection", "</b>", "")), "#74888a",
                       if (is_cellphone) rows$n_studies else paste(rows$n_studies, ifelse(rows$n_studies == 1L, "study", "studies")))
+  # phones: plain tick text and a fixed left margin (automargin measures the HTML source of the
+  # label and leaves a third of a 400 px screen empty)
+  phone_labels <- paste0(short(rows$group), " \u00b7 ", rows$n_studies)
+  if (is_cellphone) ticktext <- phone_labels
+  left <- if (is_cellphone) 12 + 5.6 * max(nchar(phone_labels)) else 8
   boxed <- rows[box == TRUE]
   shapes <- lapply(seq_len(nrow(boxed)), function(i) list(type = "rect", xref = "x", yref = "y", layer = "below",
     x0 = tf(boxed$q25[i]), x1 = tf(boxed$q75[i]), y0 = boxed$row[i] - 0.32, y1 = boxed$row[i] + 0.32,
@@ -118,8 +123,8 @@ rc_study_strip_plot <- function(studies, rows, selection = NULL, scale = "log", 
   p <- plotly::layout(p, shapes = shapes, hovermode = "closest", dragmode = FALSE,
     xaxis = axis_x,
     yaxis = list(title = "", tickmode = "array", tickvals = rows$row, ticktext = ticktext, range = c(nrow(rows) + 0.6, 0.4),
-                 showgrid = FALSE, zeroline = FALSE, fixedrange = TRUE, automargin = TRUE, tickfont = list(size = if (is_cellphone) 10 else 12)),
-    margin = list(l = 8, r = 8, t = 8, b = 44),
+                 showgrid = FALSE, zeroline = FALSE, fixedrange = TRUE, automargin = !is_cellphone, tickfont = list(size = if (is_cellphone) 10 else 12)),
+    margin = list(l = left, r = 8, t = 8, b = 44),
     paper_bgcolor = "rgba(0,0,0,0)", plot_bgcolor = "rgba(0,0,0,0)",
     hoverlabel = list(bgcolor = "#ffffff", bordercolor = col[["grid"]], font = list(color = col[["ink"]], size = 12)))
   if (!is.null(source)) p <- plotly::event_register(p, "plotly_click")

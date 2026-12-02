@@ -268,6 +268,8 @@ translon_usage_ui <- function(id) {
       .rc-translon-usage .rc-usage-controls{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:flex-end;margin:6px 0}
       .rc-translon-usage .rc-usage-controls .form-group{margin-bottom:0}
       .rc-translon-usage .rc-usage-controls label{font-size:12px;color:var(--rc-muted,#74888a);font-weight:500;margin-bottom:2px}
+      @media (max-width:600px){.rc-translon-usage{border:0;box-shadow:none;margin-left:-18px;margin-right:-18px}
+        .rc-translon-usage>.card-body,.rc-translon-usage>.card-header{padding-left:0;padding-right:0}}
       .rc-translon-usage .rc-usage-paired{font-size:14px;border-left:3px solid var(--rc-accent,#218477);background:var(--rc-surface,#f6faf8);border-radius:8px;padding:10px 12px;margin-top:10px}")),
     shiny::uiOutput(ns("body")))
 }
@@ -360,7 +362,8 @@ translon_usage_server <- function(id, row, ranges, collection, organism, subset 
         tags$div(class = "rc-usage-controls",
           shiny::selectInput(ns("by"), "Group by", choices, selected = shiny::isolate(input$by) %||% "group", width = "200px"),
           shiny::checkboxInput(ns("ti"), "Include initiation-inhibitor libraries", value = isTRUE(shiny::isolate(input$ti)))),
-        plotly::plotlyOutput(ns("plot"), height = "auto"),
+        # a plain block wrapper: inside the card's flex body the widget would shrink to its content width
+        tags$div(style = "display:block;width:100%;min-width:0", plotly::plotlyOutput(ns("plot"), width = "100%", height = "auto")),
         shiny::uiOutput(ns("notes")),
         shiny::uiOutput(ns("paired")),
         tags$div(style = "display:flex;flex-wrap:wrap;gap:8px;margin-top:10px",
@@ -426,7 +429,7 @@ translon_usage_server <- function(id, row, ranges, collection, organism, subset 
         if (!is.null(p$message)) tags$p(class = "rc-gene-note", p$message, sprintf("(%d studies contain both groups.)", p$n_both)) else tagList(
           tags$p(style = "margin:4px 0 0", sprintf("Median per-study difference of log2 translon : CDS ratio (%s - %s) = %+.2f, 95 %% bootstrap interval %+.2f to %+.2f, from %d studies that contain both groups.",
                                                  p$b, p$a, p$estimate, p$lo, p$hi, p$n_shared)),
-          plotly::plotlyOutput(ns("paired_plot"), height = "150px"),
+          tags$div(style = "display:block;width:100%;min-width:0", plotly::plotlyOutput(ns("paired_plot"), width = "100%", height = "150px")),
           tags$p(class = "rc-gene-note", "Dots = per-study differences, bar = bootstrap interval over studies (2,000 resamples), line = median. Exploratory: one translon, no p-value;",
                  "studies with only one of the groups are not used.",
                  if (isTRUE(p$n_initiation > 0L)) sprintf("The selection holds %s initiation-inhibitor libraries: they raise start-site signal by design.",

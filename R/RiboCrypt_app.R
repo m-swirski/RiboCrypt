@@ -148,6 +148,7 @@ RiboCrypt_app <- function(
     rc_observatory_plotly_preload(!is.null(all_exp_meta) && nrow(all_exp_meta) > 0L,
                                    browser_options[["plot_on_start"]]),
     rc_header_styling(),
+    rc_table_css(),
     rc_header_image(),
     rc_page_group_assets(),  # phase 4: views of one page (Single locus modes, Meta-loci views)
     helper_button_redirect_call(),

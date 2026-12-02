@@ -200,12 +200,30 @@ const W = () => Object.values(window.RcUmap.instances)[0];
   await page.waitForTimeout(1500);
   await shot('5_level_global');
 
-  // 10. back to Select: groups and UMAP are still there
+  // 10. back to Select: groups and UMAP are still there.
+  //  a) in the same session (navbar, no page load): the groups never left the server state.
+  //  b) after a full page load: since the T3 history the level page's entry is "?<query>#global", so a goto to
+  //     "/#Observatory" is a new document and a new Shiny session; the groups come back from the per-species
+  //     localStorage copy (S7), about 2 s after the UMAP has drawn (query -> server -> groups). The old step checked
+  //     right after ready() and so raced the restore (bug 12 of phase 5: groups looked lost).
+  const upperGroups = () => page.evaluate(() => Object.values(window.RcUmap.instances)[0].groups.length);
+  await page.evaluate(() => { window.__rcSameDoc = 1; });
+  await page.evaluate(() => { const a = Array.from(document.querySelectorAll('.navbar a')).find(x => /Select/.test(x.textContent)); if (a) a.click(); });
+  await ready();
+  await page.waitForFunction((k) => document.querySelectorAll('.rc-selgroups-row').length === k, expected.length, { timeout: 15000 }).catch(() => {});
+  check('back on Select (navbar): same page, no reload', await page.evaluate(() => window.__rcSameDoc === 1));
+  check('back on Select: groups persist', (await groupNames()).join('|') === expected.join('|'), (await groupNames()).join('|'));
+  check('back on Select: UMAP still shows the groups', await upperGroups() === expected.length);
+  await page.click('[id$="subset_builder-level_global"]');
+  await page.waitForFunction(() => { const e = document.querySelector('[id^="global-"]'); return e && e.offsetParent !== null; }, null, { timeout: 60000 }).catch(() => {});
   await page.goto(page.url().split('#')[0].split('?')[0] + '#Observatory').catch(() => {});
   await page.evaluate(() => { const a = Array.from(document.querySelectorAll('.navbar a')).find(x => /Select/.test(x.textContent)); if (a) a.click(); });
   await ready();
-  check('back on Select: groups persist', (await groupNames()).join('|') === expected.join('|'), (await groupNames()).join('|'));
-  check('back on Select: UMAP still shows the groups', await page.evaluate(() => Object.values(window.RcUmap.instances)[0].groups.length) === expected.length);
+  const tRestore = Date.now();
+  await page.waitForFunction((k) => document.querySelectorAll('.rc-selgroups-row').length === k && Object.values(window.RcUmap.instances)[0].groups.length === k, expected.length, { timeout: 30000 }).catch(() => {});
+  check('after a page load: groups restored from the browser copy', (await groupNames()).join('|') === expected.join('|'), `${(await groupNames()).join('|')}; ${Date.now() - tRestore} ms after the UMAP drew`);
+  check('after a page load: UMAP shows the restored groups', await upperGroups() === expected.length);
+  check('after a page load: "Restored your last selection" notice', /Restored your last selection/.test(await page.locator('.rc-restore-notice').innerText().catch(() => '')));
 
   // 11. remove all groups, then switch collection: nothing stale
   await page.locator('[id$="groups-clear"]').scrollIntoViewIfNeeded();

@@ -37,7 +37,7 @@ tis_atlas_profile_plot <- function(profiles, is_phone = FALSE) {
     }
     plotly::layout(p, yaxis = list(title = "P-sites / upstream background", type = "log", gridcolor = ink$grid, zeroline = FALSE, tickmode = "array",
                                    tickvals = c(0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200), ticktext = c("0.1", "0.2", "0.5", "1", "2", "5", "10", "20", "50", "100", "200")),
-                   xaxis = list(title = "P-site position relative to the first nt of the codon (nt)", gridcolor = ink$grid, zeroline = FALSE, dtick = 3),
+                   xaxis = list(title = if (is_phone) "Position from the codon's first nt" else "P-site position relative to the first nt of the codon (nt)", gridcolor = ink$grid, zeroline = FALSE, dtick = 3),
                    annotations = list(list(xref = "paper", yref = "paper", x = 0, y = 1.02, xanchor = "left", yanchor = "bottom", showarrow = FALSE,
                                            text = paste0("<b>", pr$short[[names(profiles)[k]]], "</b>"), font = list(size = 12, color = ink$primary))))
   })

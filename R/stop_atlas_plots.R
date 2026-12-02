@@ -117,8 +117,8 @@ site_atlas_dot_plot <- function(summaries, classes, axis = "", zero = 0, is_phon
   shapes <- if (!is.null(zero)) list(c(list(type = "line", line = list(color = ink$secondary, width = 1, dash = "dot")),
     if (horizontal) list(x0 = zero, x1 = zero, yref = "paper", y0 = 0, y1 = 1) else list(y0 = zero, y1 = zero, xref = "paper", x0 = 0, x1 = 1)))
   p <- plotly::layout(p, xaxis = if (horizontal) val_axis else cat_axis, yaxis = if (horizontal) cat_axis else val_axis, shapes = shapes,
-                      legend = list(orientation = "h", y = if (horizontal) -0.08 else -0.18, x = 0, font = list(size = 11)))
-  codon_atlas_finish(p, is_phone, filename, margin = if (horizontal) list(l = 70, r = 12, t = 10, b = 50) else list(l = 60, r = 12, t = 10, b = 60))
+                      legend = list(orientation = "h", y = if (horizontal) -0.13 else -0.18, x = 0, font = list(size = 11)))
+  codon_atlas_finish(p, is_phone, filename, margin = if (horizontal) list(l = 70, r = 12, t = 10, b = 70) else list(l = 60, r = 12, t = 10, b = 60))
 }
 
 #' Colours of the three stop codons (categorical, fixed)
@@ -148,7 +148,7 @@ stop_atlas_profile_plot <- function(profile, colors = stop_atlas_stop_colors(), 
     ann = list(x = (x0 + x1) / 2, yref = "paper", y = 1.0, yanchor = "bottom", text = text, showarrow = FALSE, font = list(size = 10, color = ink$secondary)))
   b <- list(band(-0.5, 2.5, "stop"), band(-3.5, -0.5, "P site"))
   p <- plotly::layout(p,
-    xaxis = list(title = "P-site position relative to the first nt of the stop codon (nt)", zeroline = FALSE, gridcolor = ink$grid,
+    xaxis = list(title = if (is_phone) "Position from the stop's first nt" else "P-site position relative to the first nt of the stop codon (nt)", zeroline = FALSE, gridcolor = ink$grid,
                  range = if (is_phone) c(-30, 45) else c(-60, 59)),
     yaxis = list(title = "P-sites relative to the CDS flank", type = "log", gridcolor = ink$grid, zeroline = FALSE, tickmode = "array",
                  tickvals = c(0.003, 0.01, 0.03, 0.1, 0.3, 1, 3, 10, 30), ticktext = c("0.003", "0.01", "0.03", "0.1", "0.3", "1", "3", "10", "30")),

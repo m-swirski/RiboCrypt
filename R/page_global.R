@@ -277,7 +277,9 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
     de <- differential_server("de", subset = subset, collection = collection, metadata = meta,
                               pair = shiny::reactive(if (length(group_names()) >= 2L && shiny::isTruthy(input$ref) && shiny::isTruthy(input$cmp) && input$ref != input$cmp)
                                 list(ref = input$ref, cmp = input$cmp, within = isTRUE(input$within))),
-                              active = shiny::reactive(identical(input$tabs, "Differential")))
+                              active = shiny::reactive(identical(input$tabs, "Differential")),
+                              # private Translation atlas: read by the module only in an unlocked session
+                              te_atlas_dir = tryCatch(translation_data_dir(browser_options), error = function(e) NULL))
     metric_diff <- shiny::reactive({
       pair_ready()
       global_metric_diff(values(), metric_names(), input$ref, input$cmp, isTRUE(input$within))

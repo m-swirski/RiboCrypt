@@ -138,6 +138,8 @@ differential_ui <- function(id) {
             shiny::column(6, shiny::selectizeInput(ns("study"), "Study", choices = NULL, width = "100%",
                                                    options = list(placeholder = "Type a BioProject / GEO id"))),
             shiny::column(6, shiny::selectizeInput(ns("contrast"), "Contrast (comparison vs reference)", choices = NULL, width = "100%")))),
+            shiny::conditionalPanel("input.source == 'atlas'", ns = ns,
+              shiny::selectizeInput(ns("atlas_contrast"), "TE atlas contrast (custom access)", choices = NULL, width = "100%")),
             shiny::conditionalPanel("input.source == 'groups'", ns = ns, shiny::fluidRow(
               shiny::column(8, shiny::uiOutput(ns("g_text"))),
               shiny::column(4, shiny::br(), shiny::actionButton(ns("g_run"), "Update plot", class = "btn-primary btn-sm")))))),
@@ -209,10 +211,13 @@ differential_method_text <- function() {
 #' @param metadata data.frame or reactive (Run, study / BioProject)
 #' @param pair reactive, NULL or list(ref, cmp, within): the two selection groups chosen on the
 #'  Differential tab (source "Selection groups")
+#' @param te_atlas_dir character or NULL, release directory of the private Translation atlas: read only
+#'  in sessions unlocked for the experimental feature "translation" (source "TE atlas")
 #' @param active reactive logical, the tab is visible (data is loaded lazily)
 #' @return list(view_request = reactive)
 #' @keywords internal
-differential_server <- function(id, subset, collection, metadata, pair = shiny::reactive(NULL), active = shiny::reactive(TRUE)) {
+differential_server <- function(id, subset, collection, metadata, pair = shiny::reactive(NULL), active = shiny::reactive(TRUE),
+                                te_atlas_dir = getOption("RiboCrypt.translation_data_dir")) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
     is_phone <- rc_session_is_cellphone(session)
@@ -263,6 +268,33 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       pending$contrast <- NULL
     })
 
+    # PRIVATE source: contrasts of the Translation atlas, offered and read only in an unlocked session
+    # a plain function, evaluated on every use: the unlock state is never cached here
+    atlas_ok <- function() {
+      is.character(te_atlas_dir) && length(te_atlas_dir) == 1L && nzchar(te_atlas_dir) && dir.exists(te_atlas_dir) &&
+        isTRUE(experimental_feature_enabled(session, "translation"))
+    }
+    shiny::observe({
+      shiny::req(active())
+      shiny::invalidateLater(5000, session)  # the unlock box lives on Home: pick the state up when it changes
+      ok <- atlas_ok()
+      shown <- isTRUE(session$userData$rc_diff_atlas_shown)
+      if (identical(ok, shown)) return()
+      session$userData$rc_diff_atlas_shown <- ok
+      ch <- c(`Study design` = "study", `Selection groups (live)` = "groups", if (ok) c(`TE atlas (custom access)` = "atlas"))
+      shiny::updateRadioButtons(session, "source", choices = ch, selected = if (isTRUE(shiny::isolate(input$source) %in% ch)) shiny::isolate(input$source) else "study", inline = TRUE)
+      if (ok) {
+        a <- differential_te_atlas_contrasts(te_atlas_dir, allow = TRUE)
+        shiny::updateSelectizeInput(session, "atlas_contrast", choices = stats::setNames(a$key, sprintf("%s | %s vs %s | %d pairs%s", a$study, a$comparison, a$reference,
+                                                                                                         a$n_units, ifelse(a$tested, "", " | effect sizes only"))), server = TRUE)
+      }
+    })
+    atlas <- shiny::reactive({
+      shiny::validate(shiny::need(atlas_ok(), "Custom access only"))
+      shiny::req(input$atlas_contrast)
+      differential_te_atlas_results(te_atlas_dir, input$atlas_contrast, allow = atlas_ok())
+    })
+
     # Subset groups (live)
     group_tab <- shiny::reactive({
       m <- data.table::as.data.table(meta())
@@ -310,6 +342,7 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
           n_genes = nrow(r$table), n_sig = sum(r$table$padj < 0.05, na.rm = TRUE), design = r$design, batch = FALSE,
           fit_type = differential_method(), stat_scale = differential_stat_scale(r$table$stat), note = r$note))
       }
+      if (input$source == "atlas") return(atlas()$index)
       shiny::req(input$contrast)
       idx <- study()$index
       idx[idx$contrast_id == input$contrast]
@@ -351,6 +384,7 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
         t <- data.table::copy(custom()$table)
         return(cbind(contrast_id = "custom", measure = "ribo", t[, .(id, gene, mean, lfc, se, shrunk, stat, pvalue, padj)], class = NA_character_))
       }
+      if (input$source == "atlas") return(atlas()$results)
       need <- shown()
       # classes need the TE rows; hover of the RNA / Ribo view shows TE too
       if (all(c("rna", "ribo") %in% need) && "te" %in% index()$measure) need <- union(need, "te")
@@ -411,7 +445,8 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
 
     title <- shiny::reactive({
       i <- index()
-      if (input$source == "groups") return(sprintf("%s (subset groups, Ribo-seq)", i$label[1]))
+      if (input$source == "groups") return(sprintf("%s (selection groups, Ribo-seq)", i$label[1]))
+      if (input$source == "atlas") return(sprintf("%s: %s", i$study[1], i$label[1]))
       sprintf("%s: %s", sub("-[a-z_]+$", "", input$study), i$label[1])
     })
     output$plot <- plotly::renderPlotly({
@@ -440,7 +475,9 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       i <- index()
       rows <- i[i$measure %in% union(shown(), if (all(c("rna", "ribo") %in% shown())) "te")]
       badge <- if (input$source == "groups") rc_product_badge(list(id = "differential_custom", source = "live", status = "custom", reason = "custom contrast of subset groups",
-                                                                  built_at = NA, path = NA, seconds = NA_real_)) else rc_product_badge(study()$index)
+                                                                  built_at = NA, path = NA, seconds = NA_real_)) else if (input$source == "atlas")
+        rc_product_badge(list(id = "te_atlas_contrasts", source = "live", status = "private", reason = paste0("TE atlas release ", basename(normalizePath(te_atlas_dir)), " (private, not a stable product)"),
+                              built_at = NA, path = NA, seconds = NA_real_)) else rc_product_badge(study()$index)
       shiny::tagList(badge, shiny::tags$span(style = "margin-left:10px;"), differential_summary_tags(rows))
     })
 

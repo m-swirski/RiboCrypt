@@ -53,7 +53,8 @@ rc_product_register <- function(id, file, scope = c("collection", "study"), vers
 rc_register_default_products <- function() {
   if (isTRUE(.rc_product_state$registered)) return(invisible())
   .rc_product_state$registered <- TRUE
-  for (f in c("rc_register_differential_products", "rc_register_metaloci_products", "rc_register_stability_products")) {
+  for (f in c("rc_register_differential_products", "rc_register_metaloci_products", "rc_register_stability_products",
+              "rc_register_te_atlas_products")) {
     fn <- get0(f, mode = "function")
     if (!is.null(fn)) fn()
   }

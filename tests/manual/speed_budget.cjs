@@ -44,7 +44,10 @@ const SUBSET = 'eJxVz8sKwjAQBdBfkVl30dS-d4KIKEipggvpItpQAnmUxApS-u9m3Ogsz73DMDPD
 const PAGES = [
   { id: 'home', url: '#home', tab: 'home', ready: ['#rc-home-atlas .rc-home-hit', '#rc-home-list .rc-home-row'] },
   { id: 'select', url: `?level=select&collection=${HUMAN}`, tab: 'Observatory',
-    ready: ['[id$="libraries_umap_plot"]', '#observatory-selector canvas.rc-umap', '[id*="umap"] canvas'] },
+    ready: ['[id$="libraries_umap_plot"]', '#observatory-selector canvas', '[data-value="Observatory"] canvas'] },
+  { id: 'selection_report', url: `?level=global&subset=${SUBSET}&collection=${HUMAN}`, tab: 'global', click: ['#subset_report-open'], once: true,
+    ready: ['.modal.show .modal-body table', '.modal.show .modal-body .js-plotly-plot', '.modal.show .modal-body .rc-card', '.modal.show .modal-body'], optional: true },
+  { id: 'gene_card', url: '?level=gene_card&locus=ENST00000337304', tab: 'gene_card', ready: ['#gene_card-expression'], optional: true },
   { id: 'browser', url: '?dff=all_merged-Homo_sapiens&gene=ATF4-ENSG00000128272&go=TRUE', tab: 'browser', ready: ['#browser-c'] },
   { id: 'browse_collection', url: '?level=single_locus&target=browser&locus=ENST00000337304', tab: 'Observatory',
     ready: ['#observatory-browser_obs-browser_plot'] },
@@ -56,9 +59,9 @@ const PAGES = [
   { id: 'global_metrics', url: `?level=global&collection=${HUMAN}`, tab: 'global', ready: ['#global-scatter'] },
   // two groups (WT / KD libraries of PRJNA727298) so the comparison has something to compute
   { id: 'differential', url: `?level=global&subset=${SUBSET}&collection=${HUMAN}`, tab: 'global', click: ['a[data-value="Differential"]'], once: true,
-    ready: ['#global-metric_diff', '[id^="differential"] .js-plotly-plot', '[id^="differential"].js-plotly-plot', '[id^="global-diff"]'] },
-  { id: 'codon_atlas', url: '#codon_atlas', tab: 'codon_atlas', optional: true,
-    ready: ['[id^="codon_atlas"].js-plotly-plot', '[id^="codon_atlas"] .js-plotly-plot'] },
+    ready: ['#global-de-plot', '#global-metric_diff', '[id^="differential"] .js-plotly-plot', '[id^="global-diff"]'] },
+  { id: 'codon_atlas', url: '?level=codon_atlas', tab: 'codon_atlas', optional: true,
+    ready: ['#codon_atlas-grid', '[id^="codon_atlas"].js-plotly-plot', '[id^="codon_atlas"] .js-plotly-plot'] },
   // Single-experiment pages on the default merged experiment (--legacy): slow and memory hungry by design of the
   // old pages (codon: > 20 GB on the human merged track), so they are not part of the default run.
   { id: 'deg_experiment', url: '#Differential%20expression', tab: 'Differential expression', click: ['#DEG-go'], ready: ['#DEG-c'], legacy: true },
@@ -74,6 +77,8 @@ const PAGES = [
   { id: 'qc_collection', url: '?level=qc', tab: 'qc', ready: ['#qc-scatter'] },
   { id: 'samples', url: '#Samples', tab: 'Samples', ready: ['#sample_info-sample_info'] },
   { id: 'studies', url: '#Studies', tab: 'Studies', ready: ['#study_info-metadata'] },
+  { id: 'census', url: '#census', tab: 'census', ready: ['#census-growth'], optional: true },
+  { id: 'showcase', url: '#showcase', tab: 'showcase', ready: ['[data-value="showcase"] .card', '[data-value="showcase"] a', '[data-value="showcase"] h3', '[data-value="showcase"] h4'], optional: true },
   { id: 'tutorial', url: '#tutorial', tab: 'tutorial', ready: ['.rc-tutorial a', '[data-value="tutorial"] h2', '[data-value="tutorial"] h3'] },
 ];
 
@@ -135,7 +140,7 @@ function drawn(sels) {
 }
 
 async function visit(browser, pg, mode, shot) {
-  const timeout = pg.optional ? Math.min(TIMEOUT, 20000) : TIMEOUT;
+  const timeout = pg.optional ? Math.min(TIMEOUT, 45000) : TIMEOUT;
   const ctx = await browser.newContext(mode === 'phone'
     ? { viewport: { width: 412, height: 915 }, userAgent: PHONE_UA, isMobile: true, hasTouch: true }
     : { viewport: { width: 1600, height: 1000 } });

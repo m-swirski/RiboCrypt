@@ -3,10 +3,17 @@
 # written to a URL query; opening the URL restores the view through rc_view_request_from_url() at
 # app start. The same format is used by the tutorial links (relative, "?level=...", so they work on
 # any host). Format:
-#   ?level=<single_locus|meta_loci|global|translons|qc|data>
-#    [&target=browser|megabrowser] [&locus=<transcript / gene>] [&locus_set=<source>:<id>] [&anchor=start|stop]
+#   ?level=<single_locus|meta_loci|global|translons|qc|data|select>
+#    [&target=browser|megabrowser|ortholog | &mode=tracks|heatmap|ortholog (alias, read only)]
+#    [&locus=<transcript / gene>] [&isoform=<transcript>] [&region=<start>-<end>]
+#    [&locus_set=<source>:<id>] [&anchor=start|stop]
 #    [&run=<Run>] [&study=<accession>] [&translon=<id>] [&organism=<Genus species>]
-#    [&subset=<gzip+base64url rc_subset JSON> | &subset_hash=<hash>] [&collection=<experiment name>]
+#    [&tab=<page sub-tab>] [&from=<level the user came from>]
+#    [&subset=<gzip+base64url rc_subset JSON> | &subset_hash=<hash>]
+#    [&collection=<experiment name> | &org=<Genus species> (alias, read only)]
+# Old forms that keep working (tests in test_app_share_link.R): "?level=...&target=...", "#MegaBrowser?motif=",
+# old tab hashes (rc_legacy_tab_redirects()), "#Observatory?explorer_recipe=", "#Observatory?obs_state=",
+# and the classic browser API "?dff=&gene=&tx=&go=" (check_url_for_basic_parameters()).
 
 #' Query parameters of a share link
 #'

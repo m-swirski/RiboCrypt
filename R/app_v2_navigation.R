@@ -5,7 +5,7 @@
 #' Navbar tab values of the app v2 levels (existing tab values are kept for old URLs)
 #' @keywords internal
 rc_level_tabs <- function() c(single_locus = "MegaBrowser", meta_loci = "metalocus", global = "global",
-                              translons = "Predicted Translons", qc = "qc", data = "Studies")
+                              translons = "Predicted Translons", qc = "qc", data = "Studies", select = "Observatory")
 
 #' Navbar tab of a view request
 #' @param r rc_view_request
@@ -16,6 +16,7 @@ rc_view_request_tab <- function(r) {
   if (identical(r$level, "single_locus") && identical(r$target, "browser")) return("Observatory")
   if (identical(r$level, "single_locus") && identical(r$target, "ortholog")) return("ortholog")
   if (identical(r$level, "data") && !is.null(r$run) && is.null(r$study)) return("Samples")
+  if (identical(r$level, "select")) return("Observatory")
   rc_level_tabs()[[r$level]]
 }
 
@@ -54,7 +55,7 @@ rc_legacy_tab <- function(tab) {
 #' @keywords internal
 rc_url_collection <- function(query, collections) {
   x <- query[["collection"]]
-  if (is.character(x) && length(x) == 1L && x %in% collections) x else NULL
+  if (is.character(x) && length(x) == 1L && x %in% collections) x else rc_url_org_collection(query, collections)
 }
 
 #' Read a view request from the page URL
@@ -90,7 +91,8 @@ rc_app_v2_state <- function() {
        subset_back = shiny::reactiveVal(NULL), clusters = shiny::reactiveVal(NULL),
        request = shiny::reactiveVal(NULL), metrics = shiny::reactiveVal(NULL),
        collection_request = shiny::reactiveVal(NULL), views = shiny::reactiveValues(),
-       gene = shiny::reactiveVal(NULL))  # gene: NULL or list(id, label, input), rc_context_bar.R
+       gene = shiny::reactiveVal(NULL),  # gene: NULL or list(id, label, input), rc_context_bar.R
+       origin = shiny::reactiveVal(NULL))  # origin: NULL or list(tab, label): page a jump came from (rc_back_link.R)
 }
 
 #' Apply a view request: share its subset, remember it for the target module and switch tab
@@ -100,6 +102,7 @@ rc_app_v2_state <- function() {
 #' @keywords internal
 rc_apply_view_request <- function(state, r, session = shiny::getDefaultReactiveDomain()) {
   if (!is_rc_view_request(r)) return(invisible(NULL))
+  r <- rc_view_request_resolve_isoform(r)  # phase 3 T5: isoform= names the transcript the page opens
   # A track-browser request carries a one-off subset (the clicked library); it does not replace the
   # active subset of the levels.
   if (!is.null(r$subset) && !identical(r$target, "browser")) {
@@ -117,6 +120,7 @@ rc_apply_view_request <- function(state, r, session = shiny::getDefaultReactiveD
   state$request(r)
   rc_history_note_request(state, r, session)  # phase 3 T3/T5: the address bar holds the view's link
   rc_switch_tab(session, rc_view_request_tab(r))
+  rc_view_request_apply_tab(r, session)  # phase 3 T5: tab= selects the page's sub-tab
   invisible(r)
 }
 
@@ -217,7 +221,7 @@ rc_metalocus_input_locus_set <- function(source, motif = NULL, class = NULL, cod
 #' `current_view` (Translons) are read from state$views.
 #' @param input app input
 #' @param state rc_app_v2_state()
-#' @return named list of reactives (rc_view_request or NULL): single_locus, meta_loci, global, translons, qc
+#' @return named list of reactives (rc_view_request or NULL): single_locus, meta_loci, global, select, tracks, translons, qc
 #' @keywords internal
 rc_level_current_views <- function(input, state) {
   ok <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
@@ -232,7 +236,17 @@ rc_level_current_views <- function(input, state) {
                                         input[["metalocus-anchor"]])
       if (!is.null(s)) rc_view_request("meta_loci", state$subset(), locus_set = s)
     }),
-    global = shiny::reactive(rc_view_request("global", state$subset())),
+    global = shiny::reactive(rc_view_request("global", state$subset(),
+                                             tab = if (identical(input[["global-tabs"]], "Differential")) "Differential")),
+    # phase 3 T5: Select (collection + selection) and the track view of Select > Browse (gene, isoform,
+    # and the library / selection it shows)
+    select = shiny::reactive(rc_view_request("select", state$subset())),
+    tracks = shiny::reactive({
+      tx <- input[["observatory-browser_obs-tx"]]
+      last <- state$request()
+      sub <- if (is_rc_view_request(last) && identical(last$target, "browser") && !is.null(last$subset)) last$subset else state$subset()
+      if (ok(tx)) rc_view_request("single_locus", sub, locus = tx, target = "browser")
+    }),
     translons = shiny::reactive(state$views$translons %||% rc_view_request("translons")),
     qc = shiny::reactive({
       if (identical(input[["qc-tabs"]], "study") && ok(input[["qc-study"]])) return(rc_view_request("qc", study = input[["qc-study"]]))

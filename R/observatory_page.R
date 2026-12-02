@@ -6,7 +6,7 @@ observatory_ui <- function(id, meta_experiment_list, browser_options) {
     shiny::tabsetPanel(
       id = ns("observatory_view"),
       observatory_selector_ui(ns("selector"), meta_experiment_list, browser_options),
-      observatory_browser_ui(ns("browser_obs"), browser_options)
+      rc_with_share_link(observatory_browser_ui(ns("browser_obs"), browser_options), "share_tracks")  # phase 3 T5
     )
   )
 }

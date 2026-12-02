@@ -6,11 +6,39 @@
 
 #' Levels a request can target
 #' @keywords internal
-rc_view_levels <- function() c("single_locus", "meta_loci", "global", "translons", "qc", "data")
+rc_view_levels <- function() c("single_locus", "meta_loci", "global", "translons", "qc", "data", "select")
 
 #' Single-value fields of a request that address a page directly (search box, share links)
 #' @keywords internal
 rc_view_request_fields <- function() c("run", "study", "translon", "organism")
+
+#' View fields of the phase 3 URL grammar (SPECS 2.6): isoform (transcript when `locus` is a gene),
+#' region ("start-end" in transcript coordinates, a highlight), tab (sub-tab of the page), from (level
+#' the user came from: back-link)
+#' @keywords internal
+rc_view_request_view_fields <- function() c("isoform", "region", "tab", "from")
+
+#' Plot modes of Single locus (user-facing names) and the `target` they stand for
+#' @return named character, mode -> target
+#' @keywords internal
+rc_view_modes <- function() c(tracks = "browser", heatmap = "megabrowser", ortholog = "ortholog")
+
+#' Target of a `mode=` / `target=` URL value (mode is an alias of target; unknown values are returned as they are)
+#' @param x character(1) or NULL
+#' @keywords internal
+rc_view_mode_target <- function(x) {
+  if (is.null(x)) return(NULL)
+  m <- rc_view_modes()
+  if (tolower(x) %in% names(m)) unname(m[[tolower(x)]]) else x
+}
+
+#' Mode name of a target ("browser" -> "tracks")
+#' @keywords internal
+rc_view_target_mode <- function(target) {
+  m <- rc_view_modes()
+  if (is.null(target) || !target %in% m) return(NULL)
+  names(m)[match(target, m)]
+}
 
 #' Sources of a meta-loci locus set
 #' @keywords internal
@@ -28,15 +56,22 @@ rc_locus_set_sources <- function() c("stored", "annotation", "codon", "upload")
 #' (Ortholog view of the locus' gene)
 #' @param run,study,translon,organism NULL or one string: QC -> Library (run) / Study (study),
 #' Data -> Studies (study), Translons -> card (translon id, organism)
+#' @param isoform,region,tab,from NULL or one string (rc_view_request_view_fields()): transcript of the
+#' locus' gene; "start-end" highlight in transcript coordinates; sub-tab of the target page; level the
+#' user came from (one of rc_view_levels(), shown as a back-link)
 #' @return object of class "rc_view_request"
 #' @keywords internal
 rc_view_request <- function(level, subset = NULL, locus = NULL, locus_set = NULL,
                             target = if (identical(level, "single_locus")) "megabrowser" else NULL,
-                            run = NULL, study = NULL, translon = NULL, organism = NULL) {
+                            run = NULL, study = NULL, translon = NULL, organism = NULL,
+                            isoform = NULL, region = NULL, tab = NULL, from = NULL) {
   level <- match.arg(level, rc_view_levels())
-  fields <- list(run = run, study = study, translon = translon, organism = organism)
+  fields <- list(run = run, study = study, translon = translon, organism = organism,
+                 isoform = isoform, region = region, tab = tab, from = from)
   for (f in names(fields)) if (!is.null(fields[[f]]) && (!is.character(fields[[f]]) || length(fields[[f]]) != 1L ||
                                                        is.na(fields[[f]]) || !nzchar(fields[[f]]))) stop(f, " must be one non-empty string")
+  if (!is.null(region) && !grepl("^[0-9]+-[0-9]+$", region)) stop("region must be '<start>-<end>'")
+  if (!is.null(from) && !from %in% rc_view_levels()) stop("from must be one of ", paste(rc_view_levels(), collapse = ", "))
   if (!is.null(subset) && !is_rc_subset(subset)) stop("subset must be an rc_subset or NULL")
   if (is.character(locus)) locus <- list(id = locus)
   if (!is.null(locus) && (!is.list(locus) || !is.character(locus$id) || length(locus$id) != 1L ||
@@ -52,7 +87,7 @@ rc_view_request <- function(level, subset = NULL, locus = NULL, locus_set = NULL
   }
   if (level == "single_locus") {
     if (is.null(locus)) stop("A single-locus request needs a locus")
-    target <- match.arg(target, c("megabrowser", "browser", "ortholog"))
+    target <- match.arg(rc_view_mode_target(target), c("megabrowser", "browser", "ortholog"))
   }
   if (level == "meta_loci" && is.null(locus_set)) stop("A meta-loci request needs a locus_set")
   structure(c(list(level = level, subset = subset, locus = locus, locus_set = locus_set, target = target),
@@ -89,7 +124,7 @@ rc_view_request_to_query <- function(x, max_subset_chars = 4000L) {
   q <- c(level = x$level)
   if (!is.null(x$target)) q["target"] <- x$target
   if (!is.null(x$locus)) q["locus"] <- x$locus$id
-  for (f in rc_view_request_fields()) if (!is.null(x[[f]])) q[f] <- x[[f]]
+  for (f in c(rc_view_request_fields(), rc_view_request_view_fields())) if (!is.null(x[[f]])) q[f] <- x[[f]]
   if (!is.null(x$locus_set)) {
     s <- x$locus_set
     if (identical(s$source, "upload")) {
@@ -142,10 +177,12 @@ rc_view_request_from_query <- function(query, known_runs = NULL, subsets = list(
         } else list(source = parts[1], id = parts[2])
         locus_set$anchor <- get("anchor")
       }
+      # mode=tracks|heatmap|ortholog is the user-facing alias of target=browser|megabrowser|ortholog
       rc_view_request(get("level"), subset, locus = get("locus"), locus_set = locus_set,
-                      target = get("target") %||% if (identical(get("level"), "single_locus")) "megabrowser",
+                      target = get("mode") %||% get("target") %||% if (identical(get("level"), "single_locus")) "megabrowser",
                       run = get("run"), study = get("study"), translon = get("translon"),
-                      organism = get("organism"))
+                      organism = get("organism"), isoform = get("isoform"), region = get("region"),
+                      tab = get("tab"), from = get("from"))
     }
   }, error = function(e) {
     warning("Ignoring invalid view request in URL: ", conditionMessage(e), call. = FALSE)
@@ -158,7 +195,52 @@ print.rc_view_request <- function(x, ...) {
   cat("RiboCrypt view request: ", x$level, if (!is.null(x$target)) paste0(" (", x$target, ")"),
       if (!is.null(x$locus)) paste0(", locus ", x$locus$id),
       if (!is.null(x$locus_set)) paste0(", locus set ", x$locus_set$source, ":", x$locus_set$id),
-      unlist(lapply(rc_view_request_fields(), function(f) if (!is.null(x[[f]])) paste0(", ", f, " ", x[[f]]))),
+      unlist(lapply(c(rc_view_request_fields(), rc_view_request_view_fields()), function(f) if (!is.null(x[[f]])) paste0(", ", f, " ", x[[f]]))),
       ", subset ", if (is.null(x$subset)) "All" else x$subset$label, "\n", sep = "")
   invisible(x)
+}
+
+#' Locus of a request for the pages: with `isoform`, the transcript is the locus the page opens
+#' (pages resolve transcript ids; the gene stays in `locus$gene`)
+#' @param r rc_view_request
+#' @return rc_view_request
+#' @keywords internal
+rc_view_request_resolve_isoform <- function(r) {
+  if (!is_rc_view_request(r) || is.null(r$isoform) || is.null(r$locus)) return(r)
+  if (!identical(r$locus$id, r$isoform)) r$locus <- list(id = r$isoform, gene = r$locus$gene %||% r$locus$id)
+  r
+}
+
+#' Sub-tab inputs of the pages, by level (`tab=` of the URL grammar selects one of their tabs)
+#' @return named character, level -> tabset input id
+#' @keywords internal
+rc_view_subtab_inputs <- function() {
+  c(global = "global-tabs", qc = "qc-tabs", meta_loci = "metalocus-tabs", translons = "predicted_translons-view",
+    select = "observatory-observatory_view")
+}
+
+#' Select the sub-tab a request names (`tab=`)
+#' @param r rc_view_request
+#' @param session root shiny session
+#' @return the tabset input id (invisible) or NULL when the request names no tab / the level has no tabs
+#' @keywords internal
+rc_view_request_apply_tab <- function(r, session = shiny::getDefaultReactiveDomain()) {
+  if (!is_rc_view_request(r) || is.null(r$tab)) return(invisible(NULL))
+  id <- rc_view_subtab_inputs()[r$level]
+  if (is.na(id)) return(invisible(NULL))
+  tryCatch(shiny::updateTabsetPanel(session, unname(id), selected = r$tab), error = function(e) NULL)
+  invisible(unname(id))
+}
+
+#' Collection named in a URL as `org=<Genus species>` (alias of collection=all_samples-<Genus_species>)
+#' @param query named list
+#' @param collections character, collection names
+#' @return character(1) or NULL
+#' @keywords internal
+rc_url_org_collection <- function(query, collections) {
+  x <- query[["org"]]
+  if (!is.character(x) || length(x) != 1L || is.na(x) || !nzchar(x)) return(NULL)
+  cand <- paste0("all_samples-", gsub("[ +]", "_", trimws(x)))
+  hit <- match(tolower(cand), tolower(collections))
+  if (is.na(hit)) NULL else collections[hit]
 }

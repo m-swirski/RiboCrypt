@@ -68,8 +68,10 @@ rc_subset_builder_ui <- function(id) {
             shiny::column(3, shiny::numericInput(ns("min_libs"), "Min. libraries / group", 5, min = 1, step = 1)),
             shiny::column(4, shiny::br(), shiny::actionButton(ns("use_metadata"), "Use as subset", class = "btn-primary"))),
           rc_scroll_x(shiny::tableOutput(ns("metadata_preview"))),
-          shiny::div(style = "overflow-wrap:anywhere;",
-            shiny::tags$small("Share this recipe: "), shiny::textOutput(ns("recipe_link"), inline = TRUE))),
+          # phase 3 T5: one link grammar: "Copy link" of the active selection (?level=select&subset=...; server
+          # rc_share_link_servers()). Old "#Observatory?explorer_recipe=" links are still read.
+          shiny::div(class = "rc-select-share", style = "margin-top:6px;", app_share_link_ui("share_select"),
+            shiny::tags$small(class = "text-muted ms-2", "Copies the active selection (press \"Use as subset\" first)."))),
       tab("Selections",
           shiny::checkboxGroupInput(ns("selection_ids"), "Named UMAP / table selections (each becomes a group)", choices = NULL),
           shiny::tags$small("A library in several selections is put in the smallest one."),

@@ -12,7 +12,8 @@
     if (!level) return q.get('motif') ? 'metalocus' : null;
     if (level === 'single_locus') return target === 'browser' ? 'Observatory' : target === 'ortholog' ? 'ortholog' : 'MegaBrowser';
     if (level === 'data') return q.get('run') && !q.get('study') ? 'Samples' : 'Studies';
-    var tabs = {meta_loci: 'metalocus', global: 'global', translons: 'Predicted Translons', qc: 'qc'};
+    var tabs = {meta_loci: 'metalocus', global: 'global', translons: 'Predicted Translons', qc: 'qc',
+                codon_atlas: 'codon_atlas', gene_card: 'gene_card', select: 'Observatory'};
     return Object.prototype.hasOwnProperty.call(tabs, level) ? tabs[level] : null;
   }
   // Tab named by the hash ("#home"); null when the hash carries a request ("#MegaBrowser?motif=TIS")

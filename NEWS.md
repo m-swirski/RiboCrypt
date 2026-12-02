@@ -1,3 +1,105 @@
+# RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
+
+## Navbar and navigation
+
+* Navbar: Home, Select, Single locus, Meta-loci, Global / differential, **Translons** (Atlas, Table, Card,
+  Downloads), **QC** (Library, Study, Collection), **Data** (Samples, Studies; was "QC / metadata"), Tutorial, and a
+  **search box** (gene / Ensembl id, translon pep ID, study GSE / PRJNA / SRP, Run) on the right.
+* `rc_view_request()` levels `translons`, `qc`, `data` and fields `run`, `study`, `translon`, `organism`; target
+  `ortholog` (translon card -> Ortholog view). Each level has a **Copy link** button (relative `?level=...` URL with
+  locus / locus set / subset / `collection=`); share links and the tutorial use the same format.
+* Home: interactive atlas tree (paper Fig. 1A, PhyloPic silhouettes with redistributable licences,
+  `inst/home/ATTRIBUTION.md`); a species click opens Select with its collection and UMAP (species without a
+  collection open their merged track in the Browser). The "Choose your data" sample search card is removed.
+* Removed pages redirect (`rc_legacy_tab_redirects()`): `#SRA search` -> Data / Studies, `#UMAP` -> Select,
+  `#Frame bias` and `#FastQ report` -> QC, `#QC / metadata` -> Studies. Kept tab values are unchanged.
+
+## New and changed pages
+
+* Translons: species atlas (class counts in home-tree order), filterable table with plots that follow the
+  filter, translon card (evidence, start-site support from initiation-inhibitor tracks after M. Świrski,
+  conservation, jumps), downloads. Products: `translon_atlas_summary.fst` (`RiboCrypt.translon_atlas`),
+  `translon_ti_support.fst` (`RiboCrypt.translon_ti_support`), TI track option `RiboCrypt.translon_ti_track`.
+* QC explorer: grades A-D (`qc_grades.R`, thresholds in one place), per-library panels against study and
+  collection ranges, study and collection views; stored products only (`RiboCrypt.library_qc` and
+  `RiboCrypt.qc_*` options; digestion calls only with `RiboCrypt.qc_digestion`). "Periodicity at a gene" moved
+  into QC -> Library; the fastp report is a link in the library card.
+* Megabrowser: heatmaps above 1,000 libraries are binned by rows within clusters / groups (full rows on y zoom),
+  the matrix travels as base64 float32 (ATF4 human: 77.5 -> 7.3 MB); app-level Shiny cache 1 GB
+  (`RiboCrypt.app_cache_mb`, needs Imports `cachem`).
+* Oligo-A flag lane (runs of >= 8 A, SSU capture artefact, M. Świrski) in the Browser and the MegaBrowser gene
+  track; on automatically for SSU libraries (setting "Oligo-A runs").
+* Tutorial v2 (`inst/tutorial/tutorial_v2.md`, rendered in the page, no iframe): one section per level with
+  example links that open the app in that state. The in-app help buttons jump to its sections.
+  `inst/rmd/tutorial.rmd` stays as the source of the app vignette.
+
+## Removed
+
+* SRA search page (`page_sra_search.R`: live NCBI query from the app), the organism UMAP page
+  (`page_organism_UMAP.R`, `umap_ui` / `umap_server`; the plot builders used by the Observatory moved to
+  `observatory_umap_plot.R`), the FastQ report page (`page_fastq.R`, `get_fastq_page`; report serving kept in
+  `qc_fastp_report.R`), the Frame bias page (`quality_ui` / `quality_server`, `quality_plots.R`), the served
+  v1 tutorial (`inst/rmd/tutorial.html`, `tutorial_files/`) and two unused tutorial images. No exported function
+  was removed.
+
+# RiboCrypt 1.15.6 (app v2, unreleased)
+
+## Select -> one of three levels (paper Fig. 2B)
+
+* Navbar: Home, **Select (Observatory)**, **Single locus** (Browser, MegaBrowser, Ortholog), **Meta-loci**
+  (collection meta-loci, Motif metaplot), **Global / differential** (library metrics, Differential expression,
+  Translation, Codon dwell time), Translons, **QC / metadata** (Samples, Studies, SRA search, UMAP, Frame bias,
+  FastQ report), Tutorial. Tab values are unchanged (`#browser`, `#MegaBrowser`, `#Observatory`, ...), so old
+  URLs and bookmarks keep working; new tabs are `#metalocus`, `#global`, `#ortholog`.
+* Subset builder in the Observatory (`rc_subset`: metadata split / classes, UMAP and table selections, megabrowser
+  clusters, pasted or uploaded Run lists, saved JSON) and a level chooser (also without a subset = all libraries).
+  All levels receive the same subset; subsets come back from the levels (Global lasso, megabrowser clusters).
+* `rc_view_request` navigation: megabrowser library click -> track browser; "Meta-loci of this set" -> Meta-loci;
+  meta-loci row click -> the locus in the megabrowser with the same subset. Requests are URL-serialisable
+  (`?level=...`); old megabrowser links with `motif=` open Meta-loci.
+* Single locus: megabrowser restricted to and grouped by the subset (group means, CDS share panel, frame share,
+  colour relative to a reference group, "Paper preset (Fig. 2D)": 12-nt bins, leader + CDS, >= 100 P-sites,
+  share of region, cap at the 98th percentile of |log2|). The motif select left the megabrowser.
+  Ortholog view (cross-species aligned codon axis, Fig. 2E; needs Suggests `pwalign`).
+* Meta-loci: stored motif tables, annotation classes (CDS, translon classes), codon sets and uploaded regions;
+  per-library heatmap, groups side by side with a difference track (pooled or within study), merged frame
+  profile, loci as rows; peak score per library is sent to Global.
+* Global / differential: library metrics (pause scores, region ratios, gene-set scores) as scatter with lasso,
+  metric / gene-level / codon dwell comparison between two groups.
+* Precomputed collection products (massiveNGSpipe collection product registry) are read from
+  `<collection>/app_products/` first and from the options `RiboCrypt.library_metrics`, `RiboCrypt.dwell_store`,
+  `RiboCrypt.ortholog_table` second; a missing product shows how to build it.
+* Optional runtime track provider behind the experimental unlock (`RiboCrypt.track_provider`, feature
+  `track_ext1`); the `RiboCrypt.explorer` option gate is removed.
+
+## Megabrowser normalisation (bug fix; changes the "tpm" mode's output)
+
+* "tpm" divided each position by another library's size (size vector recycled down the rows, since
+  2026-02-15). The mode is now **CPM by library size**: each library is divided by its own size, looked up by Run
+  (no positional matching; missing, NA or zero sizes stop with the Runs named). Library size = gene-level mRNA
+  P-site total, all mappers (`QC_STATS/libSizes_gene_mrna.rds`), else the Run-keyed `totalCounts_mrna.rds`.
+* Modes: Max per library (default, unchanged), Share of displayed region, CPM by library size, Z-score per
+  library (no log step any more, diverging colour scale; fixes NaN / kmeans errors), Raw counts (new).
+  Old values `maxNormalized`, `transcriptNormalized`, `tpm` are accepted as aliases; "Other gene tpm bins" is now
+  "Other gene expression bins" (old name accepted).
+* "Sort by other gene" ranks libraries by the other gene's CPM (gene total / library size).
+
+# RiboCrypt (development, unreleased)
+
+## Mappability shading and unique + all mappers (both off by default)
+
+* Browser setting "Shade low-mappability regions" (Settings tab; `options(RiboCrypt.mappability_shading = TRUE)`
+  for default on; `multiOmicsPlot_ORFikExp(mappability_shading = TRUE)`): light grey rectangles behind the
+  coverage tracks where fewer than 50% of the 28-mer P-site positions are uniquely mappable
+  (`RiboCrypt.mappability_shading_threshold`). Source: the species mappability store (exact track, then
+  <=2 mismatches; `RiboCrypt.mappability_shading_track`), else `mapability/28mers_mappability.bw` read for the
+  viewed window only; species without either get no shading.
+* Browser switch "Unique + all mappers" (Browser tab, under "Unique alignments"; URL `dual_mappers=TRUE`;
+  `multiOmicsPlot_ORFikExp(reads_all = )`): unique mappers drawn as usual (frame colours), all mappers as a
+  light grey area behind them in the same track. The y axis stays scaled to the unique mappers (repeat sinks
+  run into the top; hover shows the all-mapper value); `options(RiboCrypt.dual_mapper_y = "all")` scales to
+  all mappers. Regular browser only (collections in the observatory have no unique-mapper tracks).
+
 # RiboCrypt 1.15.5
 
 ## Experimental feature unlock (`experimental_feature_password`)

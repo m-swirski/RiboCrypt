@@ -18,15 +18,44 @@ organism_input_select <- function(genomes, ns) {
 
 experiment_input_select <- function(names, ns, browser_options = NULL,
                                     option_name = "default_experiment",
-                                    label = "Select an experiment") {
+                                    label = "Select an experiment", render = NULL) {
   selectizeInput(
     inputId = ns("dff"),
     label = label,
     choices = as.character(browser_options[option_name]),
     selected = browser_options[option_name],
     multiple = FALSE,
-    options = list(maxOptions = 50)
+    options = c(list(maxOptions = 50), if (!is.null(render)) list(render = render))
   )
+}
+
+#' Species name of a collection ("all_samples-Homo_sapiens" -> "Homo sapiens"; other names unchanged)
+#' @param x character, experiment names
+#' @keywords internal
+rc_collection_species_label <- function(x) {
+  x <- as.character(x)
+  is_collection <- grepl("^all_samples-", x)
+  x[is_collection] <- gsub("_", " ", sub("^all_samples-", "", x[is_collection]), fixed = TRUE)
+  x
+}
+
+#' Selectize `render` of a collection picker: the species name (and its number of libraries) is
+#' shown, the value stays the collection name
+#' @param names character, collection names
+#' @param samples integer, libraries per collection (NULL: no counts)
+#' @return JS for selectize `options$render`
+#' @keywords internal
+rc_collection_select_render <- function(names = character(), samples = NULL) {
+  counts <- if (is.null(samples) || length(samples) != length(names)) list() else
+    as.list(stats::setNames(as.integer(samples), as.character(names)))
+  I(sprintf("(function(){ var counts = %s;
+    function show(item, escape){ var v = String(item.value || ''), s = v.replace(/^all_samples-/, '');
+      if (s === v) return escape(item.label || v);
+      var n = counts[v];
+      return '<em>' + escape(s.replace(/_/g, ' ')) + '</em>' + (n ? ' <small class=\"rc-species-n\">' + Number(n).toLocaleString('en-US') + ' libraries</small>' : ''); }
+    return { option: function(item, escape){ return '<div class=\"option\">' + show(item, escape) + '</div>'; },
+             item: function(item, escape){ return '<div class=\"item\">' + show(item, escape) + '</div>'; } }; })()",
+    if (length(counts)) jsonlite::toJSON(counts, auto_unbox = TRUE) else "{}"))
 }
 
 gene_input_select <- function(ns, multiple = FALSE, browser_options = NULL,
@@ -77,20 +106,6 @@ library_input_select <- function(ns, multiple = TRUE, choices = "",
     helper(onclick = "fakeClick('tutorial', 'lib')")
 }
 
-motif_input_select <- function(ns, multiple = FALSE, browser_options = NULL,
-                              choices = NULL,
-                              label = "or Select a meta motif",
-                              id = "motif",
-                              selected = NULL) {
-  selectizeInput(
-    inputId = ns(id),
-    choices = choices,
-    selected = selected,
-    label = label,
-    multiple = multiple,
-    options = list(placeholder = 'Select valid Motif')
-  )
-}
 
 frame_type_select <- function(ns, name = "frames_type",
                               label = "Select frames display type",
@@ -256,32 +271,4 @@ metadata_input_select <- function(ns, metadata,
   #   helper(onclick = "fakeClick('tutorial', 'metadata')")
 }
 
-umap_color_by_input_select <- function(ns, names = "auto",
-                                       browser_options = NULL,
-                                       option_name = "default_experiment") {
-  if (names == "auto") {
-    names <- c('Tissue' = "tissue", 'Cell line' = "cell_line",
-               'Inhibitor' = "inhibitors", 'BioProject' = "BioProject",
-               'Author' = "author")
-  }
-  selectizeInput(
-    inputId = ns("umap_col"),
-    label = "Color on",
-    choices = names,
-    selected = names[seq(2)],
-    multiple = TRUE
-  )
-}
-
-umap_plot_type <- function(ns, names = c("UMAP", "UMAP centroids"),
-                           browser_options = NULL,
-                           option_name = "default_experiment") {
-  selectizeInput(
-    inputId = ns("umap_plot_type"),
-    label = "Plot type",
-    choices = names,
-    selected = names[1],
-    multiple = FALSE
-  )
-}
 

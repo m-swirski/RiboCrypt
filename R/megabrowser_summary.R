@@ -43,9 +43,7 @@ megabrowser_group_summary <- function(membership) {
 megabrowser_group_outputs <- function(output, table, grouped, selected) {
   membership <- reactive(megabrowser_group_membership(table()$table, grouped()$meta, selected()))
   summary <- reactive(megabrowser_group_summary(membership()))
-  output$group_summary <- DT::renderDT(DT::datatable(summary(), rownames = FALSE,
-    options = list(pageLength = 15, scrollX = TRUE)) %>%
-      DT::formatRound(c("Agreement (%)", "Minimum", "Maximum"), 2), server = TRUE)
+  output$group_summary <- rc_render_table(rc_table(summary(), page_length = 15L))
   output$download_groups <- megabrowser_csv_download(summary, "group-summary")
   output$download_membership <- megabrowser_csv_download(membership, "library-membership")
 }

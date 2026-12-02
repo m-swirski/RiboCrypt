@@ -71,7 +71,8 @@ get_zoom_range_controller <- function(zoom_range, display_region, max_size,
 
 click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_info,
                                                library_selections = NULL,
-                                               library_selection_labels = NULL) {
+                                               library_selection_labels = NULL,
+                                               explorer_dataset = NULL, explorer_cache = NULL) {
   {
     time_before <- controller_init(input, id = "Browser")
     y_range <- browser_validate_y_range(input$y_range)
@@ -119,9 +120,13 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
     dynamic <- browser_dynamic_settings(input, display_region, zoom_range)
     profiles <- NULL
     selected_library_groups <- NULL
+    reads_all <- NULL
     if (is_observatory) {
       lib_labels <- if (is.null(library_selection_labels)) NULL else library_selection_labels()
-      collection_data <- browser_collection_controller_data(
+      collection_data <- if (!is.null(explorer_dataset)) explorer_browser_controller_data(
+        input, isolate(input$tx), display_region, df(), tx, explorer_dataset,
+        explorer_cache, if (dynamic$active && isTRUE(input$withFrames) && !isTRUE(input$summary_track)) 1L else dynamic$kmer
+      ) else browser_collection_controller_data(
         input = input,
         selected_tx = isolate(input$tx),
         display_region = display_region,
@@ -139,8 +144,17 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
       dff <- observed_exp_subset(isolate(input$library), libs, df)
       if (nrow(dff) > 200) stop("Browser only supports up to 200 libraries for now,
                                 use Observatory Browser / Megabrowser")
-      if (input$unique_align) uniqueMappers(dff) <- TRUE
-      reads <- get_track_paths(dff)
+      reads_all <- NULL
+      if (isTRUE(input$dual_mappers)) {
+        # unique mappers as the main (frame coloured) tracks, all mappers as a grey area behind
+        dual_reads <- browser_dual_mapper_reads(dff)
+        uniqueMappers(dff) <- TRUE
+        reads <- dual_reads$unique
+        reads_all <- dual_reads$all
+      } else {
+        if (input$unique_align) uniqueMappers(dff) <- TRUE
+        reads <- get_track_paths(dff)
+      }
       if (isolate(input$withFrames)) {
         withFrames <- libraryTypes(dff, uniqueTypes = FALSE) %in% c("RFP", "RPF", "LSU", "TI")
       } else withFrames <- rep(FALSE, nrow(dff))
@@ -148,6 +162,9 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
 
     dynamic$client <- browser_dynamic_client_supported(dynamic$active, withFrames, input$summary_track)
     explain <- explain_controller(input, dff, tx(), display_region)
+    track_ext <- track_ext_controller(
+      input, dff, if (is_observatory) unlist(selected_library_groups, use.names = FALSE) else runIDs(dff),
+      isolate(input$tx))
 
     # Hash strings for cache
     hash_strings <- hash_strings_browser(
@@ -160,6 +177,8 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
                              paste(selected_library_groups, collapse = "|sel|"),
                              sep = "|obs|")
     }
+    hash_strings[c("hash_bottom", "hash_browser")] <- lapply(
+      hash_strings[c("hash_bottom", "hash_browser")], paste, track_ext_hash(track_ext), sep = "|ext|")
 
 
     frames_subset <- input$frames_subset
@@ -195,8 +214,13 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
                    zoom_range = zoom_range,
                    frames_subset = frames_subset,
                    mapability = input$mapability,
+                   mappability_shading = isTRUE(input$mappability_shading),
+                   mappability_shading_threshold = rc_mappability_shading_threshold(),
+                   reads_all = reads_all,
                    explain = explain,
+                   track_ext = track_ext,
                    exon_strip = exon_strip_controller(input, tx(), explain, collapsed_introns_width),
+                   sequence_flags = sequence_flags_controller(input, dff),
                    frame_colors = frame_colors,
                    colors = colors,
                    library_selections = selected_library_groups,
@@ -217,64 +241,52 @@ click_plot_browser_allsamp_controller <- function(input, df, gene_name_list, cds
 
     id <- isolate(input$tx)
     region_type <- isolate(input$region_type)
-    motif <- isolate(input$motif)
     leader_extension <- isolate(input$extendLeaders)
     trailer_extension <- isolate(input$extendTrailers)
     display_annot <- isolate(input$display_annot)
     viewMode <- isolate(input$viewMode)
 
 
-    # Select motif or gene
-    if (isTruthy(motif)) {
-      table_path <- meta_motif_files(dff)[motif]
-      total_positions <- fst::metadata_fst(table_path)$nrOfRows
-      tx_annotation <- display_region <- GRangesList(GRanges(motif, IRanges(1, total_positions), "+"))
-      center <- widthPerGroup(tx_annotation, FALSE) / 2
-      cds_annotation <- GRangesList(GRanges(motif, IRanges(center - 8, center + 8), "+"))
-      names(tx_annotation) <- names(display_region) <- names(cds_annotation) <- motif
-      collapsed_introns_width <- 0
-      message("Using motif: ", table_path)
-    } else {
-      # annotation extractors
-      annotation_list <- subset_tx_by_region(dff, id, region_type, cds(), tx())
-      tx_annotation <- display_region <- annotation_list$region
-      cds_annotation <- observed_cds_annotation_internal(id,
-                                                         annotation_list$cds_annotation,
-                                                         isolate(input$other_tx))
+    # Single locus (meta-loci over motif sets moved to the Meta-loci page, app v2)
+    # annotation extractors
+    annotation_list <- subset_tx_by_region(dff, id, region_type, cds(), tx())
+    tx_annotation <- display_region <- annotation_list$region
+    cds_annotation <- observed_cds_annotation_internal(id,
+                                                       annotation_list$cds_annotation,
+                                                       isolate(input$other_tx))
 
-      collapsed_introns_width <- input$collapsed_introns_width
-      if (!input$collapsed_introns) collapsed_introns_width <- 0
-      if (collapsed_introns_width > 0) {
-        tx_annotation <- tx_annotation[tx_annotation %over% flankPerGroup(display_region)]
-        display_region_gr <- reduce(unlistGrl(tx_annotation))
-        display_region <- groupGRangesBy(display_region_gr, rep(names(display_region), length(display_region_gr)))
-      }
-      display_region <- genomic_string_to_grl(isolate(input$genomic_region), display_region,
-                                              max_size = 1e6, viewMode,
-                                              leader_extension, trailer_extension,
-                                              collapsed_introns_width)
-      if (!is.null(leader_extension) && is.numeric(leader_extension) && leader_extension != 0) {
-        if (leader_extension > 5e5) stop("Maximum leader extension is 5e5 nt")
-        display_region <- extendLeaders(display_region, leader_extension)
-      }
-
-      if (!is.null(trailer_extension) && is.numeric(trailer_extension) &&  trailer_extension != 0) {
-        if (trailer_extension > 5e5) stop("Maximum leader extension is 5e5 nt")
-        display_region <- extendTrailers(display_region, trailer_extension)
-      }
-
-      table_path <- collection_path_from_exp(dff, id, isolate(gene_name_list()),
-                                             grl_all = display_region)
+    collapsed_introns_width <- input$collapsed_introns_width
+    if (!input$collapsed_introns) collapsed_introns_width <- 0
+    if (collapsed_introns_width > 0) {
+      tx_annotation <- tx_annotation[tx_annotation %over% flankPerGroup(display_region)]
+      display_region_gr <- reduce(unlistGrl(tx_annotation))
+      display_region <- groupGRangesBy(display_region_gr, rep(names(display_region), length(display_region_gr)))
     }
+    display_region <- genomic_string_to_grl(isolate(input$genomic_region), display_region,
+                                            max_size = 1e6, viewMode,
+                                            leader_extension, trailer_extension,
+                                            collapsed_introns_width)
+    if (!is.null(leader_extension) && is.numeric(leader_extension) && leader_extension != 0) {
+      if (leader_extension > 5e5) stop("Maximum leader extension is 5e5 nt")
+      display_region <- extendLeaders(display_region, leader_extension)
+    }
+
+    if (!is.null(trailer_extension) && is.numeric(trailer_extension) &&  trailer_extension != 0) {
+      if (trailer_extension > 5e5) stop("Maximum leader extension is 5e5 nt")
+      display_region <- extendTrailers(display_region, trailer_extension)
+    }
+
+    table_path <- collection_path_from_exp(dff, id, isolate(gene_name_list()),
+                                           grl_all = display_region)
 
     # Generic input copies
     clusters <- isolate(input$clusters)
     ratio_interval <- isolate(input$ratio_interval)
     metadata_field <- isolate(input$metadata)
     other_gene <- isolate(input$other_gene)
-    enrichment_term <- isolate(input$enrichment_term)
+    enrichment_term <- megabrowser_enrichment_term_value(isolate(input$enrichment_term))
     summary_track <- isolate(input$summary_track)
-    normalization <- isolate(input$normalization)
+    normalization <- megabrowser_normalization_value(isolate(input$normalization))
     kmer <- isolate(input$kmer)
     min_count <- isolate(input$min_count)
     frame <- isolate(input$frame)
@@ -292,7 +304,14 @@ click_plot_browser_allsamp_controller <- function(input, df, gene_name_list, cds
     validate_enrichment_term(enrichment_term, clusters, ratio_interval, other_gene,
                              metadata_field)
     ratio_interval <- get_ratio_interval(ratio_interval)
-    lib_sizes <- get_lib_sizes_file(dff)
+    # Library sizes (Run-keyed) only when CPM or "Sort by other gene" needs them.
+    lib_sizes_file <- lib_sizes <- NULL
+    if (normalization == "cpm" || isTruthy(other_gene)) {
+      lib_sizes_file <- collection_lib_sizes_file(dff)
+      lib_sizes <- tryCatch(collection_lib_sizes(lib_sizes_file, runIDs(dff)),
+                            error = function(e) shiny::validate(shiny::need(FALSE, conditionMessage(e))))
+      lib_sizes_file <- paste(lib_sizes_file, file.mtime(lib_sizes_file))
+    }
     other_tx_hash <- other_tx <- NULL
     if (isTruthy(other_gene)) {
       print(paste("Sorting on", other_gene))
@@ -301,13 +320,14 @@ click_plot_browser_allsamp_controller <- function(input, df, gene_name_list, cds
     }
 
     frame_phase <- NULL
-    if (isTRUE(frame) && !isTruthy(motif)) {
+    if (isTRUE(frame)) {
       all_cds <- cds()
       cds_index <- match(id, names(all_cds))
       if (!is.na(cds_index)) frame_phase <- megabrowser_cds_phase(display_region, all_cds[cds_index])
     }
     # Hash strings
-    table_hash <- paste(name(dff), id, table_path, lib_sizes, clusters, min_count,
+    # "norm_v2": normalisation schema of 2026-12-01 (cached tables of the scrambled tpm are not reused)
+    table_hash <- paste(name(dff), id, table_path, "norm_v2", lib_sizes_file, clusters, min_count,
                         region_type, paste(metadata_field, collapse = ":"), normalization, frame,
                         kmer, other_tx_hash, paste(ratio_interval, collapse = ":"), enrichment_term,
                         isolate(input$add_translon), isolate(input$add_translons_transcode),

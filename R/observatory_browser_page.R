@@ -127,12 +127,14 @@ observatory_browser_library_selections <- function(library_selections,
 observatory_browser_main_controller <- function(input, tx, cds, df,
                                                 library_selections,
                                                 library_selection_labels,
-                                                user_info = observatory_browser_cache_user_info) {
+                                                user_info = observatory_browser_cache_user_info,
+                                                explorer_dataset = NULL, explorer_cache = NULL) {
   click_plot_browser_main_controller(
     input = input, tx = tx, cds = cds, libs = NULL, df = df,
     user_info = user_info,
     library_selections = library_selections,
-    library_selection_labels = library_selection_labels
+    library_selection_labels = library_selection_labels,
+    explorer_dataset = explorer_dataset, explorer_cache = explorer_cache
   )
 }
 
@@ -185,7 +187,9 @@ observatory_browser_server <- function(
   active_selection_id = shiny::reactive(NULL),
   selected_experiment = shiny::reactive(NULL),
   color_by = shiny::reactive(NULL),
-  observatory_url_state = shiny::reactiveVal(NULL)
+  observatory_url_state = shiny::reactiveVal(NULL),
+  explorer_dataset = shiny::reactive(NULL),
+  request = shiny::reactive(NULL)
 ) {
   shiny::moduleServer(id, function(input, output, session) {
     # -- Gene / transcript input wiring ------------------------------------
@@ -199,11 +203,14 @@ observatory_browser_server <- function(
       library_selection_labels, selection_index
     )
 
+    explorer_cache <- new.env(parent = emptyenv())
     main_plot_controls <- shiny::reactive({
       shiny::req(input$tx)
       observatory_browser_main_controller(
         input, tx, cds, df, resolved_library_selections,
-        library_selection_labels, user_info = cache_user_info
+        library_selection_labels, user_info = cache_user_info,
+        explorer_dataset = explorer_dataset(),
+        explorer_cache = explorer_cache
       )
     }) |>
       shiny::bindCache(
@@ -213,7 +220,7 @@ observatory_browser_server <- function(
           library_selections(),
           if (is.null(library_selection_labels)) NULL else library_selection_labels()
         ),
-        selected_experiment()
+        selected_experiment(), explorer_dataset()$hash
       ) |>
       shiny::bindEvent(list(input$go, kickoff(), input$dynamic_view), ignoreNULL = TRUE, ignoreInit = TRUE)
 
@@ -245,6 +252,42 @@ observatory_browser_server <- function(
     }) |>
       shiny::bindCache(main_plot_controls()$hash_browser) |>
       shiny::bindEvent(browser_plot(), ignoreNULL = TRUE)
+
+    # App v2: a single-locus request for the track browser (e.g. a library clicked in the
+    # megabrowser) selects its gene / transcript and plots it.
+    shiny::observeEvent(request(), {
+      r <- request()
+      shiny::req(is_rc_view_request(r), r$level == "single_locus", identical(r$target, "browser"))
+      locus <- megabrowser_request_locus(r, gene_name_list())
+      if (is.null(locus)) {
+        shiny::showNotification(paste("Locus not found in this collection:", r$locus$id), type = "warning")
+        shiny::req(FALSE)
+      }
+      gene_update_select(gene_name_list, selected = locus$gene)
+      # The gene observers (and, on the first Browse open, the init round) reset the isoform after
+      # the gene round trip, at a time that depends on the client: keep the requested isoform
+      # pending, re-apply it whenever it is overwritten, and plot once it is selected.
+      locus$until <- Sys.time() + 15
+      pending_locus(locus)
+      genes <- gene_name_list()
+      shinyjs::delay(400, tx_update_select_isolated(locus$gene, genes, selected = locus$tx, page = id))
+      shinyjs::delay(900, shiny::isolate({
+        p <- pending_locus()
+        if (!is.null(p) && identical(input$tx, p$tx)) { pending_locus(NULL); shinyjs::click("go") }
+      }))
+    })
+    pending_locus <- shiny::reactiveVal(NULL)
+    shiny::observeEvent(list(input$gene, input$tx), {
+      p <- pending_locus()
+      shiny::req(p)
+      if (Sys.time() > p$until) return(pending_locus(NULL))
+      if (identical(input$tx, p$tx)) {
+        pending_locus(NULL)
+        shinyjs::delay(300, shinyjs::click("go"))
+      } else if (identical(input$gene, p$gene)) {
+        tx_update_select_isolated(p$gene, gene_name_list(), selected = p$tx, page = id)
+      }
+    }, ignoreInit = TRUE)
 
     browser_coverage_download(output, main_plot_controls, browser_plot, input)
     module_additional_browser(input, output, session,

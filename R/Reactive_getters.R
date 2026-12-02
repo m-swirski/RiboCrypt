@@ -77,10 +77,20 @@ bottom_panel_shiny <- function(mainPlotControls, templates = NULL) {
     custom_bigwig_panels$custom_bigwig_panels,
     exon_strip_track_panel(controls$exon_strip, annotation_list$display_range)
   )
+  custom_bigwig_panels$custom_bigwig_panels <- sequence_flags_insert(
+    custom_bigwig_panels$custom_bigwig_panels, controls$sequence_flags,
+    bottom_panel$target_seq, annotation_list$display_range
+  )
+  custom_bigwig_panels$custom_bigwig_panels$track_ext <- track_ext_track_panel(
+    controls$track_ext, annotation_list$display_range, controls$frame_colors, is_cellphone)
   bottom_panel <- c(bottom_panel, annotation_list, custom_bigwig_panels,
     ncustom = length(custom_bigwig_panels[[1]])
   )
   bottom_panel$explain_expected <- explain_data$expected
+  bottom_panel$mappability_shading <- mappability_shading_controller(
+    controls$mappability_shading, df, annotation_list$display_range,
+    controls$mappability_shading_threshold %||% rc_mappability_shading_threshold()
+  )
 
   bottom_panel$bottom_plots <- bottom_plots_to_plotly(bottom_panel, is_cellphone)
 
@@ -99,14 +109,14 @@ bottom_plots_to_plotly <- function(bottom_panel, is_cellphone = FALSE) {
   )
 }
 
-#' Axis polish of custom bottom tracks; explainability, mappability and exon strip panels keep their hover.
+#' Axis polish of custom bottom tracks; explainability, mappability, exon strip and extra track panels keep their hover.
 #' @noRd
 custom_panels_to_plotly <- function(panels) {
   if (!length(panels)) return(list())
   nms <- names(panels)
   if (is.null(nms)) nms <- rep("", length(panels))
   out <- lapply(seq_along(panels), function(i) {
-    if (startsWith(nms[i], "explain") || nms[i] %in% c("mappability_strip", "exon_strip")) automateTicksExplainTrack(panels[[i]])
+    if (startsWith(nms[i], "explain") || nms[i] %in% c("mappability_strip", "exon_strip", "sequence_flags", "track_ext")) automateTicksExplainTrack(panels[[i]])
     else automateTicksCustomTrack(panels[[i]])
   })
   names(out) <- names(panels)
@@ -330,6 +340,19 @@ browser_track_panel_shiny <- function(mainPlotControls, bottom_panel, session,
     track_panel$plots, bottom_panel$explain_expected, profiles, withFrames,
     log_scale, summary_track, frames_type
   )
+  if (!is.null(controls$reads_all) && !use_fst) {
+    # dynamic client mode draws raw columns for unique mappers but swaps to smoothed
+    # (k = 9) lines/areas for wide views: smooth the all-mapper area like the initial view
+    kmers_all <- if (client_dynamic) (controls$kmerLength %||% 1L) else kmers
+    profiles_all <- browser_dual_mapper_profiles(
+      bottom_panel$display_range, controls$reads_all, kmers_all, kmers_type,
+      frames_subset, log_scale, BPPARAM
+    )
+    track_panel$plots <- browser_add_dual_mapper_traces(
+      track_panel$plots, profiles_all, summary_track, frames_type
+    )
+  }
+  track_panel$plots <- mappability_shade_track_plots(track_panel$plots, bottom_panel$mappability_shading)
   timing_phase("track plots")
   timer_done_nice_print("Done (track panel):", time_before)
   time_before <- Sys.time()
@@ -404,31 +427,6 @@ click_plot_boxplot <- function(boxPlotControls, session) {
     boxPlotControls()$extendLeaders,
     boxPlotControls()$extendTrailers
   ))
-}
-
-get_fastq_page <- function(input, libs, df, relative_dir) {
-  print("In fastq page")
-  dff <- observed_exp_subset(isolate(input$library), libs, df)
-  trim_dir <- file.path(libFolder(dff), relative_dir)
-  if (!dir.exists(trim_dir)) {
-    warning("No valid trim directory")
-    return(NULL)
-  }
-  candidates <- list.files(trim_dir, full.names = TRUE, pattern = "html")
-  candidates_base <- gsub("report_", "", sub(".html$", "", basename(candidates)))
-  proper_names <- gsub("_Aligned.*", "", orfik_remove_file_ext(dff$filepath, basename = TRUE))
-  path <- grep(pattern = proper_names, candidates, value = TRUE)
-
-  if (length(path) != 1) {
-    hits <- lapply(candidates_base, function(x) grep(x, proper_names))
-    path <- candidates[unlist(hits)]
-    if (length(path) != 1) {
-      warning("No valid html file found in folder!")
-      return(NULL)
-    }
-  }
-
-  rc_fastq_report_url(path, trim_dir)
 }
 
 click_plot_codon_shiny <- function(mainPlotControls, coverage) {

@@ -1,3 +1,8 @@
+# Translons page (app v2): Atlas (species overview), Table (classes, filters, plots), Card (one
+# translon: evidence, start-site support, conservation, jumps) and Downloads. Pure helpers live in
+# translon_atlas.R, translon_table.R, translon_evidence.R, translon_card.R and
+# predicted_translons_helpers.R; this file is the thin Shiny module.
+
 #' Experiments supported by the Predicted Translons page.
 #' @noRd
 predicted_translons_experiments <- function(all_exp) {
@@ -5,143 +10,483 @@ predicted_translons_experiments <- function(all_exp) {
     grep("Escherichia_coli", name, invert = TRUE), ]
 }
 
+#' Styles of the Translons page
+#' @keywords internal
+predicted_translons_css <- function() {
+  tags$style(HTML("
+    .rc-translon-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 32px; padding: 4px 0 10px; }
+    .rc-translon-study-group { flex: 1 1 360px; min-width: 0; max-width: 560px; }
+    .rc-translon-study { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .rc-translon-study .shiny-input-container { flex: 1; min-width: 0; width: auto !important; margin: 0 !important; }
+    .rc-translon-toolbar .selectize-control { margin-bottom: 0; }
+    .rc-translon-simplified .shiny-input-container { width: auto; margin: 0 !important; }
+    .rc-translon-toolbar .checkbox { margin: 0; }
+    .rc-translon-downloads { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+    .rc-translon-downloads .rc-translon-excel { background-color: #217346 !important; border-color: #217346 !important; color: white !important; }
+    .rc-translon-downloads .rc-translon-excel:hover, .rc-translon-downloads .rc-translon-excel:focus { background-color: #185c37 !important; border-color: #185c37 !important; }
+    .rc-translon-kpis { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0 10px; }
+    .rc-translon-kpi { background: #f6f9fc; border-radius: 10px; padding: 6px 14px; min-width: 120px; }
+    .rc-translon-kpi b { display: block; font-size: 1.35em; color: #1f4e79; }
+    .rc-translon-kpi span { font-size: 0.8em; color: #666; }
+    .rc-translon-chips .checkbox-inline, .rc-translon-chips .form-check-inline { margin-right: 4px; }
+    .rc-translon-chip { display: inline-block; border-radius: 12px; padding: 1px 9px; color: white; font-size: 0.85em; }
+    .rc-translon-evidence { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+    .rc-translon-stat { background: #f6f9fc; border-radius: 8px; padding: 6px 10px; cursor: help; }
+    .rc-translon-stat-value { font-size: 1.2em; font-weight: 600; color: #1f4e79; }
+    .rc-translon-stat-label { font-size: 0.8em; color: #666; }
+    .rc-translon-facts { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 0; }
+    .rc-translon-facts dt { font-weight: 500; color: #666; } .rc-translon-facts dd { margin: 0; word-break: break-all; }
+    .rc-translon-seq { font-size: 0.8em; white-space: pre-wrap; background: #f8f8f8; padding: 6px; }
+    .rc-translon-jumps { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+    .rc-translon-note { font-size: 0.78em; color: #777; margin-top: 6px; }
+    .rc-translon-help { display: inline-block; margin-left: 6px; width: 18px; height: 18px; line-height: 18px; text-align: center;
+                        border-radius: 50%; background: #6dbaff; color: white; font-size: 0.75em; cursor: help; }
+    .rc-translon-badge { font-weight: 500; } .rc-translon-flag { margin-left: 6px; color: #D55E00; cursor: help; }
+    .rc-translon-conserved { color: #0072B2; font-weight: 600; }
+    table.dataTable td.dt-id { color: var(--rc-accent,#218477); cursor: pointer; font-weight: 500; text-decoration: none; }
+    table.dataTable td.dt-id:hover { text-decoration: underline; }
+    table.dataTable tbody tr { cursor: pointer; }
+  "))
+}
+
 predicted_translons_ui <- function(id, all_exp_translons, label = "predicted_translons") {
   ns <- NS(id)
+  plot_tab <- function(title, output) bslib::nav_panel(title, plotlyOutput(ns(output), height = "360px") %>%
+                                                         shinycssloaders::withSpinner(color = "#0dc5c1"))
   tabPanel(
     title = "Translons", value = "Predicted Translons", icon = icon("rectangle-list"),
-    h2("Predicted Translons Overview"),
-    # Include shinyjs so we can trigger hidden buttons
-    shinyjs::useShinyjs(),
-    tags$style(HTML("
-        .rc-translon-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 48px; padding: 8px 0 12px; margin-bottom: 12px; }
-        .rc-translon-study-group { flex: 1 1 360px; min-width: 0; max-width: 560px; }
-        .rc-translon-study { display: flex; align-items: center; gap: 8px; min-width: 0; }
-        .rc-translon-study .shiny-input-container { flex: 1; min-width: 0; width: auto !important; margin: 0 !important; }
-        .rc-translon-toolbar .selectize-control { margin-bottom: 0; }
-        .rc-translon-simplified .shiny-input-container { width: auto; margin: 0 !important; }
-        .rc-translon-toolbar .checkbox { margin: 0; }
-        .rc-translon-downloads { display: grid; gap: 8px; }
-        .rc-translon-downloads .rc-translon-excel { background-color: #217346 !important; border-color: #217346 !important; color: white !important; }
-        .rc-translon-downloads .rc-translon-excel:hover,
-        .rc-translon-downloads .rc-translon-excel:focus { background-color: #185c37 !important; border-color: #185c37 !important; }
-        table.dataTable td.dt-id {
-          color: #007BFF;       /* Bootstrap link blue */
-          cursor: pointer;      /* hand cursor on hover */
-          text-decoration: underline;
-        }
-        table.dataTable td.dt-id:hover {
-          color: #0056b3;       /* darker on hover */
-        }
-      ")),
+    shinyjs::useShinyjs(), predicted_translons_css(),
     div(class = "rc-translon-toolbar",
       div(class = "rc-translon-study-group",
-        tags$label("Study", `for` = ns("dff")),
+        tags$label("Species (merged translon table)", `for` = ns("dff")),
         div(class = "rc-translon-study",
           experiment_input_select(all_exp_translons$name, ns, label = NULL),
-          actionButton(ns("go"), "Search", icon = icon("magnifying-glass")))),
-      div(class = "rc-translon-simplified", checkboxInput(ns("simplified"), "simplified", FALSE)),
-      div(class = "rc-translon-downloads",
-        actionButton(ns("trigger_download_csv"), "Download full CSV",
-                     icon = icon("file-csv"), class = "btn btn-primary"),
-        actionButton(ns("trigger_download_excel"), "Download full Excel",
-                     icon = icon("file-excel"), class = "btn btn-success rc-translon-excel"))
+          actionButton(ns("go"), "Load", icon = icon("magnifying-glass")))),
+      div(class = "rc-translon-simplified", checkboxInput(ns("simplified"), "simplified columns", FALSE))),
+    bslib::navset_card_underline(id = ns("view"), selected = "atlas",
+      bslib::nav_panel("Atlas", value = "atlas", icon = icon("earth-europe"),
+        div(class = "rc-translon-toolbar",
+          radioButtons(ns("atlas_mode"), NULL, c("Share per class" = "share", "Counts (log)" = "count"), inline = TRUE),
+          tags$small(class = "text-muted", "Species in the order of the home tree, dot = clade. Click a species to open its table.")),
+        uiOutput(ns("atlas_kpis")),
+        plotlyOutput(ns("atlas_plot"), height = "auto") %>% shinycssloaders::withSpinner(color = "#0dc5c1"),
+        tags$details(tags$summary("Atlas table"), rc_table_output(ns("atlas_table")))),
+      bslib::nav_panel("Table", value = "table", icon = icon("table"),
+        bslib::layout_sidebar(
+          sidebar = bslib::sidebar(width = 300, open = "desktop", title = "Filters", uiOutput(ns("filters"))),
+          uiOutput(ns("table_kpis")),
+          bslib::navset_pill(id = ns("plot_view"),
+            plot_tab("Classes", "plot_classes"), plot_tab("Length", "plot_lengths"),
+            plot_tab("Start codon", "plot_starts"), plot_tab("Position vs CDS", "plot_position"),
+            plot_tab("Score vs length", "plot_score")),
+          tags$p(class = "rc-translon-note", "Click a row to open its card; click a pep ID to show its predicted structure."),
+          rc_table_output(ns("translon_table")) %>% shinycssloaders::withSpinner(color = "#0dc5c1"))),
+      bslib::nav_panel("Card", value = "card", icon = icon("id-card"),
+        uiOutput(ns("card")), uiOutput(ns("proteinStruct"))),
+      bslib::nav_panel("Downloads", value = "downloads", icon = icon("download"),
+        h5("Selected species"),
+        div(class = "rc-translon-downloads",
+          actionButton(ns("trigger_download_csv"), "Full table (CSV)", icon = icon("file-csv"), class = "btn btn-primary"),
+          actionButton(ns("trigger_download_excel"), "Full table (Excel)", icon = icon("file-excel"),
+                       class = "btn btn-success rc-translon-excel"),
+          downloadButton(ns("download_filtered_csv"), "Filtered table (CSV)", class = "btn btn-outline-primary"),
+          downloadButton(ns("download_filtered_excel"), "Filtered table (Excel)", class = "btn btn-outline-success")),
+        h5("All species"),
+        div(class = "rc-translon-downloads",
+          downloadButton(ns("download_atlas"), "Atlas summary, all species (CSV)", class = "btn btn-outline-primary")),
+        tags$p(class = "rc-translon-note", "File names carry the species and the date of the translon table."))
     ),
     div(style = "display:none;",
       downloadButton(ns("download_csv"), label = NULL),
       downloadButton(ns("download_excel"), label = NULL),
       checkboxInput(ns("useCustomRegions"), "Protein structures", TRUE),
-      textInput(ns("selectedRegion"), NULL, value = "")
-    ),
-    DT::DTOutput(ns("translon_table")) %>% shinycssloaders::withSpinner(color = "#0dc5c1"),
-    uiOutput(ns("proteinStruct"))
+      textInput(ns("selectedRegion"), NULL, value = ""))
   )
 }
 
-
-predicted_translons_server <- function(id, all_exp, browser_options) {
+#' Translons page server
+#' @param subset reactive rc_subset or NULL (passed on in jump requests)
+#' @param collection reactive ORFik experiment of the active collection (ortholog table lookup)
+#' @param request reactive rc_view_request or NULL: level "translons" opens the species of
+#'  `organism` (else the selected one) and the card of `translon` (pep ID of the table)
+#' @param metadata sample metadata of the app (Run, BioProject, TISSUE, ...) for the card's "Usage across
+#'  libraries" block (translon_usage.R); NULL = the QC library table
+#' @return list(subset_out = reactive (libraries where a translon is seen, from the usage block), view_request = reactive, current_view = reactive
+#'  rc_view_request of the shown species / card, for share links)
+#' @keywords internal
+predicted_translons_server <- function(id, all_exp, browser_options, subset = reactive(NULL),
+                                       collection = reactive(NULL), request = reactive(NULL), metadata = NULL) {
   moduleServer(
     id,
     function(input, output, session) {
-      # Track if "Plot" has been clicked
+      ns <- session$ns
+      is_phone <- rc_session_is_cellphone(session)
       plot_triggered <- reactiveVal(FALSE)
       download_trigger <- reactiveVal(NULL)
-      # Reactive vector to store downloaded filenames (for full dataset downloads)
       downloaded_files <- reactiveVal(character(0))
-      # Reactive to store data (loads when needed)
       md <- reactiveVal(NULL)
+      view_request <- reactiveVal(NULL)
+      selected <- reactiveVal(NULL)
 
-      # Set human to auto, clean this code later
-
-      # Trigger data loading when "Plot" is clicked.
-      # Also reset the downloaded files vector.
+      load_species <- function(name) {
+        md(load_data(name))
+        plot_triggered(TRUE)
+        selected(NULL)
+      }
       observeEvent(input$go, {
         req(isTruthy(input$dff))
-        md(load_data(isolate(input$dff)))
-        plot_triggered(TRUE)
+        load_species(isolate(input$dff))
+        bslib::nav_select("view", "table")
+      })
+      # First visit of Table without a loaded species: load the selected one, so the subtab is never
+      # empty waiting for "Load" (UI test 2026-12-02). "Load" still switches species later.
+      observeEvent(input$view, {
+        req(identical(input$view, "table"), is.null(md()), isTruthy(input$dff))
+        load_species(input$dff)
+      })
+      table_key <- reactive({
+        req(md(), md()$df)
+        path <- translon_table_file(refFolder(md()$df))
+        list(path, as.numeric(file.mtime(path)))
       })
 
+      # ---- Table: derived columns, filters, plots ----
+      ti_product <- reactive({
+        p <- translon_ti_product_path(refFolder(md()$df), organism())
+        if (is.null(p)) NULL else list(path = p, mtime = as.numeric(file.mtime(p)))
+      })
+      tab <- reactive({
+        req(md()$translon_table)
+        x <- translon_prepare_table(md()$translon_table, translon_genome_start_codons(md()$df, md()$translon_table))
+        if (is.null(ti_product())) x else translon_add_ti_columns(x, translon_ti_read_product(ti_product()$path))
+      }) %>% bindCache(table_key(), ti_product())
+      spec <- reactive(translon_filter_spec(tab())) %>% bindCache(table_key())
+      output$filters <- renderUI(predicted_translons_filter_ui(spec(), ns))
+      search <- debounce(reactive(input$search), 400)
+      structure_ids <- reactive({
+        req(isTRUE(input$structures))
+        translon_structure_ids(file.path(refFolder(md()$df), "protein_structure_predictions"))
+      })
+      filters <- reactive({
+        s <- spec()
+        list(class = input$class %||% s$classes, start_class = input$start_class %||% s$start_classes,
+             length = if (!is.null(input$length)) input$length * 3 else NULL,
+             score_column = input$score_column, score_min = input$score_min,
+             biotype = input$biotype, method = input$method, localisation = input$localisation, ti = input$ti,
+             structures = if (isTRUE(input$structures)) structure_ids() else NULL, search = search() %||% "")
+      })
+      filtered <- reactive(translon_apply_filters(tab(), filters()))
+      plot_key <- reactive(list(table_key(), filters()))
+      output$table_kpis <- renderUI(predicted_translons_kpis(filtered(), nrow(tab())))
+      output$plot_classes <- rc_render_plotly(translon_plot_classes(filtered())) %>% bindCache(plot_key(), "classes")
+      output$plot_lengths <- rc_render_plotly(translon_plot_lengths(filtered())) %>% bindCache(plot_key(), "lengths")
+      output$plot_starts <- rc_render_plotly(translon_plot_starts(filtered())) %>% bindCache(plot_key(), "starts")
+      regions <- reactive(list(leaders = loadRegion(md()$df, "leaders"), mrna = loadRegion(md()$df, "mrna")))  # per session
+      cds_offsets <- reactive({  # per row of tab(), NA without ranges / CDS
+        x <- tab()
+        if (is.null(ranges()) || length(ranges()) != nrow(x) || !"ensembl_tx_name" %in% names(x)) return(rep(NA_integer_, nrow(x)))
+        starts <- translon_tx_starts(ranges(), regions()$mrna, x$ensembl_tx_name)
+        translon_cds_offset(starts, x$ensembl_tx_name, ORFik::widthPerGroup(regions()$leaders, keep.names = TRUE))
+      }) %>% bindCache(table_key(), "cds_offsets")
+      output$plot_position <- rc_render_plotly({
+        x <- filtered()
+        translon_plot_position(x, cds_offsets()[x$rc_row])
+      }) %>% bindCache(plot_key(), "position")
+      output$plot_score <- rc_render_plotly(translon_plot_score_length(filtered(), is_cellphone = is_phone, source = ns("score_plot"))) %>%
+        bindCache(plot_key(), "score", is_phone)
+      observeEvent(suppressWarnings(plotly::event_data("plotly_click", source = ns("score_plot"))), ignoreInit = TRUE, {
+        e <- plotly::event_data("plotly_click", source = ns("score_plot"))
+        req(e$customdata)
+        selected(tab()[rc_row == as.integer(e$customdata)])
+      })
 
-      # Render DT Table ONLY if "Plot" was clicked
-      output$translon_table <- DT::renderDT({
+      output$translon_table <- rc_render_table({
         req(plot_triggered())
-        render_translon_datatable(md()$translon_table, session)
+        # table with links: once per table, filter set and app URL for all sessions (speed_app_memo.R)
+        host <- getHostFromURL(session)
+        shown <- rc_app_memo(rlang::hash(list(plot_key(), host, attr(tab(), "exp"), rc_access_memo_scope())),
+                             translon_table_with_links(translon_display_columns(filtered()), host),
+                             store = "translon_display", max_n = 4L)
+        render_translon_datatable(shown, session, add_links = FALSE, selection = "single")
       }, server = TRUE)
-      observeEvent(download_trigger(), {
-        req(download_trigger())  # Ensure a value is set
-        type <- download_trigger()
-        trigger_input <- paste0("trigger_download_", type)
-        message("Firing button: ", trigger_input)
+      observeEvent(input$translon_table_rows_selected, {
+        i <- input$translon_table_rows_selected
+        req(length(i) == 1L)
+        selected(filtered()[i])
+      })
+      observeEvent(selected(), bslib::nav_select("view", "card"), ignoreNULL = TRUE)
 
-        # Fire the actual button event
-        Sys.sleep(0.6)
-        shinyjs::click(trigger_input)
+      # ---- Requests (search box, share links): species + translon card ----
+      pending_translon <- reactiveVal(NULL)
+      observeEvent(request(), {
+        r <- request()
+        req(is_rc_view_request(r), identical(r$level, "translons"))
+        if (is.null(r$organism) && is.null(r$translon)) return(bslib::nav_select("view", "atlas"))
+        exp <- translon_request_experiment(r$organism, predicted_translons_experiments(all_exp)$name,
+                                           current = isolate(input$dff))
+        if (is.null(exp)) {
+          showNotification(paste("No translon table for", r$organism %||% "this species"), type = "warning")
+          bslib::nav_select("view", "atlas")
+          return()
+        }
+        updateSelectizeInput(session, "dff", choices = predicted_translons_experiments(all_exp)$name, selected = exp)
+        loaded <- tryCatch(name(isolate(md())$df), error = function(e) NULL)
+        if (!identical(loaded, exp)) load_species(exp)
+        pending_translon(r$translon)
+        bslib::nav_select("view", "table")
+      })
+      observe({
+        id <- req(pending_translon())
+        x <- tab()
+        pending_translon(NULL)
+        hit <- translon_request_row(x, id)
+        if (is.null(hit)) {
+          showNotification(paste0("Translon '", id, "' not found in this table (search by pep ID)."), type = "warning")
+        } else selected(hit)
+      })
 
-        # Reset download trigger after firing
-        download_trigger(NULL)
-      }, priority = -300)
+      # ---- Card ----
+      organism <- reactive(as.character(BiocGenerics::organism(md()$df)))
+      ref_root <- reactive(dirname(refFolder(md()$df)))
+      ranges <- reactive({
+        p <- sub("\\.fst$", "_ranges.rds", table_key()[[1]])
+        if (file.exists(p)) readRDS(p) else NULL
+      }) %>% bindCache(table_key(), "ranges")
+      ti <- reactive({
+        row <- req(selected())
+        x <- tab()
+        i <- match(row$rc_row, x$rc_row)
+        cand <- translon_ti_candidates(x, i, translon_stop_keys(x$coordinates))
+        if (length(cand) > 25L) cand <- c(i, setdiff(cand, i)[seq_len(24L)])
+        rows <- x[cand]
+        res <- if (!is.null(ti_product())) {
+          translon_ti_from_product(translon_ti_read_product(ti_product()$path), rows)
+        } else {
+          files <- translon_ti_track_files(resFolder(md()$df), organism())
+          if (is.null(files)) return("No TI data: this organism has no initiation-inhibitor (harringtonine / lactimidomycin) merged track.")
+          if (is.null(ranges())) return("No translon ranges file for this table.")
+          tx <- if ("ensembl_tx_name" %in% names(rows)) rows$ensembl_tx_name else rep(NA_character_, nrow(rows))
+          reg <- translon_ti_regions(ranges()[rows$rc_row], regions()$leaders, regions()$mrna, tx)
+          translon_ti_support_compute(reg$start, reg$region, files)
+        }
+        out <- cbind(rows[, .(coordinates, start_codon = rc_start_codon, is_this = rc_row == row$rc_row)], res)
+        out[, ti_rank := translon_ti_rank(ti_ratio, ti_start)]
+        out[order(ti_rank)]
+      }) %>% bindCache(table_key(), ti_product(), selected()$rc_row, "ti")
+      conservation <- reactive({
+        row <- req(selected())
+        src <- ortholog_table_source(rc_collection_dir(collection()))
+        if (is.null(src)) return("No ortholog table for this collection (product ortholog_table).")
+        translon_conservation(row, organism(), ortholog_table_option(src), translon_atlas_tables(ref_root()))
+      }) %>% bindCache(table_key(), selected()$rc_row, ortholog_table_key(ortholog_table_source(rc_collection_dir(collection()))))
+      output$card <- renderUI({
+        row <- selected()
+        # phase 3 T1: empty state with one working example
+        if (is.null(row)) return(rc_empty_state(
+          "No translon chosen. Click a row in Table, or search a pep ID above (example: pep1).", icon = "id-card",
+          example = list(label = "pep1 (SAMD11 uORF)", href = "?level=translons&organism=Homo%20sapiens&translon=pep1")))
+        url <- translon_classic_url(row, session)
+        has_structure <- "ID" %in% names(row) && grepl("^pep", row$ID %|NA|% "")
+        bslib::card(bslib::card_header(tags$h4(translon_card_title(row), tags$small(class = "text-muted", row$coordinates))),
+          translon_card_body(row, translon_evidence_items(row), ti(), conservation(), ns, url, has_structure),
+          translon_usage_ui(ns("usage")))  # phase 3 F1: usage across libraries (translon_usage.R)
+      })
+      usage <- translon_usage_server("usage", row = selected, ranges = ranges, collection = collection,
+                                     organism = organism, subset = subset, metadata = metadata)
+      jump <- function(kind) {
+        r <- translon_view_request(kind, req(selected()), subset())
+        if (is.null(r)) {
+          showNotification(if (kind == "ortholog") "The Ortholog view does not accept requests yet." else
+            "This translon has no transcript or gene id.", type = "warning")
+          return()
+        }
+        active <- tryCatch(as.character(BiocGenerics::organism(collection())), error = function(e) NULL)
+        if (kind %in% c("megabrowser", "metaloci") && length(active) == 1L && !identical(active, organism())) {
+          showNotification(sprintf("The active collection is %s, this translon is from %s: select %s first for this view.",
+                                   active, organism(), organism()), type = "warning", duration = 8)
+        }
+        view_request(r)
+      }
+      observeEvent(input$jump_browser, jump("browser"))
+      observeEvent(input$jump_megabrowser, jump("megabrowser"))
+      observeEvent(input$jump_metaloci, jump("metaloci"))
+      observeEvent(input$jump_ortholog, jump("ortholog"))
+      observeEvent(input$jump_structure, show_structure(req(selected())$ID))
 
-      observeEvent(input$translon_id_click, {
-        id  <- input$translon_id_click$id
-        req(id != "")
-        row <- input$translon_id_click$row
-        df <- rc_read_experiment(attr(md()$translon_table, "exp"), validate = FALSE)
-        pep_dir <- file.path(refFolder(df), "protein_structure_predictions")
-        path <- pep_id_to_path(id, pep_dir)
+      # Protein structures (existing viewer): pep ID click in the table or the card button.
+      show_structure <- function(pep_id) {
+        req(pep_id != "")
+        pep_dir <- file.path(refFolder(md()$df), "protein_structure_predictions")
+        path <- pep_id_to_path(pep_id, pep_dir)
         path <- ifelse(path == "", "No file found", path)
-        showNotification(paste0("Clicked Protein id: ", id," (", path, ")"))
+        showNotification(paste0("Protein id: ", pep_id, " (", path, ")"))
         if (path != "No file found") {
+          bslib::nav_select("view", "card")
           updateTextInput(inputId = "selectedRegion", value = path)
           shinyjs::runjs("window.scrollTo(0, document.body.scrollHeight);")
         }
-      })
+      }
+      observeEvent(input$translon_id_click, show_structure(input$translon_id_click$id))
+      df <- reactive(md()$df)
       gene_name_list <- reactiveVal(data.table())
       module_protein(input, output, gene_name_list, session)
 
-      translon_specific_url_checker()
+      # ---- Atlas (lazy: computed when the Atlas tab is shown) ----
+      atlas_root <- reactive({
+        name <- browser_options["default_experiment_translon"] %|NA|% all_exp$name[grep("all_merged", all_exp$name)[1]]
+        dirname(refFolder(rc_read_experiment(name, validate = FALSE)))
+      })
+      atlas <- reactive({
+        root <- atlas_root()
+        # One species table per process and 10 minutes (new / rebuilt translon tables appear after that):
+        # every session used to list the species directories, read the product and reshape it (~1 s).
+        rc_app_memo(paste(root, rc_access_memo_scope(), floor(as.numeric(Sys.time()) / 600)), {
+          tables <- translon_atlas_tables(root)
+          withProgress(message = "Summarising translon tables", value = 0, {
+            s <- translon_atlas_summary(tables, translon_atlas_product_path(root),
+                                        progress = function(i, n, sp) incProgress(1 / n, detail = sp))
+          })
+          translon_atlas_species(s)
+        }, store = "translon_atlas", max_n = 4L)
+      })
+      output$atlas_kpis <- renderUI(predicted_translons_atlas_kpis(atlas()))
+      output$atlas_plot <- rc_render_plotly(translon_atlas_plot(atlas(), input$atlas_mode, is_phone, source = ns("atlas")))
+      output$atlas_table <- rc_render_table(rc_table(atlas(), filter = "top", page_length = 10L))
+      observeEvent(suppressWarnings(plotly::event_data("plotly_click", source = ns("atlas"))), ignoreInit = TRUE, {
+        e <- plotly::event_data("plotly_click", source = ns("atlas"))
+        req(e$customdata)
+        exp <- translon_experiment_of_species(e$customdata, all_exp$name)
+        if (is.na(exp)) {
+          showNotification(sprintf("No merged experiment for %s in this app.", translon_organism_name(e$customdata)), type = "warning")
+          req(FALSE)
+        }
+        updateSelectizeInput(session, "dff", choices = predicted_translons_experiments(all_exp)$name, selected = exp, server = TRUE)
+        load_species(exp)
+        bslib::nav_select("view", "table")
+      })
 
+      # ---- Downloads ----
+      translon_specific_url_checker()
       selected_exp <- browser_options["default_experiment_translon"]
       experiment_update_select(NULL, all_exp, all_exp$name, selected_exp)
-
-      # Use the helper for both CSV and Excel
+      observeEvent(download_trigger(), {
+        req(download_trigger())
+        type <- download_trigger()
+        Sys.sleep(0.6)
+        shinyjs::click(paste0("trigger_download_", type))
+        download_trigger(NULL)
+      }, priority = -300)
       for (format in c("csv", "xlsx")) {
         local({
           current_format <- format
           type <- ifelse(current_format == "xlsx", "excel", current_format)
-          trigger_input <- paste0("trigger_download_", type)
+          trigger_input <- paste0("trigger_download_", type)  # read by handle_download_trigger (caller env)
           download_button <- paste0("download_", type)
           handle_download_trigger(input, output, current_format, trigger_input, download_button, md, session)
           output[[download_button]] <- make_download_handler(current_format, function(file) {
-            if (current_format == "xlsx") {
-              write_xlsx(md()$translon_table, file)
-            } else if (current_format == "csv") {
-              fwrite(md()$translon_table, file)
-            } else {
-              stop("Invalid format for translon download!")
-            }
+            translon_write_table(md()$translon_table, file, current_format)
           }, md)
           outputOptions(output, download_button, suspendWhenHidden = FALSE)
+          output[[paste0("download_filtered_", type)]] <- rc_download_handler(
+            filename = function() generate_filename(md()$df, current_format, suffix = "_filtered"),
+            content = function(file) translon_write_table(translon_display_columns(filtered(), link = FALSE), file, current_format))
         })
       }
+      output$download_atlas <- rc_download_handler(
+        filename = function() sprintf("translon_atlas_all_species_RiboCrypt_%s.csv", format(Sys.Date())),
+        content = function(file) data.table::fwrite(atlas(), file))
+
+      current_view <- reactive({
+        org <- tryCatch(organism(), error = function(e) NULL)
+        if (is.null(org)) return(rc_view_request("translons"))
+        id <- selected()$ID
+        rc_view_request("translons", organism = org,
+                        translon = if (length(id) == 1L && !is.na(id) && nzchar(id)) as.character(id))
+      })
+      list(subset_out = usage$subset_out, view_request = reactive(view_request()), current_view = current_view)
     }
   )
+}
+
+#' Filter sidebar of the Table tab (only filters the table supports)
+#' @keywords internal
+predicted_translons_filter_ui <- function(spec, ns) {
+  cols <- translon_class_colors(spec$classes)
+  class_names <- lapply(spec$classes, function(cl) tags$span(class = "rc-translon-chip", style = sprintf("background:%s", cols[[cl]]),
+                                                             title = translon_class_help()[cl] %|NA|% "",
+                                                             sprintf("%s %s", translon_class_label(cl), format(spec$class_counts[[cl]], big.mark = ","))))
+  tagList(
+    div(class = "rc-translon-chips", checkboxGroupInput(ns("class"), "Class", choiceNames = class_names,
+                                                        choiceValues = spec$classes, selected = spec$classes, inline = TRUE)),
+    checkboxGroupInput(ns("start_class"), "Start codon", spec$start_classes, spec$start_classes, inline = TRUE),
+    if (identical(spec$start_classes, "unknown")) tags$small(class = "text-muted", "This table stores no start codons."),
+    if (!is.null(spec$length)) sliderInput(ns("length"), "Length (codons)", min = floor(spec$length[1] / 3),
+                                           max = ceiling(spec$length[2] / 3), value = c(floor(spec$length[1] / 3), ceiling(spec$length[2] / 3))),
+    if (length(spec$scores)) tagList(
+      selectInput(ns("score_column"), "Minimum of", stats::setNames(names(spec$scores), spec$scores)),
+      numericInput(ns("score_min"), NULL, value = NA)),
+    if (length(spec$biotypes)) selectizeInput(ns("biotype"), "Gene biotype", spec$biotypes, multiple = TRUE,
+                                              options = list(placeholder = "all")),
+    if (length(spec$methods)) selectizeInput(ns("method"), "Primary isoform tier", spec$methods, multiple = TRUE,
+                                             options = list(placeholder = "all")),
+    if (length(spec$localisations)) selectizeInput(ns("localisation"), "Localisation", spec$localisations, multiple = TRUE,
+                                                   options = list(placeholder = "all")),
+    if (length(spec$ti)) tagList(
+      selectizeInput(ns("ti"), tags$span("Start-site support (TI)", tags$span(class = "rc-translon-help", title = translon_ti_help(), "?")),
+                     spec$ti, multiple = TRUE, options = list(placeholder = "all"))),
+    if (spec$has_ids) checkboxInput(ns("structures"), "Has structure prediction", FALSE),
+    textInput(ns("search"), "Search", placeholder = "gene, transcript, pep ID, chr:pos"))
+}
+
+#' KPI strip of the filtered table
+#' @keywords internal
+predicted_translons_kpis <- function(x, total) {
+  kpi <- function(v, label) div(class = "rc-translon-kpi", tags$b(v), tags$span(label))
+  genes <- if ("ensembl_gene_id" %in% names(x)) data.table::uniqueN(x$ensembl_gene_id) else NA
+  known <- x$rc_start_class != "unknown"
+  div(class = "rc-translon-kpis",
+      kpi(format(nrow(x), big.mark = ","), sprintf("translons (of %s)", format(total, big.mark = ","))),
+      if (!is.na(genes)) kpi(format(genes, big.mark = ","), "genes"),
+      if (nrow(x) && any(!is.na(x$rc_length))) kpi(round(stats::median(x$rc_length, na.rm = TRUE) / 3), "median codons"),
+      if (any(known)) kpi(sprintf("%.0f%%", 100 * mean(x$rc_start_class[known] == "ATG")), "ATG starts"),
+      if (nrow(x)) kpi(format(round(stats::median(x$rc_psites)), big.mark = ","), "median P-sites"))
+}
+
+#' KPI strip of the atlas
+#' @keywords internal
+predicted_translons_atlas_kpis <- function(species) {
+  if (!nrow(species)) return(NULL)
+  kpi <- function(v, label) div(class = "rc-translon-kpi", tags$b(v), tags$span(label))
+  div(class = "rc-translon-kpis",
+      kpi(nrow(species), "species"), kpi(format(sum(species$translons), big.mark = ","), "translons"),
+      kpi(length(unique(species$clade)), "clades"),
+      kpi(max(species$table_date), "newest table"))
+}
+
+#' Translon table experiment of a request (all_merged-<Organism>), else the current one
+#' @param organism character(1) or NULL ("Homo sapiens")
+#' @param experiments character, experiments with a translon table (predicted_translons_experiments())
+#' @param current character(1) or NULL, the selected experiment
+#' @return character(1) or NULL
+#' @keywords internal
+translon_request_experiment <- function(organism, experiments, current = NULL) {
+  if (is.character(organism) && length(organism) == 1L && nzchar(organism)) {
+    want <- paste0("all_merged-", gsub(" ", "_", organism))
+    return(if (want %in% experiments) want else NULL)
+  }
+  if (is.character(current) && length(current) == 1L && current %in% experiments) return(current)
+  if ("all_merged-Homo_sapiens" %in% experiments) return("all_merged-Homo_sapiens")
+  if (length(experiments)) experiments[1] else NULL
+}
+
+#' Row of a translon id (pep ID, case-insensitive; else exact coordinates) in a prepared table, or NULL
+#' @param x translon table (translon_prepare_table)
+#' @param id character(1)
+#' @keywords internal
+translon_request_row <- function(x, id) {
+  if (!"ID" %in% names(x) || !is.character(id) || length(id) != 1L) return(NULL)
+  i <- which(toupper(as.character(x$ID)) == toupper(id))
+  # translons without a pep ID are addressed by their coordinates (gene card links)
+  if (!length(i) && "coordinates" %in% names(x)) i <- which(as.character(x$coordinates) == id)
+  if (length(i)) x[i[1]] else NULL
 }

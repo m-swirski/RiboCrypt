@@ -1,0 +1,227 @@
+# Optional extra browser track from a runtime-registered provider (mock providers only).
+
+mock_provider <- function(rows = NULL, supports = NULL, fail = FALSE) {
+  list(label = "Mock track", version = "m1", supports = supports,
+       track = function(runs, display, organism, tx_id) {
+         if (fail) stop("mock failure")
+         rows
+       })
+}
+
+reset_provider_cache <- function() {
+  env <- RiboCrypt:::.rc_track_ext_env
+  rm(list = ls(env), envir = env)
+}
+
+test_that("the feature is registered and gated like the other experimental features", {
+  expect_true("track_ext1" %in% RiboCrypt:::rc_experimental_features())
+  expect_false(RiboCrypt:::experimental_feature_enabled(NULL, "track_ext1"))
+})
+
+test_that("providers resolve from an object, an R file or a package name; bad ones are ignored", {
+  reset_provider_cache()
+  expect_null(RiboCrypt:::track_ext_resolve(NULL))
+  p <- RiboCrypt:::track_ext_resolve(mock_provider())
+  expect_equal(p$label, "Mock track")
+  expect_warning(expect_null(RiboCrypt:::track_ext_resolve(list(label = "x"))), "invalid provider")
+  expect_null(RiboCrypt:::track_ext_resolve("rcNoSuchPackage123"))
+  expect_null(RiboCrypt:::track_ext_resolve(file.path(tempdir(), "missing_provider.R")))
+  f <- tempfile(fileext = ".R")
+  writeLines("rc_track_provider <- function() list(label = 'File track', track = function(...) NULL)", f)
+  p <- RiboCrypt:::track_ext_resolve(f)
+  expect_equal(p$label, "File track")
+  expect_equal(p$version, "1")
+  # resolved once per option value
+  expect_identical(RiboCrypt:::track_ext_provider(f)$label, "File track")
+  expect_null(RiboCrypt:::track_ext_provider(NULL))
+  unlink(f)
+  reset_provider_cache()
+})
+
+test_that("controller is off when locked, switched off, unsupported or without runs", {
+  input <- list(track_ext1 = TRUE)
+  prov <- mock_provider()
+  expect_false(RiboCrypt:::track_ext_controller(input, NULL, "R1", "TX1", enabled = FALSE, provider = prov)$active)
+  expect_false(RiboCrypt:::track_ext_controller(input, NULL, "R1", "TX1", enabled = TRUE, provider = NULL)$active)
+  expect_false(RiboCrypt:::track_ext_controller(list(track_ext1 = FALSE), NULL, "R1", "TX1",
+                                                enabled = TRUE, provider = prov)$active)
+  expect_false(RiboCrypt:::track_ext_controller(input, NULL, "R1", "TX1", enabled = TRUE,
+                                                provider = mock_provider(supports = function(o) FALSE))$active)
+  expect_false(RiboCrypt:::track_ext_controller(input, NULL, c(NA, ""), "TX1", enabled = TRUE, provider = prov)$active)
+  ct <- RiboCrypt:::track_ext_controller(input, NULL, c("R2", "R1", "R2"), "TX1", enabled = TRUE, provider = prov)
+  expect_true(ct$active)
+  expect_equal(ct$runs, c("R1", "R2"))
+  expect_equal(ct$label, "Mock track")
+  expect_false(any(vapply(ct, is.function, logical(1))))  # cache-safe snapshot
+})
+
+test_that("hash separates off, library sets, transcripts and provider versions", {
+  base <- list(active = TRUE, runs = c("R1", "R2"), organism = "Homo sapiens", tx_id = "TX1", version = "m1")
+  h <- RiboCrypt:::track_ext_hash(base)
+  expect_equal(RiboCrypt:::track_ext_hash(list(active = FALSE)), "off")
+  expect_false(h == RiboCrypt:::track_ext_hash(modifyList(base, list(runs = "R1"))))
+  expect_false(h == RiboCrypt:::track_ext_hash(modifyList(base, list(tx_id = "TX2"))))
+  expect_false(h == RiboCrypt:::track_ext_hash(modifyList(base, list(version = "m2"))))
+  expect_equal(h, RiboCrypt:::track_ext_hash(base))
+})
+
+test_that("genomic intervals map to display x on both strands and across segments", {
+  plus <- GenomicRanges::GRanges("1", IRanges::IRanges(c(101, 201), c(110, 210)), "+")
+  x <- data.frame(start = c(101, 205, 150, 209), end = c(101, 206, 150, 220),
+                  value = c(2, 3, 9, 1), series = c("0", "1", "0", "1"))
+  tv <- RiboCrypt:::track_ext_display_values(x, plus)
+  expect_equal(tv$L, 20L)
+  expect_equal(names(tv$values), c("0", "1"))
+  expect_equal(tv$values[["0"]][1], 2)
+  expect_equal(sum(tv$values[["0"]]), 2)            # 150 is outside the display
+  expect_equal(which(tv$values[["1"]] != 0), c(15L, 16L, 19L, 20L))
+  minus <- GenomicRanges::GRanges("1", IRanges::IRanges(c(201, 101), c(210, 110)), "-")
+  tv <- RiboCrypt:::track_ext_display_values(data.frame(start = 210, end = 210, value = 5), minus)
+  expect_equal(names(tv$values), "track")
+  expect_equal(which(tv$values$track != 0), 1L)
+  tv <- RiboCrypt:::track_ext_display_values(data.frame(start = 101, end = 101, value = 5), minus)
+  expect_equal(which(tv$values$track != 0), 20L)
+  expect_null(RiboCrypt:::track_ext_display_values(NULL, plus))
+  expect_null(RiboCrypt:::track_ext_display_values(data.frame(start = 1, end = 2, value = 1), plus))
+})
+
+test_that("traces are columns for short displays and bin sums for long ones", {
+  v <- c(0, 2, 0, 3)
+  xy <- RiboCrypt:::track_ext_trace_xy(v)
+  expect_equal(xy$mode, "columns")
+  expect_equal(xy$x, c(2, 2, NA, 4, 4, NA))
+  expect_equal(xy$y, c(0, 2, NA, 0, 3, NA))
+  long <- rep(1, 10000)
+  xy <- RiboCrypt:::track_ext_trace_xy(long, max_columns = 3000L, max_points = 2000L)
+  expect_equal(xy$mode, "line")
+  expect_equal(xy$bin, 5L)
+  expect_equal(sum(xy$y), 10000)
+  expect_equal(length(xy$x), 2000L)
+})
+
+test_that("series colours follow the frame theme for frame series", {
+  cols <- RiboCrypt:::track_ext_series_colors(c("0", "1", "2"), "Color_blind")
+  expect_equal(unname(cols), RiboCrypt:::frame_color_themes("Color_blind"))
+  expect_equal(length(RiboCrypt:::track_ext_series_colors(c("a", "b"), NULL)), 2L)
+})
+
+test_that("panel uses SVG on phones, WebGL only for large desktop traces", {
+  dr <- GenomicRanges::GRangesList(TX1 = GenomicRanges::GRanges("1", IRanges::IRanges(1, 3000), "+"))
+  tv <- list(L = 3000L, values = list(`0` = rep(1, 3000)))  # 9000 column points
+  p <- RiboCrypt:::track_ext_panel(tv, dr, "Mock track", is_cellphone = FALSE)
+  expect_equal(p$x$data[[1]]$type, "scattergl")
+  expect_equal(p$x$data[[1]]$meta$rc_track, "track_ext")
+  p <- RiboCrypt:::track_ext_panel(tv, dr, "Mock track", is_cellphone = TRUE)
+  expect_equal(p$x$data[[1]]$type, "scatter")
+  small <- list(L = 30L, values = list(`0` = c(rep(0, 29), 4)))
+  p <- RiboCrypt:::track_ext_panel(small, dr, "Mock track")
+  expect_equal(p$x$data[[1]]$type, "scatter")
+  expect_equal(p$x$layout$yaxis$range, c(0, 4.2))
+  expect_null(RiboCrypt:::track_ext_panel(list(L = 3L, values = list(a = c(0, 0, 0))), dr, "x"))
+})
+
+test_that("track panel end to end with a mock provider; provider errors give no panel", {
+  reset_provider_cache()
+  dr <- GenomicRanges::GRangesList(TX1 = GenomicRanges::GRanges("1", IRanges::IRanges(101, 130), "+"))
+  ct <- list(active = TRUE, runs = "R1", organism = "Homo sapiens", tx_id = "TX1", label = "Mock track")
+  rows <- data.frame(start = c(103, 110), end = c(103, 110), value = c(1, 2), series = c("0", "1"))
+  p <- RiboCrypt:::track_ext_track_panel(ct, dr, provider = mock_provider(rows))
+  expect_length(p$x$data, 2L)
+  expect_null(RiboCrypt:::track_ext_track_panel(list(active = FALSE), dr, provider = mock_provider(rows)))
+  reset_provider_cache()
+  expect_warning(expect_null(RiboCrypt:::track_ext_track_panel(ct, dr, provider = mock_provider(fail = TRUE))),
+                 "mock failure")
+  panels <- RiboCrypt:::custom_panels_to_plotly(list(track_ext = p))
+  expect_identical(panels$track_ext, p)
+})
+
+test_that("settings row appears only with a provider", {
+  expect_null(RiboCrypt:::track_ext_settings_ui(identity, provider = NULL))
+  ui <- as.character(RiboCrypt:::track_ext_settings_ui(identity, provider = mock_provider()))
+  expect_true(grepl("track_ext1", ui, fixed = TRUE))
+  expect_true(grepl("Mock track", ui, fixed = TRUE))
+})
+
+test_that("provider results are cached per view; errors are not cached; size is bounded", {
+  reset_provider_cache()
+  calls <- 0L
+  prov <- list(label = "Mock", version = "m1", track = function(runs, display, organism, tx_id) {
+    calls <<- calls + 1L
+    data.frame(start = 1, end = 1, value = length(runs))
+  })
+  d1 <- GenomicRanges::GRanges("1", IRanges::IRanges(1, 10), "+")
+  d2 <- GenomicRanges::GRanges("1", IRanges::IRanges(5, 20), "+")
+  ct <- list(active = TRUE, runs = c("R1", "R2"), organism = "Homo sapiens", tx_id = "TX1", version = "m1")
+  a <- RiboCrypt:::track_ext_cached_track(prov, ct, d1)
+  b <- RiboCrypt:::track_ext_cached_track(prov, ct, d1)
+  expect_identical(a, b)
+  expect_equal(calls, 1L)
+  RiboCrypt:::track_ext_cached_track(prov, ct, d2)                      # other display
+  RiboCrypt:::track_ext_cached_track(prov, modifyList(ct, list(runs = "R1")), d1)  # other library set
+  expect_equal(calls, 3L)
+  expect_equal(RiboCrypt:::track_ext_cached_track(prov, modifyList(ct, list(runs = "R1")), d1)$value, 1)
+  expect_equal(calls, 3L)
+  # bounded: oldest entries drop
+  RiboCrypt:::track_ext_cached_track(prov, modifyList(ct, list(tx_id = "TX9")), d1, max_n = 2L)
+  expect_length(RiboCrypt:::.rc_track_ext_env$memo, 2L)
+  # NULL results are cached, errors are not
+  n0 <- 0L
+  nul <- list(label = "N", version = "n1", track = function(...) { n0 <<- n0 + 1L; NULL })
+  ctn <- modifyList(ct, list(version = "n1"))
+  expect_null(RiboCrypt:::track_ext_cached_track(nul, ctn, d1))
+  expect_null(RiboCrypt:::track_ext_cached_track(nul, ctn, d1))
+  expect_equal(n0, 1L)
+  bad <- list(label = "B", version = "b1", track = function(...) { n0 <<- n0 + 1L; stop("boom") })
+  ctb <- modifyList(ct, list(version = "b1"))
+  expect_warning(RiboCrypt:::track_ext_cached_track(bad, ctb, d1), "boom")
+  expect_warning(RiboCrypt:::track_ext_cached_track(bad, ctb, d1), "boom")
+  expect_equal(n0, 3L)
+  # disabled cache
+  RiboCrypt:::track_ext_cached_track(prov, modifyList(ct, list(tx_id = "TX5")), d1, max_n = 0L)
+  RiboCrypt:::track_ext_cached_track(prov, modifyList(ct, list(tx_id = "TX5")), d1, max_n = 0L)
+  expect_equal(calls, 6L)
+  reset_provider_cache()
+})
+
+plan_sum <- function(plan, data, all_runs) {
+  # evaluate a plan on per-run values: groups/all are sums of their members
+  if (!nrow(plan)) return(0)
+  members <- attr(data, "members")
+  val <- function(u, k) switch(k, all = sum(data[all_runs]), group = sum(data[names(members)[members %in% u]]),
+                               run = data[[u]])
+  sum(mapply(function(u, k, s) s * val(u, k), plan$unit, plan$kind, plan$sign))
+}
+
+test_that("pool plan reproduces the subset sum with the fewest reads", {
+  runs <- sprintf("R%02d", 1:20)
+  members <- stats::setNames(c(rep("G1", 8), rep("G2", 6), rep(NA, 6)), runs)
+  data <- stats::setNames(2^(seq_along(runs) - 1), runs)   # unique sums: any wrong plan shows
+  attr(data, "members") <- members
+  check <- function(sel, has_all = TRUE) {
+    p <- RiboCrypt:::track_ext_pool_plan(sel, members, has_all)
+    expect_equal(plan_sum(p, data, runs), sum(data[intersect(sel, runs)]))
+    p
+  }
+  p <- check(runs); expect_equal(nrow(p), 1L); expect_equal(p$kind, "all")          # everything: 1 read
+  p <- check(runs[1:8]); expect_equal(nrow(p), 1L); expect_equal(p$unit, "G1")      # one whole group
+  p <- check(runs[2:8]); expect_equal(nrow(p), 2L)                                   # group minus one
+  expect_equal(sort(p$sign), c(-1, 1))
+  p <- check(runs[-c(3, 15)]); expect_equal(nrow(p), 3L)                             # all minus two
+  p <- check(runs[c(1, 9, 15)]); expect_equal(nrow(p), 3L); expect_true(all(p$kind == "run"))
+  p <- check(runs[1:8], has_all = FALSE); expect_equal(p$unit, "G1")
+  p <- check(runs[-1], has_all = FALSE); expect_false("all" %in% p$kind)
+  expect_equal(plan_sum(check(runs[1:14]), data, runs), sum(data[1:14]))
+  expect_equal(nrow(check(character())), 0L)
+  # selected runs outside the pools are read alone
+  p <- RiboCrypt:::track_ext_pool_plan(c(runs, "X1"), members)
+  expect_equal(p$unit, c("all", "X1"))
+  p <- RiboCrypt:::track_ext_pool_plan("X1", character())
+  expect_equal(p$unit, "X1")
+  # many random subsets
+  set.seed(1)
+  for (i in 1:50) {
+    sel <- runs[stats::runif(20) < stats::runif(1)]
+    p <- check(sel)
+    expect_lte(nrow(p), length(sel) + 1L)
+  }
+})

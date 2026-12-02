@@ -1,0 +1,7 @@
+# Explorer coverage sources
+
+The resolver accepts release sources as a list of records with `type` (`master` or `group`), `path`, and the exact `runs` contained in the track. A master is eligible only if its run set equals the full collection; a group is eligible only for an exact run-set match. A master takes priority over a group. All remaining groups share one indexed collection read and are summed position-wise. No match is inferred from a label, number of runs, or metadata alone. Authenticated sessions always use the collection path so per-run access is enforced. Coverage is raw summed signal, in locus order.
+
+The current browser passes no release sources: existing release membership and master parity must be established before the fast path can be enabled safely. Its session cache includes organism, modality, group hash, genomic range, source paths and access context; recreate the session after replacing files in place.
+
+The release parity gate is relative absolute error of at most 0.005% of the megafst coverage sum per gene; a zero denominator requires exact equality. Benchmark and parity tests require `RIBOCRYPT_EXPLORER_FIXTURE` to point to an RDS list with `all`, `ten`, `loci` (named ACTB, GAPDH, EEF2), `collection_path`, `all_runs`, and `sources`. Datasets must be explorer datasets; sources must include an exact master membership and the indexed collection must exist. Timings are elapsed cold resolver calls, excluding fixture loading. The test intentionally fails if budgets or parity are violated.

@@ -1,26 +1,287 @@
-(function(){
-  const colors={'Mammals':'#c9563c','Other vertebrates':'#e69b4d','Invertebrates':'#d4b549','Plants':'#55a66c','Fungi':'#9476b7','Protists':'#5aada6','Bacteria':'#5388c1','Archaea':'#98a8bd','Viruses':'#b7b9b1','Unclassified':'#c8d0cb'};
-  function draw(d){
-    if(!Array.isArray(d)) d=(d.name||[]).map((name,i)=>({name,clade:d.clade[i],libraries:d.libraries[i],studies:d.studies[i]}));
-    // The wheel depicts species with reported libraries. Keep zero-count
-    // organisms in the separate species selector, where they remain usable.
-    d=d.filter(s=>Number(s.libraries)>0);
-    const svg=document.getElementById('rc-home-wheel'),legend=document.getElementById('rc-home-legend'),tip=document.getElementById('rc-home-tooltip');if(!svg)return;
-    svg.replaceChildren();legend.replaceChildren();const ns='http://www.w3.org/2000/svg';
-    const node=(n,a)=>{let e=document.createElementNS(ns,n);Object.entries(a).forEach(([k,v])=>e.setAttribute(k,v));svg.appendChild(e);return e};
-    const n=d.length,max=Math.max(1,...d.map(s=>s.libraries||0));
-    const groups=[...new Set(d.map(s=>s.clade))],gap=1.8,slots=n+groups.length*gap;
-    const plural=(count,singular,pluralForm)=>`${count} ${Number(count)===1?singular:pluralForm}`;
-    node('circle',{cx:310,cy:310,r:142,fill:'#f8fbf9',stroke:'#eaf0ed'});
-    const point=(r,a)=>[310+r*Math.cos(a),310+r*Math.sin(a)];
-    d.forEach((s,i)=>{const a=-Math.PI/2+2*Math.PI*(i+(groups.indexOf(s.clade)+.5)*gap)/slots,b=a+2*Math.PI/slots*.78,r=175+95*Math.log1p(s.libraries||0)/Math.log1p(max),A=point(153,a),B=point(r,a),C=point(r,b),D=point(153,b);
-      const p=node('path',{d:`M ${A} L ${B} A ${r} ${r} 0 0 1 ${C} L ${D} A 153 153 0 0 0 ${A} Z`,fill:colors[s.clade]||colors.Unclassified,tabindex:0,role:'button','aria-label':`${s.name}: ${plural(s.libraries,'library','libraries')}, ${plural(s.studies,'study','studies')}`});
-      const choose=()=>Shiny.setInputValue('home_wheel_species',s.name,{priority:'event'});p.addEventListener('click',choose);p.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose()}});
-      const show=()=>{tip.textContent=`${s.name} · ${s.clade} · ${plural(s.libraries,'library','libraries')} · ${plural(s.studies,'study','studies')}`;tip.style.display='block';const box=p.getBoundingClientRect(),parent=tip.parentNode.getBoundingClientRect();tip.style.left=(box.left-parent.left)+'px';tip.style.top=(box.top-parent.top-35)+'px'};p.addEventListener('mouseenter',show);p.addEventListener('focus',show);p.addEventListener('mouseleave',()=>tip.style.display='none');p.addEventListener('blur',()=>tip.style.display='none');
-    });
-    const total=d.reduce((a,s)=>a+(s.libraries||0),0);
-    [['EXPLORE THE ATLAS',286,11],[(n||0)+' species',320,23],[plural(total.toLocaleString(),'Ribo-seq library','Ribo-seq libraries'),350,11]].forEach(([t,y,size])=>{let x=node('text',{x:310,y,'text-anchor':'middle','font-size':size,fill:'#366058','pointer-events':'none'});x.textContent=t});
-    Object.entries(colors).forEach(([group,color])=>{if(!d.some(x=>x.clade===group))return;let s=document.createElement('span'),i=document.createElement('i');i.style.background=color;s.append(i,document.createTextNode(group));legend.append(s)});
+// RiboCrypt Home: interactive atlas tree (paper Fig. 1A). Topology, clades and silhouettes come from
+// atlas_tree.json; library / study counts come from the session (message "rc-home-atlas") and are joined
+// by species name. Click / Enter on a species sets input$home_select_species.
+(function () {
+  'use strict';
+  const NS = 'http://www.w3.org/2000/svg';
+  // Radii in viewBox units (centre 0,0)
+  // CHAR: approximate width of one label character (12.5 px italic sans) for placing silhouettes after the names
+  const G = { R0: 118, R1: 296, B0: 306, BK: 21, LAB: 400, CHAR: 6.7, ICON_SIZE: 30 };
+  const EXTRA = { Viruses: '#a3a59c', Unclassified: '#b8c0bc' };
+  const PHONE_WIDTH = 640;
+
+  const fmt = n => Number(n || 0).toLocaleString('en-US');
+  const plural = (n, one, many) => `${fmt(n)} ${Number(n) === 1 ? one : many}`;
+  const short = s => /^\S+ \S/.test(s) ? s.replace(/^(\S)\S* /, '$1. ') : s;
+
+  // ---- geometry (pure) ----
+  function angle(y, n, gap) { return -Math.PI / 2 + 2 * Math.PI * (y + 0.5) / (n + gap); }
+  function pt(r, a) { return [+(r * Math.cos(a)).toFixed(2), +(r * Math.sin(a)).toFixed(2)]; }
+  function arc(r, a0, a1) {
+    const p0 = pt(r, a0), p1 = pt(r, a1), large = Math.abs(a1 - a0) > Math.PI ? 1 : 0, sweep = a1 > a0 ? 1 : 0;
+    return `M${p0}A${r},${r} 0 ${large} ${sweep} ${p1}`;
   }
-  Shiny.addCustomMessageHandler('rc-home-wheel',draw);
+  function sector(r0, r1, a0, a1) {
+    const large = a1 - a0 > Math.PI ? 1 : 0;
+    return `M${pt(r0, a0)}L${pt(r1, a0)}A${r1},${r1} 0 ${large} 1 ${pt(r1, a1)}L${pt(r0, a1)}A${r0},${r0} 0 ${large} 0 ${pt(r0, a0)}Z`;
+  }
+  // One path string per group from the cladogram segments [x, y, xend, yend, group]
+  function branchPaths(tree) {
+    const rr = d => G.R0 + d / tree.max_depth * (G.R1 - G.R0), out = {};
+    tree.segments.forEach(([x, y, xe, ye, g]) => {
+      const a = angle(y, tree.n_tips, tree.gap), ae = angle(ye, tree.n_tips, tree.gap);
+      const d = y === ye ? `M${pt(rr(x), a)}L${pt(rr(xe), a)}` : arc(rr(x), a, ae);
+      out[g] = (out[g] || '') + d;
+    });
+    return out;
+  }
+  function barTop(libraries) { return G.B0 + G.BK * Math.log10(Number(libraries || 0) + 1); }
+  // Silhouette positions: just past the longest nearby name, pushed outward when touching the previous icon
+  function iconLayout(tree) {
+    const n = tree.n_tips, gap = tree.gap, ends = tree.tips.map(t => G.LAB + G.CHAR * short(t.species).length), out = [];
+    (tree.icons || []).forEach(ic => {
+      const size = G.ICON_SIZE * (ic.species.length > 1 ? 1.2 : 1), a = angle(ic.y, n, gap), half = ic.species.length / 2 + 1;
+      let r = Math.max(...tree.tips.filter(t => Math.abs(t.y - ic.y) <= half).map(t => ends[t.y])) + 8 + size / 2;
+      out.slice(-2).forEach(p => {
+        const need = (size + p.size) / 2 + 3;
+        if (Math.abs(a - p.a) * r < need && Math.abs(r - p.r) < need) r = p.r + need;
+      });
+      out.push({ a, r, size });
+    });
+    return out;
+  }
+
+  // Session catalog (columns or rows) -> map species -> record; tips joined by name and aliases
+  function catalogRows(c) {
+    if (Array.isArray(c)) return c;
+    return (c.name || []).map((name, i) => ({ name, clade: c.clade[i], libraries: c.libraries[i], studies: c.studies[i],
+      collection: c.collection[i], experiment: c.experiment[i] }));
+  }
+  function joinTips(tree, rows) {
+    const by = new Map(rows.map(r => [r.name, r])), used = new Set();
+    const tips = tree.tips.map(t => {
+      const names = [t.species].concat(t.aliases || []), hits = names.map(n => by.get(n)).filter(Boolean);
+      hits.forEach(h => used.add(h.name));
+      const target = hits.find(h => h.collection) || hits.find(h => h.experiment) || null;
+      return Object.assign({}, t, { libraries: hits.reduce((s, h) => s + Number(h.libraries || 0), 0),
+        studies: hits.reduce((s, h) => s + Number(h.studies || 0), 0), target });
+    });
+    const extra = rows.filter(r => !used.has(r.name) && Number(r.libraries) > 0);
+    return { tips, extra };
+  }
+  function selection(rec) {
+    return { species: rec.name, collection: rec.collection || null, experiment: rec.experiment || null };
+  }
+
+  // ---- DOM ----
+  function el(name, attrs, parent, text) {
+    const e = document.createElementNS(NS, name);
+    Object.entries(attrs || {}).forEach(([k, v]) => e.setAttribute(k, v));
+    if (text !== undefined) e.textContent = text;
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function choose(rec) {
+    if (!rec || !window.Shiny) return;
+    window.Shiny.setInputValue('home_select_species', selection(rec), { priority: 'event' });
+  }
+  function tipText(t, colour) {
+    const hint = !t.target ? 'not available in this session' : t.target.collection ? 'Click to open in Select' : 'Click to open the merged track';
+    return `<b><i>${t.species}</i></b><br><span class="rc-home-dot" style="background:${colour}"></span>${t.group}` +
+      `<br>${plural(t.libraries, 'library', 'libraries')} · ${plural(t.studies, 'study', 'studies')}<br><small>${hint}</small>`;
+  }
+
+  function drawTree(root, tree, joined, totals) {
+    const svg = root.querySelector('#rc-home-atlas'), tip = root.querySelector('#rc-home-tooltip');
+    const colours = Object.fromEntries(tree.groups.map(g => [g.name, g.colour]));
+    const n = tree.n_tips, gap = tree.gap, slot = 2 * Math.PI / (n + gap), icons = iconLayout(tree);
+    const view = Math.ceil(Math.max(G.LAB + 140, ...icons.map(p => p.r + p.size / 2)) + 6);
+    svg.replaceChildren();
+    svg.setAttribute('viewBox', `${-view} ${-view} ${2 * view} ${2 * view}`);
+    const defs = el('defs', {}, svg);
+    tree.groups.forEach((g, i) => {
+      const f = el('filter', { id: `rc-home-tint-${i}`, 'color-interpolation-filters': 'sRGB' }, defs);
+      el('feFlood', { 'flood-color': g.colour }, f);
+      el('feComposite', { in2: 'SourceAlpha', operator: 'in' }, f);
+    });
+    const layer = cls => el('g', { class: cls }, svg);
+    const lBranch = layer('rc-home-branches'), lGuide = layer('rc-home-guides'), lBar = layer('rc-home-bars'),
+      lLab = layer('rc-home-labels'), lIcon = layer('rc-home-icons'), lHit = layer('rc-home-hits');
+    lBranch.setAttribute('aria-hidden', 'true'); lIcon.setAttribute('aria-hidden', 'true');
+    Object.entries(branchPaths(tree)).forEach(([g, d]) =>
+      el('path', { d, stroke: tree.groups[g].colour, class: 'rc-home-branch' }, lBranch));
+    // clade arcs (consecutive tips of one group) between tree and bars
+    let start = 0;
+    joined.tips.forEach((t, i) => {
+      const next = joined.tips[i + 1];
+      if (next && next.group === t.group) return;
+      el('path', { d: arc(G.R1 + 5, angle(joined.tips[start].y - 0.42, n, gap), angle(t.y + 0.42, n, gap)),
+        stroke: colours[t.group], class: 'rc-home-cladearc' }, lGuide);
+      start = i + 1;
+    });
+    // log scale in the gap
+    const as = angle(n + gap / 2 - 0.5, n, gap);
+    el('path', { d: `M${pt(G.B0, as)}L${pt(barTop(1000), as)}`, class: 'rc-home-scale' }, lGuide);
+    [[1, '1'], [10, '10'], [100, '100'], [1000, '1k']].forEach(([v, lab]) => {
+      const p = pt(barTop(v), as - 0.012);
+      el('text', { x: p[0], y: p[1], class: 'rc-home-scaletext', 'text-anchor': 'end', 'dominant-baseline': 'middle' }, lGuide, lab);
+    });
+    const tipEls = [];
+    joined.tips.forEach((t, i) => {
+      const a = angle(t.y, n, gap), deg = a * 180 / Math.PI, colour = colours[t.group] || '#999', off = !t.target;
+      el('path', { d: `M${pt(G.R1, a)}L${pt(G.B0 - 1, a)}`, class: 'rc-home-guide' }, lGuide);
+      if (t.libraries > 0) el('path', { d: sector(G.B0, barTop(t.libraries), a - slot * 0.4, a + slot * 0.4), fill: colour }, lBar);
+      const left = deg > 90 && deg < 270, p = pt(G.LAB, a);
+      const lab = el('text', { x: p[0], y: p[1], class: 'rc-home-label' + (off ? ' rc-home-off' : ''), fill: off ? '#a9b3b1' : colour,
+        'text-anchor': left ? 'end' : 'start', 'dominant-baseline': 'middle',
+        transform: `rotate(${(left ? deg + 180 : deg).toFixed(2)} ${p[0]} ${p[1]})` }, lLab, short(t.species));
+      const hit = el('path', { d: sector(G.R1 - 6, view, a - slot / 2, a + slot / 2), class: 'rc-home-hit',
+        tabindex: off ? -1 : 0, role: 'button', 'aria-disabled': off ? 'true' : 'false',
+        'aria-label': `${t.species}, ${t.group}: ${plural(t.libraries, 'library', 'libraries')}, ${plural(t.studies, 'study', 'studies')}` }, lHit);
+      hit.style.setProperty('--rc-clade', colour);
+      const show = ev => {
+        tip.innerHTML = tipText(t, colour); tip.style.display = 'block'; lab.classList.add('rc-home-hover');
+        const box = root.getBoundingClientRect(), r = ev && ev.clientX !== undefined ? { x: ev.clientX, y: ev.clientY } :
+          (b => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 }))(lab.getBoundingClientRect());
+        const x = Math.min(r.x - box.left + 14, box.width - 200);
+        tip.style.left = `${Math.max(4, x)}px`; tip.style.top = `${r.y - box.top + 14}px`;
+      };
+      const hide = () => { tip.style.display = 'none'; lab.classList.remove('rc-home-hover'); };
+      hit.addEventListener('mousemove', show); hit.addEventListener('focus', show);
+      hit.addEventListener('mouseleave', hide); hit.addEventListener('blur', hide);
+      const go = () => { if (off) return; root.querySelectorAll('.rc-home-chosen').forEach(e => e.classList.remove('rc-home-chosen'));
+        lab.classList.add('rc-home-chosen'); choose(t.target); };
+      hit.addEventListener('click', go);
+      hit.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); return; }
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        if (!step) return;
+        e.preventDefault();
+        for (let k = 1; k <= tipEls.length; k++) {
+          const j = (i + step * k + tipEls.length) % tipEls.length;
+          if (tipEls[j].getAttribute('tabindex') === '0') { tipEls[j].focus(); break; }
+        }
+      });
+      tipEls.push(hit);
+    });
+    // silhouettes (one per run of neighbouring species sharing an image)
+    const base = root.getAttribute('data-base') || 'rc-home/';
+    (tree.icons || []).forEach((ic, k) => {
+      const s = icons[k].size / Math.max(ic.w, ic.h), c = pt(icons[k].r, icons[k].a), g = tree.groups.findIndex(x => x.name === (joined.tips.find(t => t.species === ic.species[0]) || {}).group);
+      el('image', { href: base + ic.file, x: (c[0] - ic.w * s / 2).toFixed(1), y: (c[1] - ic.h * s / 2).toFixed(1),
+        width: (ic.w * s).toFixed(1), height: (ic.h * s).toFixed(1), filter: `url(#rc-home-tint-${Math.max(0, g)})` }, lIcon);
+    });
+    // centre
+    [[`${fmt(totals.libraries)}`, -30, 'rc-home-c1'], ['libraries', -6, 'rc-home-c2'],
+     [`${fmt(joined.tips.filter(t => t.libraries > 0).length + joined.extra.length)} species · ${fmt(totals.studies)} studies`, 22, 'rc-home-c3'], ['click a species', 46, 'rc-home-c4']]
+      .forEach(([s, y, cls]) => el('text', { x: 0, y, class: cls, 'text-anchor': 'middle' }, svg, s));
+  }
+
+  function drawLegend(root, tree, joined) {
+    const legend = root.querySelector('#rc-home-legend');
+    legend.replaceChildren();
+    tree.groups.filter(g => joined.tips.some(t => t.group === g.name)).forEach(g => {
+      const s = document.createElement('span'), i = document.createElement('i');
+      i.style.background = g.colour; s.append(i, document.createTextNode(g.name)); legend.append(s);
+    });
+  }
+
+  function drawExtra(root, joined) {
+    const box = root.querySelector('#rc-home-extra');
+    box.replaceChildren();
+    if (!joined.extra.length) return;
+    box.append(document.createTextNode('Also available: '));
+    joined.extra.forEach(r => box.append(button(r, `${r.name} (${fmt(r.libraries)})`)));
+  }
+
+  function button(rec, label) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'rc-home-chip'; b.textContent = label;
+    b.setAttribute('aria-label', `${rec.name}: ${plural(rec.libraries, 'library', 'libraries')}, ${plural(rec.studies, 'study', 'studies')}`);
+    b.addEventListener('click', () => choose(rec));
+    return b;
+  }
+
+  // Phone / narrow: clade-grouped list
+  function drawList(root, tree, joined, rows) {
+    const list = root.querySelector('#rc-home-list');
+    list.replaceChildren();
+    const colours = Object.assign({}, EXTRA, Object.fromEntries(tree.groups.map(g => [g.name, g.colour])));
+    const recs = joined.tips.filter(t => t.target && t.libraries > 0)
+      .map(t => Object.assign({}, t.target, { name: t.species, clade: t.group, libraries: t.libraries, studies: t.studies }))
+      .concat(joined.extra);
+    const order = tree.groups.map(g => g.name).concat(Object.keys(EXTRA));
+    order.forEach(g => {
+      const items = recs.filter(r => r.clade === g).sort((a, b) => b.libraries - a.libraries);
+      if (!items.length) return;
+      const sec = document.createElement('section'), h = document.createElement('h4'), dot = document.createElement('i');
+      dot.style.background = colours[g] || '#999';
+      h.append(dot, document.createTextNode(`${g} · ${plural(items.reduce((s, r) => s + Number(r.libraries), 0), 'library', 'libraries')}`));
+      sec.append(h);
+      items.forEach(r => {
+        const b = button(r, '');
+        b.className = 'rc-home-row';
+        const name = document.createElement('i'), count = document.createElement('span');
+        name.textContent = r.name; count.textContent = `${plural(r.libraries, 'library', 'libraries')} · ${plural(r.studies, 'study', 'studies')}`;
+        b.append(name, count); sec.append(b);
+      });
+      list.append(sec);
+    });
+  }
+
+  function drawCredits(root, tree) {
+    const box = root.querySelector('#rc-home-credits');
+    if (!box || !(tree.icons || []).length) return;
+    const seen = new Set(), items = [];
+    tree.icons.forEach(ic => { const k = ic.file; if (seen.has(k)) return; seen.add(k); items.push(`${ic.title} (${ic.author}, ${ic.licence})`); });
+    box.querySelector('p').textContent = `Silhouettes from PhyloPic, tinted: ${items.join('; ')}. Tree: Open Tree of Life induced subtree (cladogram).`;
+  }
+
+  let treePromise = null, state = null;
+  function render() {
+    if (!state) return;
+    const root = document.getElementById('rc-home-root');
+    if (!root) return;
+    if (!state.msg.phone && !root.clientWidth) return;   // Home tab hidden: draw when it is shown
+    const narrow = state.msg.phone || root.clientWidth < PHONE_WIDTH;
+    root.classList.toggle('rc-home-narrow', narrow);
+    if (narrow) drawList(root, state.tree, state.joined, state.rows);
+    else if (!root.querySelector('#rc-home-atlas').childNodes.length) drawTree(root, state.tree, state.joined, state.msg.totals);
+  }
+  function receive(msg) {
+    const root = document.getElementById('rc-home-root');
+    if (!root) return;
+    // the session sends what the page already embedded (rc-home-preload): nothing to redraw
+    const sig = JSON.stringify([msg.catalog, msg.totals, !!msg.phone]);
+    if (receive.sig === sig) return;
+    receive.sig = sig;
+    treePromise = treePromise || fetch((root.getAttribute('data-base') || 'rc-home/') + 'atlas_tree.json').then(r => r.json());
+    treePromise.then(tree => {
+      const rows = catalogRows(msg.catalog), joined = joinTips(tree, rows);
+      state = { tree, rows, joined, msg };
+      root.querySelector('#rc-home-atlas').replaceChildren();
+      drawLegend(root, tree, joined); drawExtra(root, joined); drawCredits(root, tree); render();
+    }).catch(e => { root.querySelector('#rc-home-legend').textContent = 'The atlas tree could not be loaded.'; console.error(e); });
+  }
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { angle, pt, arc, sector, branchPaths, barTop, iconLayout, catalogRows, joinTips, selection, drawTree, drawList, G };
+    return;
+  }
+  let resizeTimer = null;
+  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 200); });
+  document.addEventListener('shown.bs.tab', render);
+  // Catalog embedded in the page (R: rc_home_preload_ui): draw while the page loads instead of after the
+  // session has started (~1 s later). Phones are recognised as on the server (user agent).
+  function preload() {
+    const el = document.getElementById('rc-home-preload');
+    if (!el || receive.sig) return;
+    try {
+      const msg = JSON.parse(el.textContent);
+      msg.phone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      receive(msg);
+    } catch (e) { console.error(e); }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', preload); else preload();
+  if (window.Shiny) window.Shiny.addCustomMessageHandler('rc-home-atlas', receive);
+  else document.addEventListener('DOMContentLoaded', () => window.Shiny && window.Shiny.addCustomMessageHandler('rc-home-atlas', receive));
 })();

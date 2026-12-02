@@ -314,8 +314,13 @@ megabrowser_table_ratio <- function(table) {
 }
 
 #' Plotly heatmap data derived from a megabrowser table.
+#'
+#' Rows (libraries) above `max_rows` are averaged in consecutive bins within each row cluster
+#' (megabrowser_bin_heatmap_rows), so the overview sends about one row per screen pixel; colour
+#' limits come from the full matrix, so the colours of a bin are those of its mean value.
+#' @param max_rows integer, most rows sent to the client (megabrowser_heatmap_max_rows())
 #' @noRd
-megabrowser_plotly_heatmap_data <- function(table, color_mult = 3) {
+megabrowser_plotly_heatmap_data <- function(table, color_mult = 3, max_rows = megabrowser_heatmap_max_rows()) {
   orders <- megabrowser_row_clusters(table)$row_clusters
   mat <- t(table)[unlist(orders, use.names = FALSE), , drop = FALSE]
   ratio <- megabrowser_table_ratio(table)
@@ -330,11 +335,11 @@ megabrowser_plotly_heatmap_data <- function(table, color_mult = 3) {
     matrix(rep(attr(table, "translon_regions")$Labels, each = nrow(mat)), nrow = nrow(mat)) else NULL
   if (scored) labels[] <- paste(labels, "<br>Fold change:", signif(t(attr(table, "translon_fold_change"))[unlist(orders, use.names = FALSE), , drop = FALSE], 3))
   if (scored && frame_view) labels[] <- paste(labels, "<br>log2 fold change (clipped):", signif(mat, 3))
-  list(
+  data <- list(
     x = ((seq_len(ncol(mat)) - 1L) * ratio) + 1L,
     y = seq_len(nrow(mat)),
-    type = megabrowser_heatmap_renderer(length(mat), isTRUE(attr(table, "collapsed_clusters"))),
     z = if (frame_view) encoded else mat,
+    zlim = megabrowser_finite_range(if (frame_view) encoded else mat),
     frame_view = frame_view,
     collapsed_translons = isTRUE(attr(table, "collapsed_translons")),
     translon_score = scored,
@@ -346,8 +351,69 @@ megabrowser_plotly_heatmap_data <- function(table, color_mult = 3) {
       if (isTRUE(attr(table, "collapsed_translons"))) "%{text}<br>Mean coverage: %{z}<extra></extra>" else
       if (frame_view) "Display bin slot: %{x}<br>Library row: %{y}<br>Normalized log coverage: %{customdata}<extra></extra>" else NULL,
     x_range = megabrowser_full_x_range(table = table),
-    y_range = c(0.5, nrow(mat) + 0.5)
+    y_range = c(0.5, nrow(mat) + 0.5),
+    n_rows = nrow(mat),
+    relative_cap = attr(table, "relative_log2"),
+    relative_reference = attr(table, "relative_reference"),
+    zscore_cap = megabrowser_zscore_cap(table, mat, frame_view || scored),
+    normalization = attr(table, "normalization"),
+    bin_nt = ratio
   )
+  data <- megabrowser_bin_heatmap_rows(data, rep(seq_along(orders), lengths(orders)), max_rows)
+  data$type <- megabrowser_heatmap_renderer(length(data$z), isTRUE(attr(table, "collapsed_clusters")))
+  data
+}
+
+#' Most library rows sent to the client in one heatmap (option `RiboCrypt.megabrowser_max_rows`,
+#' default 1000: about the pixel height of a tall heatmap on a high-density screen)
+#' @noRd
+megabrowser_heatmap_max_rows <- function() {
+  as.integer(getOption("RiboCrypt.megabrowser_max_rows", 1000L))
+}
+
+#' Finite range of a matrix, NULL when it has no finite value
+#' @noRd
+megabrowser_finite_range <- function(z) {
+  # min / max without the copy that range(na.rm = TRUE) makes of a matrix of millions of cells (same values)
+  r <- if (is.numeric(z) && length(z) && !anyNA(z)) c(min(z), max(z)) else suppressWarnings(range(z, na.rm = TRUE))
+  if (!all(is.finite(r))) r <- suppressWarnings(range(z, finite = TRUE))
+  if (all(is.finite(r))) r else NULL
+}
+
+#' Average heatmap rows in bins within groups when there are more than `max_rows`
+#'
+#' Bins never span two groups (row clusters / subset groups), so group borders stay sharp. Each bin
+#' is drawn at the mean index of its rows (y), so axis ranges, clicks (nearest library) and the
+#' sidebar keep the full-resolution row coordinates. Labels take the bin's first row.
+#' @param data list from megabrowser_plotly_heatmap_data() (z, customdata, text, y)
+#' @param groups integer or factor, group of each row of data$z
+#' @param max_rows integer
+#' @return data with binned z / customdata / text / y and `rows_binned` (TRUE when binned)
+#' @noRd
+megabrowser_bin_heatmap_rows <- function(data, groups, max_rows) {
+  data$rows_binned <- FALSE
+  if (!is.finite(max_rows) || nrow(data$z) <= max_rows) return(data)
+  bins <- libmatrix_row_bins(factor(groups, levels = unique(groups)), max_rows)
+  data$z <- libmatrix_bin_rows(data$z, bins)
+  if (is.matrix(data$customdata) && is.numeric(data$customdata)) data$customdata <- libmatrix_bin_rows(data$customdata, bins)
+  if (is.matrix(data$text)) data$text <- data$text[!duplicated(bins), , drop = FALSE]
+  data$y <- as.vector(libmatrix_bin_rows(as.numeric(data$y), bins))
+  data$rows_binned <- TRUE
+  data
+}
+
+#' Symmetric colour limit of a z-score heatmap (98th percentile of |z|), NULL for other modes
+#' @noRd
+megabrowser_zscore_cap <- function(table, mat, skip = FALSE) {
+  if (skip || !identical(attr(table, "normalization"), "zscore") || !is.null(attr(table, "relative_log2"))) return(NULL)
+  cap <- stats::quantile(abs(mat), 0.98, na.rm = TRUE, names = FALSE)
+  if (!is.finite(cap) || cap <= 0) 1 else cap
+}
+
+#' Diverging colour scale (blue, white, red) for log2 values relative to a reference group.
+#' @noRd
+megabrowser_relative_colorscale <- function() {
+  cbind(c(0, 0.5, 1), c("#2a78d6", "#ffffff", "#d1495b"))
 }
 
 #' Encode phase and intensity in one heatmap value while preserving raw values
@@ -400,7 +466,7 @@ megabrowser_heatmap_margins <- function() {
 megabrowser_heatmap_layout <- function(heatmap_data) {
   yaxis <- list(range = heatmap_data$y_range, autorange = FALSE)
   if (isTRUE(heatmap_data$collapsed_translons)) yaxis$automargin <- FALSE
-  if (nrow(heatmap_data$z) <= 20L) yaxis$dtick <- 1
+  if (heatmap_data$n_rows <= 20L) yaxis$dtick <- 1
   list(
     margin = if (isTRUE(heatmap_data$collapsed_translons)) megabrowser_translon_margins() else megabrowser_heatmap_margins(),
     xaxis = list(range = heatmap_data$x_range, autorange = FALSE,
@@ -412,58 +478,123 @@ megabrowser_heatmap_layout <- function(heatmap_data) {
 }
 
 #' Reuse a plotly heatmap template with new megabrowser data.
+#'
+#' Data and attrs get the same trace fields, so plotly_build (renderPlotly) keeps them. Colour
+#' limits are explicit (range of the full matrix), so binned rows keep the full-resolution colours.
 #' @noRd
 megabrowser_heatmap_from_template <- function(template, heatmap_data, colorscale) {
   plot <- template
-  plot$x$data[[1]]$x <- heatmap_data$x
-  plot$x$data[[1]]$y <- NULL
-  plot$x$data[[1]]$y0 <- 1
-  plot$x$data[[1]]$dy <- 1
-  plot$x$data[[1]]$type <- heatmap_data$type
-  plot$x$data[[1]]$z <- heatmap_data$z
-  plot$x$data[[1]]$text <- heatmap_data$text
-  plot$x$data[[1]]$hovertemplate <- heatmap_data$hovertemplate
-  plot$x$data[[1]]$customdata <- heatmap_data$customdata
-  plot$x$data[[1]]$colorscale <- colorscale
-  plot$x$data[[1]]$zmin <- NULL
-  plot$x$data[[1]]$zmax <- NULL
-  plot$x$data[[1]]$zauto <- NULL
-  plot$x$data[[1]]$autocolorscale <- NULL
-  megabrowser_heatmap_attrs_from_data(plot, heatmap_data, colorscale)
-}
-
-#' Keep plotly attrs aligned with template data for build-time reuse.
-#' @noRd
-megabrowser_heatmap_attrs_from_data <- function(plot, heatmap_data, colorscale) {
-  if (length(plot$x$attrs) >= 1) {
-    plot$x$attrs[[1]]$x <- heatmap_data$x
-    plot$x$attrs[[1]]$y <- NULL
-    plot$x$attrs[[1]]$y0 <- 1
-    plot$x$attrs[[1]]$dy <- 1
-    plot$x$attrs[[1]]$type <- heatmap_data$type
-    plot$x$attrs[[1]]$z <- heatmap_data$z
-    plot$x$attrs[[1]]$text <- heatmap_data$text
-    plot$x$attrs[[1]]$hovertemplate <- heatmap_data$hovertemplate
-    plot$x$attrs[[1]]$customdata <- heatmap_data$customdata
-    plot$x$attrs[[1]]$colorscale <- colorscale
+  fields <- megabrowser_heatmap_trace_fields(heatmap_data, colorscale)
+  for (name in names(fields)) {
+    plot$x$data[[1]][[name]] <- fields[[name]]
+    if (length(plot$x$attrs) >= 1) plot$x$attrs[[1]][[name]] <- fields[[name]]
   }
+  plot$x$data[[1]][c("zauto", "autocolorscale")] <- NULL
+  attr(plot$x, "TOJSON_FUNC") <- megabrowser_widget_json
   plot
 }
 
-#' Build a new plotly megabrowser heatmap when no template is supplied.
+#' Trace fields of the megabrowser heatmap (NULL values remove a template field)
 #' @noRd
-megabrowser_new_plotly_heatmap <- function(heatmap_data, colors) {
-  plotly::plot_ly(
-    x = heatmap_data$x,
-    y0 = 1, dy = 1,
-    z = heatmap_data$z,
-    text = heatmap_data$text,
-    hovertemplate = heatmap_data$hovertemplate,
-    customdata = heatmap_data$customdata,
-    colors = colors,
-    showscale = FALSE,
-    type = heatmap_data$type
-  )
+megabrowser_heatmap_trace_fields <- function(heatmap_data, colorscale) {
+  binned <- isTRUE(heatmap_data$rows_binned)
+  list(x = heatmap_data$x, y = if (binned) heatmap_data$y else NULL,
+       y0 = if (binned) NULL else 1, dy = if (binned) NULL else 1,
+       type = heatmap_data$type, z = heatmap_data$z, text = heatmap_data$text,
+       hovertemplate = heatmap_data$hovertemplate, customdata = heatmap_data$customdata,
+       colorscale = colorscale, zmin = heatmap_data$zlim[1], zmax = heatmap_data$zlim[2],
+       meta = list(rc_mega_rows = heatmap_data$n_rows, rc_mega_binned = binned))
+}
+
+#' Widget JSON of the megabrowser heatmap: numeric matrices travel as base64 float32
+#'
+#' Same arguments as plotly's own JSON writer (to_JSON); z and customdata matrices of every trace
+#' become a JavaScript expression that htmlwidgets evaluates in the browser (registered in
+#' `evals`), about 10x smaller and faster than nested JSON arrays of 17-digit numbers. The R-side
+#' build state (attrs, visdat, cur_data: a second copy of the matrix) is not sent; plotly.js never
+#' reads it.
+#' @param x htmlwidgets payload list(x, evals, jsHooks)
+#' @noRd
+megabrowser_widget_json <- function(x, ...) {
+  x$x[c("attrs", "visdat", "cur_data")] <- NULL
+  evals <- unclass(x$evals)
+  by_reference <- rc_blob_route_active()
+  for (i in seq_along(x$x$data)) for (field in c("z", "customdata")) {
+    value <- x$x$data[[i]][[field]]
+    if (!is.matrix(value) || !is.numeric(value)) next
+    if (by_reference && length(value) * 4 >= rc_blob_min_bytes()) {
+      # large matrix: the client fetches the bytes (gzip over HTTP) and restyles the trace (speed_blob_route.R)
+      x$x$data[[i]]$meta$rc_blob[[field]] <- rc_matrix_ref(value)
+      # placeholder z needs one number: plotly marks an all-null z invalid (trace invisible, calcdata without z)
+      # and heatmapgl then throws "Cannot read properties of undefined (reading '0')" on the first draw
+      # (Translons -> Heatmap jump, UI test 2026-12-02). zmin draws as the background colour.
+      zmin <- suppressWarnings(as.numeric(x$x$data[[i]]$zmin))
+      x$x$data[[i]][[field]] <- if (field == "z") list(list(if (length(zmin) == 1L && is.finite(zmin)) zmin else 0)) else NULL
+      next
+    }
+    x$x$data[[i]][[field]] <- megabrowser_matrix_js(value)
+    evals <- c(evals, sprintf("data.%d.%s", i - 1L, field))
+  }
+  x$evals <- I(as.character(evals))
+  jsonlite::toJSON(x, digits = 50, auto_unbox = TRUE, force = TRUE, null = "null", na = "null",
+                   time_format = "%Y-%m-%d %H:%M:%OS6", ...)
+}
+
+#' JavaScript expression rebuilding a numeric matrix in the browser
+#'
+#' Calls `window.rcMegaDecode` (inst/js/megabrowser_layout.js, loaded with the MegaBrowser tab).
+#' @noRd
+megabrowser_matrix_js <- function(m) {
+  htmlwidgets::JS(sprintf("window.rcMegaDecode('%s',%d,%d)", megabrowser_matrix_base64(m), nrow(m), ncol(m)))
+}
+
+#' Numeric matrix as base64 of little-endian float32, row-major (NA / NaN stay NaN -> null in JS)
+#' @noRd
+megabrowser_matrix_base64 <- function(m) {
+  # base64_enc wraps lines every 76 characters: a newline inside the JS string literal is a syntax error
+  gsub("\n", "", jsonlite::base64_enc(writeBin(as.vector(t(m), mode = "double"), raw(), size = 4L, endian = "little")),
+       fixed = TRUE)
+}
+
+#' Rows of the visible y range at full resolution (binned again only above `max_rows`)
+#'
+#' Answer to a y zoom on a binned overview (megabrowser_layout.js -> input$mb_zoom_rows): one
+#' extra row on each side so the edges of the view are filled.
+#' @param table display table (positions x libraries, row_order_list)
+#' @param range list(y0, y1) in row coordinates
+#' @return list(rows, cols, z (base64 float32), y, customdata (base64 or NULL), text) or NULL
+#' @noRd
+megabrowser_zoom_rows <- function(table, range, color_mult = 3, max_rows = megabrowser_heatmap_max_rows()) {
+  y <- suppressWarnings(as.numeric(unlist(range[c("y0", "y1")], use.names = FALSE)))
+  if (length(y) != 2L || !all(is.finite(y))) return(NULL)
+  data <- megabrowser_plotly_heatmap_data(table, color_mult, max_rows = Inf)
+  rows <- seq.int(max(1L, floor(min(y))), min(data$n_rows, ceiling(max(y))))
+  if (!length(rows) || rows[1] > data$n_rows) return(NULL)
+  groups <- rep(seq_along(attr(table, "row_order_list")), lengths(attr(table, "row_order_list")))[rows]
+  data$z <- data$z[rows, , drop = FALSE]
+  if (is.matrix(data$customdata)) data$customdata <- data$customdata[rows, , drop = FALSE]
+  if (is.matrix(data$text)) data$text <- data$text[rows, , drop = FALSE]
+  data$y <- rows
+  data <- megabrowser_bin_heatmap_rows(data, groups, max_rows)
+  list(rows = nrow(data$z), cols = ncol(data$z), z = megabrowser_matrix_base64(data$z), y = data$y,
+       customdata = if (is.matrix(data$customdata) && is.numeric(data$customdata)) megabrowser_matrix_base64(data$customdata),
+       text = data$text)
+}
+
+#' Serve full-resolution rows when the user zooms into a binned heatmap
+#'
+#' Call once in browser_allsamp_server(): listens to input$mb_zoom_rows (sent by
+#' megabrowser_layout.js) and answers with the custom message "rc-mega-rows".
+#' @param display_table reactive list(table, meta) of the drawn heatmap
+#' @noRd
+megabrowser_zoom_server <- function(input, session, display_table) {
+  observeEvent(input$mb_zoom_rows, {
+    rows <- megabrowser_zoom_rows(display_table()$table, input$mb_zoom_rows, isolate(input$color_mult))
+    # overview = TRUE: the client could not fetch the matrix by reference (speed_blob_route.R) and asks for the
+    # rows of the whole view over the websocket
+    if (!is.null(rows)) session$sendCustomMessage("rc-mega-rows", c(
+      list(id = session$ns("myPlotlyPlot"), overview = isTRUE(input$mb_zoom_rows$overview)), rows))
+  })
 }
 
 #' Apply common layout and Plotly config to a megabrowser heatmap.
@@ -494,20 +625,37 @@ megabrowser_configure_plotly_heatmap <- function(plot, heatmap_data) {
     showscale = TRUE, colorbar = list(title = list(text = "log2 FC", font = list(size = 10)),
       x = 1.01, xpad = 0, thickness = 14, tickfont = list(size = 10),
       tickvals = c(-1, 0, 1), ticktext = c("<= 0.5x", "1x", ">= 2x")))
+  if (!is.null(heatmap_data$relative_cap) && !isTRUE(heatmap_data$frame_view)) {
+    cap <- heatmap_data$relative_cap
+    plot <- plotly::style(plot, colorscale = megabrowser_relative_colorscale(), zmin = -cap, zmax = cap, zmid = 0,
+      hovertemplate = paste0("Position %{x}<br>Library row %{y}<br>log2 vs ", heatmap_data$relative_reference,
+                             ": %{z:.2f}<extra></extra>"),
+      showscale = TRUE, colorbar = list(title = list(text = paste("vs", heatmap_data$relative_reference), font = list(size = 10)),
+        x = 1.01, xpad = 0, thickness = 14, tickfont = list(size = 10), tickvals = c(-cap, 0, cap),
+        ticktext = c(sprintf("1/%.1f", 2^cap), "1", sprintf("%.1fx", 2^cap))))
+  }
+  if (!is.null(heatmap_data$zscore_cap)) {
+    cap <- heatmap_data$zscore_cap
+    plot <- plotly::style(plot, colorscale = megabrowser_relative_colorscale(), zmin = -cap, zmax = cap, zmid = 0,
+      showscale = TRUE, colorbar = list(title = list(text = "z-score", font = list(size = 10)),
+        x = 1.01, xpad = 0, thickness = 14, tickfont = list(size = 10)))
+  }
+  # Plain modes: a colour bar in the unit of the normalisation (megabrowser_value_scale.R)
+  colorbar <- megabrowser_colorbar_spec(heatmap_data)
+  if (!is.null(colorbar)) plot <- plotly::style(plot, showscale = TRUE,
+    colorbar = c(colorbar, list(x = 1.01, xpad = 0, thickness = 14, tickfont = list(size = 10))))
   do.call(plotly::layout, c(list(plot), megabrowser_heatmap_layout(heatmap_data))) %>%
     plotly::config(doubleClick = FALSE)
 }
 
 #' Build the plotly megabrowser heatmap.
 #' @noRd
-megabrowser_plotly_heatmap <- function(table, colors, template = NULL, color_mult = 3) {
-  heatmap_data <- megabrowser_plotly_heatmap_data(table, color_mult)
+megabrowser_plotly_heatmap <- function(table, colors, template = NULL, color_mult = 3,
+                                       max_rows = megabrowser_heatmap_max_rows()) {
+  heatmap_data <- megabrowser_plotly_heatmap_data(table, color_mult, max_rows)
   colorscale <- megabrowser_heatmap_colorscale(colors)
-  plot <- if (inherits(template, "plotly")) {
-    megabrowser_heatmap_from_template(template, heatmap_data, colorscale)
-  } else {
-    megabrowser_new_plotly_heatmap(heatmap_data, colors)
-  }
+  if (!inherits(template, "plotly")) template <- megabrowserHeatmapPlotlyTemplate()
+  plot <- megabrowser_heatmap_from_template(template, heatmap_data, colorscale)
   megabrowser_configure_plotly_heatmap(plot, heatmap_data)
 }
 
@@ -528,7 +676,9 @@ megabrowser_complex_heatmap <- function(table, colors, color_mult = 3) {
   ComplexHeatmap::Heatmap(
     mat, show_row_dend = FALSE, cluster_columns = FALSE,
     cluster_rows = FALSE, use_raster = TRUE, raster_quality = 5,
-    split = cluster, gap = unit(0.2, "mm"), col = if (isTRUE(attr(table, "translon_score")) && !frame_view)
+    split = cluster, gap = unit(0.2, "mm"), col = if (!is.null(attr(table, "relative_log2")) && !frame_view)
+      circlize::colorRamp2(attr(table, "relative_log2") * c(-1, 0, 1), megabrowser_relative_colorscale()[, 2], space = "RGB") else
+      if (isTRUE(attr(table, "translon_score")) && !frame_view)
       circlize::colorRamp2(seq(-1, 1, length.out = length(colors)), colors, space = "RGB") else colors,
     show_row_names = FALSE, show_heatmap_legend = FALSE, row_title = NULL
   )
@@ -551,7 +701,9 @@ megabrowserHeatmapPlotlyTemplate <- function() {
       z = matrix(0, nrow = 1),
       type = "heatmapgl",
       showscale = FALSE,
-      hoverinfo = "skip"
+      # "none", not "skip": no hover label, but plotly still emits plotly_click, which the
+      # library click (open in the track browser) and the cell details need
+      hoverinfo = "none"
     ) %>%
       plotly::layout(
         margin = margin_megabrowser(),
@@ -895,17 +1047,15 @@ annotation_track_allsamples <- function(df, id, display_range, annotation,
   ))
 }
 
-get_lib_sizes_file <- function(dff) {
-  lib_sizes <- file.path(QCfolder(dff), "totalCounts_mrna.rds")
-  if (!file.exists(lib_sizes))
-    stop("Count table library size files are not created, missing file totalCounts_mrna.rds",
-         " see vignette for more information on how to make these.")
-  return(lib_sizes)
+#' Enrichment term value, accepting the pre-2026-12-01 name "Other gene tpm bins"
+#' @keywords internal
+megabrowser_enrichment_term_value <- function(x) {
+  if (identical(x, "Other gene tpm bins")) "Other gene expression bins" else x
 }
 
 validate_enrichment_term <- function(enrichment_term, clusters, ratio_interval, other_gene, metadata_field) {
   valid_enrichment_clusterings <- c(clusters != 1, isTruthy(ratio_interval), isTruthy(other_gene))
-  enrichment_test_types <- c("Clusters", "Ratio bins", "Other gene tpm bins")[valid_enrichment_clusterings]
+  enrichment_test_types <- c("Clusters", "Ratio bins", "Other gene expression bins")[valid_enrichment_clusterings]
 
   valid_enrichment_terms <- c(metadata_field, enrichment_test_types)
   shiny::validate(

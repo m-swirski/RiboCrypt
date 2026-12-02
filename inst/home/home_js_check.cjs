@@ -1,0 +1,81 @@
+// Check home.js without a browser: node home_js_check.cjs <inst/home dir> [out.svg]
+// Pure geometry, the catalog join and a full drawTree / drawList on a minimal fake DOM.
+'use strict';
+const fs = require('fs'), path = require('path'), assert = require('assert');
+const dir = path.resolve(process.argv[2] || __dirname);
+const H = require(path.join(dir, 'home.js'));
+const tree = JSON.parse(fs.readFileSync(path.join(dir, 'atlas_tree.json'), 'utf8'));
+
+// minimal DOM
+class Node {
+  constructor(tag, ns) { this.tagName = tag; this.ns = ns; this.attrs = {}; this.childNodes = []; this.text = ''; this.listeners = {};
+    this.style = { setProperty: (k, v) => { this.style[k] = v; } }; const cl = new Set(); this.classList = { add: c => cl.add(c), remove: c => cl.delete(c), toggle: (c, on) => on ? cl.add(c) : cl.delete(c), contains: c => cl.has(c) }; this.id = ''; }
+  setAttribute(k, v) { this.attrs[k] = String(v); if (k === 'id') this.id = String(v); }
+  getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+  appendChild(c) { this.childNodes.push(c); return c; }
+  append(...cs) { cs.forEach(c => this.childNodes.push(typeof c === 'string' ? Object.assign(new Node('#text'), { text: c }) : c)); }
+  replaceChildren() { this.childNodes = []; }
+  set textContent(t) { this.text = t; this.childNodes = []; } get textContent() { return this.text + this.childNodes.map(c => c.textContent).join(''); }
+  set innerHTML(t) { this.text = t; } get innerHTML() { return this.text; }
+  addEventListener(e, f) { (this.listeners[e] = this.listeners[e] || []).push(f); }
+  dispatch(e, ev) { (this.listeners[e] || []).forEach(f => f(ev || { preventDefault() {}, key: '' })); }
+  focus() { this.dispatch('focus'); }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 900, height: 900 }; }
+  querySelector(sel) { return this.all().find(n => sel.startsWith('#') ? n.id === sel.slice(1) : false) || null; }
+  querySelectorAll(sel) { return this.all().filter(n => n.classList.contains(sel.replace(/^\./, ''))); }
+  all() { return this.childNodes.flatMap(c => [c].concat(c.all ? c.all() : [])); }
+  get clientWidth() { return 900; }
+  toSVG() { if (this.tagName === '#text') return esc(this.text);
+    const a = Object.entries(this.attrs).map(([k, v]) => ` ${k}="${esc(v)}"`).join('');
+    return `<${this.tagName}${a}>${esc(this.text)}${this.childNodes.map(c => c.toSVG()).join('')}</${this.tagName}>`; }
+}
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+global.document = { createElementNS: (ns, t) => new Node(t, ns), createElement: t => new Node(t), createTextNode: s => Object.assign(new Node('#text'), { text: s }) };
+const events = [];
+global.window = { Shiny: { setInputValue: (k, v, o) => events.push([k, v, o]) } };
+
+// geometry
+assert.ok(Math.abs(H.angle(-0.5, 112, 3) + Math.PI / 2) < 1e-12, 'tip 0 starts at 12 o\'clock');
+assert.ok(H.barTop(0) === H.G.B0 && H.barTop(9) > H.barTop(0));
+const paths = H.branchPaths(tree);
+const all = Object.values(paths).join('');
+assert.ok(!/NaN|undefined|Infinity/.test(all), 'branch paths are finite');
+assert.ok(Object.keys(paths).length >= 8);
+
+// join: columns as sent by shiny, aliases folded, extras kept, no target -> disabled
+const cols = { name: ['Homo sapiens', 'Cryptococcus neoformans var. grubii', 'Sars cov2', 'Danio rerio'],
+  clade: ['Mammals', 'Fungi', 'Viruses', 'Other vertebrates'], libraries: [5000, 7, 2, 0], studies: [500, 2, 1, 0],
+  collection: ['all_samples-Homo_sapiens', 'all_samples-Cryptococcus_neoformans_var._grubii', null, null],
+  experiment: ['all_merged-Homo_sapiens', 'x', 'all_merged-Sars_cov2', null] };
+const rows = H.catalogRows(cols), j = H.joinTips(tree, rows);
+const crypto = j.tips.find(t => t.species === 'Cryptococcus neoformans');
+assert.strictEqual(crypto.libraries, 7); assert.strictEqual(crypto.target.name, 'Cryptococcus neoformans var. grubii');
+assert.deepStrictEqual(j.extra.map(r => r.name), ['Sars cov2']);
+assert.strictEqual(j.tips.find(t => t.species === 'Danio rerio').target, null);
+assert.deepStrictEqual(H.selection(j.tips[0].target), { species: 'Homo sapiens', collection: 'all_samples-Homo_sapiens', experiment: 'all_merged-Homo_sapiens' });
+
+// full drawing
+const root = new Node('div'); root.setAttribute('id', 'rc-home-root');
+for (const id of ['rc-home-atlas', 'rc-home-tooltip', 'rc-home-list']) { const n = new Node(id === 'rc-home-atlas' ? 'svg' : 'div'); n.setAttribute('id', id); root.appendChild(n); }
+H.drawTree(root, tree, j, { libraries: 5009, species: 3, studies: 503 });
+const svg = root.querySelector('#rc-home-atlas'), nodes = svg.all();
+const hits = nodes.filter(n => n.attrs.class === 'rc-home-hit');
+assert.strictEqual(hits.length, tree.n_tips, 'one focusable hit area per tip');
+assert.strictEqual(hits.filter(h => h.attrs.tabindex === '0').length, 2, 'only species with a target are focusable');
+assert.ok(hits.every(h => h.attrs['aria-label'] && h.attrs.role === 'button'));
+assert.strictEqual(nodes.filter(n => n.tagName === 'image').length, tree.icons.length);
+assert.ok(!/NaN|undefined/.test(svg.toSVG()), 'svg has no NaN / undefined');
+hits[0].dispatch('keydown', { key: 'Enter', preventDefault() {} });
+assert.deepStrictEqual(events.at(-1), ['home_select_species', H.selection(j.tips[0].target), { priority: 'event' }]);
+const disabled = hits.find(h => h.attrs.tabindex === '-1'); const n0 = events.length; disabled.dispatch('click');
+assert.strictEqual(events.length, n0, 'disabled species do not fire');
+hits[0].dispatch('focus'); assert.match(root.querySelector('#rc-home-tooltip').innerHTML, /5,000 libraries · 500 studies/);
+H.drawList(root, tree, j, rows);
+const list = root.querySelector('#rc-home-list');
+assert.deepStrictEqual(list.childNodes.map(s => s.childNodes[0].textContent), ['Mammals · 5,000 libraries', 'Fungi · 7 libraries', 'Viruses · 2 libraries']);
+if (process.argv[3]) fs.writeFileSync(process.argv[3], svg.toSVG().replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"'));
+console.log(`OK tips ${tree.n_tips} segments ${tree.segments.length} icons ${tree.icons.length} svg bytes ${svg.toSVG().length}`);
+// silhouettes stay outside the names and inside the view
+const lay = H.iconLayout(tree);
+assert.strictEqual(lay.length, tree.icons.length);
+assert.ok(lay.every(p => p.r - p.size / 2 > H.G.LAB + 20 && isFinite(p.r)), 'icons outside the label ring');

@@ -188,7 +188,9 @@ test_that("moderate matrices use canvas while large matrices retain WebGL", {
   matrix <- matrix(0, 1001, 2000)
   attr(matrix, "km") <- list(cluster = rep(1, 2000))
   attr(matrix, "row_order_list") <- list(1:2000)
-  expect_identical(megabrowser_plotly_heatmap_data(matrix)$type, "heatmapgl")
+  expect_identical(megabrowser_plotly_heatmap_data(matrix, max_rows = Inf)$type, "heatmapgl")
+  # 2,000 library rows are averaged to <= 1,000 sent rows: canvas renderer
+  expect_identical(megabrowser_plotly_heatmap_data(matrix)$type, "heatmap")
   expect_false("dtick" %in% names(megabrowser_heatmap_layout(megabrowser_plotly_heatmap_data(matrix))$yaxis))
 })
 
@@ -272,7 +274,7 @@ test_that("changing enrichment or collapse never loads coverage or runs clusteri
     .package = "RiboCrypt")
   shiny::testServer(browser_allsamp_server, args = list(id = "mb", all_exp = NULL, df = NULL,
     experiments = NULL, gene_name_list = NULL, tx = NULL, cds = NULL, org = NULL,
-    motif_name_list = NULL, metadata = fixture$metadata, browser_options = NULL, rv = NULL), {
+    metadata = fixture$metadata, browser_options = NULL, rv = NULL), {
     session$setInputs(go = 0, plotType = "plotly", collapsed_clusters = FALSE, enrichment_metadata = "grouping")
     session$setInputs(go = 1)
     plot_object()
@@ -331,5 +333,10 @@ test_that("view controls are scoped and layout preferences are client-only", {
   expect_match(layout, "calc(var(--mega-height, 700px) * 0.750000)", fixed = TRUE)
   static_layout <- as.character(renderMegabrowser("ggplot2", shiny::NS("mb"), height = "var(--mega-height, 700px)"))
   expect_match(static_layout, "calc(var(--mega-height, 700px) * 1)", fixed = TRUE)
-  expect_false(grepl("Shiny.setInputValue", fetchJS("megabrowser_layout.js"), fixed = TRUE))
+  # layout preferences stay in the browser; the only server inputs are the zoom request for full rows
+  # and the (double-click filtered) heatmap cell click
+  js <- fetchJS("megabrowser_layout.js")
+  # (two zoom calls: the y zoom, and the whole view when a matrix reference could not be fetched)
+  expect_setequal(unique(regmatches(js, gregexpr("Shiny\\.setInputValue\\([^,]+", js))[[1]]),
+                  c("Shiny.setInputValue(prefix + 'mb_zoom_rows'", "Shiny.setInputValue(prefix + 'mb_click'"))
 })

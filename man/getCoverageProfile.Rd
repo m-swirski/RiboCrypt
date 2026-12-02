@@ -4,7 +4,13 @@
 \alias{getCoverageProfile}
 \title{Get coverage profile}
 \usage{
-getCoverageProfile(grl, reads, kmers = 1, kmers_type = "mean")
+getCoverageProfile(
+  grl,
+  reads,
+  kmers = 1,
+  kmers_type = "mean",
+  extended_range = NULL
+)
 }
 \arguments{
 \item{grl}{a GRangesList}

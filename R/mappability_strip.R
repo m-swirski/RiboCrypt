@@ -11,7 +11,6 @@
 # the newest <reference dir>/mappability/rc_mappability_v* next to the experiment's genome fasta.
 # Without a store the browser keeps the old bigWig bar track (28mers_mappability.bw).
 
-.rc_mappability_env <- new.env(parent = emptyenv())
 
 #' Mappability store directory for an experiment, NULL when none exists.
 #' @noRd
@@ -47,12 +46,12 @@ mappability_find_store <- function(dir) {
 mappability_store_open <- function(dir) {
   if (is.null(dir)) return(NULL)
   key <- paste0("store:", dir)
-  s <- .rc_mappability_env[[key]]
+  s <- rc_mem_get("mappability", key)
   if (!is.null(s)) return(s)
   s <- tryCatch(list(dir = dir, meta = readRDS(file.path(dir, "meta.rds")),
                      index = fst::read_fst(file.path(dir, "index.fst"), as.data.table = TRUE)),
                 error = function(e) { warning("Mappability store unreadable: ", conditionMessage(e)); NULL })
-  if (!is.null(s)) assign(key, s, envir = .rc_mappability_env)
+  rc_mem_set("mappability", key, s)
   s
 }
 

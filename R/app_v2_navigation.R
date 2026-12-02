@@ -1,0 +1,291 @@
+# App v2 wiring: one shared rc_subset for the three levels, the level chooser and rc_view_request
+# navigation between tabs (PLAN.md, 2026-12-01). The app server keeps the state in
+# rc_app_v2_state(); modules only read `subset` and return `subset_out` / `view_request`.
+
+#' Navbar tab values of the app v2 levels (existing tab values are kept for old URLs)
+#' @keywords internal
+rc_level_tabs <- function() c(single_locus = "MegaBrowser", meta_loci = "metalocus", global = "global",
+                              translons = "Predicted Translons", qc = "qc", data = "Studies",
+                              codon_atlas = "codon_atlas", gene_card = "gene_card", select = "Observatory",
+                              stop_atlas = "stop_atlas", tis_atlas = "tis_atlas")
+
+#' Navbar tab of a view request
+#' @param r rc_view_request
+#' @return character tab value
+#' @keywords internal
+rc_view_request_tab <- function(r) {
+  stopifnot(is_rc_view_request(r))
+  if (identical(r$level, "single_locus") && identical(r$target, "browser")) return("Observatory")
+  if (identical(r$level, "single_locus") && identical(r$target, "ortholog")) return("ortholog")
+  if (identical(r$level, "data") && !is.null(r$run) && is.null(r$study)) return("Samples")
+  if (identical(r$level, "select")) return("Observatory")
+  rc_level_tabs()[[r$level]]
+}
+
+#' Old tab values / hashes and where they go now (app v2 phase 2 removals)
+#'
+#' Pages that were removed or replaced keep working as links: the old navbar value (also as a URL
+#' hash, e.g. "#SRA search") opens the page that replaced it. Applied by reactive_url() to the hash
+#' at start and on every hash change. Unchanged tab values ("browser", "MegaBrowser",
+#' "Predicted Translons", "Samples", "Studies", "tutorial", ...) are not listed.
+#' @return named character, old value -> new tab value
+#' @keywords internal
+rc_legacy_tab_redirects <- function() {
+  c(`SRA search` = "Studies", sra_search = "Studies",
+    UMAP = "Observatory", umap = "Observatory",
+    `FastQ report` = "qc", FastQ_report = "qc", fastq = "qc",
+    `Frame bias` = "qc", quality = "qc", QC = "qc",
+    `QC / metadata` = "Studies", metadata = "Studies", Metadata = "Studies",
+    Translons = "Predicted Translons", predicted_translons = "Predicted Translons",
+    `Differential expression` = "global", DEG = "global",
+    Tutorial = "tutorial", Select = "Observatory", Home = "home",
+    # phase 3: the per-experiment codon page is replaced by the Codon atlas
+    `Codon dwell time` = "codon_atlas", codon = "codon_atlas", Codon = "codon_atlas", `Codon atlas` = "codon_atlas",
+    # phase 4: Motif metaplot (single experiment) removed -> Meta-loci; Showcase is a section of the Tutorial;
+    # "locus" (single-locus page in the design) -> its first mode
+    `Motif metaplot` = "metalocus", motif_metaplot = "metalocus", heatmap_motif = "metalocus",
+    showcase = "tutorial", Showcase = "tutorial", locus = "browser", `Single locus` = "browser")
+}
+
+#' Redirect an old tab value (rc_legacy_tab_redirects()); other values are returned unchanged
+#' @param tab character(1) or NULL
+#' @return character(1) or NULL
+#' @keywords internal
+rc_legacy_tab <- function(tab) {
+  if (!is.character(tab) || length(tab) != 1L || is.na(tab)) return(tab)
+  map <- rc_legacy_tab_redirects()
+  if (tab %in% names(map)) unname(map[[tab]]) else tab
+}
+
+#' Collection named in the URL (`collection=`, share links), if it is one of the app's collections
+#' @param query named list (shiny::getQueryString())
+#' @param collections character, collection names (all_exp_meta$name)
+#' @return character(1) or NULL
+#' @keywords internal
+rc_url_collection <- function(query, collections) {
+  x <- query[["collection"]]
+  if (is.character(x) && length(x) == 1L && x %in% collections) x else rc_url_org_collection(query, collections)
+}
+
+#' Read a view request from the page URL
+#'
+#' Looks at the query string and at the query part of the hash ("#MegaBrowser?motif=TIS"), so old
+#' megabrowser links with a motif open the Meta-loci page. Other URLs give NULL.
+#' @param query named list (shiny::getQueryString())
+#' @param hash character, session$clientData$url_hash
+#' @param known_runs character or NULL
+#' @return rc_view_request or NULL
+#' @keywords internal
+rc_view_request_from_url <- function(query = list(), hash = NULL, known_runs = NULL) {
+  q <- as.list(query)
+  if (is.character(hash) && length(hash) == 1L && grepl("?", hash, fixed = TRUE)) {
+    from_hash <- shiny::parseQueryString(sub("^[^?]*\\?", "", hash))
+    q[names(from_hash)] <- from_hash
+  }
+  if (is.null(q$level) && is.null(q$motif)) return(NULL)
+  rc_view_request_from_query(q, known_runs)
+}
+
+#' Shared app v2 state (one per session)
+#'
+#' subset: active rc_subset of all levels (NULL = all libraries); collection: ORFik experiment of the
+#' active collection; subset_back: subsets sent back to the selector; clusters: megabrowser k-means
+#' clusters offered to the selector; request: last rc_view_request; metrics: per-library metrics
+#' sent to the Global level; collection_request: list(name, n) asking the Observatory to open a
+#' collection and draw its UMAP (Home species click, `collection=` in the URL); views: current view
+#' (rc_view_request) of modules that return `current_view`, by level (share links).
+#' @keywords internal
+rc_app_v2_state <- function() {
+  list(subset = shiny::reactiveVal(NULL), collection = shiny::reactiveVal(NULL),
+       subset_back = shiny::reactiveVal(NULL), clusters = shiny::reactiveVal(NULL),
+       request = shiny::reactiveVal(NULL), metrics = shiny::reactiveVal(NULL),
+       collection_request = shiny::reactiveVal(NULL), views = shiny::reactiveValues(),
+       gene = shiny::reactiveVal(NULL),  # gene: NULL or list(id, label, input), rc_context_bar.R
+       origin = shiny::reactiveVal(NULL))  # origin: NULL or list(tab, label): page a jump came from (rc_back_link.R)
+}
+
+#' Apply a view request: share its subset, remember it for the target module and switch tab
+#' @param state rc_app_v2_state()
+#' @param r rc_view_request or NULL
+#' @param session shiny session
+#' @keywords internal
+rc_apply_view_request <- function(state, r, session = shiny::getDefaultReactiveDomain()) {
+  if (!is_rc_view_request(r)) return(invisible(NULL))
+  r <- rc_view_request_resolve_isoform(r)  # phase 3 T5: isoform= names the transcript the page opens
+  # A track-browser request carries a one-off subset (the clicked library); it does not replace the
+  # active subset of the levels.
+  if (!is.null(r$subset) && !identical(r$target, "browser")) {
+    state$subset(r$subset)
+    state$subset_back(r$subset)
+  }
+  # a QC request for a library of another organism (search box) opens that organism's collection
+  if (identical(r$level, "qc") && !is.null(r$organism)) {
+    active <- tryCatch(as.character(BiocGenerics::organism(shiny::isolate(state$collection()))), error = function(e) NULL)
+    if (!identical(active, r$organism) && !is.null(state$collection_request)) {
+      n <- (shiny::isolate(state$collection_request())$n %||% 0L) + 1L
+      state$collection_request(list(name = paste0("all_samples-", gsub(" ", "_", r$organism)), n = n))
+    }
+  }
+  rc_back_link_note(state, r, session)  # phase 3 T6: remember the page the jump came from
+  state$request(r)
+  rc_history_note_request(state, r, session)  # phase 3 T3/T5: the address bar holds the view's link
+  rc_switch_tab(session, rc_view_request_tab(r))
+  rc_view_request_apply_tab(r, session)  # phase 3 T5: tab= selects the page's sub-tab
+  invisible(r)
+}
+
+#' Switch the navbar tab
+#' @keywords internal
+rc_switch_tab <- function(session, tab) shiny::updateNavbarPage(session, "navbarID", selected = tab)
+
+#' Connect a module's outputs (subset_out, view_request, metrics_out) to the shared state
+#' @param state rc_app_v2_state()
+#' @param out list returned by a level module
+#' @param subset_to "subset_back" (activated in the selector) or "clusters" (offered as a source)
+#' @param level character or NULL, key in state$views for the module's `current_view` (share links)
+#' @keywords internal
+rc_connect_level <- function(state, out, subset_to = "subset_back",
+                             session = shiny::getDefaultReactiveDomain(), level = NULL) {
+  if (is.null(out)) return(invisible(NULL))
+  if (!is.null(level) && shiny::is.reactive(out$current_view) && !is.null(state$views))
+    shiny::observe(state$views[[level]] <- out$current_view())
+  if (shiny::is.reactive(out$subset_out)) shiny::observe({
+    x <- out$subset_out()
+    if (identical(subset_to, "clusters")) { state$clusters(x); return() }
+    if (is.null(x)) return()
+    state$subset_back(x)  # the selector shows the "Subset replaced" notification (rc_subset_replaced_text)
+  })
+  if (shiny::is.reactive(out$view_request)) shiny::observe({
+    r <- out$view_request()
+    if (!is.null(r)) rc_apply_view_request(state, r, session)
+  })
+  if (shiny::is.reactive(out$metrics_out)) shiny::observe(state$metrics(out$metrics_out()))
+  invisible(NULL)
+}
+
+#' Is a user agent a phone or tablet (Android|iPhone|iPad|iPod; the one phone rule of the app)
+#' @param user_agent character or NULL
+#' @return logical(1)
+#' @keywords internal
+rc_is_cellphone_ua <- function(user_agent) {
+  isTRUE(grepl("Android|iPhone|iPad|iPod", paste(as.character(user_agent), collapse = " "), ignore.case = TRUE))
+}
+
+#' Is the session's user agent (HTTP request header) a phone or tablet
+#' @param session shiny session
+#' @keywords internal
+rc_session_is_cellphone <- function(session) rc_is_cellphone_ua(session$request$HTTP_USER_AGENT)
+
+#' Ask the Observatory (Select) to open a collection and show its UMAP
+#' @param state rc_app_v2_state()
+#' @param collection character(1) collection name (all_samples-<Organism>)
+#' @param session shiny session
+#' @keywords internal
+rc_request_collection <- function(state, collection, session = shiny::getDefaultReactiveDomain()) {
+  n <- (shiny::isolate(state$collection_request())$n %||% 0L) + 1L
+  state$collection_request(list(name = collection, n = n))
+  rc_switch_tab(session, "Observatory")
+  invisible(collection)
+}
+
+#' App-level Shiny cache for bindCache (shared by sessions)
+#'
+#' Size from `options(RiboCrypt.app_cache_mb)` (default 1024 MB). Shiny's 200 MB default evicted the
+#' megabrowser table (~48 MB, several keys) and heatmap of one human gene, so warm sessions recomputed
+#' them (SPEED_PHASE2.md: ATF4 heatmap, second session 5.6 s -> 1.5 s with 1 GB).
+#' @keywords internal
+rc_app_cache_setup <- function(mb = getOption("RiboCrypt.app_cache_mb", 1024)) {
+  mb <- suppressWarnings(as.numeric(mb))
+  if (length(mb) != 1L || is.na(mb) || mb <= 0) return(invisible(NULL))
+  shiny::shinyOptions(cache = cachem::cache_mem(max_size = mb * 1024^2))
+  invisible(mb)
+}
+
+#' Add a "Copy link" button (app_share_link_ui) at the top of a level's tab
+#' @param tab tabPanel / nav_panel of a level
+#' @param id share link module id
+#' @return the tab with the button in its first row
+#' @keywords internal
+rc_with_share_link <- function(tab, id) {
+  # phase 3 T8: "?" of the page next to "Copy link" (popover with the tutorial section; rc_onboarding.R)
+  help <- rc_help_sections()[id]
+  btn <- shiny::div(class = "rc-share-row", style = "display:flex; justify-content:flex-end; align-items:center; margin:4px 0;",
+                    app_share_link_ui(id), if (!is.na(help)) rc_help_button(unname(help)))
+  tab$children <- c(list(btn), tab$children)
+  tab
+}
+
+#' Locus set of the Meta-loci inputs as an rc_view_request locus_set (NULL for uploads)
+#' @param source,motif,class,codons,anchor input values of the meta-loci module
+#' @keywords internal
+rc_metalocus_input_locus_set <- function(source, motif = NULL, class = NULL, codons = NULL, anchor = NULL) {
+  ok <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
+  id <- switch(source %||% "", stored = motif, annotation = class, codon = codons, NULL)
+  if (!ok(id)) return(NULL)
+  s <- list(source = source, id = id)
+  if (source %in% c("annotation", "codon") && ok(anchor)) s$anchor <- anchor
+  s
+}
+
+#' Current view of each level for its "Copy link" button
+#'
+#' Read from the levels' inputs (namespaced ids) and the shared subset; modules that return
+#' `current_view` (Translons) are read from state$views.
+#' @param input app input
+#' @param state rc_app_v2_state()
+#' @return named list of reactives (rc_view_request or NULL): single_locus, meta_loci, global, select, tracks, translons, qc
+#' @keywords internal
+rc_level_current_views <- function(input, state) {
+  ok <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
+  list(
+    single_locus = shiny::reactive({
+      tx <- input[["browser_allsamp-tx"]]
+      if (ok(tx)) rc_view_request("single_locus", state$subset(), locus = tx, target = "megabrowser")
+    }),
+    meta_loci = shiny::reactive({
+      s <- rc_metalocus_input_locus_set(input[["metalocus-source"]], input[["metalocus-motif"]],
+                                        input[["metalocus-class"]], input[["metalocus-codons"]],
+                                        input[["metalocus-anchor"]])
+      if (!is.null(s)) rc_view_request("meta_loci", state$subset(), locus_set = s)
+    }),
+    global = shiny::reactive(rc_view_request("global", state$subset(),
+                                             tab = if (identical(input[["global-tabs"]], "Differential")) "Differential")),
+    # phase 3 T5: Select (collection + selection) and the track view of Select > Browse (gene, isoform,
+    # and the library / selection it shows)
+    select = shiny::reactive(rc_view_request("select", state$subset())),
+    tracks = shiny::reactive({
+      tx <- input[["observatory-browser_obs-tx"]]
+      last <- state$request()
+      sub <- if (is_rc_view_request(last) && identical(last$target, "browser") && !is.null(last$subset)) last$subset else state$subset()
+      if (ok(tx)) rc_view_request("single_locus", sub, locus = tx, target = "browser")
+    }),
+    translons = shiny::reactive(state$views$translons %||% rc_view_request("translons")),
+    codon_atlas = shiny::reactive(state$views$codon_atlas %||% rc_view_request("codon_atlas", state$subset())),
+    stop_atlas = shiny::reactive(rc_view_request("stop_atlas", state$subset())),
+    tis_atlas = shiny::reactive(rc_view_request("tis_atlas", state$subset())),
+    gene_card = shiny::reactive(state$views$gene_card %||% rc_view_request("gene_card", state$subset())),
+    qc = shiny::reactive({
+      if (identical(input[["qc-tabs"]], "study") && ok(input[["qc-study"]])) return(rc_view_request("qc", study = input[["qc-study"]]))
+      if (identical(input[["qc-tabs"]], "collection")) return(rc_view_request("qc"))
+      if (ok(input[["qc-run"]])) rc_view_request("qc", run = input[["qc-run"]]) else rc_view_request("qc")
+    }))
+}
+
+#' Servers of the levels' "Copy link" buttons (ids share_<level>, see rc_with_share_link())
+#' @param input app input
+#' @param state rc_app_v2_state()
+#' @keywords internal
+rc_share_link_servers <- function(input, state) {
+  views <- rc_level_current_views(input, state)
+  coll <- shiny::reactive({
+    col <- state$collection()
+    if (is.null(col)) NULL else name(col)
+  })
+  for (lv in names(views)) local({
+    v <- views[[lv]]
+    # the megabrowser keeps its own collection select
+    col <- if (lv == "single_locus") shiny::reactive(input[["browser_allsamp-dff"]] %||% coll()) else coll
+    app_share_link_server(paste0("share_", lv), request = v, collection = col)
+  })
+  invisible(views)
+}

@@ -50,6 +50,8 @@
         if ((trace.yaxis || 'y') !== ref || trace.visible === false || trace.visible === 'legendonly') continue;
         const hover = Array.isArray(trace.hoverinfo) ? trace.hoverinfo : [trace.hoverinfo];
         if (hover.length && hover.every(value => value === 'skip')) continue;
+        // Overlays that must not drive the y scale (e.g. all-mapper area scaled to unique mappers).
+        if (trace.meta && trace.meta.rc_y_ignore) continue;
         // Plotly's calculated stack coordinates include interpolation and cumulative height.
         const calculated = trace.stackgroup && elem.calcdata?.[index];
         const values = calculated ? {...trace, x: calculated.map(point => point.x),

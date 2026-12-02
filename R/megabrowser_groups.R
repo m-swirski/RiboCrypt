@@ -1,10 +1,22 @@
 #' Stable bins, including constant or missing numeric metadata.
+#'
+#' `method = "width"` (numeric metadata: equal-width intervals) or `"quantile"` (expression and
+#' ratio values: equal-sized groups). Signal values are heavy-tailed, so equal-width intervals put
+#' nearly every library in the first bin (ATF4 CPM of 4,385 human libraries: 4365 / 17 / 1 / 1 / 1)
+#' and an enrichment over such bins says nothing; quantile bins hold about the same number each.
 #' @noRd
-megabrowser_numeric_bins <- function(values, bins = 5L) {
+megabrowser_numeric_bins <- function(values, bins = 5L, method = c("width", "quantile")) {
+  method <- match.arg(method)
   finite <- is.finite(values)
   result <- rep("(Missing)", length(values))
-  if (any(finite)) result[finite] <- if (length(unique(values[finite])) == 1L) "All" else
-    as.character(cut(values[finite], breaks = bins, include.lowest = TRUE))
+  if (any(finite)) result[finite] <- if (length(unique(values[finite])) == 1L) "All" else {
+    breaks <- bins
+    if (method == "quantile") {
+      q <- unique(stats::quantile(values[finite], seq(0, 1, length.out = bins + 1L), names = FALSE))
+      if (length(q) > 2L) breaks <- q   # ties can merge quantiles; with fewer than two bins fall back to width
+    }
+    as.character(cut(values[finite], breaks = breaks, include.lowest = TRUE))
+  }
   factor(result, levels = unique(result[order(values, na.last = TRUE)]))
 }
 
@@ -19,21 +31,29 @@ megabrowser_sample_metadata <- function(table, enrichment_test_on, numeric_bins 
   meta <- meta[orders]
   row_orders <- attr(table$table, "row_order_list")
   if (length(row_orders) > 1L) meta[, cluster := rep(seq_along(row_orders), lengths(row_orders))]
-  megabrowser_metadata_groups(meta, values, enrichment_test_on, numeric_bins)
+  meta <- megabrowser_metadata_groups(meta, values, enrichment_test_on, numeric_bins)
+  subset_groups <- attr(table$table, "subset_groups")
+  if (!is.null(subset_groups)) {
+    # User-defined subset (rc_subset): its groups replace k-means clusters / bins.
+    meta[, cluster := factor(rep(names(row_orders), lengths(row_orders)), levels = subset_groups)]
+    attr(meta, "ylab") <- "Enrichment"
+    attr(meta, "xlab") <- sub(" Clusters \\(K-means\\)$", "", attr(meta, "xlab"))
+  }
+  meta
 }
 
 #' Attach analysis groups without reducing the number of libraries.
 #' @noRd
 megabrowser_metadata_groups <- function(meta, values, term, bins) {
   numeric_group <- is.numeric(meta$grouping)
-  if (term %in% c("Ratio bins", "Other gene tpm bins")) {
-    meta[, cluster := megabrowser_numeric_bins(grouping, bins)]
+  if (term %in% c("Ratio bins", "Other gene expression bins")) {
+    meta[, cluster := megabrowser_numeric_bins(grouping, bins, method = "quantile")]
     other <- attr(values, "other_columns")
     field <- setdiff(names(other), "Run")[1L]
     meta[, grouping := other[[field]][match(Run, other$Run)]]
   } else if (numeric_group) meta[, grouping_numeric_bins := megabrowser_numeric_bins(grouping, bins)]
   label <- attr(values, "xlab")
-  suffix <- if (numeric_group && !term %in% c("Ratio bins", "Other gene tpm bins")) " (Numeric Bins)" else
+  suffix <- if (numeric_group && !term %in% c("Ratio bins", "Other gene expression bins")) " (Numeric Bins)" else
     if (!is.null(meta$cluster) && !is.factor(meta$cluster)) " Clusters (K-means)" else ""
   attr(meta, "xlab") <- paste0(label, suffix)
   attr(meta, "ylab") <- if (is.null(meta$cluster)) "Counts" else "Enrichment"
@@ -112,8 +132,7 @@ megabrowser_group_value <- function(values) {
 megabrowser_collapsed_display <- function(table, meta) {
   groups <- megabrowser_display_groups(meta, colnames(table))
   matrix <- if (is.matrix(table)) table else as.matrix(table)
-  collapsed <- vapply(groups, function(indices) matrixStats::rowMeans2(matrix, cols = indices), numeric(nrow(matrix)))
-  collapsed <- matrix(collapsed, nrow = nrow(matrix), dimnames = list(rownames(matrix), names(groups)))
+  collapsed <- libmatrix_group_means(matrix, groups, libraries_as = "cols")
   collapsed <- set_collection_user_attributes(collapsed, collection_user_attributes(table))
   attr(collapsed, "km") <- list(cluster = seq_along(groups))
   attr(collapsed, "row_order_list") <- as.list(seq_along(groups))

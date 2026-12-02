@@ -1,8 +1,17 @@
-# Optional landing page. The experiment and metadata catalogs always come from
-# the current session, including access-control filtering.
+# Home page: interactive RiboCrypt atlas tree (paper Fig. 1A). The tree topology, clade colours and
+# silhouettes are static (inst/home/atlas_tree.json, built by inst/scripts/build_home_atlas_tree.R); library
+# and study counts come from the session's experiment catalog and metadata, so access control filters them.
+# Click a species -> input$home_select_species -> rc_home_server() returns the resolved target (collection
+# for the Select level, or a fallback merged track); the app server switches the tab.
+
 # Display names on the home page: host of "host x pathogen" genomes; organism names of custom references that
 # are not species names (reference folder names kept as they are)
 rc_home_display_names <- c("Sars rozman2016" = "Murine coronavirus")
+
+#' Home page species name of an organism
+#' @param x character, organism names of the experiment catalog
+#' @return character, host species of "host x pathogen" genomes, display names of custom references
+#' @keywords internal
 rc_home_host <- function(x) {
   x <- sub(" x .*$", "", as.character(x))
   i <- x %in% names(rc_home_display_names)
@@ -10,6 +19,10 @@ rc_home_host <- function(x) {
   x
 }
 
+#' Group of an experiment name (for the "open an experiment directly" list)
+#' @param x character, experiment names
+#' @return character group per name
+#' @keywords internal
 rc_home_groups <- function(x) {
   out <- rep("Single experiments", length(x))
   out[grepl("^all_merged-", x)] <- "Merged tracks"
@@ -19,112 +32,153 @@ rc_home_groups <- function(x) {
   out
 }
 
-rc_home_search <- function(m, q) {
-  if (is.null(m) || !nrow(m) || !"Run" %in% names(m) || nchar(trimws(q)) < 2L) return(character())
-  q <- tolower(trimws(q)); cols <- names(m)[vapply(m,function(x) is.character(x)||is.factor(x),logical(1))]
-  keep <- rep(FALSE,nrow(m))
-  for (col in cols) keep <- keep | (!is.na(m[[col]]) & grepl(q,tolower(as.character(m[[col]])),fixed=TRUE))
-  unique(m$Run[keep & !is.na(m$Run)])
+#' Where a click on a species goes
+#'
+#' The collection `all_samples-<Genus_species>` opens the Select level; species without a collection fall
+#' back to their merged track `all_merged-<Genus_species>`, else to their first experiment (merged tracks,
+#' collections, then single studies).
+#' @param species character(1), home page species name
+#' @param all_exp data.table of experiments (columns name, organism)
+#' @param collections character, experiment names usable as Select collections (default all_exp$name)
+#' @return list(species, collection = name or NULL, experiment = fallback name or NULL)
+#' @keywords internal
+rc_home_select_target <- function(species, all_exp, collections = all_exp$name) {
+  stopifnot(is.character(species), length(species) == 1L)
+  key <- gsub(" ", "_", species, fixed = TRUE)
+  collection <- paste0("all_samples-", key)
+  collection <- if (collection %in% collections) collection else NULL
+  e <- all_exp$name[!is.na(all_exp$organism) & rc_home_host(all_exp$organism) == species]
+  merged <- paste0("all_merged-", key)
+  experiment <- if (merged %in% all_exp$name) merged else if (length(e)) {
+    g <- match(rc_home_groups(e), c("Merged tracks", "Collections", "Modalities", "Single experiments"))
+    e[order(g, e)][1]
+  } else NULL
+  list(species = species, collection = collection, experiment = experiment)
 }
 
-rc_home_catalog <- function(all_exp, metadata) {
-  sp <- unique(rc_home_host(all_exp$organism)); sp <- sp[!is.na(sp) & nzchar(sp)]
-  taxonomy <- utils::read.csv(system.file("home", "species_clades.csv", package="RiboCrypt"), stringsAsFactors=FALSE)
-  out <- data.frame(name=sp, clade=taxonomy$clade[match(sp,taxonomy$species)], libraries=0L, studies=0L, stringsAsFactors=FALSE)
+#' Species catalog of the home page
+#'
+#' One row per species of the experiment catalog: clade, libraries and studies in the session metadata
+#' (studies = distinct BioProject, else study_accession) and the click target.
+#' @param all_exp data.table of experiments (columns name, organism)
+#' @param metadata data.table of sample metadata (ScientificName, Run, BioProject / study_accession) or NULL
+#' @param collections character, experiment names usable as Select collections
+#' @return data.frame name, clade, libraries, studies, collection, experiment
+#' @keywords internal
+rc_home_catalog <- function(all_exp, metadata, collections = all_exp$name) {
+  sp <- unique(rc_home_host(all_exp$organism)); sp <- sort(sp[!is.na(sp) & nzchar(sp)])
+  taxonomy <- utils::read.csv(system.file("home", "species_clades.csv", package = "RiboCrypt"), stringsAsFactors = FALSE)
+  out <- data.frame(name = sp, clade = taxonomy$clade[match(sp, taxonomy$species)], libraries = 0L, studies = 0L,
+                    stringsAsFactors = FALSE)
   out$clade[is.na(out$clade)] <- "Unclassified"
-  if (!is.null(metadata) && "ScientificName" %in% names(metadata)) {
-    m <- data.table::copy(metadata); m[, .home_species := rc_home_host(ScientificName)]
-    stats <- m[, .(libraries=if ("Run" %in% names(m)) data.table::uniqueN(Run, na.rm=TRUE) else .N,
-      studies=if ("study_accession" %in% names(m)) data.table::uniqueN(study_accession, na.rm=TRUE) else NA_integer_), by=.home_species]
-    i <- match(out$name,stats$.home_species); ok <- !is.na(i)
-    out$libraries[ok] <- stats$libraries[i[ok]]; out$studies[ok] <- stats$studies[i[ok]]
-  }
+  stats <- rc_home_counts(metadata)
+  i <- match(out$name, stats$species); ok <- !is.na(i)
+  out$libraries[ok] <- stats$libraries[i[ok]]; out$studies[ok] <- stats$studies[i[ok]]
+  targets <- lapply(out$name, rc_home_select_target, all_exp = all_exp, collections = collections)
+  out$collection <- vapply(targets, function(t) t$collection %||% NA_character_, character(1))
+  out$experiment <- vapply(targets, function(t) t$experiment %||% NA_character_, character(1))
   out
 }
 
-rc_home_ui <- function(home_html, all_exp, metadata) {
-  shiny::tabPanel("Home", value="home", icon=shiny::icon("house"),
-    shiny::tags$head(shiny::tags$link(rel="stylesheet",href="rc-home/home.css"),
-                     shiny::tags$script(src="rc-home/home.js")),
-    shiny::div(class="rc-home", shiny::includeHTML(home_html),
-      shiny::fluidRow(
-        shiny::column(7, shiny::div(class="rc-home-card", shiny::h3("A world of translation"),
-          shiny::p("Choose a species on the wheel or use the search."),
-          shiny::tags$svg(id="rc-home-wheel", viewBox="0 0 620 620", role="group", `aria-label`="Species wheel"),
-          shiny::div(id="rc-home-tooltip",class="rc-home-tooltip"), shiny::div(id="rc-home-legend",class="rc-home-legend"))),
-        shiny::column(5, shiny::div(class="rc-home-card", shiny::h3("Choose your data"),
-          shiny::selectizeInput("home_species", "Species", choices=sort(unique(rc_home_host(all_exp$organism))),
-            selected=if ("Homo sapiens" %in% rc_home_host(all_exp$organism)) "Homo sapiens" else rc_home_host(all_exp$organism)[1],
-            width="100%", options=list(placeholder="Search species")),
-          shiny::uiOutput("home_species_info"),
-          shiny::selectizeInput("home_experiment", "Experiment", choices=character(), width="100%", options=list(maxOptions=100)),
-          shiny::uiOutput("home_sample_search_ui"),
-          shiny::actionButton("home_open", "Open in Browser", class="btn-primary"))))))
+#' Libraries and studies per home page species
+#' @param metadata data.table or NULL
+#' @param total logical, TRUE: one row with distinct totals over all (kept) species
+#' @param species character or NULL, keep only these species
+#' @return data.table species, libraries, studies (total = TRUE: libraries, studies)
+#' @keywords internal
+rc_home_counts <- function(metadata, total = FALSE, species = NULL) {
+  empty <- data.table::data.table(species = character(), libraries = integer(), studies = integer())
+  if (is.null(metadata) || !nrow(metadata) || !"ScientificName" %in% names(metadata)) return(empty)
+  study_col <- intersect(c("BioProject", "study_accession"), names(metadata))[1]
+  m <- data.table::data.table(species = rc_home_host(metadata$ScientificName),
+    run = if ("Run" %in% names(metadata)) metadata$Run else seq_len(nrow(metadata)),
+    study = if (is.na(study_col)) NA_character_ else metadata[[study_col]])
+  if (!is.null(species)) { k <- m$species %in% species; m <- m[k] }   # outside [ ]: species is also a column
+  by <- if (total) NULL else "species"
+  m[, .(libraries = data.table::uniqueN(run, na.rm = TRUE), studies = data.table::uniqueN(study, na.rm = TRUE)), by = by]
 }
 
-rc_home_server <- function(input, output, session, all_exp, metadata, rv, df, libs) {
-  catalog <- rc_home_catalog(all_exp, metadata)
-  order <- c("Mammals","Other vertebrates","Invertebrates","Plants","Fungi","Protists","Bacteria","Archaea","Viruses","Unclassified")
-  catalog <- catalog[order(match(catalog$clade,order),-catalog$libraries,catalog$name),,drop=FALSE]
-  session$onFlushed(function() session$sendCustomMessage("rc-home-wheel", catalog), once=TRUE)
-  shiny::observeEvent(input$home_wheel_species, {
-    x <- as.character(input$home_wheel_species)
-    if (length(x)==1L && x %in% catalog$name) shiny::updateSelectizeInput(session,"home_species",selected=x)
-  }, ignoreInit=TRUE)
-  shiny::observeEvent(input$home_species, {
-    e <- all_exp[rc_home_host(organism)==input$home_species]
-    groups <- rc_home_groups(e$name)
-    ord <- order(match(groups,c("Modalities","Merged tracks","Collections","Single experiments")),e$name)
-    choices <- stats::setNames(e$name[ord],paste(groups[ord],e$name[ord],sep=" · "))
-    selected <- if (length(choices)) unname(choices[1]) else character()
-    shiny::updateSelectizeInput(session,"home_experiment",choices=choices,selected=selected,server=TRUE)
-  }, ignoreNULL=FALSE)
-  output$home_species_info <- shiny::renderUI({
-    x <- catalog[match(input$home_species,catalog$name),,drop=FALSE]; shiny::req(nrow(x),!is.na(x$name))
-    shiny::div(class="rc-home-stats",sprintf("%s · %s Ribo-seq %s · %s %s",x$clade,
-      format(x$libraries,big.mark=","),if (x$libraries == 1) "library" else "libraries",
-      format(x$studies,big.mark=","),if (!is.na(x$studies) && x$studies == 1) "study" else "studies"))
-  })
-  output$home_sample_search_ui <- shiny::renderUI({
-    shiny::req(input$home_experiment)
-    if (!grepl("^all_samples-",input$home_experiment)) return(NULL)
-    shiny::tagList(shiny::tags$hr(),shiny::h4("Find samples in this collection"),
-      shiny::textInput("home_sample_query","Search sample metadata",placeholder="e.g. EIF4"),
-      shiny::helpText("Searches collection annotations and supplied metadata. Select the samples to open; leave empty to use the default."),
-      shiny::selectizeInput("home_samples","Matching samples",choices=character(),multiple=TRUE,width="100%",options=list(maxOptions=100)),
-      shiny::textOutput("home_sample_count"))
-  })
-  sample_data <- shiny::eventReactive(input$home_experiment, {
-    shiny::req(input$home_experiment,grepl("^all_samples-",input$home_experiment))
-    tryCatch({ e <- rc_read_experiment(input$home_experiment,validate=FALSE,in.dir=ORFik::config()["exp"])
-      base <- data.table::as.data.table(as.data.frame(e)); base[, Run := ORFik::runIDs(e)]
-      base <- base[, intersect(c("Run","libtype","stage","condition","fraction","rep"),names(base)),with=FALSE]
-      extra <- if (!is.null(metadata) && "Run" %in% names(metadata)) metadata[Run %in% base$Run] else NULL
-      data.table::rbindlist(list(base,extra),fill=TRUE) },error=function(e) {warning(conditionMessage(e));data.table::data.table()})
-  },ignoreNULL=TRUE)
-  matches <- shiny::reactive({
-    q <- trimws(input$home_sample_query %||% ""); shiny::req(nchar(q)>=2)
-    m <- sample_data(); shiny::req(nrow(m))
-    rc_home_search(m,q)
-  })
-  shiny::observeEvent(list(input$home_sample_query,input$home_experiment), {
-    hits <- tryCatch(matches(),shiny.silent.error=function(e) character()); shiny::updateSelectizeInput(session,"home_samples",choices=stats::setNames(hits,hits),selected=character(),server=TRUE)
-  },ignoreInit=TRUE)
-  output$home_sample_count <- shiny::renderText({ q<-trimws(input$home_sample_query %||% ""); if(nchar(q)<2) return("Enter at least two characters."); sprintf("%s matching samples",format(length(matches()),big.mark=",")) })
-  pending <- shiny::reactiveVal(NULL)
+#' Home page UI
+#' @param home_html path to a trusted HTML fragment shown as the page heading
+#' @param all_exp data.table of experiments
+#' @param metadata data.table or NULL (unused; kept for the UI call signature)
+#' @keywords internal
+rc_home_ui <- function(home_html, all_exp, metadata = NULL) {
+  species <- sort(unique(rc_home_host(all_exp$organism)))
+  shiny::tabPanel("Home", value = "home", icon = shiny::icon("house"),
+    shiny::tags$head(shiny::tags$link(rel = "stylesheet", href = "rc-home/home.css"),
+                     shiny::tags$script(src = "rc-home/home.js")),
+    shiny::div(class = "rc-home", shiny::includeHTML(home_html),
+      # the app search (same module as the context bar's box, hidden on Home): the entry point for a gene / translon / Run / study
+      shiny::div(class = "rc-home-search",
+        app_search_ui("app_search", placeholder = "Search a gene, translon, study or Run: ATF4, pep1, SRR14421803",
+                      instance = "home", class = "rc-home-search-box")),
+      shiny::fluidRow(
+        shiny::column(9, shiny::div(class = "rc-home-card",
+          shiny::div(id = "rc-home-root", `data-base` = "rc-home/",
+            shiny::tags$svg(id = "rc-home-atlas", role = "group", xmlns = "http://www.w3.org/2000/svg",
+              `aria-label` = "Atlas tree of species with Ribo-seq. Use Tab or the arrow keys to move between species, Enter to select."),
+            shiny::div(id = "rc-home-list", class = "rc-home-list", role = "list", `aria-label` = "Species by clade"),
+            shiny::div(id = "rc-home-tooltip", class = "rc-home-tooltip", role = "tooltip"),
+            shiny::div(id = "rc-home-legend", class = "rc-home-legend"),
+            shiny::div(id = "rc-home-extra", class = "rc-home-extra"),
+            shiny::tags$details(id = "rc-home-credits", class = "rc-home-credits",
+              shiny::tags$summary("About the tree and image credits"),
+              shiny::p()),
+            shiny::helpText("Tree: species tree of the RiboCrypt paper (Fig. 1A; Open Tree of Life, no branch lengths).",
+              "Bar: Ribo-seq libraries on a log scale. Libraries = sequencing runs; studies = BioProjects.")))),
+        shiny::column(3, shiny::div(class = "rc-home-card",
+          shiny::h3("Find a species"),
+          shiny::selectizeInput("home_species", NULL, choices = c("", species), selected = "", width = "100%",
+            options = list(placeholder = "Type a species name")),
+          shiny::helpText("Opens its libraries in Select (or its merged track when it has no collection)."),
+          shiny::tags$hr(),
+          shiny::h3("Open an experiment directly"),
+          shiny::selectizeInput("home_experiment", NULL, choices = NULL, width = "100%",
+            options = list(placeholder = "Study, merged track or collection", maxOptions = 200)),
+          shiny::actionButton("home_open", "Open in Tracks", class = "btn-primary btn-sm")))),
+      shiny::div(class = "rc-home-foot", experimental_unlock_ui(shiny::NS(NULL), variant = "home"))))
+}
+
+#' Home page server
+#'
+#' Sends the species catalog to the atlas tree and resolves clicks (input$home_select_species, from the
+#' tree, the phone list or the chips) and the species search into a target.
+#' @param input,output,session shiny
+#' @param all_exp data.table of experiments
+#' @param metadata data.table of sample metadata (already filtered by access control) or NULL
+#' @param rv browser reactiveValues (genome, exp) for "open an experiment directly"
+#' @param collections character, experiment names usable as Select collections (e.g. all_exp_meta$name)
+#' @return reactive: NULL or list(species, collection, experiment, n); n counts selections so a repeated
+#'  click on the same species still fires. Use `collection` for the Select level, else `experiment` in the Browser.
+#' @keywords internal
+rc_home_server <- function(input, output, session, all_exp, metadata, rv, collections = all_exp$name) {
+  home_data <- rc_home_data_cached(all_exp, metadata, collections)  # app-level: 0.5 s per session otherwise
+  catalog <- home_data$catalog; totals <- home_data$totals
+  msg <- rc_home_message(home_data, phone = rc_session_is_cellphone(session))
+  session$sendCustomMessage("rc-home-atlas", msg)
+
+  selected <- shiny::reactiveVal(NULL)
+  pick <- function(species) {
+    if (!(length(species) == 1L && is.character(species) && species %in% catalog$name)) return(invisible(NULL))
+    t <- rc_home_select_target(species, all_exp, collections)
+    if (is.null(t$collection) && is.null(t$experiment)) return(invisible(NULL))
+    t$n <- (shiny::isolate(selected())$n %||% 0L) + 1L
+    selected(t)
+  }
+  # the client value is only a hint: the target is resolved again from the species name
+  shiny::observeEvent(input$home_select_species, pick(input$home_select_species$species))
+  shiny::observeEvent(input$home_species, if (nzchar(input$home_species)) pick(input$home_species))
+
+  ord <- order(match(rc_home_groups(all_exp$name), c("Merged tracks", "Collections", "Modalities", "Single experiments")),
+               all_exp$name)
+  shiny::updateSelectizeInput(session, "home_experiment", server = TRUE, selected = character(),
+    choices = stats::setNames(all_exp$name[ord], paste(rc_home_host(all_exp$organism[ord]), all_exp$name[ord], sep = " · ")))
   shiny::observeEvent(input$home_open, {
-    exp <- input$home_experiment; shiny::req(length(exp)==1L,exp %in% all_exp$name)
-    ids <- if (grepl("^all_samples-",exp)) intersect(input$home_samples %||% character(),tryCatch(matches(),shiny.silent.error=function(e) character())) else character()
-    pending(list(exp=exp,ids=ids)); rv$genome <- "ALL"; rv$exp <- exp
-    shiny::updateNavbarPage(session,"navbarID",selected="browser")
-  },ignoreInit=TRUE)
-  shiny::observe({
-    p <- pending(); shiny::req(!is.null(p)); current <- df(); shiny::req(identical(as.character(ORFik::name(current)),p$exp))
-    available <- libs(); ids <- ORFik::runIDs(current); shiny::req(length(ids)==length(available))
-    if (length(p$ids)) {
-      chosen <- available[ids %in% p$ids]
-      if (length(chosen)) session$onFlushed(function() shiny::updateSelectizeInput(session,"browser-library",choices=available,selected=chosen,server=TRUE),once=TRUE)
-    }
-    pending(NULL)
-  },priority=-100)
+    exp <- input$home_experiment
+    shiny::req(length(exp) == 1L, exp %in% all_exp$name)
+    rv$genome <- "ALL"; rv$exp <- exp
+    shiny::updateNavbarPage(session, "navbarID", selected = "browser")
+  })
+  selected
 }

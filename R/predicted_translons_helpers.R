@@ -46,10 +46,107 @@ make_download_handler <- function(format, write_fun, md) {
   )
 }
 
-generate_filename <- function(df, format, show_message = TRUE) {
-  file <- gsub(" ", "_", paste0(organism(df), "_predicted_translons_RiboCrypt.", format))
+#' Download file name: species, table date (mtime of the translon table) and an optional suffix
+#' @keywords internal
+generate_filename <- function(df, format, show_message = TRUE, suffix = "") {
+  path <- translon_table_file(refFolder(df))
+  date <- if (file.exists(path)) format(file.mtime(path), "%Y-%m-%d") else format(Sys.Date())
+  file <- gsub(" ", "_", paste0(organism(df), "_predicted_translons_RiboCrypt", suffix, "_", date, ".", format))
   if (show_message) message("Generated filename: ", file)
   file
+}
+
+#' Write a translon table as CSV or Excel
+#' @keywords internal
+translon_write_table <- function(x, file, format) {
+  if (format == "xlsx") write_xlsx(x, file) else if (format == "csv") fwrite(x, file) else
+    stop("Invalid format for translon download!")
+}
+
+#' Columns shown and downloaded: the stored columns (derived rc_ columns dropped)
+#' @param link logical, keep the "exp" attribute for the link column of the table widget
+#' @keywords internal
+translon_display_columns <- function(x, link = TRUE) {
+  out <- x[, !startsWith(names(x), "rc_"), with = FALSE]
+  data.table::setattr(out, "exp", if (link) attr(x, "exp"))
+  out
+}
+
+#' Merged experiment of a species directory ("homo_sapiens" -> "all_merged-Homo_sapiens"), NA if absent
+#' @keywords internal
+translon_experiment_of_species <- function(species_dir, exp_names) {
+  name <- paste0("all_merged-", gsub(" ", "_", translon_organism_name(species_dir)))
+  if (name %in% exp_names) name else NA_character_
+}
+
+#' Classic browser URLs of translons (zoomed on the translon, translon track on)
+#' @keywords internal
+translon_rc_urls <- function(data, host, exp = attr(data, "exp")) {
+  symbols <- if (!is.null(data$external_gene_name)) data$external_gene_name else NULL
+  gene_ids <- if (!is.null(data$ensembl_gene_id)) data$ensembl_gene_id else data$GENE
+  tx_ids <- if (!is.null(data$ensembl_tx_name)) data$ensembl_tx_name else data$TX
+  make_rc_url(symbol = symbols, gene_id = gene_ids, tx_id = tx_ids, exp = exp,
+              libraries = NULL, leader_extension = 2000, trailer_extension = 0,
+              viewMode = FALSE, other_tx = FALSE, plot_on_start = TRUE, frames_type = "columns", kmer = 1,
+              add_translons = TRUE, zoom_range = data$coordinates, host = host)
+}
+
+#' Classic browser URL of one translon (card), NULL without an experiment
+#' @keywords internal
+translon_classic_url <- function(row, session, exp = attr(row, "exp")) {
+  if (is.null(exp)) return(NULL)
+  tryCatch(translon_rc_urls(row, getHostFromURL(session), exp), error = function(e) NULL)
+}
+
+#' Peptide ids with a predicted structure (cached by directory + mtime)
+#' @param pep_dir protein_structure_predictions directory of the reference
+#' @return character ids ("pep123")
+#' @keywords internal
+translon_structure_ids <- function(pep_dir) {
+  if (!dir.exists(pep_dir)) return(character())
+  key <- paste0("structures|", pep_dir, "|", format(as.numeric(file.mtime(pep_dir)), digits = 15))
+  if (rc_mem_has("translon_atlas", key)) return(rc_mem_get("translon_atlas", key))
+  dirs <- file.path(pep_dir, c(seq(0:17), paste0("nRNA_", seq(9))), "predictions")
+  files <- unlist(lapply(dirs[dir.exists(dirs)], list.files, pattern = "_unrelaxed_rank_001_alphafold2_ptm_.*\\.pdb$"))
+  ids <- unique(sub("_unrelaxed_rank_001_alphafold2_ptm_.*$", "", files))
+  rc_mem_set("translon_atlas", key, ids)
+  ids
+}
+
+#' Start codons from the genome for tables that store none (cached by table path + mtime)
+#'
+#' Uses the translon ranges (`predicted_translons_with_sequence_ranges.rds`, same row order as
+#' the table) and the reference genome. NULL when the table has a start codon column or the ranges
+#' file is missing.
+#' @param df ORFik experiment of the species
+#' @param table translon table
+#' @return character or NULL
+#' @keywords internal
+translon_genome_start_codons <- function(df, table) {
+  if (any(c("start_codons", "sequence_DNA") %in% names(table))) return(NULL)
+  path <- translon_table_file(refFolder(df))
+  ranges <- sub("\\.fst$", "_ranges.rds", path)
+  if (!file.exists(ranges)) return(NULL)
+  key <- paste0("startcodons|", path, "|", format(as.numeric(file.mtime(path)), digits = 15))
+  if (rc_mem_has("translon_atlas", key)) return(rc_mem_get("translon_atlas", key)$value)  # boxed: NULL is a result
+  grl <- readRDS(ranges)
+  out <- if (length(grl) != nrow(table)) NULL else tryCatch({
+    sc <- ORFik::startCodons(grl, is.sorted = TRUE)  # a codon over an exon junction has 2 pieces
+    seqs <- as.character(Biostrings::getSeq(Rsamtools::FaFile(df@fafile), unlist(sc, use.names = FALSE)))
+    toupper(vapply(split(seqs, rep(seq_along(sc), lengths(sc))), paste, character(1), collapse = ""))
+  }, error = function(e) NULL)
+  rc_mem_set("translon_atlas", key, list(value = out))
+  out
+}
+
+#' Read the TI support product (cached by path + mtime)
+#' @keywords internal
+translon_ti_read_product <- function(path) {
+  key <- paste0("ti|", path, "|", format(as.numeric(file.mtime(path)), digits = 15))
+  if (rc_mem_has("translon_atlas", key)) return(rc_mem_get("translon_atlas", key))
+  out <- fst::read_fst(path, as.data.table = TRUE)
+  rc_mem_set("translon_atlas", key, out)
+  out
 }
 
 #' Keep the first three displayed columns, requested annotations and localization fields.
@@ -67,68 +164,61 @@ translon_simplified_callback <- function(columns, ns) {
           jsonlite::toJSON(ns("simplified"), auto_unbox = TRUE), jsonlite::toJSON(hidden))
 }
 
+#' Translon table with the browser link column first and the ID column second
+#'
+#' The link and column order of render_translon_datatable(add_links = TRUE); a separate step so the
+#' page can compute it once per table and filter set for all sessions (60,000 URLs and two copies of
+#' a ~40 MB table per render otherwise).
+#' @param data data.table of display columns (attribute "exp": experiment of the links)
+#' @param host character(1), app URL (getHostFromURL(session))
+#' @return data.table link, ID, other columns
+#' @keywords internal
+translon_table_with_links <- function(data, host) {
+  urls <- translon_rc_urls(data, host)
+  data <- cbind(link = paste0('<a href=', urls, ' target=\"_blank\">',
+                              "Translon_", seq(length(urls)), '</a>'),
+                data)
+  if ("ID" %in% colnames(data)) {
+    cbind(data[, .(link, ID)], data[, !(colnames(data) %in% c("link", "ID")), with = FALSE])
+  } else {
+    cbind(data[, .(link)], ID = "", data[, !(colnames(data) %in% c("link", "ID")), with = FALSE])
+  }
+}
+
 # Generalized function to render the DT table.
-render_translon_datatable <- function(data, session, add_links = TRUE) {
+render_translon_datatable <- function(data, session, add_links = TRUE, selection = "none") {
   ns <- session$ns
   # Add URL
-  if (add_links) {
-    host <- getHostFromURL(session) #"https://ribocrypt.org"
-    exp <- attr(data, "exp")
-    # exp <- "all_merged-Homo_sapiens_modalities"
-    symbols <- if(!is.null(data$external_gene_name)) {data$external_gene_name} else NULL
-    gene_ids <- if(!is.null(data$ensembl_gene_id)) {data$ensembl_gene_id} else data$GENE
-    tx_ids <- if(!is.null(data$ensembl_tx_name)) {data$ensembl_tx_name} else data$TX
-    urls <- make_rc_url(symbol = symbols, gene_id = gene_ids, tx_id = tx_ids,
-                        exp = exp,
-                        libraries = NULL, leader_extension = 2000, trailer_extension = 0,
-                        viewMode = FALSE, other_tx = FALSE,
-                        plot_on_start = TRUE, frames_type = "columns", kmer=1,
-                        add_translons = TRUE, zoom_range = data$coordinates,
-                        host = host)
-    data <- cbind(link = paste0('<a href=', urls, ' target=\"_blank\">',
-                                "Translon_", seq(length(urls)), '</a>'),
-                  data)
-    if ("ID" %in% colnames(data)) {
-      data <- cbind(data[, .(link, ID)], data[, !(colnames(data) %in% c("link", "ID")), with = FALSE])
-    } else {
-      data <- cbind(data[, .(link)], ID = "", data[, !(colnames(data) %in% c("link", "ID")), with = FALSE])
-    }
-  }
+  if (add_links) data <- translon_table_with_links(data, getHostFromURL(session))
 
   # Which column is ID?
   id_target <- which(names(data) == "ID")
   if (length(id_target) != 1) stop("ID column not found or ambiguous")
 
-  datatable(
+  rc_table(
     data,
-    escape = FALSE,
     filter = "top",
-    rownames = FALSE,
-    selection = "none",
-    extensions = "Buttons",
-    options = list(
-      dom = "Bfrtip",
-      scrollX = TRUE,
-      buttons = rc_access_export_buttons(list(
-        list(
-          extend = "csv",
-          text = "Download current page (CSV)",
-          filename = "current",
-          exportOptions = list(modifier = list(page = "current"), columns = ":visible")
-        ),
-        list(
-          extend = "excel",
-          text = "Download current page (Excel)",
-          filename = "current",
-          exportOptions = list(modifier = list(page = "current"), columns = ":visible")
-        )
-      )),
-      # Tag the ID column's cells so we can bind a click handler only there
-      columnDefs = list(list(
-        targets = id_target - 1,     # DataTables is 0-based
-        className = "dt-id"
-      ))
+    selection = selection,
+    escape = FALSE,
+    export = list(
+      list(
+        extend = "csv",
+        text = "CSV (page)",
+        filename = "current",
+        exportOptions = list(modifier = list(page = "current"), columns = ":visible")
+      ),
+      list(
+        extend = "excel",
+        text = "Excel (page)",
+        filename = "current",
+        exportOptions = list(modifier = list(page = "current"), columns = ":visible")
+      )
     ),
+    # Tag the ID column's cells so we can bind a click handler only there
+    options = list(columnDefs = list(list(
+      targets = id_target - 1,     # DataTables is 0-based
+      className = "dt-id"
+    ))),
     # JS callback: fire event when clicking on ID cells
     callback = DT::JS(translon_simplified_callback(names(data), ns), sprintf("
       var tbl = table.table().node();

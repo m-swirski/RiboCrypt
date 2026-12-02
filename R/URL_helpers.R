@@ -53,6 +53,7 @@ make_url_from_inputs_parameters <-function(input, go = TRUE, settings = "/?",
         paste("tx", input$tx, sep = "="),
         paste("library", paste(library, collapse = ","), sep = "="),
         paste("unique_align", paste(input$unique_align, collapse = ","), sep = "="),
+        if (isTRUE(input$dual_mappers)) paste("dual_mappers", TRUE, sep = "="),
         paste("display_mode", input$display_mode %||% "manual", sep = "="),
         paste("frames_type", input$frames_type, sep = "="),
         paste("kmer", input$kmer, sep = "="),
@@ -72,6 +73,7 @@ make_url_from_inputs_parameters <-function(input, go = TRUE, settings = "/?",
         paste("customSequence", input$customSequence, sep = "="),
         paste("phyloP", input$phyloP, sep = "="),
         paste("mapability", input$mapability, sep = "="),
+        if (isTRUE(input$mappability_shading)) paste("mappability_shading", TRUE, sep = "="),
         if (isTRUE(input$exon_strip)) paste("exon_strip", TRUE, sep = "="),
         if (isTRUE(input$explain_mode) && experimental_feature_enabled(feature = "explain"))
           paste("explain_mode", TRUE, sep = "="),
@@ -352,6 +354,82 @@ make_observatory_url <- function(state, session) {
   paste0(host, "/#Observatory?obs_state=", obs_state)
 }
 
+#' History entry of a tab switch: "?<query>#<tab>" (one entry; the query is empty for navbar clicks
+#' and the request's share-link query after a view request)
+#' @param tab character(1) navbar tab value
+#' @param query character(1) or NULL, with or without the leading "?"
+#' @return character(1)
+#' @noRd
+rc_history_entry <- function(tab, query = NULL) {
+  q <- if (is.character(query) && length(query) == 1L && !is.na(query)) sub("#.*$", "", sub("^\\?", "", query)) else ""
+  paste0("?", q, "#", tab)
+}
+
+#' Client: after Back / Forward (popstate) report the hash to Shiny. The browser fires "hashchange"
+#' only when two entries differ in nothing but the hash; entries of view requests also differ in the query.
+#' @noRd
+rc_history_js <- function() {
+  "if (!window.rcHistoryBound) { window.rcHistoryBound = true;
+  window.addEventListener('popstate', function(){ if (window.jQuery) jQuery(window).trigger('hashchange'); }); }"
+}
+
+#' What a change of the navbar tab does to the browser history
+#'
+#' Before phase 3 a tab switch replaced the current entry with "?" and then pushed "#tab": Back
+#' landed on an entry without a hash and nothing happened, and a share link's query was deleted
+#' from the entry the user came from. Now: one push per switch; no entry when the URL already names
+#' the tab (the switch came from Back / Forward or from the URL at start) or when Back returned to
+#' the landing entry (no hash).
+#' @param hash_tab character(1), tab named by the URL hash ("" when none)
+#' @param nav_tab character(1), input$navbarID
+#' @param landing_tab character(1) or NULL, the tab the session started on
+#' @param pending NULL or list(query, mode = "push" / "replace") left by rc_apply_view_request()
+#' @param from_history logical, the switch was made by the hash observer (Back / Forward)
+#' @return list(mode = "none" / "push" / "replace", entry = character(1) or NULL)
+#' @noRd
+rc_history_action <- function(hash_tab, nav_tab, landing_tab = NULL, pending = NULL, from_history = FALSE) {
+  none <- list(mode = "none", entry = NULL)
+  if (!is.character(nav_tab) || length(nav_tab) != 1L || is.na(nav_tab) || !nzchar(nav_tab)) return(none)
+  hash_tab <- rc_legacy_tab(hash_tab %||% "")
+  if (identical(hash_tab, nav_tab) && is.null(pending)) return(none)
+  if (isTRUE(from_history)) return(none)
+  if (identical(hash_tab, "") && identical(nav_tab, landing_tab) && is.null(pending)) return(none)
+  mode <- if (identical(pending$mode, "replace")) "replace" else "push"
+  list(mode = mode, entry = rc_history_entry(nav_tab, pending$query))
+}
+
+#' Put a view request's share-link query in the address bar
+#'
+#' Called by rc_apply_view_request(). When the request switches tab, the query is left for the tab
+#' observer of reactive_url() (session$userData$rc_nav_pending), so tab and query are ONE history
+#' entry; a request inside the current tab replaces the query of the current entry. The request
+#' read from the URL at start replaces the landing entry instead of adding one.
+#' @param state rc_app_v2_state()
+#' @param r rc_view_request
+#' @param session root shiny session
+#' @param tab target tab of the request
+#' @return list(query, mode) (invisible), NULL when nothing was done
+#' @noRd
+rc_history_note_request <- function(state, r, session, tab = rc_view_request_tab(r)) {
+  tryCatch({
+    if (is.null(session) || is.null(session$userData)) return(invisible(NULL))
+    col <- shiny::isolate(state$collection_request())$name %||%
+      tryCatch(name(shiny::isolate(state$collection())), error = function(e) NULL)
+    query <- sub("^[^?]*", "", app_share_link_url(r, "", collection = col))
+    # Only the FIRST request of a session can be the one read from the URL. (The tab of a link is opened by
+    # early_tab.js while the page loads, so no tab switch marks the session as "moved": without this flag the
+    # first jump after arriving by a share link replaced the entry and Back left the app.)
+    at_start <- !isTRUE(session$userData$rc_nav_moved) && !isTRUE(session$userData$rc_nav_request_seen) &&
+      length(intersect(names(shiny::isolate(shiny::getQueryString(session))), c("level", "motif")))
+    session$userData$rc_nav_request_seen <- TRUE
+    out <- list(query = query, mode = if (at_start) "replace" else "push")
+    if (identical(shiny::isolate(session$input$navbarID), tab)) {
+      shiny::updateQueryString(rc_history_entry(tab, query), mode = "replace", session)
+    } else session$userData$rc_nav_pending <- out
+    invisible(out)
+  }, error = function(e) invisible(NULL))
+}
+
 #' Make the URL field reactive to page given
 #'
 #' Currently does not support update of input fields other than selected page
@@ -361,22 +439,38 @@ reactive_url <- function(home_enabled = FALSE) {
     cat("Server startup: "); print(round(Sys.time() - time_before, 2))
     this_time_before <- Sys.time()
 
-    # Page routing API
+    # Page routing API. History (phase 3, T3): every tab switch is ONE pushed entry "?<query>#<tab>"
+    # (rc_history_entry); Back / Forward change the hash, which only selects the tab (no new entry).
     observeEvent(session$clientData$url_hash, {
-      currentHash <- getPageFromURL(session)
+      # removed / renamed pages (app v2 phase 2) open their replacement: rc_legacy_tab_redirects()
+      rawHash <- getPageFromURL(session)
+      currentHash <- rc_legacy_tab(rawHash)
+      if (!identical(rawHash, currentHash)) updateQueryString(paste0("#", currentHash), mode = "replace", session)
       if (identical(currentHash, "home") && !home_enabled) currentHash <- "browser"
+      # Back to the landing entry (no hash): the tab the session started on
+      if (identical(currentHash, "") && !is.null(input$navbarID) && !is.null(session$userData$rc_landing_tab))
+        currentHash <- session$userData$rc_landing_tab
       if (is.null(input$navbarID) || (!is.null(currentHash) && !identical(currentHash, input$navbarID))){
+        session$userData$rc_nav_from_history <- if (!is.null(input$navbarID)) currentHash
         freezeReactiveValue(input, "navbarID")
         updateNavbarPage(session, "navbarID", selected = currentHash)
       }
     }, priority = 1)
+    # Back / Forward between entries whose queries differ fire no native "hashchange": tell Shiny
+    shiny::insertUI("head", "beforeEnd", immediate = TRUE, session = session, ui = tags$script(HTML(rc_history_js())))
     observeEvent(input$navbarID, {
-      currentHash <- getPageFromURL(session)
-      pushQueryString <- paste0("#", input$navbarID)
-      if (is.null(currentHash) || !identical(currentHash, input$navbarID)) {
-        freezeReactiveValue(input, "navbarID")
-        updateQueryString("?", mode = "replace", session)
-        updateQueryString(pushQueryString, mode = "push", session)
+      if (is.null(session$userData$rc_landing_tab)) session$userData$rc_landing_tab <- input$navbarID
+    }, priority = 2, once = TRUE)
+    observeEvent(input$navbarID, {
+      pending <- session$userData$rc_nav_pending  # set by rc_apply_view_request(): query (+ mode) of the request
+      session$userData$rc_nav_pending <- NULL
+      from_history <- identical(session$userData$rc_nav_from_history, input$navbarID)
+      session$userData$rc_nav_from_history <- NULL
+      action <- rc_history_action(getPageFromURL(session), input$navbarID, session$userData$rc_landing_tab,
+                                  pending = pending, from_history = from_history)
+      if (!identical(action$mode, "none")) {
+        session$userData$rc_nav_moved <- TRUE
+        updateQueryString(action$entry, mode = action$mode, session)
       }
     }, priority = 0, ignoreInit = TRUE)
     # Argument API
@@ -498,7 +592,8 @@ browser_specific_url_checker <- function(target = c("auto", "browser", "observat
         for (tag in c("viewMode", "other_tx", "add_uorfs", "add_translon",
                       "add_translons_transcode", "summary_track",
                       "log_scale", "log_scale_protein","phyloP", "mapability", "exon_strip",
-                      "collapsed_introns", "unique_align", "local_y_max", "explain_mode")) {
+                      "collapsed_introns", "unique_align", "local_y_max", "explain_mode",
+                      "mappability_shading", "dual_mappers")) {
           value <- query[tag][[1]]
           if (!is.null(value)) {
             updateCheckboxInput(inputId = tag, value = as.logical(value))
@@ -520,9 +615,7 @@ browser_specific_url_checker <- function(target = c("auto", "browser", "observat
                    ignoreInit = TRUE, ignoreNULL = TRUE)
 
       user_info <- reactive({
-        is_cellphone <- grepl("Android|iPhone|iPad|iPod",
-                              input$js_user_agent,
-                              ignore.case = TRUE)
+        is_cellphone <- rc_is_cellphone_ua(input$js_user_agent)
         list(
           userAgent = input$js_user_agent,
           is_cellphone = is_cellphone,

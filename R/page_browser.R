@@ -2,6 +2,7 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
                               all_exp = NULL, libs = NULL,
                               label = "browser",
                               title = "browser",
+                              value = title,
                               icon_name = "chart-line",
                               include_global_init = TRUE,
                               include_browser_sources = TRUE,
@@ -34,9 +35,6 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
   full_annotation <- isTRUE(as.logical(browser_option("full_annotation", "FALSE")))
   translons <- isTRUE(as.logical(browser_option("translons", "FALSE")))
   translons_transcode <- isTRUE(as.logical(browser_option("translons_transcode", "FALSE")))
-  panel_hidden_or_not_class <- ifelse(browser_option("hide_settings", "TRUE") == "TRUE",
-                                      "floating_settings_panel hidden",
-                                      "floating_settings_panel")
   browser_tab_children <- list(
     if (include_global_init) shinyjs::useShinyjs(),
     if (include_global_init) rclipboardSetup(),
@@ -53,143 +51,107 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
     ", ns("js_user_agent")))),
     # ---- HEAD with floating settings style ----
     browser_ui_settings_style(),
-    # ---- Floating Settings Panel ----
-    fluidRow(
-      column(1, div(style = "position: relative;",
-        actionButton(ns("toggle_settings"), "", icon = icon("sliders-h"),
-                     style = "color: #fff; background-color: rgba(0,123,255,0.6); border-color: rgba(0,123,255,1); font-weight: bold;"),
-
-        # Floating settings panel overlays and drops down
-        div(id = ns("floating_settings"),
-            class = panel_hidden_or_not_class,  # Add a custom class
-            style = "position: absolute; top: 100%; left: 0; z-index: 10; background-color: white; padding: 10px; border: 1px solid #ddd; border-radius: 6px; width: max-content; min-width: 300px; box-shadow: 0px 4px 10px rgba(0,0,0,0.1);",
-            tabsetPanel(
-              tabPanel("Browser",
-                       if (include_browser_sources) {
-                         fluidRow(
-                           column(6, organism_input_select(c("ALL", genomes), ns)),
-                           column(6, experiment_input_select(experiments, ns, browser_options))
-                         )
-                       },
-                       if (include_library_controls) {
-                         fluidRow(
-                           column(11, library_input_select(ns, TRUE, libs, init_libs)),
-                           column(1, actionButton(ns("select_all_btn"), "", icon = icon("check"),
-                                                  class = "btn btn-sm btn-primary", title = "Select all"))
-                         )
-                       },
-                       if (include_library_controls) {
-                         fluidRow(prettySwitch(ns("unique_align"), "Unique alignments", value = FALSE,
-                                      status = "success", fill = TRUE, bigger = TRUE))
-                       },
-                       radioButtons(ns("display_mode"), "Frame display and smoothing",
-                         choices = c("Dynamic" = "dynamic", "User-defined" = "manual"),
-                         selected = browser_option("default_display_mode", "dynamic"), inline = TRUE),
-                       conditionalPanel(sprintf("input['%s'] == 'dynamic'", ns("display_mode")),
-                         tags$small("Automatically adapts to the visible region: >10,000 nt: lines, k=9; 501–10,000 nt: area, k=9; ≤500 nt: columns, k=1."),
-                         textOutput(ns("dynamic_display_status"))),
-                       conditionalPanel(sprintf("input['%s'] == 'manual'", ns("display_mode")),
-                         fluidRow(
-                           column(6, frame_type_select(ns, label = "Frame display", selected = browser_option("default_frame_type", "columns"))),
-                           column(6, sliderInput(ns("kmer"), "K-mer length", min = 1, max = 20,
-                                                 value = as.numeric(browser_option("default_kmer", "1")))))),
-                       tags$hr(style = "padding-top: 50px; padding-bottom: 50px;")
-              ),
-              tabPanel("Settings",
-                                fluidRow(
-                                  numericInput(ns("extendLeaders"), "5' extension", 0),
-                                  numericInput(ns("extendTrailers"), "3' extension", 0),
-                                  numericInput(ns("collapsed_introns_width"), "Collapse Introns (nt flanks)",
-                                               introns_width)
-                                ),
-                                fluidRow(textInput(ns("genomic_region"), "Genomic region", ""),
-                                         textInput(ns("zoom_range"), "Zoom interval", ""),
-                                         textInput(ns("customSequence"), "Custom sequences highlight", "")
-                                ),
-                                fluidRow(textInput(ns("y_range"),
-                                  "Y-axis range (auto, max or min:max)", "auto")),
-                                fluidRow(checkboxInput(ns("local_y_max"), "Local Y max on zoom", TRUE)),
-                                fluidRow(checkboxInput(ns("add_uorfs"), tagList("uORF annotation", tags$br(), "(all candidates)"), FALSE)),
-                                fluidRow(
-                                  column(4, checkboxInput(ns("add_translon"), "Predicted translons (Our all-merged: T)", translons)),
-                                  column(4, checkboxInput(ns("add_translons_transcode"), "Predicted translons (TransCode: TC)",
-                                                          translons_transcode))
-                                  ),
-                                fluidRow(
-                                  column(4, checkboxInput(ns("log_scale"), "Log scale", FALSE)),
-                                  column(4, checkboxInput(ns("log_scale_protein"), "Log scale Protein", FALSE))
-                                ),
-                                fluidRow(
-                                  column(4, checkboxInput(ns("expression_plot"), "Gene expression plot", FALSE)),
-                                  column(4, checkboxInput(ns("useCustomRegions"), "Protein structures", TRUE)),
-                                ),
-                                fluidRow(column(4, checkboxInput(ns("phyloP"), "Conservation (phyloP)", FALSE)),
-                                         column(4, checkboxInput(ns("mapability"), "Mappability (28-mers: unique / \u22642 mm)", FALSE))),
-                                conditionalPanel(sprintf("input['%s'] == true", ns("mapability")), mappability_legend_ui()),
-                                fluidRow(column(4, checkboxInput(ns("exon_strip"), "Exons (alternating)", FALSE))),
-                                conditionalPanel(sprintf("input['%s'] == true", ns("exon_strip")), exon_strip_legend_ui()),
-                                experimental_settings_ui(ns),
-                                fluidRow(
-                                  column(4, checkboxInput(ns("withFrames"), "Split color Frames", TRUE)),
-                                  column(4, selectizeInput(
-                                    inputId = ns("colors"),
-                                    label = "Frame Color theme",
-                                    choices = c("R", "Color_blind")
-                                  )),
-                                  column(4, frame_subsetter_select(ns))
-                                ),
-                                fluidRow(
-                                  column(4, checkboxInput(ns("summary_track"), "Summary top track", FALSE)),
-                                  column(4, NULL),
-                                  column(4, frame_type_select(ns, "summary_track_type", "Summary display type"))
-                                ),
-                                fluidRow(
-                                  column(3, if (include_download_button) {
-                                    downloadButton(ns("download_plot_html"), "Download HTML",
-                                                   style = "width: 100%; font-size: 14px; font-weight: bold; background-color: #007bff; color: white; border-color: white !important;")
-                                  }),
-                                  column(3, export_format_of_plot(ns)),
-                                  column(3, downloadButton(ns("download_coverage"), "Download coverage",
-                                    title = "Displayed coverage values for the last generated plot",
-                                    style = "white-space: normal;")),
-                                  column(3, uiOutput(ns("clip"))))
-              )
-            )
-      ))),
-      column(2, gene_input_select(ns, FALSE, browser_options)),
-      column(2, tx_input_select(ns, FALSE, all_isoforms, browser_options["default_isoform"])),
-      column(1, NULL, plot_button(ns("go"))),
-      column(1, prettySwitch(ns("viewMode"), "Genomic View", value = viewMode,
-                             status = "success", fill = TRUE, bigger = TRUE),
-                prettySwitch(ns("other_tx"), "Full annotation", value = full_annotation,
-                              status = "success", fill = TRUE, bigger = TRUE),
-                prettySwitch(ns("collapsed_introns"), "Collapse introns", value = FALSE,
-                             status = "success", fill = TRUE, bigger = TRUE))
+    rc_settings_style(),
+    # ---- Locus toolbar + floating settings (sections, rc_settings_layout.R; ids unchanged) ----
+    div(class = "rc-locus-toolbar",
+      div(class = "rc-tool rc-settings-anchor",
+        rc_settings_button(ns),
+        rc_settings_panel(ns, hidden = browser_option("hide_settings", "TRUE") == "TRUE",
+          if (include_browser_sources || include_library_controls) rc_settings_section("Data", icon_name = "database",
+            if (include_browser_sources) rc_settings_pair(organism_input_select(c("ALL", genomes), ns),
+                                                          experiment_input_select(experiments, ns, browser_options)),
+            if (include_library_controls) tags$div(class = "rc-settings-libs",
+              library_input_select(ns, TRUE, libs, init_libs),
+              actionButton(ns("select_all_btn"), "All libraries", icon = icon("check"),
+                           class = "btn btn-sm btn-outline-secondary", title = "Select all libraries")),
+            if (include_library_controls) tagList(
+              prettySwitch(ns("unique_align"), "Unique mappers only", value = FALSE, status = "success", fill = TRUE),
+              prettySwitch(ns("dual_mappers"), "Unique + all mappers (both)", value = FALSE, status = "success", fill = TRUE))),
+          rc_settings_section("Coverage display", icon_name = "chart-column",
+            radioButtons(ns("display_mode"), "Frames and smoothing",
+              choices = c("Automatic" = "dynamic", "Manual" = "manual"),
+              selected = browser_option("default_display_mode", "dynamic"), inline = TRUE),
+            conditionalPanel(sprintf("input['%s'] == 'dynamic'", ns("display_mode")),
+              tags$small("Adapts to the visible region: > 10,000 nt lines (k = 9), 501-10,000 nt area (k = 9), ≤ 500 nt columns (k = 1)."),
+              textOutput(ns("dynamic_display_status"))),
+            conditionalPanel(sprintf("input['%s'] == 'manual'", ns("display_mode")),
+              frame_type_select(ns, label = "Track style", selected = browser_option("default_frame_type", "columns")),
+              sliderInput(ns("kmer"), "Smoothing window (k-mer, nt)", min = 1, max = 20,
+                          value = as.numeric(browser_option("default_kmer", "1")))),
+            checkboxInput(ns("withFrames"), "Colour by reading frame", TRUE),
+            rc_settings_pair(
+              selectizeInput(ns("colors"), "Frame colours", choices = c("Default" = "R", "Colour-blind safe" = "Color_blind")),
+              frame_subsetter_select(ns, label = "Show frames")),
+            checkboxInput(ns("summary_track"), "Summary track on top (all libraries)", FALSE),
+            conditionalPanel(sprintf("input['%s'] == true", ns("summary_track")),
+              frame_type_select(ns, "summary_track_type", "Summary track style"))),
+          rc_settings_section("Y axis", icon_name = "arrows-up-down",
+            textInput(ns("y_range"), "Range (auto, max or min:max)", "auto"),
+            checkboxInput(ns("local_y_max"), "Rescale to the visible region on zoom", TRUE),
+            checkboxInput(ns("log_scale"), "Log scale (coverage)", FALSE),
+            checkboxInput(ns("log_scale_protein"), "Log scale (protein structure track)", FALSE)),
+          rc_settings_section("Region", icon_name = "ruler-horizontal",
+            rc_settings_pair(numericInput(ns("extendLeaders"), "Extend 5' (nt)", 0),
+                             numericInput(ns("extendTrailers"), "Extend 3' (nt)", 0)),
+            numericInput(ns("collapsed_introns_width"), "Intron flank kept when collapsed (nt)", introns_width),
+            textInput(ns("genomic_region"), "Genomic region (chr:start-end:strand)", ""),
+            textInput(ns("zoom_range"), "Zoom to (start:end)", ""),
+            textInput(ns("customSequence"), "Highlight sequence (e.g. ATG, motif)", "")),
+          rc_settings_section("Annotation tracks", icon_name = "layer-group",
+            checkboxInput(ns("add_uorfs"), "uORFs (all candidates)", FALSE),
+            checkboxInput(ns("add_translon"), "Predicted translons: RiboCrypt (T)", translons),
+            checkboxInput(ns("add_translons_transcode"), "Predicted translons: TransCode (TC)", translons_transcode),
+            checkboxInput(ns("useCustomRegions"), "Protein structures", TRUE),
+            checkboxInput(ns("exon_strip"), "Exons (alternating shading)", FALSE),
+            conditionalPanel(sprintf("input['%s'] == true", ns("exon_strip")), exon_strip_legend_ui()),
+            checkboxInput(ns("expression_plot"), "Gene expression panel", FALSE)),
+          rc_settings_section("Sequence context", icon_name = "dna",
+            checkboxInput(ns("phyloP"), "Conservation (phyloP)", FALSE),
+            checkboxInput(ns("mapability"), "Mappability (28-mers: unique / ≤2 mismatches)", FALSE),
+            conditionalPanel(sprintf("input['%s'] == true", ns("mapability")), mappability_legend_ui()),
+            checkboxInput(ns("mappability_shading"), "Shade low-mappability regions", rc_mappability_shading_default()),
+            conditionalPanel(sprintf("input['%s'] == true", ns("mappability_shading")), mappability_shading_legend_ui()),
+            sequence_flags_setting_ui(ns)),
+          rc_settings_section("Export", icon_name = "download",
+            if (include_download_button) downloadButton(ns("download_plot_html"), "Interactive HTML",
+                                                        class = "btn-sm btn-outline-secondary"),
+            downloadButton(ns("download_coverage"), "Coverage table", class = "btn-sm btn-outline-secondary",
+                           title = "Displayed coverage values for the last generated plot"),
+            export_format_of_plot(ns),
+            uiOutput(ns("clip"))),
+          experimental_settings_ui(ns))),
+      div(class = "rc-tool rc-tool-select", gene_input_select(ns, FALSE, browser_options)),
+      div(class = "rc-tool rc-tool-select", tx_input_select(ns, FALSE, all_isoforms, browser_options["default_isoform"])),
+      div(class = "rc-tool", plot_button(ns("go"))),
+      div(class = "rc-tool rc-tool-switches",
+        prettySwitch(ns("viewMode"), "Genomic view", value = viewMode, status = "success", fill = TRUE),
+        prettySwitch(ns("other_tx"), "All isoforms", value = full_annotation, status = "success", fill = TRUE),
+        prettySwitch(ns("collapsed_introns"), "Collapse introns", value = FALSE, status = "success", fill = TRUE))
     ),
     tags$hr(),
     # ---- Full Width Main Panel ----
     fluidRow(
       column(12,
              jqui_resizable(plotlyOutput(ns(main_plot_output_id), height = main_plot_height)) %>% shinycssloaders::withSpinner(color="#0dc5c1"),
-             if (include_aux_outputs) plotlyOutput(ns("e"), height = "50px"),
              if (include_aux_outputs) uiOutput(ns("proteinStruct")),
              if (include_aux_outputs) plotlyOutput(ns("d")) %>% shinycssloaders::withSpinner(color="#0dc5c1")
       )
     )
   )
-  do.call(tabPanel, c(list(title = title, icon = icon(icon_name)), browser_tab_children))
+  do.call(tabPanel, c(list(title = title, value = value, icon = icon(icon_name)), browser_tab_children))
 }
 
 browser_ui <- function(id, all_exp, browser_options, gene_names_init,
                        libs, label = "Browser") {
-  browser_ui_shared(
+  tab <- browser_ui_shared(
     id = id,
     browser_options = browser_options,
     gene_names_init = gene_names_init,
     all_exp = all_exp,
     libs = libs,
     label = label,
-    title = "browser",
+    title = "Tracks",   # user-facing name (naming contract 2.4); the tab value and #browser links stay "browser"
+    value = "browser",
     icon_name = "chart-line",
     include_global_init = TRUE,
     include_browser_sources = TRUE,
@@ -199,6 +161,30 @@ browser_ui <- function(id, all_exp, browser_options, gene_names_init,
     main_plot_output_id = "c",
     main_plot_height = "550px"
   )
+  # "Copy link" row (joins the page-group switch row, rc_page_group_member()); the link is the classic
+  # browser API (?dff=&gene=&tx=&library=&go=TRUE#browser), server: rc_browser_share_server()
+  tab$children <- c(list(rc_browser_share_row(NS(id))), tab$children)
+  tab
+}
+
+#' "Copy link" / "?" row of the track browser page
+#' @param ns namespace of the browser module
+#' @noRd
+rc_browser_share_row <- function(ns) {
+  help <- rc_help_sections()[["share_tracks"]]
+  shiny::div(class = "rc-share-row", style = "display:flex; justify-content:flex-end; align-items:center; margin:4px 0;",
+             app_share_link_ui(ns("share")), rc_help_button(help))
+}
+
+#' "Copy link" server of the track browser: the link reopens the experiment, gene, isoform,
+#' libraries and display settings, and draws (go=TRUE)
+#' @param input,session module session of the browser
+#' @noRd
+rc_browser_share_server <- function(input, session) {
+  app_share_link_server("share", url = shiny::reactive({
+    shiny::req(nzchar(input$tx %||% ""))
+    clipboard_url_text(input, session, mode = "browser")
+  }))
 }
 
 browser_server <- function(id, all_experiments, env, df, experiments,
@@ -242,10 +228,84 @@ browser_server <- function(id, all_experiments, env, df, experiments,
       # Additional outputs
       browser_coverage_download(output, mainPlotControls, browser_plot, input)
       module_additional_browser(input, output, session)
+      # Draw on arrival (independent of plot_on_start): first visit, Home "Open in Tracks", deep links
+      rc_browser_arrival_server(input, session, kickoff, rv)
+      rc_browser_share_server(input, session)
 
       return(rv)
     }
   )
+}
+
+#' Should the track browser draw when the page is shown? (pure; tested)
+#'
+#' @param visible logical, the Tracks tab is the active navbar tab
+#' @param pending logical, a draw is owed (first arrival, or a new experiment from another page)
+#' @param gene,tx,library current inputs of the page
+#' @param experiment,wanted_experiment current experiment input and the experiment the request asked for
+#'  (NULL: any)
+#' @return logical(1)
+#' @noRd
+rc_browser_arrival_ready <- function(visible, pending, gene, tx, library,
+                                     experiment = NULL, wanted_experiment = NULL) {
+  ok <- function(x) is.character(x) && length(x) >= 1L && !anyNA(x) && all(nzchar(x))
+  if (!isTRUE(visible) || !isTRUE(pending)) return(FALSE)
+  if (!ok(gene) || !ok(tx) || !ok(library)) return(FALSE)
+  if (ok(wanted_experiment) && !identical(experiment, wanted_experiment)) return(FALSE)
+  TRUE
+}
+
+#' Is a draw owed when the page starts? (pure; tested)
+#'
+#' An explicit "go=FALSE" in the link opts out; otherwise the first arrival draws. With plot_on_start
+#' (or "go=TRUE") go_when_input_is_ready() draws at app start and the arrival draw is skipped.
+#' @param url_go value of the "go" query parameter or NULL
+#' @noRd
+rc_browser_arrival_initial <- function(url_go = NULL) {
+  go <- suppressWarnings(as.logical(url_go))
+  !(length(go) == 1L && identical(go, FALSE))
+}
+
+#' Track browser: draw on arrival
+#'
+#' The plot is drawn the first time the Tracks page is shown, and again when another page changed its
+#' experiment (Home "Open an experiment directly" -> Open in Tracks) while it was hidden. It presses the
+#' page's own "Update plot" once the isoform select has settled on the client and the app is idle
+#' (rc-click-when-ready, rc_flow_js()): the same cached path as a user click.
+#' @param input,session module session of the browser
+#' @param kickoff reactiveVal of the plot_on_start draw (browser_specific_url_checker())
+#' @param rv shared reactiveValues (rv$exp: experiment chosen on another page)
+#' @param tab navbar value of the page
+#' @param visible NULL (the root navbar shows `tab`) or a reactive returning logical (tests)
+#' @noRd
+rc_browser_arrival_server <- function(input, session, kickoff, rv, tab = "browser", visible = NULL) {
+  ns <- session$ns
+  if (is.null(visible)) {
+    root_input <- tryCatch(session$rootScope()$input, error = function(e) NULL)
+    visible <- shiny::reactive(is.null(root_input) || identical(root_input$navbarID, tab))
+  }
+  url_go <- tryCatch(shiny::isolate(shiny::getQueryString())[["go"]], error = function(e) NULL)
+  pending <- shiny::reactiveVal(rc_browser_arrival_initial(url_go))
+  wanted <- shiny::reactiveVal(NULL)
+  shiny::observeEvent(input$go, pending(FALSE), ignoreInit = TRUE)
+  shiny::observeEvent(kickoff(), if (isTRUE(kickoff())) pending(FALSE))
+  # an experiment chosen on another page while Tracks is hidden is drawn when the page is shown
+  shiny::observeEvent(rv$exp, {
+    if (!shiny::isolate(visible()) && !identical(rv$exp, shiny::isolate(input$dff))) {
+      wanted(rv$exp)
+      pending(TRUE)
+    }
+  }, ignoreInit = TRUE)
+  ready <- shiny::debounce(shiny::reactive(list(visible(), pending(), input$gene, input$tx,
+                                                input$library, input$dff)), 300)
+  shiny::observeEvent(ready(), {
+    shiny::req(rc_browser_arrival_ready(visible(), pending(), input$gene, input$tx, input$library,
+                                        input$dff, wanted()))
+    pending(FALSE)
+    wanted(NULL)
+    session$sendCustomMessage("rc-click-when-ready", list(button = ns("go"), select = ns("tx")))
+  })
+  invisible(pending)
 }
 
 #' Cache schema for session-independent browser controller snapshots.
@@ -285,7 +345,7 @@ go_when_input_is_ready <- function(input, browser_options, fired, kickoff, libs,
 input_to_list <- function(input, user_info = NULL) {
 
   a <- reactiveValuesToList(input, TRUE)
-  to_ignore <- c("go", "toggle_settings", "select_all_btn")
+  to_ignore <- c("go", "toggle_settings", "select_all_btn", "clip_button", "clipboard_copy_result")
   resize_input_pattern <- "(__shinyjquiBookmarkState__resizable|_is_resizing|_size)$"
   # Client dimensions arrive after initial render and vary per session. They do
   # not affect browser plot construction, so they must not fragment the cache.
@@ -294,7 +354,8 @@ input_to_list <- function(input, user_info = NULL) {
 
   # The unlock code box is never part of a cache key (it holds the typed code).
   a <- a[!(names(a) %in% to_ignore | grepl(resize_input_pattern, names(a)) |
-             grepl("experimental_unlock_", names(a), fixed = TRUE))]
+             grepl("experimental_unlock_", names(a), fixed = TRUE) |
+             startsWith(names(a), "share-"))]  # "Copy link" button (rc_browser_share_server())
   if (identical(a$display_mode, "dynamic") && !is.null(a$dynamic_view)) a$dynamic_go <- input$go
   a <- c(a, user.info = cache_user_info)
   # Plot caches are app-wide: unlocked and locked sessions must not share entries.

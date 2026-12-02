@@ -45,7 +45,10 @@ multiOmicsPlot_ORFikExp(
   zoom_range = NULL,
   tx_annotation = NULL,
   collapse_intron_flank = 100,
-  frame_colors = "R"
+  frame_colors = "R",
+  mappability_shading = rc_mappability_shading_default(),
+  mappability_shading_threshold = rc_mappability_shading_threshold(),
+  reads_all = NULL
 )
 }
 \arguments{
@@ -156,6 +159,19 @@ initate plot on and highlight.}
 \item{collapse_intron_flank}{integer, default 100}
 
 \item{frame_colors}{character, color theme of the 3 coding frames, default "R", else "Color_blind".}
+
+\item{mappability_shading}{logical, default
+\code{getOption("RiboCrypt.mappability_shading", FALSE)}. If TRUE, shade (light grey, behind
+the coverage) regions where fewer than \code{mappability_shading_threshold} of the 28-mer
+P-site positions are uniquely mappable. Uses the species mappability store or the
+28mers_mappability.bw track next to the genome; species without one get no shading.}
+
+\item{mappability_shading_threshold}{numeric in 0..1, default
+\code{getOption("RiboCrypt.mappability_shading_threshold", 0.5)}.}
+
+\item{reads_all}{NULL (default) or all-mapper reads in the same layout as \code{reads}
+(usually \code{reads} are then unique mappers). If given, all-mapper coverage is drawn as a
+light grey area behind each track (NULL list elements skip a library).}
 }
 \value{
 the plot object

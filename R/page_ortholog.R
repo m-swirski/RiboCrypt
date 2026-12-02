@@ -1,0 +1,232 @@
+# Ortholog view (app v2, single-locus level): a gene of a reference organism and its orthologs in
+# other organisms, merged-track signal per codon on the reference codon axis (paper Fig. 2E).
+# Helpers: R/ortholog_helpers.R. The view reads the merged tracks of all public libraries per
+# organism (all_merged-<Organism>[_disome|_RNA|_SSU]); the library subset is not applied.
+
+#' Ortholog view UI
+#' @param id module id
+#' @param label tab label
+#' @keywords internal
+ortholog_ui <- function(id, label = "Ortholog") {
+  ns <- NS(id)
+  tabPanel(label, value = id, icon = icon("code-branch"), sidebarLayout(
+    sidebarPanel(width = 3,
+      selectizeInput(ns("ref_organism"), "Reference organism", choices = NULL),
+      selectizeInput(ns("gene"), "Gene", choices = NULL,
+                     options = list(placeholder = "Type a gene symbol or id")),
+      selectInput(ns("ref_tx"), "Reference isoform", choices = NULL),
+      selectizeInput(ns("targets"), "Compare with", choices = NULL, multiple = TRUE),
+      uiOutput(ns("target_choices")),
+      checkboxGroupInput(ns("modalities"), "Tracks", inline = TRUE,
+                         choices = names(ortholog_modality_suffix),
+                         selected = c("disome", "RFP", "RNA")),
+      numericInput(ns("flank"), "Leader / trailer codons", value = 20, min = 0, max = 200, step = 5),
+      numericInput(ns("retain_introns"), "Retain introns up to (nt; 0 = annotation)", value = 0,
+                   min = 0, max = 100, step = 1),
+      checkboxInput(ns("frames"), "Frame-coloured RFP tracks", value = FALSE),
+      actionButton(ns("go"), "Update plot", class = "btn-primary")
+    ),
+    mainPanel(width = 9,
+      uiOutput(ns("notice")),
+      shinycssloaders::withSpinner(uiOutput(ns("plot_ui"))),
+      div(style = "overflow-x: auto; max-width: 100%;", tableOutput(ns("summary"))),  # wide table scrolls inside the page
+      downloadButton(ns("download"), "Codon table (csv)")
+    )
+  ))
+}
+
+#' Ortholog view server
+#'
+#' @param id module id
+#' @param subset reactive rc_subset or NULL (not applied: merged tracks of all libraries are used)
+#' @param collection reactive ORFik experiment of the all_samples collection (sets the default
+#'  reference organism)
+#' @param metadata,browser_options module contract arguments (unused)
+#' @param all_exp data.table of experiments (columns name, organism)
+#' @param exps_dir directory of the experiment csv files
+#' @param request reactive rc_view_request or NULL: a single-locus request with target "ortholog"
+#'  (e.g. the translon card) selects its gene (locus$gene, else locus$id) in the reference organism
+#' @return list(subset_out = reactive(NULL))
+#' @keywords internal
+ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(NULL), metadata = NULL,
+                            browser_options = NULL, all_exp, exps_dir = ORFik::config()["exp"],
+                            request = reactive(NULL)) {
+  moduleServer(id, function(input, output, session) {
+    blocked <- !is.null(rc_access_context())
+    species <- ortholog_species_table(all_exp$name, all_exp$organism)
+    organisms <- unique(species$organism)
+    is_cellphone <- rc_session_is_cellphone(session)
+
+    observe({
+      col <- tryCatch(ORFik::organism(collection()), error = function(e) NULL)
+      default <- if (length(col) && col %in% organisms) col else intersect(c("Homo sapiens", organisms), organisms)[1]
+      updateSelectizeInput(session, "ref_organism", choices = organisms, selected = default)
+    })
+    # App v2: a request for this view (translon card -> Ortholog) selects its gene
+    requested_gene <- reactiveVal(NULL)
+    observeEvent(request(), {
+      r <- request()
+      req(is_rc_view_request(r), identical(r$target, "ortholog"), !is.null(r$locus))
+      requested_gene(c(r$locus$gene, r$locus$id))
+      g <- tryCatch(unique(isolate(ref_res())$genes[, .(gene_id, symbol)]), error = function(e) NULL)
+      hit <- if (is.null(g)) NA_character_ else ortholog_request_gene(requested_gene(), g)
+      if (!is.na(hit)) updateSelectizeInput(session, "gene", selected = hit,
+                                            choices = stats::setNames(g$gene_id, ifelse(is.na(g$symbol), g$gene_id,
+                                              paste0(g$symbol, " (", g$gene_id, ")"))), server = TRUE)
+      # a request asks for a plot: it is drawn once its gene, isoform and default species are selected
+      wanted$gene <- if (!is.na(hit)) hit else NA_character_
+      wanted$plot <- TRUE
+    })
+    # Plot when ready (speed budget, app v2 phase 3): a Plot press or a request that arrives before the
+    # selectors are filled used to be dropped (the page stayed empty until Plot was pressed again).
+    wanted <- reactiveValues(plot = FALSE, gene = NULL, first_done = FALSE)
+    plot_trigger <- reactiveVal(0L)
+    observeEvent(input$go, wanted$plot <- TRUE)
+    observe({
+      req(wanted$plot)
+      locus <- ref_locus()                               # gene and isoform selected and consistent
+      req(ortholog_plot_ready(wanted$gene, input$gene, input$targets, wanted$first_done,
+                              ortholog_default_targets(organisms, ref_res()$organism)))
+      chosen_targets()
+      isolate({
+        wanted$plot <- FALSE; wanted$gene <- NULL; wanted$first_done <- TRUE
+        plot_trigger(plot_trigger() + 1L)
+      })
+    })
+    retain <- reactive(as.integer(max(0, input$retain_introns %||% 0, na.rm = TRUE)))
+    flank <- reactive(as.integer(min(200, max(0, input$flank %||% 0, na.rm = TRUE))))
+    ref_res <- reactive({
+      req(!blocked, input$ref_organism %in% organisms)
+      ortholog_species_resources(input$ref_organism, species, exps_dir)
+    })
+
+    observeEvent(ref_res(), {
+      g <- unique(ref_res()$genes[, .(gene_id, symbol)])
+      choices <- stats::setNames(g$gene_id, ifelse(is.na(g$symbol), g$gene_id, paste0(g$symbol, " (", g$gene_id, ")")))
+      default <- ortholog_request_gene(isolate(requested_gene()), g)
+      if (!is.na(default) && isTRUE(isolate(wanted$plot))) wanted$gene <- default   # request seen before the gene table
+      if (is.na(default)) default <- g$gene_id[which(toupper(g$symbol) == "XBP1")[1]]
+      if (is.na(default)) default <- g$gene_id[1]
+      updateSelectizeInput(session, "gene", choices = choices, selected = default, server = TRUE)
+      others <- setdiff(organisms, ref_res()$organism)
+      updateSelectizeInput(session, "targets", choices = others,
+                           selected = ortholog_default_targets(organisms, ref_res()$organism))
+    })
+
+    ref_loci <- reactive({
+      req(input$gene)
+      ortholog_gene_loci(ref_res(), input$gene, retain())
+    })
+    observeEvent(ref_loci(), {
+      loci <- ref_loci()
+      labels <- vapply(loci, function(l) sprintf("%s (%d aa%s)", l$tx_id, nchar(l$protein),
+                                                 if (l$primary) ", primary" else ""), character(1))
+      updateSelectInput(session, "ref_tx", choices = stats::setNames(names(loci), labels),
+                        selected = ortholog_default_isoform(loci))
+    })
+    ref_locus <- reactive({
+      req(input$ref_tx %in% names(ref_loci()))
+      ref_loci()[[input$ref_tx]]
+    })
+
+    # phase 3 T1: draw on first open and when the gene / isoform changes (no "Plot" press); the button
+    # stays for the other inputs. Off: options(RiboCrypt.ortholog_autoplot = FALSE).
+    auto_draw <- reactiveVal(0L)
+    ref_tx_settled <- shiny::debounce(reactive(input$ref_tx), 400)
+    observeEvent(ref_tx_settled(), {
+      req(isTRUE(getOption("RiboCrypt.ortholog_autoplot", TRUE)), ref_tx_settled() %in% names(ref_loci()))
+      auto_draw(auto_draw() + 1L)
+      wanted$plot <- TRUE  # through the "plot when ready" gate (speed_ortholog_ready.R)
+    })
+
+    target_res <- reactive({
+      targets <- intersect(input$targets, organisms)
+      stats::setNames(lapply(targets, ortholog_species_resources, species = species, exps_dir = exps_dir), targets)
+    })
+    # Ortholog table product: the collection of the reference organism (when it is the active
+    # collection), else options(RiboCrypt.ortholog_table =), else same-symbol matching.
+    table_source <- reactive({
+      col <- tryCatch(collection(), error = function(e) NULL)
+      same <- !is.null(col) && identical(as.character(ORFik::organism(col)), input$ref_organism)
+      ortholog_table_source(if (same) rc_collection_dir(col))
+    })
+    candidates <- reactive({
+      lapply(target_res(), ortholog_target_candidates, ref_locus = ref_locus(),
+             ref_gene_ids = input$gene, retain_introns = retain(), table_source = table_source())
+    })
+    output$target_choices <- renderUI({
+      cand <- candidates()
+      tagList(lapply(names(cand), function(o) {
+        cd <- cand[[o]]
+        if (!nrow(cd)) return(helpText(o, ": no ortholog candidate found"))
+        labels <- sprintf("%s %s (%d aa, score %.0f, %s)", cd$symbol, cd$tx_id, cd$aa, cd$score, cd$source)
+        selectInput(session$ns(paste0("cand_", make.names(o))), paste(o, "ortholog / isoform"),
+                    choices = stats::setNames(cd$tx_id, labels), selected = cd$tx_id[1])
+      }))
+    })
+    chosen_targets <- reactive({
+      cand <- candidates()
+      tx <- vapply(names(cand), function(o) {
+        cd <- cand[[o]]
+        if (!nrow(cd)) return(NA_character_)
+        x <- input[[paste0("cand_", make.names(o))]]
+        if (!is.null(x) && x %in% cd$tx_id) x else cd$tx_id[1]
+      }, character(1))
+      tx[!is.na(tx)]
+    })
+
+    view_data <- reactive({
+      ref <- ref_locus(); tx <- chosen_targets(); res <- target_res()
+      req(length(input$modalities) > 0)
+      targets <- lapply(names(tx), function(o) {
+        cand <- candidates()[[o]]
+        locus <- ortholog_gene_loci(res[[o]], cand[tx_id == tx[[o]]]$gene_id, retain())[[tx[[o]]]]
+        list(res = res[[o]], locus = locus)
+      })
+      ortholog_view_data(ref_res(), ref, targets, input$modalities, flank())
+    }) %>%
+      bindCache(input$ref_organism, input$ref_tx, chosen_targets(), input$modalities, flank(), retain(),
+                ortholog_table_key(table_source())) %>%
+      bindEvent(plot_trigger(), ignoreInit = TRUE)
+
+    output$notice <- renderUI({
+      msgs <- c(
+        if (blocked) "The ortholog view uses pooled merged tracks, which are disabled in authenticated sessions.",
+        if (!is.null(subset())) "The ortholog view shows the merged tracks of all libraries per organism; the library subset is not applied.",
+        if (is.null(table_source())) paste("No ortholog table (product 'ortholog_table' or options(RiboCrypt.ortholog_table)):",
+                                           "orthologs are matched by gene symbol."),
+        if (!requireNamespace("pwalign", quietly = TRUE)) "The ortholog view needs the Bioconductor package 'pwalign'."
+      )
+      if (length(msgs)) div(class = "alert alert-info", lapply(msgs, p))
+    })
+    plot_obj <- reactive(ortholog_plot(view_data(), frames = isTRUE(input$frames), is_cellphone = is_cellphone))
+    output$plot_ui <- renderUI(plotly::plotlyOutput(session$ns("plot"), height = paste0(plot_obj()$height, "px")))
+    output$plot <- plotly::renderPlotly(plot_obj())
+    output$summary <- renderTable({
+      a <- view_data()$alignments
+      if (!length(a)) return(NULL)
+      s <- data.table::rbindlist(lapply(a, `[[`, "summary"))
+      s[, `:=`(identity = sprintf("%.0f%%", 100 * identity), ref_coverage = sprintf("%.0f%%", 100 * ref_coverage),
+               weak = ifelse(weak, "weak alignment", ""))]
+      s
+    })
+    output$download <- downloadHandler(
+      filename = function() paste0("ortholog_view_", input$ref_tx, ".csv"),
+      content = function(file) data.table::fwrite(view_data()$tracks, file))
+    list(subset_out = reactive(NULL))
+  })
+}
+
+#' Gene id of a view request in a reference gene table (gene id, then symbol; NA when absent)
+#' @param ids character, candidate ids / symbols in order of preference (NULL allowed)
+#' @param g data.table(gene_id, symbol)
+#' @return character(1) gene id or NA
+#' @keywords internal
+ortholog_request_gene <- function(ids, g) {
+  ids <- ids[!is.na(ids) & nzchar(ids)]
+  for (x in ids) {
+    hit <- g$gene_id[g$gene_id == x | toupper(g$symbol) %in% toupper(x)]
+    if (length(hit)) return(hit[1])
+  }
+  NA_character_
+}

@@ -5,16 +5,16 @@ megabrowser_translon_ui <- function(ns) {
     div(class = "mega-layout-controls",
       selectizeInput(ns("translon_pair"), "Coverage ratio", choices = NULL),
       tags$span(icon("info-circle"), role = "img", `aria-label` = "Statistical interpretation",
-        title = "Raw mean coverage per nucleotide; no pseudocount. Zero ratios are counted in statistics but omitted from log2 boxes. Rank tests are exploratory library-level comparisons: clusters use the same coverage, and libraries are not independent biological replicates."),
+        title = "Raw mean coverage per nucleotide; no pseudocount. Zero ratios are counted in statistics but omitted from log2 boxes. Quartiles and Rank_biserial describe libraries (no test: libraries of a study are not replicates). P compares the group with the other libraries inside the same study (difference of log2 median ratios per study, Wilcoxon signed-rank over studies, BH over all pairs and groups), only from 6 paired studies. Exploratory when the groups are k-means clusters: they are built from the same coverage."),
       downloadButton(ns("translon_ratios_csv"), "Library ratios CSV"),
       downloadButton(ns("translon_stats_csv"), "Statistics CSV"),
       downloadButton(ns("translon_regions_csv"), "Regions CSV")),
     tabsetPanel(tabPanel("Ratios", plotlyOutput(ns("translon_ratios_plot"))),
-      tabPanel("Cluster statistics", DT::DTOutput(ns("translon_statistics"))),
+      tabPanel("Cluster statistics", rc_table_output(ns("translon_statistics"))),
       tabPanel("Regions",
         actionButton(ns("translon_add_region"), label = NULL, icon = icon("plus"),
           title = "Add transcript region", `aria-label` = "Add transcript region"),
-        DT::DTOutput(ns("translon_regions")))))
+        rc_table_output(ns("translon_regions")))))
 }
 
 #' Log ratios omit zeros/undefined values; the statistics table retains their counts.
@@ -50,10 +50,8 @@ megabrowser_translon_outputs <- function(input, output, session, controller, tab
   selected_ratios <- reactive({result <- analysis(); req(input$translon_pair); result$ratios[Pair == input$translon_pair]})
   selected_stats <- reactive({result <- analysis(); req(input$translon_pair); result$statistics[Pair == input$translon_pair]})
   output$translon_ratios_plot <- renderPlotly(megabrowser_translon_ratio_plot(selected_ratios()))
-  output$translon_statistics <- DT::renderDT(DT::datatable(selected_stats(), rownames = FALSE,
-    options = list(scrollX = TRUE)) %>% DT::formatRound(c("Q25", "Median", "Q75", "Ratio > 1 (%)", "Rank_biserial"), 3), server = TRUE)
-  output$translon_regions <- DT::renderDT(analysis()$regions, rownames = FALSE, server = TRUE,
-    options = list(scrollX = TRUE))
+  output$translon_statistics <- rc_render_table(rc_table(selected_stats(), page_length = 10L, digits = 3L))
+  output$translon_regions <- rc_render_table(rc_table(analysis()$regions, page_length = 10L))
   output$translon_ratios_csv <- megabrowser_csv_download(reactive(analysis()$ratios), "translon-ratios")
   output$translon_stats_csv <- megabrowser_csv_download(reactive(analysis()$statistics), "translon-statistics")
   output$translon_regions_csv <- megabrowser_csv_download(reactive(analysis()$regions), "translon-regions")

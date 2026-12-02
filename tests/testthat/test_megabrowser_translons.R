@@ -135,7 +135,8 @@ test_that("rank statistics and BH adjustment compare full library groups against
   stats <- megabrowser_translon_stats(ratios)
   expect_equal(stats$Median, c(5, 2))
   expect_equal(stats$Rank_biserial, c(1, -1))
-  expect_equal(stats$P, rep(suppressWarnings(wilcox.test(4:6, 1:3, exact = FALSE)$p.value), 2))
+  expect_true(all(is.na(stats$P)))       # no study ids: effect sizes only, no library-level P (builder M)
+  expect_equal(stats$Paired_studies, c(0L, 0L))
   expect_equal(stats$BH, p.adjust(stats$P, "BH"))
 })
 

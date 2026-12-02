@@ -204,10 +204,6 @@ load_data_internal <- function(species) {
 }
 
 # Function to load data
-load_data_umap <- function(species, color.by = NULL) {
-  data <- load_data_umap_internal(species, color.by)
-}
-
 rc_umap_align_runs <- function(table, runs) {
   if (!"sample" %in% names(table) || anyNA(table$sample) || anyDuplicated(table$sample)) stop("UMAP has missing or duplicated sample identifiers; regenerate it.")
   ids <- as.character(runs)

@@ -485,20 +485,35 @@ function(el, x, data) {
 }
 
 helper_button_redirect_call <- function() {
-  tabPanel("a", tags$head(tags$script(HTML('
+  # Help buttons ("?"): a popover with the first sentences of the tutorial section (tutorial_help_anchors(),
+  # tutorial_help_intros()) and "Read more in the tutorial"; the page is not left (phase 3, T8). The popover is
+  # window.rcHelp (inst/js/rc_onboarding.js); without it (or with options(RiboCrypt.help_popover = FALSE)) the
+  # button jumps to the tutorial section as before.
+  anchors <- jsonlite::toJSON(as.list(tutorial_help_anchors()), auto_unbox = TRUE)
+  intros <- jsonlite::toJSON(tutorial_help_intros(), auto_unbox = TRUE)
+  popover <- if (isTRUE(getOption("RiboCrypt.help_popover", TRUE))) "true" else "false"
+  tabPanel("a", tags$head(tags$script(HTML(paste0('
+                          var rcTutorialAnchors = ', anchors, ';
+                          var rcTutorialIntros = ', intros, ';
+                          var rcHelpPopover = ', popover, ';
                           var fakeClick = function(tabName, anchorName) {
+                            var target = rcTutorialAnchors[anchorName] || anchorName;
+                            if (rcHelpPopover && window.rcHelp && rcTutorialIntros[target]) {
+                              var ev = window.event;
+                              return window.rcHelp.open(target, rcTutorialIntros[target], ev && ev.target);
+                            }
                             var dropdownList = document.getElementsByTagName("a");
                             for (var i = 0; i < dropdownList.length; i++) {
                               var link = dropdownList[i];
                               if(link.getAttribute("data-value") == tabName) {
                                 link.click();
-                                console.log("Jumping to: ", anchorName);
                                 setTimeout(() => {
-                                document.querySelector("iframe").contentDocument.getElementById(anchorName).scrollIntoView({behavior: "smooth"});
-                                }, 300);
-
+                                  var el = document.getElementById(target);
+                                  if (el) el.scrollIntoView({behavior: "smooth"});
+                                }, 400);
+                                break;
                               };
                             }
                           };
-        '))))
+        ')))))
 }

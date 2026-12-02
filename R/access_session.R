@@ -54,8 +54,8 @@ rc_access_account_tab <- function() {
   if (is.null(context)) return(NULL)
   shiny::tabPanel("Account", value = "Account", icon = shiny::icon("user"),
     shiny::h3("Account"), shiny::p(if (is.null(context$identity)) "Anonymous" else context$identity$subject),
-    shiny::h4("Assigned datasets"), DT::datatable(context$catalog[, c("id", "experiment", "public")],
-      rownames = FALSE, options = list(pageLength = 15, dom = "t")))
+    shiny::h4("Assigned datasets"), rc_table(context$catalog[, c("id", "experiment", "public")],
+      page_length = 15L))
 }
 
 rc_access_heartbeat_script <- function(session) {

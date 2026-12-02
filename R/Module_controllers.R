@@ -437,11 +437,7 @@ module_additional_megabrowser <- function(input, output, session) {
       tbl
     })
 
-    output$result_table <- renderDT(filtered_meta_table(),
-                                    extensions = 'Buttons', filter = "top",
-                                    options = list(dom = 'Bfrtip',
-                                                   buttons = NULL,
-                                                   pageLength = 130)) %>%
+    output$result_table <- rc_render_table(rc_table(filtered_meta_table(), filter = "top", page_length = 25L)) %>%
       bindEvent(meta_and_clusters(), selected_enrich_filters(),
                 ignoreInit = FALSE,
                 ignoreNULL = TRUE)
@@ -756,11 +752,6 @@ org_and_study_changed_checker_collection <- function(input, output, session) {
       else {get_gene_name_categories(df())}}) %>%
       bindCache(rv$curval) %>%
       bindEvent(rv$changed)
-
-    motif_name_list <- reactive({
-      names(meta_motif_files(df()))}) %>%
-      bindCache(rv$curval) %>%
-      bindEvent(rv$changed)
   }
   )
 }
@@ -768,13 +759,6 @@ org_and_study_changed_checker_collection <- function(input, output, session) {
 
 allsamples_observer_controller <- function(input, output, session) {
   with(rlang::caller_env(), {
-  if (id == "browser_allsamp") {
-    init_motfis <- names(meta_motif_files(isolate(df())))
-    motif_update_select(init_motfis)
-    observeEvent(motif_name_list(), motif_update_select(motif_name_list()),
-                 ignoreInit = TRUE)
-  }
-
   uses_libs <- FALSE # Assign for line below
   if (id == "selector") uses_gene <- FALSE
   if (id == "browser_obs")  {
@@ -783,10 +767,4 @@ allsamples_observer_controller <- function(input, output, session) {
   }
   study_and_gene_observers(input, output, session)
   })
-}
-
-meta_motif_files <- function(df) {
-  motif_files <- list.files(file.path(resFolder(df), "meta_collection_tables"), pattern = "fst$", full.names = TRUE)
-  names(motif_files) <- sub("\\.fst$", "", gsub(".*_", "", basename(motif_files)))
-  return(motif_files)
 }

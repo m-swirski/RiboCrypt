@@ -4,9 +4,11 @@
 #' @param grl a GRangesList, default attr(path, "range"),
 #' for new fst format, which range to get.
 #' @param columns character vector of columns to read from the collection file.
+#' @param copy logical, default TRUE: return a copy of a cached read (FALSE only for callers that never
+#'  change the table by reference, e.g. as.matrix() right away)
 #' @return a data.table in wide format
 #' @importFrom fst read_fst
-load_collection <- function(path, grl = attr(path, "range"), columns = NULL) {
+load_collection <- function(path, grl = attr(path, "range"), columns = NULL, copy = TRUE) {
   stopifnot(length(path) == 1 & is.character(path))
   context <- rc_access_context()
   if (!is.null(context)) {
@@ -22,6 +24,19 @@ load_collection <- function(path, grl = attr(path, "range"), columns = NULL) {
     }
   }
 
+  # Public sessions share the read (speed_collection_cache.R): the same locus and libraries are read once per
+  # process; authenticated sessions always read with their own column checks.
+  table <- if (is.null(context)) collection_read_cached(path, grl, columns, copy = copy) else load_collection_read(path, grl, columns)
+  if ("position" %in% colnames(table)) warning("Old megafst format not supported downstream anymore!")
+
+  return(rc_access_collection_columns(table, context))
+}
+
+#' Read collection coverage from disk (the uncached part of load_collection())
+#' @inheritParams load_collection
+#' @return data.table positions x libraries
+#' @keywords internal
+load_collection_read <- function(path, grl = attr(path, "range"), columns = NULL) {
   subset_defined <- !is.null(grl)
   index_provided <- basename(path) == "coverage_index.fst"
   if (index_provided) {
@@ -31,9 +46,25 @@ load_collection <- function(path, grl = attr(path, "range"), columns = NULL) {
       table <- coverageByTranscriptFST(grl, path, NULL)[[1]][, ..columns]
     } else table <- coverageByTranscriptFST(grl, path, columns)[[1]]
   } else table <- fst::read_fst(path, as.data.table = TRUE)
-  if ("position" %in% colnames(table)) warning("Old megafst format not supported downstream anymore!")
+  table
+}
 
-  return(rc_access_collection_columns(table, context))
+#' Load the collection coverage of several ranges at once (meta-loci aggregation)
+#'
+#' Same access checks as load_collection(); one table per range (positions x libraries).
+#' @param path character, coverage_index.fst of an indexed collection
+#' @param grl GRangesList of ranges
+#' @param columns character, Run columns
+#' @return list of data.tables, one per range of grl
+#' @keywords internal
+load_collection_ranges <- function(path, grl, columns) {
+  stopifnot(length(path) == 1, basename(path) == "coverage_index.fst", length(columns) > 0)
+  context <- rc_access_context()
+  if (!is.null(context)) {
+    rc_access_path(path, context$collection_roots, context)
+    if (any(!columns %in% context$runs)) stop("Library access denied.")
+  }
+  lapply(coverageByTranscriptFST(grl, path, columns), rc_access_collection_columns, context = context)
 }
 
 collection_user_attributes <- function(x) {
@@ -71,20 +102,54 @@ collection_valid_library_names <- function(valid_libs) {
   as.character(valid_libs)
 }
 
+#' Megabrowser normalisation modes
+#'
+#' Values are the internal mode names, names are the labels shown in the app. Every mode works
+#' per library (matrix column). See TPM_REVIEW.md (2026-12-01) for the definitions.
+#' @return named character
+#' @keywords internal
+megabrowser_normalizations <- function() {
+  c("Max per library" = "max", "Share of displayed region" = "region_share",
+    "CPM by library size" = "cpm", "Z-score per library" = "zscore", "Raw counts" = "none")
+}
+
+#' Old megabrowser normalisation values (scripts, bookmarks, cached controllers) -> current values
+#' @keywords internal
+megabrowser_normalization_aliases <- function() {
+  c(maxNormalized = "max", transcriptNormalized = "region_share", tpm = "cpm")
+}
+
+#' Resolve a megabrowser normalisation value, accepting the old names
+#' @param x character, a current or old mode name; NULL / "" gives the default "max"
+#' @return character, one of megabrowser_normalizations()
+#' @keywords internal
+megabrowser_normalization_value <- function(x) {
+  if (is.null(x) || !length(x) || is.na(x[1]) || !nzchar(x[1])) return("max")
+  x <- as.character(x[1])
+  aliases <- megabrowser_normalization_aliases()
+  if (x %in% names(aliases)) x <- aliases[[x]]
+  if (!x %in% megabrowser_normalizations()) stop("Invalid normalization for collection: ", x)
+  x
+}
+
 #' Normalize collection table
 #'
-#' @param table a data.table in long format
-#' @param normalization a character string, which mode, for options see RiboCrypt:::normalizations
-#' @param lib_sizes named integer vector, default NULL. If given will do a pre tpm normalization
-#' for full library sizes
+#' @param table a positions x libraries matrix (or data.table), columns named by Run
+#' @param normalization a character string, one of megabrowser_normalizations() or an old alias
+#' (maxNormalized, transcriptNormalized, tpm)
+#' @param lib_sizes numeric vector named by Run (see collection_lib_sizes()), or a path to such
+#' an rds file; only used (and required) by "cpm"
 #' @param kmer integer, default 1L (off), if > 1 will smooth out signal with sliding window size kmer.
-#' @param add_logscore logical, default TRUE, adds a log(score + 1) to table
+#' @param add_logscore logical, default TRUE except for "zscore": display transform log(x + 1)
 #' @param split_by_frame logical, default FALSE
 #'  For kmer sliding window, should it split by frame
-#' @return a data.table of normalized results
+#' @param frame_phase integer vector of CDS phases per position, or NULL
+#' @return a matrix of normalized values, attribute "normalization" holds the resolved mode
 normalize_collection <- function(table, normalization, lib_sizes = NULL,
-                                 kmer = 1L, add_logscore = TRUE,
+                                 kmer = 1L, add_logscore = NULL,
                                  split_by_frame = FALSE, frame_phase = NULL) {
+  normalization <- megabrowser_normalization_value(normalization)
+  if (is.null(add_logscore)) add_logscore <- normalization != "zscore"
   mat <- if (is.matrix(table)) table else as.matrix(table)
   setattr(table, "summary_cov", summary_track(mat))
   if (is.character(lib_sizes)) lib_sizes <- readRDS(lib_sizes)
@@ -108,24 +173,19 @@ normalize_collection <- function(table, normalization, lib_sizes = NULL,
     }
     setattr(table, "frame_phase", frame_phase)
   }
+  setattr(table, "normalization", normalization)
   attrs <- collection_user_attributes(table)
 
-  # Transcript normalization mode
-  norm_opts <- normalizations("metabrowser")
-  if (normalization == "transcriptNormalized") {
-    cs <- colSums(mat)
-    mat <- sweep(mat, 2L, cs, "/")
-    mat <- mat * as.integer(1e6)
-  } else if (normalization == "maxNormalized") {
-    cs <- matrixStats::colMaxs(mat)
-    mat <- sweep(mat, 2L, cs, "/")
-  } else if (normalization == "zscore") {
-    mat <- scale(mat, center = TRUE, scale = TRUE)
-  } else if (normalization == "tpm") {
-    valid_libs <- if (!is.null(attrs$valid_libs)) attrs$valid_libs else colnames(mat)
-    mat <- tpm_calc_megabrowser(mat, valid_libs, lib_sizes)
-  } else stop("Invalid normalization for collection!")
+  mat <- switch(normalization,
+    region_share = sweep(mat, 2L, colSums(mat) / 1e6, "/"),
+    max = sweep(mat, 2L, matrixStats::colMaxs(mat), "/"),
+    zscore = scale(mat, center = TRUE, scale = TRUE),
+    cpm = collection_cpm(mat, lib_sizes),
+    none = mat
+  )
+  # 0 / 0 (empty library, constant z-score profile) -> 0
   mat[is.na(mat)] <- 0L
+  attr(mat, "scaled:center") <- attr(mat, "scaled:scale") <- NULL
 
   if (add_logscore) mat <- log(mat + 1L)
   set_collection_user_attributes(mat, attrs)
@@ -138,26 +198,79 @@ summary_track <- function(mat) {
   return(summary_profile)
 }
 
-tpm_calc_megabrowser <- function(mat, valid_libs = colnames(mat), lib_sizes) {
-  if (!is.null(lib_sizes)) {
-    overflowed <- FALSE
-    mat_scaled <- withCallingHandlers(
-      {
-        ((mat * 1000L) / lib_sizes[valid_libs]) * as.integer(1e6)
-      },
-      warning = function(w) {
-        if (grepl("integer overflow", conditionMessage(w), fixed = TRUE)) {
-          overflowed <<- TRUE
-          invokeRestart("muffleWarning")
-        }
-      }
-    )
-    if (overflowed) {
-      mat_scaled <- ((mat * 1000) / as.numeric(lib_sizes[valid_libs])) * 1e6
-    }
-    mat <- mat_scaled
-  }
-  return(mat)
+#' Counts per million by library size, per library (matrix column)
+#'
+#' Each column is divided by its own library size, looked up by column name (Run). There is no
+#' positional matching: a missing, NA or non-positive size stops with the Runs named.
+#' Replaces tpm_calc_megabrowser(), which before 2026-12-01 recycled the size vector down the rows
+#' (every position divided by a different library's size; TPM_REVIEW.md section 3).
+#' @param mat positions x libraries count matrix with Run column names
+#' @param lib_sizes numeric vector named by Run, unique names
+#' @param scale numeric, default 1e6 (per million)
+#' @return double matrix of the same shape
+#' @keywords internal
+collection_cpm <- function(mat, lib_sizes, scale = 1e6) {
+  runs <- colnames(mat)
+  if (is.null(runs)) stop("CPM needs library (Run) column names on the count matrix")
+  if (is.null(lib_sizes) || is.null(names(lib_sizes)))
+    stop("CPM needs library sizes named by Run (none or unnamed sizes given)")
+  dup <- unique(names(lib_sizes)[duplicated(names(lib_sizes))])
+  if (length(dup)) stop("Library sizes are not keyed by Run (duplicated names: ",
+                        paste(utils::head(dup, 5), collapse = ", "), ")")
+  size <- as.numeric(lib_sizes[runs])
+  bad <- runs[is.na(size) | size <= 0]
+  if (length(bad)) stop("No positive library size for ", length(bad), " of ", length(runs),
+                        " libraries: ", paste(utils::head(bad, 5), collapse = ", "),
+                        if (length(bad) > 5) ", ...")
+  sweep(mat, 2L, size / scale, "/")
+}
+
+#' Library-size file of a collection, used for CPM
+#'
+#' Prefers the gene-level total `QC_STATS/libSizes_gene_mrna.rds` (one isoform per gene, all
+#' mappers, Run-keyed; job rcv2-libsizes, LIBSIZES.md), then the isoform-summed
+#' `QC_STATS/totalCounts_mrna.rds`, then `getOption("RiboCrypt.lib_sizes_file")`.
+#' @param dff the collection ORFik experiment
+#' @return a file path, or NULL when none exists
+#' @keywords internal
+collection_lib_sizes_file <- function(dff) {
+  qc <- QCfolder(dff)
+  candidates <- c(file.path(qc, c("libSizes_gene_mrna.rds", "totalCounts_mrna.rds")),
+                  getOption("RiboCrypt.lib_sizes_file", character()))
+  hit <- candidates[file.exists(candidates)]
+  if (length(hit)) hit[1] else NULL
+}
+
+#' Read collection library sizes keyed by Run
+#'
+#' @param path a file from collection_lib_sizes_file() (rds of a numeric vector named by Run)
+#' @param runs character, Runs of the collection; at least one must be among the names
+#' @return numeric vector named by Run
+#' @keywords internal
+collection_lib_sizes <- function(path, runs = NULL) {
+  if (is.null(path) || !file.exists(path))
+    stop("No library-size file for this collection (QC_STATS/libSizes_gene_mrna.rds or totalCounts_mrna.rds); ",
+         "CPM is unavailable until the collection is processed.")
+  sizes <- readRDS(path)
+  nms <- names(sizes)
+  if (!is.numeric(sizes) || is.null(nms) || anyDuplicated(nms) ||
+      (!is.null(runs) && !any(nms %in% runs)))
+    stop("Library sizes in ", basename(path), " are not keyed by Run; regenerate them ",
+         "(massiveNGSpipe collection step, see LIBSIZES.md). CPM is unavailable.")
+  sizes
+}
+
+#' Expression of another gene per library, for "Sort by other gene"
+#'
+#' Gene total of raw counts per library divided by its library size, per million (CPM of the
+#' gene; no log, no position-wise sum of logs as before 2026-12-01).
+#' @param table_other positions x libraries raw count matrix of the other gene
+#' @param lib_sizes numeric vector named by Run
+#' @return named numeric, one value per library
+#' @keywords internal
+collection_other_gene_cpm <- function(table_other, lib_sizes) {
+  mat <- as.matrix(table_other)
+  colSums(collection_cpm(matrix(colSums(mat), nrow = 1L, dimnames = list(NULL, colnames(mat))), lib_sizes))[colnames(mat)]
 }
 
 match_collection_to_exp <- function(metadata, df) {
@@ -223,9 +336,7 @@ compute_collection_table_grouping <- function(metadata, df, metadata_field, tabl
     if (length(valid_lib_names) > 0) {
       table_other <- subset_collection_columns(table_other, valid_lib_names)
     }
-    setattr(table_other, "valid_libs", valid_libs)
-    table_other <- normalize_collection(table_other, "tpm", attr(table, "lib_sizes"), 1)
-    ordering_vector <- colSums(table_other)
+    ordering_vector <- collection_other_gene_cpm(table_other, attr(table, "lib_sizes"))
   } else { # Else order on metadata enrichment_term column
     if (!enrichment_term %in% colnames(all_metadata_fields))
       enrichment_term <- enrichment_term_char
@@ -244,8 +355,19 @@ compute_collection_table_grouping <- function(metadata, df, metadata_field, tabl
   return(ordering_vector)
 }
 
-clustering_megabrowser <- function(table, clusters = 1) {
-  km <- kmeans(t(if (is.matrix(table)) table else as.matrix(table)), centers = clusters)
+#' K-means row clusters of the megabrowser table (libraries = observations, positions = features)
+#'
+#' Euclidean k-means (Hartigan-Wong, one random start) on the normalised display matrix. The start
+#' is seeded, so the same table gives the same clusters on every Plot, in every session and in share
+#' links; the caller's random number stream is left untouched.
+#' @param table positions x libraries matrix from normalize_collection()
+#' @param clusters integer, number of clusters
+#' @param seed integer, seed of the random start (option `RiboCrypt.megabrowser_kmeans_seed`, default 1)
+#' @return table with attributes km, row_order_list, clusters
+#' @keywords internal
+clustering_megabrowser <- function(table, clusters = 1,
+                                   seed = getOption("RiboCrypt.megabrowser_kmeans_seed", 1L)) {
+  km <- rc_with_seed(seed, kmeans(t(if (is.matrix(table)) table else as.matrix(table)), centers = clusters))
   row_clusters <- split(seq_along(km$cluster), km$cluster)
   setattr(table, "km", km)
   setattr(table, "row_order_list", row_clusters)
@@ -313,7 +435,7 @@ compute_collection_table <- function(path, lib_sizes, df,
                                      enrichment_term = metadata_field[1],
                                      clusters = 1) {
 
-  table <- as.matrix(load_collection(path))
+  table <- as.matrix(load_collection(path, copy = FALSE))  # as.matrix() copies: no data.table copy of the cached read
   intersect <- intersect(colnames(table), runIDs(df))
   if (length(intersect) == 0) stop("Malformed experiment to megafst format intersect, no matching runs!")
   table <- subset_collection_columns(table, intersect)
@@ -325,8 +447,8 @@ compute_collection_table <- function(path, lib_sizes, df,
   }
   table <- filter_collection_on_count(table, min_count)
   # Normalize
-  table <- normalize_collection(table, normalization, lib_sizes, kmer, TRUE,
-                                split_by_frame, frame_phase)
+  table <- normalize_collection(table, normalization, lib_sizes, kmer,
+                                split_by_frame = split_by_frame, frame_phase = frame_phase)
   ## # Sort table by metadata column selected
   # Match metadata table and collection runIDs
   meta_sub <- compute_collection_table_grouping(metadata, df, metadata_field, table,

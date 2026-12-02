@@ -43,7 +43,8 @@ megabrowser_cell_ratios <- function(libraries, view, reference, minimum = 0) {
   result
 }
 
-#' Cheap term-versus-rest summaries are exploratory, not study-adjusted effects.
+#' Term-versus-rest summaries: library quartiles are descriptive; P is paired within study
+#' (megabrowser_translon_test), so it exists only when >= 6 studies hold the term and other terms.
 #' @noRd
 megabrowser_ratio_metadata <- function(libraries, field) {
   req(field %in% names(libraries))
@@ -55,7 +56,7 @@ megabrowser_ratio_metadata <- function(libraries, field) {
   data[, Study := if (length(study)) as.character(data[[match(study[1], tolower(names(data)))]]) else NA_character_]
   result <- data[, {
     ratios <- Ratio[is.finite(Ratio)]
-    rest <- data[Term != .BY$Term & is.finite(Ratio), Ratio]
+    other <- data[Term != .BY$Term & is.finite(Ratio)]
     q <- if (length(ratios)) unname(quantile(ratios, c(0.25, 0.5, 0.75))) else rep(NA_real_, 3)
     studies <- Study[!is.na(Study) & nzchar(Study)]
     c(list(Libraries = .N, Selected = sum(Selected), Supported = if ("Supported" %in% names(data)) sum(Supported) else NA_integer_,
@@ -63,7 +64,7 @@ megabrowser_ratio_metadata <- function(libraries, field) {
       Zero = sum(ratios == 0), Q25 = log2(q[1]), Median = log2(q[2]), Q75 = log2(q[3]),
       Studies = if (length(study)) uniqueN(studies) else NA_integer_,
       `Largest study (%)` = if (length(studies)) 100 * max(table(studies)) / .N else NA_real_),
-      megabrowser_translon_test(ratios, rest))
+      megabrowser_translon_test(ratios, other$Ratio, Study[is.finite(Ratio)], other$Study))
   }, by = Term]
   result[, BH := p.adjust(P, "BH")]
   result <- result[order(-Median, Term, na.last = TRUE)]
@@ -100,10 +101,10 @@ megabrowser_cell_modal <- function(ns, selection, regions, fields, field) {
       selectInput(ns("cell_metric"), "Distribution", c("Raw coverage" = "Density", "Region / reference (log2 FC)" = "Ratio")),
       selectInput(ns("cell_reference"), "Reference region", setNames(references$Region, paste(references$Display_label, references$Region))),
       selectizeInput(ns("cell_metadata"), "Metadata field", fields, selected = field),
-      tags$span(icon("info-circle"), title = "Scores are log2(region/reference density), without a pseudocount. Zero ratios have score -Inf and are counted but omitted from the finite distribution. Metadata quartiles are log2-transformed raw-ratio quartiles, including zeros. Support requires adequate numerator and reference coverage but does not filter rank tests. Coverage sums are not independent read counts. Tests use all analysis libraries, retain zeros and exclude undefined denominators, with BH adjustment within the chosen field; not study-adjusted or replicate-aware evidence.")),
+      tags$span(icon("info-circle"), title = "Scores are log2(region/reference density), without a pseudocount. Zero ratios have score -Inf and are counted but omitted from the finite distribution. Metadata quartiles are log2-transformed raw-ratio quartiles, including zeros. Support requires adequate numerator and reference coverage but does not filter rank tests. Coverage sums are not independent read counts. Quartiles and Rank_biserial describe libraries (no test). P compares each term with the other terms inside the same study (difference of log2 median ratios per study, Wilcoxon signed-rank over studies, BH within the field) and is given only when at least 6 studies contain both; otherwise effect sizes only.")),
     tabsetPanel(id = ns("cell_tabs"), tabPanel("Distribution", plotlyOutput(ns("cell_distribution"), height = "260px")),
-      tabPanel("Libraries", DT::DTOutput(ns("cell_libraries"))),
-      tabPanel("Ratio by metadata", DT::DTOutput(ns("cell_ratio_metadata")))),
+      tabPanel("Libraries", rc_table_output(ns("cell_libraries"))),
+      tabPanel("Ratio by metadata", rc_table_output(ns("cell_ratio_metadata")))),
     footer = tagList(downloadButton(ns("cell_download"), "Libraries CSV"), modalButton("Close")))
 }
 
@@ -125,8 +126,8 @@ megabrowser_show_cell_modal <- function(session, cell, regions, fields, field) {
 megabrowser_cell_outputs <- function(input, output, session, view, display, grouped, metadata) {
   selected <- reactiveVal(NULL)
   observeEvent(display(), {if (!is.null(selected())) {selected(NULL); removeModal()}}, ignoreInit = TRUE, priority = 100)
-  observeEvent(get_plotly_session_event(session, "plotly_click", "mb_mid"), {
-    event <- get_plotly_session_event(session, "plotly_click", "mb_mid")
+  observeEvent(input$mb_click, {   # single clicks only (megabrowser_layout.js), not both clicks of a double-click
+    event <- input$mb_click
     cell <- megabrowser_cell_selection(event, view(), display(), grouped()$meta)
     if (is.null(cell)) return()
     selected(cell)
@@ -152,16 +153,15 @@ megabrowser_cell_outputs <- function(input, output, session, view, display, grou
     req(input$cell_metric)
     megabrowser_cell_distribution(if (input$cell_metric == "Ratio") ratios() else libraries(), input$cell_metric)
   })
-  output$cell_libraries <- DT::renderDT({
+  output$cell_libraries <- rc_render_table({
     data <- if (isTruthy(input$cell_reference)) ratios() else libraries()
     fields <- intersect(c("Run", "Density", "Coverage_sum", "Reference_density", "Reference_coverage_sum", "Log2FC", "Ratio", "Supported", "grouping", "TISSUE", "CELL_LINE", "CONDITION", "BioProject", "study"), names(data))
-    DT::datatable(data[Selected == TRUE, ..fields], rownames = FALSE, options = list(scrollX = TRUE, pageLength = 10))
-  }, server = TRUE)
-  output$cell_ratio_metadata <- DT::renderDT({
+    rc_table(data[Selected == TRUE, ..fields], page_length = 10L)
+  })
+  output$cell_ratio_metadata <- rc_render_table({
     req(identical(input$cell_tabs, "Ratio by metadata"))
-    DT::datatable(megabrowser_ratio_metadata(ratios(), input$cell_metadata), rownames = FALSE,
-      options = list(scrollX = TRUE, pageLength = 10)) %>% DT::formatRound(c("Q25_log2FC", "Median_log2FC", "Q75_log2FC", "Largest study (%)", "Rank_biserial"), 3)
-  }, server = TRUE)
+    rc_table(megabrowser_ratio_metadata(ratios(), input$cell_metadata), page_length = 10L)
+  })
   output$cell_download <- megabrowser_csv_download(reactive({data <- if (isTruthy(input$cell_reference)) ratios() else libraries(); data[Selected == TRUE]}), "region-cell-libraries")
   invisible(selected)
 }

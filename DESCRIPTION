@@ -1,7 +1,7 @@
 Package: RiboCrypt
 Type: Package
 Title: Interactive visualization in genomics
-Version: 1.15.5
+Version: 1.15.7
 Authors@R: c(
   person(given = "Michal", family = "Swirski", email = "michal.swirski@uw.edu.pl", role = c("aut", "cre", "cph")),
   person(given = "Haakon", family = "Tjeldnes", email = "hauken_heyken@hotmail.com", role = c("aut","ctb")),
@@ -24,11 +24,13 @@ Imports:
   BiocGenerics,
   BiocParallel,
   Biostrings,
+  cachem,
   circlize,
   ComplexHeatmap,
   cowplot,
   crosstalk,
   data.table,
+  digest,
   dplyr,
   DT,
   fst,
@@ -53,6 +55,7 @@ Imports:
   RCurl,
   Rsamtools,
   rtracklayer,
+  S4Vectors,
   shiny,
   shinycssloaders,
   shinyhelper,
@@ -63,9 +66,14 @@ Imports:
   writexl
 Suggests:
   base64enc,
+  DESeq2,
+  future,
+  promises,
+  SummarizedExperiment,
   DBI,
   RSQLite,
   profvis,
+  pwalign,
   rmarkdown,
   ragg,
   testthat,

@@ -20,14 +20,21 @@ on_first_tab <- function(input, tabs, initialize, prewarm = NULL,
   }, ignoreInit = FALSE, priority = -1)
   # Optional idle prewarm: build the module servers `prewarm` seconds after the first page flush, so the first visit
   # to the tab does not pay for creating them (~0.2-0.3 s for Observatory). Hidden outputs stay suspended until shown.
+  # A session that starts on a page with its own first computation (rc_prewarm_busy_tabs(): MegaBrowser table,
+  # QC, ...) is not interrupted 1 s after the flush: the prewarm is tried again `prewarm_retry` s later (once more
+  # at most; after that the modules are built on the first visit as without prewarm).
   if (!is.null(prewarm) && !is.null(session)) {
-    session$onFlushed(function() {
-      later::later(function() {
-        if (done || session$isClosed()) return()
-        shiny::withReactiveDomain(session, shiny::isolate(run()))
-        observer$destroy()
-      }, delay = prewarm)
-    }, once = TRUE)
+    attempt <- function(left) {
+      if (done || session$isClosed()) return()
+      tab <- shiny::isolate(input$navbarID)
+      if (length(tab) == 1L && tab %in% rc_prewarm_busy_tabs() && !any(tabs %in% tab)) {
+        if (left > 0L) later::later(function() attempt(left - 1L), delay = getOption("ribocrypt.prewarm_retry", 8))
+        return()
+      }
+      shiny::withReactiveDomain(session, shiny::isolate(run()))
+      observer$destroy()
+    }
+    session$onFlushed(function() later::later(function() attempt(1L), delay = prewarm), once = TRUE)
   }
   invisible(observer)
 }
@@ -47,13 +54,16 @@ plotly_startup_dependencies <- function(plot_on_start) {
   plotly::plot_ly()$dependencies
 }
 
-# Prime Plotly for Observatory. Eager loading favors the first Observatory
-# transition; prefetch avoids blocking the initial page, at a speed cost.
+# Prime Plotly for Observatory. "defer" (default) downloads the library with the page and runs it
+# after the HTML is parsed (before DOMContentLoaded, so before Shiny starts): the first paint does
+# not wait for the 3.5 MB script (~0.7 s earlier), the first plot finds it loaded as with "eager".
+# "eager" blocks the page on it; "prefetch" only downloads it; "none" loads it with the first plot.
 rc_observatory_plotly_preload <- function(enabled, plot_on_start) {
   if (!isTRUE(enabled) || isTRUE(as.logical(plot_on_start))) return(NULL)
-  mode <- getOption("ribocrypt.observatory_plotly_preload", "eager")
+  mode <- getOption("ribocrypt.observatory_plotly_preload", "defer")
   if (identical(mode, "none")) return(NULL)
   if (identical(mode, "eager")) return(plotly::plot_ly()$dependencies)
+  if (identical(mode, "defer")) return(rc_plotly_deferred_dependencies())
   if (!identical(mode, "prefetch")) stop("Invalid ribocrypt.observatory_plotly_preload option")
   deps <- plotly::plot_ly()$dependencies
   match <- Filter(function(x) identical(x$name, "plotly-main"), deps)
@@ -97,4 +107,49 @@ cache_static_app_ui <- function(app) {
     response
   }
   app
+}
+
+#' Is the rendered app page cached across requests?
+#'
+#' `options(RiboCrypt.static_ui_cache = FALSE)` renders the page for every request again (the
+#' behaviour with Home before app v2 phase 3; ~1.4 s per page load).
+#' @return logical(1)
+#' @noRd
+rc_static_ui_cache_enabled <- function() !isFALSE(getOption("RiboCrypt.static_ui_cache", TRUE))
+
+#' Plotly's dependencies with the main library script marked `defer`
+#' @return list of htmlDependency (as plotly::plot_ly()$dependencies)
+#' @noRd
+rc_plotly_deferred_dependencies <- function() {
+  deps <- plotly::plot_ly()$dependencies
+  lapply(deps, function(dep) {
+    if (identical(dep$name, "plotly-main") && is.character(dep$script))
+      dep$script <- lapply(dep$script, function(src) list(src = src, defer = NA))
+    dep
+  })
+}
+
+#' Tabs whose first display computes for seconds: background prewarming of other pages waits while one is open
+#' @return character, navbar tab values
+#' @noRd
+rc_prewarm_busy_tabs <- function() c("MegaBrowser", "metalocus", "global", "ortholog", "qc", "Predicted Translons")
+
+#' Script that opens the tab of the URL hash while the page loads (inst/js/early_tab.js)
+#' @return script tag
+#' @noRd
+rc_early_tab_script <- function() {
+  shiny::tags$script(shiny::HTML(paste(readLines(system.file("js", "early_tab.js", package = "RiboCrypt"), warn = FALSE),
+                                       collapse = "\n")))
+}
+
+#' Single-choice selectize boxes: typing replaces the current value (inst/js/selectize_type_replace.js)
+#'
+#' One document-level script for every single selectize input of the app (gene, species, transcript, ...):
+#' the first typed character clears the shown value so it starts a new search; leaving without a choice
+#' restores it. Opt out with class "rc-no-type-replace" on a parent.
+#' @return a script tag
+#' @keywords internal
+rc_selectize_type_replace_script <- function() {
+  shiny::tags$script(shiny::HTML(paste(readLines(system.file("js", "selectize_type_replace.js", package = "RiboCrypt"),
+                                                 warn = FALSE), collapse = "\n")))
 }

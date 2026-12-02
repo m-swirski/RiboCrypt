@@ -4,7 +4,7 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
   genomes <- unique(all_exp$organism)
   experiments <- all_exp$name
   normalizations <- normalizations("metabrowser")
-  enrichment_test_types <- c(`Clusters (Order factor 1)` = "Clusters", `Ratio bins` = "Ratio bins", `Other gene tpm bins` = "Other gene tpm bins")
+  enrichment_test_types <- c(`Clusters (Order factor 1)` = "Clusters", `Ratio bins` = "Ratio bins", `Other gene expression bins` = "Other gene expression bins")
   if (!is.null(metadata)) {
     columns_to_show <- c("BioProject", "YEAR","CONDITION", "INHIBITOR",
                          "BATCH", "TIMEPOINT", "TISSUE", "CELL_LINE", "GENE", "FRACTION",
@@ -22,89 +22,68 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
 
   viewMode <- browser_options["default_view_mode"] == "genomic"
   introns_width <- as.numeric(browser_options["collapsed_introns_width"])
-  panel_hidden_or_not_class <- ifelse(browser_options["hide_settings"] == "TRUE",
-                                      "floating_settings_panel hidden",
-                                      "floating_settings_panel")
   tabPanel(
-    title = "MegaBrowser", icon = icon("chart-line"),
+    title = "Heatmap", value = "MegaBrowser", icon = icon("table-cells"),  # label per naming contract; value / links unchanged
     megabrowser_layout_assets(),
     div(id = ns("workspace"), class = "mega-workspace",
     # ---- HEAD with floating settings style ----
     browser_ui_settings_style(),
-    # ---- Floating Settings Panel ----
-    fluidRow(
-      column(1, div(style = "position: relative;",
-                    actionButton(ns("toggle_settings"), "", icon = icon("sliders-h"),
-                                 style = "color: #fff; background-color: rgba(0,123,255,0.6); border-color: rgba(0,123,255,1); font-weight: bold;"),
-                    # Floating settings panel overlays and drops down
-                    div(id = ns("floating_settings"),
-                        class = panel_hidden_or_not_class,  # Add a custom class
-                        style = "position: absolute; top: 100%; left: 0; z-index: 10; background-color: white; padding: 10px; border: 1px solid #ddd; border-radius: 6px; width: max-content; min-width: 300px; box-shadow: 0px 4px 10px rgba(0,0,0,0.1);",
-                        tabsetPanel(
-                          tabPanel("MegaBrowser",
-                                   fluidRow(
-                                     column(6, organism_input_select(c("ALL", genomes), ns)),
-                                     column(6, experiment_input_select(experiments, ns, browser_options,
-                                                             "default_experiment_meta")),
-                                   ),
-                                   fluidRow(column(6, metadata_input_select(ns, metadata, TRUE)),
-                                            column(6, metadata_input_select(ns, metadata, FALSE,
-                                                                            label = "Enrichment test on:",
-                                                                            id = "enrichment_term",
-                                                                            selected = enrichment_test_types[1],
-                                                                            add = enrichment_test_types))),
-                                   fluidRow(column(6, region_view_select(ns, "region_type", "Select region to view")),
-                                            column(6, radioButtons(ns("plotType"), "Choose Plot Type:",
-                                                choices = c("Plotly" = "plotly", "ComplexHeatmap" = "ggplot2"),
-                                                selected = "plotly", inline = TRUE))),
-                                   tags$hr(style = "padding-top: 50px; padding-bottom: 50px;"),
-                                   helper_button_redirect_call()
-                          ),
-                          tabPanel("Settings",
-                                   fluidRow(
-                                     numericInput(ns("extendLeaders"), "5' extension", 0),
-                                     numericInput(ns("extendTrailers"), "3' extension", 0),
-                                     numericInput(ns("collapsed_introns_width"), "Collapse Introns (nt flanks)",
-                                                  introns_width)
-                                   ),
-                                   normalization_input_select(ns, choices = normalizations,
-                                                              help_link = "mbrowser"),
-                                   fluidRow(column(6, heatmap_color_select(ns)),
-                                            column(6, sliderInput(ns("color_mult"), "Color scale zoom", min = 1, max = 10,
-                                                                  value = 3))),
-                                   fluidRow(column(6, gene_input_select(ns, label = "Sort by other gene", id = "other_gene")),
-                                            column(6, textInput(ns("ratio_interval"), label = "Sort on interval/ratio : a:b;x:y", value = NULL))),
-                                   checkboxInput(ns("display_annot"), label = "Display annotation", value = TRUE),
-                                   checkboxInput(ns("region_support"), "Mark low-support region cells", TRUE),
-                                   fluidRow(column(6, numericInput(ns("region_min_coverage"), "Min per-library coverage sum", 10, min = 0)),
-                                            column(6, numericInput(ns("region_min_libraries"), "Min supporting libraries per group", 3, min = 1, step = 1))),
-                                   fluidRow(
-                                     column(4, checkboxInput(ns("add_translon"), "Predicted translons (Our all-merged: T)", translons)),
-                                     column(4, checkboxInput(ns("add_translons_transcode"), "Predicted translons (TransCode: TC)",
-                                                             translons_transcode))
-                                   ),
-                                   checkboxInput(ns("summary_track"), label = "Summary top track", value = FALSE),
-                                   checkboxInput(ns("frame"), label = "Split by frame", value = FALSE),
-                                   tags$small("Red, green and blue show frames 0, 1 and 2. Position view uses the selected CDS frame when present; otherwise it uses the displayed start. Noncoding positions follow displayed-coordinate phase. Collapsed translons use each translon's start (clean CDS uses its parent CDS). Bins pool phases separately and round width up to a multiple of 3."),
-                                   frame_type_select(ns, "summary_track_type", "Select summary display type"),
-                                   fluidRow(column(6, numericInput(ns("min_count"), "Minimum counts", min = 0, value = 100)),
-                                            column(6, sliderInput(ns("kmer"), "K-mer length", min = 1, max = 20,
-                                                                  value = as.numeric(browser_options["default_kmer"]))))
-                          )
-                        )
-                    ))),
-      column(2, gene_input_select(ns, FALSE, browser_options)),
-      column(2, tx_input_select(ns, FALSE, all_isoforms, browser_options["default_isoform_meta"])),
-      column(1, NULL, plot_button(ns("go"))),
-      column(2, prettySwitch(ns("viewMode"), "Genomic View", value = viewMode,
-                             status = "success", fill = TRUE, bigger = TRUE),
-             prettySwitch(ns("other_tx"), "Full annotation", value = full_annotation,
-                          status = "success", fill = TRUE, bigger = TRUE),
-             prettySwitch(ns("collapsed_introns"), "Collapse introns", value = FALSE,
-                          status = "success", fill = TRUE, bigger = TRUE)),
-      column(2, motif_input_select(ns)),
-      column(2, sliderInput(ns("clusters"), "K-means clusters", min = 1, max = 20,
-                  value = 5))
+    rc_settings_style(),
+    # ---- Locus toolbar + floating settings (sections, rc_settings_layout.R; ids unchanged) ----
+    div(class = "rc-locus-toolbar",
+      div(class = "rc-tool rc-settings-anchor",
+        rc_settings_button(ns),
+        rc_settings_panel(ns, hidden = isTRUE(browser_options["hide_settings"] == "TRUE"),
+          rc_settings_section("Data", icon_name = "database",
+            rc_settings_pair(organism_input_select(c("ALL", genomes), ns),
+                             experiment_input_select(experiments, ns, browser_options, "default_experiment_meta")),
+            region_view_select(ns, "region_type", "Transcript region"),
+            normalization_input_select(ns, choices = normalizations, help_link = "mbrowser"),
+            numericInput(ns("min_count"), "Minimum reads per library in the region", min = 0, value = 100)),
+          rc_settings_section("Order and groups", icon_name = "arrow-down-wide-short",
+            metadata_input_select(ns, metadata, TRUE, label = "Order libraries by"),
+            gene_input_select(ns, label = "Order by another gene", id = "other_gene"),
+            textInput(ns("ratio_interval"), label = "Order by region ratio (a:b;x:y)", value = NULL),
+            metadata_input_select(ns, metadata, FALSE, label = "Enrichment test on", id = "enrichment_term",
+                                  selected = enrichment_test_types[1], add = enrichment_test_types)),
+          rc_settings_section("Heatmap", icon_name = "table-cells",
+            radioButtons(ns("plotType"), "Renderer", choices = c("Interactive (plotly)" = "plotly",
+                         "Static (ComplexHeatmap)" = "ggplot2"), selected = "plotly", inline = TRUE),
+            rc_settings_pair(heatmap_color_select(ns, label = "Colours"),
+                             sliderInput(ns("color_mult"), "Colour contrast", min = 1, max = 10, value = 3)),
+            sliderInput(ns("kmer"), "Smoothing window (k-mer, nt)", min = 1, max = 20,
+                        value = as.numeric(browser_options["default_kmer"])),
+            checkboxInput(ns("frame"), label = "Split by reading frame", value = FALSE),
+            conditionalPanel(sprintf("input['%s'] == true", ns("frame")),
+              tags$small("Red, green and blue: frames 0, 1 and 2 of the selected CDS (else the displayed start; noncoding positions by displayed coordinate). Collapsed translons use each translon's start. Bins pool phases separately; bin width is rounded up to a multiple of 3.")),
+            checkboxInput(ns("summary_track"), label = "Summary track on top", value = FALSE),
+            conditionalPanel(sprintf("input['%s'] == true", ns("summary_track")),
+              frame_type_select(ns, "summary_track_type", "Summary track style"))),
+          rc_settings_section("Translons and support", icon_name = "layer-group",
+            checkboxInput(ns("add_translon"), "Predicted translons: RiboCrypt (T)", translons),
+            checkboxInput(ns("add_translons_transcode"), "Predicted translons: TransCode (TC)", translons_transcode),
+            checkboxInput(ns("region_support"), "Mark low-support region cells (x)", TRUE),
+            conditionalPanel(sprintf("input['%s'] == true", ns("region_support")),
+              rc_settings_pair(numericInput(ns("region_min_coverage"), "Min reads per library", 10, min = 0),
+                               numericInput(ns("region_min_libraries"), "Min libraries per group", 3, min = 1, step = 1)))),
+          rc_settings_section("Region and annotation", icon_name = "ruler-horizontal",
+            rc_settings_pair(numericInput(ns("extendLeaders"), "Extend 5' (nt)", 0),
+                             numericInput(ns("extendTrailers"), "Extend 3' (nt)", 0)),
+            numericInput(ns("collapsed_introns_width"), "Intron flank kept when collapsed (nt)", introns_width),
+            checkboxInput(ns("display_annot"), label = "Gene model track", value = TRUE),
+            sequence_flags_setting_ui(ns)),
+          tags$div(class = "rc-settings-section", helper_button_redirect_call()))),
+      div(class = "rc-tool rc-tool-select", gene_input_select(ns, FALSE, browser_options)),
+      div(class = "rc-tool rc-tool-select", tx_input_select(ns, FALSE, all_isoforms, browser_options["default_isoform_meta"])),
+      div(class = "rc-tool", plot_button(ns("go"))),
+      div(class = "rc-tool rc-tool-switches",
+        prettySwitch(ns("viewMode"), "Genomic view", value = viewMode, status = "success", fill = TRUE),
+        prettySwitch(ns("other_tx"), "All isoforms", value = full_annotation, status = "success", fill = TRUE),
+        prettySwitch(ns("collapsed_introns"), "Collapse introns", value = FALSE, status = "success", fill = TRUE)),
+      div(class = "rc-tool rc-tool-wide", sliderInput(ns("clusters"), "K-means clusters", min = 1, max = 20, value = 5)),
+      div(class = "rc-tool rc-tool-end", actionButton(ns("to_metaloci"), "Meta-loci of this set", icon = icon("align-center"),
+        class = "btn-outline-secondary",
+        title = "Open the start-codon meta-locus of all coding transcripts with the same libraries"))
     ),
     tags$hr(),
     megabrowser_view_controls(ns),
@@ -134,12 +113,19 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
                            div(class = "mega-layout-controls",
                                downloadButton(ns("download_groups"), "Group summary CSV"),
                                downloadButton(ns("download_membership"), "Library membership CSV")),
-                           DTOutput(ns("group_summary"))),
+                           rc_table_output(ns("group_summary"))),
+                  tabPanel("Subset groups",
+                           tags$p("CDS share = CDS / (leader + CDS) signal per library of the active subset; ",
+                                  "difference of medians to the reference group (descriptive). P: per-study differences (studies with libraries in both groups), Wilcoxon signed-rank over studies, BH over groups; given only from 6 such studies."),
+                           plotlyOutput(ns("cds_share_plot")),
+                           tableOutput(ns("cds_share_stats")),
+                           tags$p("Frame share inside the CDS per group (frame 0 = CDS frame; mean over libraries)."),
+                           plotlyOutput(ns("group_frame_share"), height = "260px")),
                   tabPanel("Statistics",
-                           DTOutput(outputId = ns("stats")) %>% shinycssloaders::withSpinner(color="#0dc5c1")),
+                           rc_table_output(ns("stats")) %>% shinycssloaders::withSpinner(color="#0dc5c1")),
                   tabPanel("Result table",
                            uiOutput(outputId = ns("result_table_controls")),
-                           DTOutput(outputId = ns("result_table")) %>%
+                           rc_table_output(ns("result_table")) %>%
                              shinycssloaders::withSpinner(color="#0dc5c1")))),
                   megabrowser_translon_ui(ns)
       )
@@ -190,10 +176,19 @@ megabrowser_peer_reset_plot <- function(plot, controller, table, peer_ids) {
   addMegabrowserDoubleClickReset(plot, reset_range = full_range, peer_ids = peer_ids)
 }
 
+#' @param subset reactive rc_subset or NULL (app v2). When set, the heatmap is restricted to the
+#' subset's runs and rows are grouped by its groups; NULL keeps the k-means behaviour.
+#' @param request reactive rc_view_request or NULL: a single-locus megabrowser request selects its
+#' gene / transcript and plots it
+#' @return list(rv, subset_out = reactive(rc_subset of the current k-means clusters or NULL),
+#' view_request = reactive(rc_view_request or NULL): library click -> track browser, "Meta-loci of
+#' this set" -> meta-loci)
+#' @noRd
 browser_allsamp_server <- function(id, all_exp, df, experiments,
-                                   gene_name_list, tx, cds, org, motif_name_list,
+                                   gene_name_list, tx, cds, org,
                                    metadata, browser_options, rv,
-                                   templates = NULL
+                                   templates = NULL, subset = shiny::reactive(NULL),
+                                   request = shiny::reactive(NULL)
 ) {
   moduleServer(
     id,
@@ -206,11 +201,65 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         bindCache(browser_controller_cache_version(), input_to_list(input)) %>%
         bindEvent(input$go, ignoreInit = TRUE, ignoreNULL = FALSE)
       # Table
-      table <- reactive(compute_collection_table_shiny(controller, metadata = metadata)) %>%
+      table_all <- reactive(compute_collection_table_shiny(controller, metadata = metadata)) %>%
         bindCache(controller()$table_hash) %>%
         bindEvent(controller()$table_hash, ignoreInit = FALSE, ignoreNULL = TRUE)
+      # phase 3 T2 (rc_defaults.R): draw on arrival when cheap, else ask; state / loading / dropped lines
+      rc_megabrowser_arrival_server(input, output, session, df, subset, request, table_all, function() table())
+      # User-defined subset (app v2): restrict + group rows; NULL keeps the full table.
+      active_subset <- reactive({
+        s <- subset()
+        if (is.null(s)) return(NULL)
+        rc_subset_restrict(s, colnames(table_all()$table))
+      })
+      subset_order_key <- reactive(if (is.null(active_subset())) "none" else
+        paste(active_subset()$hash, input$subset_order, sep = ":"))
+      # Raw counts of the subset's libraries: CDS share and relative colours use P-sites, not the
+      # normalized display values.
+      subset_counts <- reactive({
+        s <- req(active_subset())
+        megabrowser_subset_counts(controller()$table_path, rc_subset_runs(s))
+      }) %>% bindCache(controller()$table_hash, active_subset()$hash)
+      cds_share <- reactive({
+        megabrowser_cds_share(subset_counts(),
+          megabrowser_cds_bounds(controller()$display_region, controller()$annotation, controller()$id))
+      }) %>% bindCache(controller()$table_hash, active_subset()$hash)
+      table <- reactive({
+        if (is.null(active_subset())) return(table_all())
+        megabrowser_subset_table(table_all(), subset(), input$subset_order, cds_share())
+      }) %>% bindCache(controller()$table_hash, subset_order_key())
+      relative_reference <- reactive({
+        groups <- attr(table()$table, "subset_groups")
+        if (!isTRUE(input$relative_reference) || is.null(groups)) return("")
+        if (isTruthy(input$reference_group) && input$reference_group %in% groups) input$reference_group else groups[1]
+      })
+      subset_key <- reactive(paste(subset_order_key(), relative_reference(), sep = ":"))
+      # Paper preset: the Methods definitions of "Megabrowser stratified by condition" (Fig. 2D).
+      observeEvent(input$paper_preset, {
+        preset <- megabrowser_paper_preset()
+        updateSliderInput(session, "kmer", value = preset$kmer)
+        updateSelectizeInput(session, "region_type", selected = preset$region_type)
+        updateNumericInput(session, "min_count", value = preset$min_count)
+        updateSelectizeInput(session, "normalization", selected = preset$normalization)
+        updateCheckboxInput(session, "relative_reference", value = TRUE)
+        showNotification("Paper preset set: press Plot to redraw.", type = "message")
+      })
+      output$subset_active <- reactive(!is.null(active_subset()))
+      outputOptions(output, "subset_active", suspendWhenHidden = FALSE)
+      output$subset_label <- renderText({
+        s <- req(active_subset())
+        missing <- attr(table()$table, "subset_missing")
+        sprintf("Subset '%s': %d groups%s", s$label, length(s$groups),
+                if (isTRUE(missing > 0)) sprintf(" (%d libraries below minimum counts hidden)", missing) else "")
+      })
+      observeEvent(active_subset(), {
+        groups <- rc_subset_group_names(active_subset())
+        current <- isolate(input$reference_group)
+        updateSelectInput(session, "reference_group", choices = groups,
+                          selected = if (isTRUE(current %in% groups)) current else groups[1])
+      })
       grouped_metadata <- reactive(allsamples_metadata_clustering(table(), controller()$enrichment_term, compute_stats = FALSE)) %>%
-        bindCache(controller()$table_hash, controller()$enrichment_term)
+        bindCache(controller()$table_hash, controller()$enrichment_term, subset_order_key())
       selected_groups <- reactive({
         available <- names(megabrowser_display_groups(grouped_metadata()$meta, colnames(table()$table)))
         selected <- intersect(available, input$visible_groups)
@@ -228,12 +277,15 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         megabrowser_translon_display(table()$table, translon_workspace$raw(), translon_workspace$regions())
       })
       display_table <- reactive({
-        focused <- megabrowser_focused_display(view_table(), grouped_metadata()$meta, selected_groups())
+        view <- view_table()
+        if (nzchar(relative_reference())) view <- megabrowser_relative_to_reference(view, relative_reference(), subset_counts())
+        focused <- megabrowser_focused_display(view, grouped_metadata()$meta, selected_groups())
         if (!isTRUE(input$collapsed_clusters)) return(focused)
         collapsed <- megabrowser_collapsed_display(focused$table, focused$meta)
         if (isTRUE(input$collapsed_translons)) megabrowser_translon_cluster_score(collapsed) else collapsed
       }) %>% bindCache(controller()$table_hash, controller()$enrichment_term, isTRUE(input$collapsed_clusters),
-        isTRUE(input$collapsed_translons), translon_workspace$custom(), selected_groups())
+        isTRUE(input$collapsed_translons), translon_workspace$custom(), selected_groups(), subset_key())
+      megabrowser_zoom_server(input, session, display_table)  # full-resolution rows on y zoom (binned heatmaps)
       output$display_counts <- renderText(megabrowser_display_counts(table()$table, display_table()))
       observeEvent(list(display_table(), input$region_support), {
         shinyjs::toggleClass("workspace", "mega-translon-score", condition = isTRUE(attr(display_table()$table, "translon_score")))
@@ -247,7 +299,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       # Heatmap (middle right)
       plot_object <- reactive(mb_plot_object_shiny(display_table()$table, input, templates = templates)) %>%
         bindCache(controller()$table_plot_hash, controller()$enrichment_term, isTRUE(input$collapsed_clusters),
-          isTRUE(input$collapsed_translons), translon_workspace$custom(), selected_groups()) %>%
+          isTRUE(input$collapsed_translons), translon_workspace$custom(), selected_groups(), subset_key()) %>%
         bindEvent(display_table(), controller()$table_plot_hash, ignoreInit = FALSE, ignoreNULL = TRUE)
 
       output$region_score_legend <- renderUI({
@@ -276,21 +328,30 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
 
       mb_top_plot <- reactive({
         if (isTRUE(input$collapsed_translons)) return(megabrowser_translon_summary_plot(view_table()))
+        if (!is.null(active_subset())) return(megabrowser_group_profile_plot(
+          megabrowser_group_profiles(table()$table), megabrowser_reset_range_shiny(controller, table)))
         summary_track_allsamples(
           attr(table()$table, "summary_cov"),
           template = templates$cov_panel_columns_plotly
         )
       }) %>%
-        bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom())
+        bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom(), subset_order_key())
 
       mb_mid_plot <- reactive(mb_mid_plot_shiny(plot_object(), input$plotType)) %>%
         bindEvent(plot_object(), ignoreInit = FALSE, ignoreNULL = TRUE)
 
+      # Oligo-A flag lane (sequence_flags.R): shapes on the gene track, nt display coordinates
+      flags_key <- reactive(sequence_flags_hash(input, controller()$dff))
       mb_bottom_plot <- reactive({
         if (isTRUE(input$collapsed_translons)) return(megabrowser_translon_annotation_plot(view_table()))
-        get_megabrowser_annotation_plot_shiny(controller, templates = templates,
-                                             custom = translon_workspace$custom())
-      }) %>% bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom())
+        p <- get_megabrowser_annotation_plot_shiny(controller, templates = templates,
+                                                  custom = translon_workspace$custom())
+        flags <- sequence_flags_controller(input, controller()$dff)
+        if (isTRUE(flags$active)) p$x$layout$shapes <- c(p$x$layout$shapes,
+          sequence_flags_megabrowser_shapes(flags, controller()$dff, controller()$display_region))
+        p
+      }) %>% bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom(),
+                       flags_key())
 
       output$myPlotlyPlot <- renderPlotly({
         req(input$plotType == "plotly")
@@ -299,7 +360,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       }) %>%
         bindCache(controller()$table_plot_hash, controller()$enrichment_term,
                   isTRUE(input$collapsed_clusters), isTRUE(input$collapsed_translons),
-                  translon_workspace$custom(), selected_groups(), input$region_support,
+                  translon_workspace$custom(), selected_groups(), subset_key(), input$region_support,
                   input$region_min_coverage, input$region_min_libraries, ns("myPlotlyPlot")) %>%
         bindEvent(plot_object(), input$region_support, input$region_min_coverage, input$region_min_libraries,
                   ignoreInit = FALSE, ignoreNULL = TRUE)
@@ -319,7 +380,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
           c(ns("myPlotlyPlot"), ns("mb_bottom_gene"))
         )
       }) %>%
-        bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom()) %>%
+        bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom(), subset_order_key()) %>%
         bindEvent(mb_top_plot(), ignoreInit = FALSE, ignoreNULL = TRUE)
 
       output$mb_bottom_gene <- renderPlotly({
@@ -328,7 +389,8 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
           c(ns("myPlotlyPlot"), ns("mb_top_summary"))
         )
       }) %>%
-        bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom()) %>%
+        bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom(),
+                  flags_key()) %>%
         bindEvent(mb_bottom_plot(), ignoreInit = FALSE, ignoreNULL = TRUE)
 
       rendered_plot_type <- reactiveVal(NULL)
@@ -359,28 +421,126 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       })
       meta_and_clusters <- reactive(megabrowser_metadata_enrichment(
         grouped_metadata(), metadata, enrichment_field())) %>%
-        bindCache(controller()$table_hash, controller()$enrichment_term, enrichment_field())
+        bindCache(controller()$table_hash, controller()$enrichment_term, enrichment_field(), subset_order_key())
 
       output$d <- renderPlotly({
-        allsamples_sidebar_plotly(display_table()$meta, templates = templates)
+        rc_plotly_slim(allsamples_sidebar_plotly(display_table()$meta, templates = templates))  # no second copy of the per-library text
       }) %>%
-        bindCache(controller()$table_hash, controller()$enrichment_term, isTRUE(input$collapsed_clusters), selected_groups()) %>%
+        bindCache(controller()$table_hash, controller()$enrichment_term, isTRUE(input$collapsed_clusters), selected_groups(),
+                  subset_key()) %>%
         bindEvent(display_table(),
                   ignoreInit = FALSE,
                   ignoreNULL = TRUE)
       output$e <- renderPlotly(allsamples_enrich_bar_plotly(meta_and_clusters()$enrich_dt)) %>%
-        bindCache(controller()$table_hash, controller()$enrichment_term, enrichment_field()) %>%
+        bindCache(controller()$table_hash, controller()$enrichment_term, enrichment_field(), subset_order_key()) %>%
         bindEvent(meta_and_clusters(),
                   ignoreInit = FALSE,
                   ignoreNULL = TRUE)
 
-      output$stats <- renderDT(allsamples_meta_stats_shiny(meta_and_clusters()$enrich_dt)) %>%
+      output$stats <- rc_render_table(allsamples_meta_stats_shiny(meta_and_clusters()$enrich_dt)) %>%
         bindEvent(meta_and_clusters(),
                   ignoreInit = FALSE,
                   ignoreNULL = TRUE)
+
+      subset_groups_runs <- reactive({
+        groups <- attr(table()$table, "row_order_list")
+        req(!is.null(names(groups)))
+        lapply(groups, function(i) colnames(table()$table)[i])
+      })
+      output$cds_share_plot <- renderPlotly({
+        share <- cds_share()
+        validate(need(!is.null(share), "CDS share needs a coding transcript with a displayed leader."))
+        megabrowser_cds_share_plot(share, subset_groups_runs())
+      })
+      output$cds_share_stats <- renderTable({
+        share <- req(cds_share())
+        reference <- if (isTRUE(input$reference_group %in% names(subset_groups_runs()))) input$reference_group else
+          names(subset_groups_runs())[1]
+        megabrowser_cds_share_stats(share, subset_groups_runs(), reference,
+                                    study = megabrowser_run_studies(grouped_metadata()$meta, names(share)))
+      }, digits = 3)
+
+      output$group_frame_share <- renderPlotly({
+        bounds <- megabrowser_cds_bounds(controller()$display_region, controller()$annotation, controller()$id)
+        share <- megabrowser_group_frame_share(subset_counts(), bounds, subset_groups_runs())
+        validate(need(!is.null(share), "Frame share needs a coding transcript."))
+        libmatrix_frame_share_plot(share, c(0L, diff(bounds)))
+      }) %>% bindCache(controller()$table_hash, subset_order_key())
 
       module_additional_megabrowser(input, output, session)
-      return(rv)
+      # Navigation (app v2): requests for other views, and incoming single-locus requests.
+      view_request <- reactiveVal(NULL)
+      clicked_library <- reactiveVal(NULL)
+      # input$mb_click (megabrowser_layout.js): a single click only, after the double-click window, so a
+      # double-click (zoom reset) opens no dialog and a click opens exactly one.
+      observeEvent(input$mb_click, {
+        run <- megabrowser_clicked_library(input$mb_click, display_table()$table)
+        req(run)
+        clicked_library(run)
+        showModal(modalDialog(title = run, easyClose = TRUE,
+          tags$p(sprintf("Open library %s at %s in the track browser?", run, controller()$id)),
+          footer = tagList(actionButton(ns("open_library"), "Open in track browser", icon = icon("chart-line")),
+                           modalButton("Close"))))
+      })
+      observeEvent(input$open_library, {
+        removeModal()
+        organism <- as.character(BiocGenerics::organism(controller()$dff))
+        view_request(rc_view_request("single_locus", rc_subset(list(Library = clicked_library()), organism, label = clicked_library()),
+                                     locus = controller()$id, target = "browser"))
+      })
+      observeEvent(input$to_metaloci, {
+        locus <- if (isTruthy(input$tx)) input$tx else NULL
+        # The shared subset itself (not its restriction to this table), so the levels keep one subset.
+        view_request(rc_view_request("meta_loci", subset(), locus = locus,
+                                     locus_set = list(source = "stored", id = "TIS")))
+      })
+      observeEvent(request(), {
+        r <- request()
+        req(is_rc_view_request(r), r$level == "single_locus", identical(r$target, "megabrowser"))
+        # phase 3 T2: an unknown gene in a link shows the default gene with a notice (was: blank page)
+        locus <- rc_request_locus_or_default(r, gene_name_list(), browser_options,
+                                             tryCatch(as.character(BiocGenerics::organism(df())), error = function(e) NULL))
+        if (is.null(locus)) {
+          showNotification(paste("Locus not found in this collection:", r$locus$id), type = "warning")
+          req(FALSE)
+        }
+        if (isTRUE(locus$fallback)) showNotification(locus$notice, type = "warning", duration = 8)
+        gene_update_select(gene_name_list, selected = locus$gene)
+        # The gene observer resets the isoform after the gene round trip. The requested isoform stays pending:
+        # megabrowser_pending_locus_step() re-applies it when it is overwritten and plots as soon as it is
+        # selected (no fixed wait). The timed steps remain as the fallback for a request that changes
+        # neither gene nor isoform (no input event arrives).
+        genes <- gene_name_list()
+        locus$until <- Sys.time() + 15
+        pending_locus(locus)
+        shinyjs::delay(400, isolate(if (!is.null(pending_locus()) && !identical(input$tx, locus$tx))
+          tx_update_select_isolated(locus$gene, genes, selected = locus$tx, page = id)))
+        # fallback for a request that changes neither gene nor isoform; never plots with another (or an empty)
+        # isoform (phase 3 T2: a fixed delay drew "Empty transcript isoform given" on a busy server)
+        shinyjs::delay(900, isolate(if (!is.null(pending_locus()) && identical(input$tx, locus$tx)) {
+          pending_locus(NULL); shinyjs::click("go") }))
+      })
+      pending_locus <- reactiveVal(NULL)
+      observeEvent(list(input$gene, input$tx), {
+        p <- pending_locus()
+        req(p)
+        step <- megabrowser_pending_locus_step(p, input$gene, input$tx)
+        if (step == "expired") return(pending_locus(NULL))
+        if (step == "apply") tx_update_select_isolated(p$gene, gene_name_list(), selected = p$tx, page = id)
+        # plot once the isoform is still the requested one a moment later (late resets of the init round)
+        if (step == "plot") shinyjs::delay(megabrowser_request_settle_ms(), isolate({
+          if (!is.null(pending_locus()) && identical(input$tx, p$tx)) { pending_locus(NULL); shinyjs::click("go") }
+        }))
+      }, ignoreInit = TRUE)
+      # K-means clusters as an rc_subset, offered to the Observatory subset builder (round trip).
+      subset_out <- reactive({
+        tab <- table_all()$table
+        if (!is.null(active_subset()) || isTRUE(attr(tab, "clusters") < 2)) return(NULL)
+        rc_subset_from_clusters(colnames(tab), attr(tab, "km")$cluster,
+                                as.character(BiocGenerics::organism(controller()$dff)),
+                                label = paste("Megabrowser clusters", controller()$id))
+      })
+      return(list(rv = rv, subset_out = subset_out, view_request = reactive(view_request())))
     }
   )
 }

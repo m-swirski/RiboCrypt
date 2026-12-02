@@ -7,6 +7,7 @@ megabrowser_view_controls <- function(ns) {
       selectizeInput(ns("visible_groups"), "Visible groups", choices = NULL, multiple = TRUE,
                      options = list(placeholder = "All groups")),
       selectizeInput(ns("enrichment_metadata"), "Enrichment metadata", choices = c("Grouping" = "grouping"))),
+      megabrowser_subset_controls(ns),
       div(class = "mega-layout-controls",
       tags$label(class = "mega-display-option", tags$input(type = "checkbox", checked = "checked",
         class = "mega-sidebar-control"), " Metadata sidebar"),
@@ -72,9 +73,21 @@ megabrowser_layout_assets <- function() {
     ".mega-plot-main {grid-column:2;grid-row:1 / span 3;min-width:0;}",
     ".mega-workspace.mega-hide-sidebar .mega-plot-grid {grid-template-columns:0 100%;}",
     ".mega-workspace.mega-hide-sidebar .mega-plot-sidebar {display:none;}",
-    ".mega-workspace .floating_settings_panel {width:min(680px,calc(100vw - 44px))!important;min-width:0!important;max-height:75vh;overflow:auto;}",
     ".mega-workspace .selectize-input {min-height:36px;height:auto;}",
     ".mega-workspace .selectize-input .item {overflow-wrap:anywhere;white-space:normal;}",
     "@media(max-width:767px){.mega-view-controls,.mega-layout-controls {gap:12px;}.mega-view-controls > .shiny-input-container:nth-child(3),.mega-view-controls > .shiny-input-container:last-child {margin-left:0;width:100%;}.mega-layout-controls .shiny-text-output {margin-left:0;}}"
   ))), tags$script(HTML(fetchJS("megabrowser_layout.js"))))
+}
+
+#' Controls shown only while a library subset (rc_subset) is active.
+#' @noRd
+megabrowser_subset_controls <- function(ns) {
+  conditionalPanel("output.subset_active", ns = ns, div(class = "mega-view-controls mega-subset-controls",
+    textOutput(ns("subset_label"), inline = TRUE),
+    selectInput(ns("subset_order"), "Order within group", c("Metadata order" = "metadata", "CDS share" = "cds_share")),
+    selectInput(ns("reference_group"), "Reference group", choices = NULL),
+    checkboxInput(ns("relative_reference"), "Colour relative to reference (log2)", FALSE),
+    actionButton(ns("paper_preset"), "Paper preset (Fig. 2D)", icon = icon("book"),
+                 title = paste("12-nt bins, leader + CDS region, libraries with >= 100 P-sites in it,",
+                               "share of region, colour relative to the reference group (cap: 98th percentile of |log2|)"))))
 }

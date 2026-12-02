@@ -1,7 +1,149 @@
 (function () {
+  // Heatmap matrices arrive as base64 little-endian float32, row-major (megabrowser_matrix_base64);
+  // htmlwidgets evaluates window.rcMegaDecode(...) in the widget payload. NaN -> null (missing cell).
+  window.rcMegaDecode = function (b64, rows, cols) {
+    const bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const values = new Float32Array(bytes.buffer), z = new Array(rows);
+    for (let r = 0; r < rows; r++) {
+      const row = new Array(cols);
+      for (let c = 0; c < cols; c++) { const v = values[r * cols + c]; row[c] = v === v ? v : null; }
+      z[r] = row;
+    }
+    return z;
+  };
+  // Float32Array (row-major) -> array of rows; NaN -> null (missing cell)
+  window.rcMegaRows = function (values, rows, cols) {
+    const z = new Array(rows);
+    for (let r = 0; r < rows; r++) {
+      const row = new Array(cols);
+      for (let c = 0; c < cols; c++) { const v = values[r * cols + c]; row[c] = v === v ? v : null; }
+      z[r] = row;
+    }
+    return z;
+  };
   if (window.rcMegaLayoutBound) return;
   window.rcMegaLayoutBound = true;
   const pending = new WeakMap();
+  // Binned overview (more libraries than rows sent): a y zoom asks the server for the visible rows at
+  // full resolution (input <ns>mb_zoom_rows -> message "rc-mega-rows"); a full-range view restores
+  // the overview kept on the plot.
+  function zoomRange(event) {
+    if (Array.isArray(event['yaxis.range'])) return event['yaxis.range'];
+    if (event['yaxis.range[0]'] !== undefined) return [event['yaxis.range[0]'], event['yaxis.range[1]']];
+    return null;
+  }
+  function onZoom(plot, event) {
+    const trace = plot.data && plot.data[0];
+    if (!trace || !trace.meta || !trace.meta.rc_mega_binned || !plot.rcMegaOverview) return;
+    const range = zoomRange(event);
+    if (!range && !event['yaxis.autorange']) return;
+    const y0 = range ? Math.min(range[0], range[1]) : 0.5, y1 = range ? Math.max(range[0], range[1]) : trace.meta.rc_mega_rows + 0.5;
+    clearTimeout(plot.rcMegaZoomTimer);
+    if (y1 - y0 >= trace.meta.rc_mega_rows - 0.5) {
+      if (plot.rcMegaZoomed) {
+        plot.rcMegaZoomed = false;
+        window.Plotly.restyle(plot, plot.rcMegaOverview, [0]);
+      }
+      return;
+    }
+    const prefix = plot.id.replace(/myPlotlyPlot$/, '');
+    plot.rcMegaZoomTimer = setTimeout(function () {
+      if (window.Shiny) window.Shiny.setInputValue(prefix + 'mb_zoom_rows', {y0: y0, y1: y1}, {priority: 'event'});
+    }, 150);
+  }
+  // Large matrices arrive by reference (trace.meta.rc_blob.<field> = {url, rows, cols}; R: rc_matrix_ref):
+  // fetch the float32 bytes (gzip over HTTP), restyle the trace, then bind the zoom on the real rows.
+  // A reference that is gone (evicted server store) falls back to the websocket path: the session sends
+  // the overview rows as message "rc-mega-rows" (input <ns>mb_zoom_rows with overview = true).
+  function loadBlobs(plot, trace) {
+    const refs = trace.meta.rc_blob, fields = Object.keys(refs), stamp = (plot.rcMegaBlobStamp || 0) + 1;
+    plot.rcMegaBlobStamp = stamp;
+    plot.rcMegaBlobLoading = true;
+    Promise.all(fields.map(function (field) {
+      const ref = refs[field];
+      return fetch(ref.url, {credentials: 'same-origin'}).then(function (response) {
+        if (!response.ok) throw new Error('blob ' + response.status);
+        return response.arrayBuffer();
+      }).then(function (buffer) {
+        if (buffer.byteLength !== ref.rows * ref.cols * 4) throw new Error('blob size');
+        return window.rcMegaRows(new Float32Array(buffer), ref.rows, ref.cols);
+      });
+    })).then(function (values) {
+      if (plot.rcMegaBlobStamp !== stamp || !plot.data || !plot.data[0] || !plot.data[0].meta || plot.data[0].meta.rc_blob !== refs) return;
+      const update = {};
+      fields.forEach(function (field, i) { update[field] = [values[i]]; });
+      plot.rcMegaBlobLoading = false;
+      plot.rcMegaBlobLoaded = trace.meta.rc_blob;
+      return window.Plotly.restyle(plot, update, [0]).then(function () { bindZoom(plot, 0); });
+    }).catch(function () {
+      if (plot.rcMegaBlobStamp !== stamp) return;
+      plot.rcMegaBlobLoading = false;
+      plot.rcMegaBlobLoaded = trace.meta.rc_blob;
+      const prefix = plot.id.replace(/myPlotlyPlot$/, '');
+      if (window.Shiny) window.Shiny.setInputValue(prefix + 'mb_zoom_rows',
+        {y0: 0.5, y1: trace.meta.rc_mega_rows + 0.5, overview: true}, {priority: 'event'});
+    });
+  }
+  function bindZoom(plot, tries) {
+    const trace = plot && plot.data && plot.data[0];
+    if (!trace) { if (tries > 0) setTimeout(function () { bindZoom(plot, tries - 1); }, 200); return; }
+    if (trace.meta && trace.meta.rc_blob && plot.rcMegaBlobLoaded !== trace.meta.rc_blob) {
+      if (!plot.rcMegaBlobLoading || plot.rcMegaBlobFor !== trace.meta.rc_blob) { plot.rcMegaBlobFor = trace.meta.rc_blob; loadBlobs(plot, trace); }
+      return;
+    }
+    if (typeof plot.on !== 'function' || !trace.meta || !trace.meta.rc_mega_binned) return;
+    plot.rcMegaOverview = {z: [trace.z], y: [trace.y], customdata: [trace.customdata], text: [trace.text]};
+    plot.rcMegaZoomed = false;
+    if (plot.rcMegaZoomFn) plot.removeListener('plotly_relayout', plot.rcMegaZoomFn);
+    plot.rcMegaZoomFn = function (event) { onZoom(plot, event); };
+    plot.on('plotly_relayout', plot.rcMegaZoomFn);
+  }
+  // A click on a heatmap cell becomes input <ns>mb_click only after the double-click window has passed:
+  // plotly emits plotly_click for both clicks of a double-click (zoom reset), which opened two stacked
+  // "Open library" dialogs (UI test 2026-12-02). A second click / double-click cancels the pending one.
+  const CLICK_DELAY_MS = 300;
+  function bindClick(plot, tries) {
+    if (!plot || typeof plot.on !== 'function' || !plot.data) {
+      if (tries > 0) setTimeout(function () { bindClick(plot, tries - 1); }, 200);
+      return;
+    }
+    if (plot.rcMegaClickFn) plot.removeListener('plotly_click', plot.rcMegaClickFn);
+    if (plot.rcMegaDblFn) plot.removeListener('plotly_doubleclick', plot.rcMegaDblFn);
+    const prefix = plot.id.replace(/myPlotlyPlot$/, '');
+    const cancel = function () { clearTimeout(plot.rcMegaClickTimer); plot.rcMegaClickTimer = null; };
+    plot.rcMegaClickFn = function (data) {
+      const second = data && data.event && data.event.detail > 1;
+      const recentDouble = plot.rcMegaDblAt && Date.now() - plot.rcMegaDblAt < 2 * CLICK_DELAY_MS;
+      cancel();
+      if (second || recentDouble) return;
+      const point = data && data.points && data.points[0];
+      if (!point) return;
+      const value = {x: point.x, y: point.y, nonce: Date.now()};
+      plot.rcMegaClickTimer = setTimeout(function () {
+        plot.rcMegaClickTimer = null;
+        if (window.Shiny) window.Shiny.setInputValue(prefix + 'mb_click', value, {priority: 'event'});
+      }, CLICK_DELAY_MS);
+    };
+    plot.rcMegaDblFn = function () { plot.rcMegaDblAt = Date.now(); cancel(); };
+    plot.on('plotly_click', plot.rcMegaClickFn);
+    plot.on('plotly_doubleclick', plot.rcMegaDblFn);
+  }
+  if (window.Shiny && window.Shiny.addCustomMessageHandler) {
+    window.Shiny.addCustomMessageHandler('rc-mega-rows', function (msg) {
+      const plot = document.getElementById(msg.id);
+      if (!plot || !plot.data) return;
+      const update = {z: [window.rcMegaDecode(msg.z, msg.rows, msg.cols)], y: [msg.y]};
+      if (msg.customdata) update.customdata = [window.rcMegaDecode(msg.customdata, msg.rows, msg.cols)];
+      if (msg.text) update.text = [msg.text];
+      if (msg.overview) {   // rows of the whole view (blob fallback): they are the overview, not a zoom
+        window.Plotly.restyle(plot, update, [0]).then(function () { bindZoom(plot, 0); });
+        return;
+      }
+      plot.rcMegaZoomed = true;
+      window.Plotly.restyle(plot, update, [0]);
+    });
+  }
   function margins(workspace, plot) {
     if (!plot.closest('.mega-plot-main')) return;
     if (!plot.rcMegaMargins) plot.rcMegaMargins = {left: plot._fullLayout.margin.l, right: plot._fullLayout.margin.r};
@@ -28,6 +170,7 @@
   });
   jQuery(document).on('shiny:value', function (event) {
     const target = event.target && typeof event.target.closest === 'function' ? event.target : document.getElementById(event.name);
+    if (target && /myPlotlyPlot$/.test(target.id || '')) setTimeout(function () { bindZoom(target, 10); bindClick(target, 10); }, 0);
     const workspace = target && target.closest('.mega-workspace');
     if (workspace && workspace.clientWidth < 600) setTimeout(function () {resize(workspace);}, 150);
   });

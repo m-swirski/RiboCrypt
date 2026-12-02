@@ -1,0 +1,95 @@
+test_that("named selections become disjoint groups, smallest selection wins", {
+  sel <- list(`All merged` = paste0("SRR", 1:6), kidney = c("SRR1", "SRR2"), liver = c("SRR2", "SRR3", "SRR4"))
+  s <- rc_subset_from_selections(sel, "Homo sapiens")
+  expect_identical(rc_subset_group_names(s), names(sel))
+  expect_identical(s$groups$kidney, c("SRR1", "SRR2"))
+  expect_identical(s$groups$liver, c("SRR3", "SRR4"))
+  expect_identical(s$groups$`All merged`, c("SRR5", "SRR6"))
+  expect_error(rc_subset_from_selections(list(a = character()), "Homo sapiens"))
+})
+
+test_that("observatory snapshot gives named selections", {
+  snap <- list(index = c("1", "2"), labels = list(`1` = "All merged", `2` = ""),
+               plot_selections = list(`1` = c("a", "b"), `2` = "a"), data_table_selections = list(`1` = c("a", "b")))
+  expect_identical(observatory_named_selections(snap), list(`All merged` = c("a", "b"), `Selection 2` = "a"))
+})
+
+test_that("cluster assignments, display order and restriction", {
+  s <- rc_subset_from_clusters(c("r1", "r2", "r3", "r4"), c(2, 1, 10, 1), "Homo sapiens")
+  expect_identical(rc_subset_group_names(s), c("Cluster 1", "Cluster 2", "Cluster 10"))
+  expect_identical(as.character(rc_subset_table(s)$group), c("Cluster 1", "Cluster 1", "Cluster 2", "Cluster 10"))
+  r <- rc_subset_restrict(s, c("r1", "r2", "r4"))
+  expect_identical(rc_subset_group_names(r), c("Cluster 1", "Cluster 2"))
+  expect_identical(rc_subset_restrict(s, rc_subset_runs(s)), s)
+  expect_null(rc_subset_restrict(s, "x"))
+  expect_null(rc_subset_restrict(NULL, "x"))
+  all <- rc_subset_or_all(NULL, c("r1", "r2"), "Homo sapiens")
+  expect_identical(all$groups, list(All = c("r1", "r2")))
+  expect_identical(all$source, "all")
+})
+
+test_that("JSON keeps the display order; summary counts studies", {
+  s <- rc_subset(list(stress = "SRR3", control = c("SRR1", "SRR2")), "Homo sapiens")
+  expect_identical(rc_subset_group_names(s), c("stress", "control"))
+  back <- rc_subset_from_json(rc_subset_to_json(s))
+  expect_identical(rc_subset_group_names(back), c("stress", "control"))
+  expect_identical(back$hash, s$hash)
+  expect_error(rc_subset_from_json('{"a": 1}'), "Not a RiboCrypt subset")
+  meta <- data.frame(Run = c("SRR1", "SRR2", "SRR3"), BioProject = c("P1", "P2", "P1"))
+  sm <- rc_subset_summary(s, meta)
+  expect_identical(sm$group, c("stress", "control"))
+  expect_identical(sm$studies, c(1L, 2L))
+  expect_match(sm$warning[1], "Single study")
+  expect_identical(sm$warning[2], "")
+})
+
+test_that("uploaded files: run lists and saved JSON", {
+  dir <- withr::local_tempdir()
+  txt <- file.path(dir, "my.csv"); writeLines(c("Run\tgroup", "SRR1\tA", "SRR2\tB", "SRR9\tB"), txt)
+  s <- rc_subset_from_upload(txt, "my.csv", "Homo sapiens", c("SRR1", "SRR2"))
+  expect_identical(s$groups, list(A = "SRR1", B = "SRR2"))
+  expect_identical(attr(s, "unknown"), "SRR9")
+  js <- file.path(dir, "s.json"); writeLines(rc_subset_to_json(s), js)
+  expect_identical(rc_subset_from_upload(js, "s.json", "Homo sapiens", "SRR2")$groups, list(B = "SRR2"))
+})
+
+test_that("metadata recipe: no split, inhibitor priority only on inhibitor columns, min size", {
+  r <- rc_subset_metadata_recipe("TISSUE", c("kidney"), "none", "fig2_priority", NA)
+  expect_null(r$split); expect_identical(r$filters, list(TISSUE = "kidney")); expect_identical(r$min_libs, 1L)
+  expect_identical(rc_subset_metadata_recipe("", NULL, "CELL_LINE", "fig2_priority", 3)$classes, "raw")
+  expect_identical(rc_subset_metadata_recipe("", NULL, "INHIBITOR", "fig2_priority", 3)$classes, "fig2_priority")
+  expect_identical(rc_subset_metadata_columns(c("Run", "spots", "zzz", "TISSUE", "INHIBITOR")), c("INHIBITOR", "TISSUE", "zzz"))
+  meta <- data.frame(Run = paste0("r", 1:7), CELL_LINE = c("A", "A", "A", "B", "B", "C", "A"))
+  s <- rc_subset_from_metadata(meta, "Homo sapiens", split = "CELL_LINE", min_libs = 2)
+  expect_identical(rc_subset_group_names(s), c("A", "B", "Other"))
+})
+
+test_that("Fig. 2D control / stress / mTOR classes", {
+  meta <- data.frame(Run = paste0("r", 1:9),
+    BioProject = c("P1", "P1", "P1", "P1", "P1", "P2", "P1", "P1", "P1"),
+    CONDITION = c("WT", "tunicamycin", "torin1", "arsenite", "UV", "control", "control", "thapsigargin", "isrib_tg"),
+    INHIBITOR = c("chx", "chx", "chx", "chx", "chx", "chx", "harr", "chx", "chx"),
+    FRACTION = c("", "", "", "", "", "", "", "mito", ""), sample_title = "")
+  cls <- explorer_stress_classes(meta)
+  expect_identical(as.character(cls), c("Control", "Stress", "mTOR inhibition", "Stress", NA, NA, NA, NA, NA))
+  s <- rc_subset_from_metadata(meta, "Homo sapiens", classes = "fig2d_stress")
+  expect_identical(rc_subset_group_names(s), c("Control", "Stress", "mTOR inhibition"))
+  expect_identical(s$groups$Stress, c("r2", "r4"))
+})
+
+test_that("a subset sent from a level replaces the active one with a 2 s notification", {
+  s <- rc_subset(list(A = c("SRR1", "SRR2"), B = "SRR3"), "Homo sapiens", label = "AB")
+  expect_identical(rc_subset_replaced_text(s), "Subset replaced: AB (3 libraries, 2 groups)")
+  libs <- data.table::data.table(Run = paste0("SRR", 1:4))
+  shown <- list()
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ..., duration = NULL, type = NULL) { shown[[length(shown) + 1L]] <<- list(ui, duration); NULL },
+    .package = "shiny")
+  inp <- shiny::reactiveVal(NULL)
+  shiny::testServer(rc_subset_builder_server,
+    args = list(libraries_df = shiny::reactive(libs), organism = shiny::reactive("Homo sapiens"), subset_in = inp), {
+      inp(s); session$flushReact()
+      expect_identical(shown[[1]][[1]], "Subset replaced: AB (3 libraries, 2 groups)")
+      expect_identical(shown[[1]][[2]], 2)
+    })
+})

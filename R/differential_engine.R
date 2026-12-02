@@ -1,16 +1,24 @@
-# Differential expression, part 2: statistics (DESeq2).
+# Differential expression, part 2: statistics.
 #
 # Per modality: one negative binomial model per study, design ~ 0 + cell (+ batch), raw integer
-# counts, median-of-ratios size factors estimated inside the modality; a contrast is the Wald test
-# of (cell_cmp - cell_ref), BH adjusted with DESeq2's independent filtering. Both the maximum
-# likelihood log2 fold change (with standard error) and the ashr-shrunken one are stored.
+# counts, median-of-ratios size factors estimated inside the modality; a contrast is the test of
+# (cell_cmp - cell_ref), Benjamini-Hochberg adjusted.
+# DEFAULT BACKEND "edger4" (R/differential_backends.R): edgeR >= 4 quasi-likelihood F test,
+# glmQLFit(robust = TRUE, legacy = FALSE) + glmQLFTest(contrast). Chosen over the DESeq2 Wald test
+# on evidence (phase3/leadC/DE_METHOD.md incl. "C2 follow-up"): with 2-4 replicates per group the
+# QL F test holds the nominal FDR in simulations with known truth and calls nothing on
+# label-permuted real studies, where the Wald test does not. "deseq2" (this file) stays
+# selectable with options(RiboCrypt.differential_method = "deseq2").
+# Fold changes: the tested estimate is the backend's maximum-likelihood log2 fold change (edgeR:
+# prior count 0.125); the DISPLAYED one is by default its ashr posterior mean (adaptive shrinkage
+# on estimate + standard error; differential_backend_shrink()), stored next to it.
 # Ratios (TE = Ribo / RNA, disome / Ribo, ...): one pooled model of numerator and denominator
-# libraries, ~ 0 + assay:cell, size factors kept per assay, local dispersion fit; the test is the
-# interaction (num_cmp - num_ref) - (den_cmp - den_ref). The interaction estimate is NOT shrunken.
+# libraries, ~ 0 + assay:cell, size factors kept per assay; the test is the interaction
+# (num_cmp - num_ref) - (den_cmp - den_ref). The interaction estimate is NOT shrunken.
 # Arms without replicates get effect sizes only (log2 ratio of normalised means), no p-values.
 #
-# The ratio model and its invariants (assay-specific size factors, local fit for the pooled model,
-# unshrunken interaction, calibration check of the Wald statistic) follow Kornel Labun's
+# The ratio model and its invariants (assay-specific size factors, local fit for the pooled DESeq2
+# model, unshrunken interaction, calibration check of the test statistic) follow Kornel Labun's
 # "deseq-translation-browser" skill (kornel_workspace/experimental/selected_skills/skills/
 # deseq-translation-browser/references/deseq-translation.md); the regulation classes follow
 # ORFik::DTEG.analysis (Chothani et al. 2019, deltaTE), see differential_regulation().
@@ -77,14 +85,48 @@ differential_deseq <- function(dds, fit_type = "parametric") {
 #' `differential_backend_fit_x(counts, cd, design, size_factors, fit_type)` (returns the model
 #' object) and `differential_backend_test_x(fit, w, alpha, shrink)` (returns
 #' differential_result_table() for the numeric contrast `w` over `fit$coef`). The default is
-#' options(RiboCrypt.differential_method =), "deseq2"; the method is stored in every index row
-#' and in the product manifest (parameters), and shown next to the provenance badge.
+#' "edger4" (differential_default_method()); options(RiboCrypt.differential_method =) selects
+#' another one. The method is stored in every index row and in the product manifest (parameters),
+#' decides the product files (differential_product_id()) and is shown in the provenance badge.
 #' @return character(1)
 #' @keywords internal
 differential_method <- function() {
-  m <- getOption("RiboCrypt.differential_method", "deseq2")
-  if (is.null(get0(paste0("differential_backend_fit_", m), mode = "function"))) stop("Unknown differential backend '", m, "'")
+  m <- getOption("RiboCrypt.differential_method", differential_default_method())
+  if (!is.character(m) || length(m) != 1L || is.null(get0(paste0("differential_backend_fit_", m), mode = "function"))) {
+    stop("Unknown differential backend '", paste(m, collapse = ", "), "'")
+  }
   m
+}
+
+#' The default backend: edgeR >= 4 quasi-likelihood ("edger4")
+#' @keywords internal
+differential_default_method <- function() "edger4"
+
+#' All backends of the engine, the default first
+#' @keywords internal
+differential_methods <- function() c("edger4", "deseq2", "edger", "limma", "glmgampoi", "deseq2_gp")
+
+#' What a backend is, in words (page text, badge, exports)
+#' @param method character(1)
+#' @return list(short, model, test, fdr, package)
+#' @keywords internal
+differential_method_info <- function(method = differential_method()) {
+  x <- list(
+    edger4 = list(short = "edgeR QL", package = "edgeR",
+                  model = "edgeR (version 4) quasi-likelihood negative binomial model",
+                  test = "quasi-likelihood F test", fdr = "Benjamini-Hochberg FDR over the genes passing the count filter"),
+    edger = list(short = "edgeR QL (trend)", package = "edgeR",
+                 model = "edgeR quasi-likelihood negative binomial model with a trended NB dispersion",
+                 test = "quasi-likelihood F test", fdr = "Benjamini-Hochberg FDR over the genes passing the count filter"),
+    deseq2 = list(short = "DESeq2 Wald", package = "DESeq2", model = "DESeq2 negative binomial model",
+                  test = "Wald test", fdr = "Benjamini-Hochberg FDR with DESeq2's independent filtering"),
+    deseq2_gp = list(short = "DESeq2 Wald (glmGamPoi)", package = "DESeq2", model = "DESeq2 negative binomial model with glmGamPoi dispersions",
+                     test = "Wald test", fdr = "Benjamini-Hochberg FDR with DESeq2's independent filtering"),
+    limma = list(short = "limma-voom", package = "limma", model = "limma-voom linear model of log2 counts per million with precision weights",
+                 test = "moderated t test", fdr = "Benjamini-Hochberg FDR over the genes passing the count filter"),
+    glmgampoi = list(short = "glmGamPoi QL", package = "glmGamPoi", model = "glmGamPoi quasi-likelihood Gamma-Poisson model",
+                     test = "quasi-likelihood F test", fdr = "Benjamini-Hochberg FDR over the genes passing the count filter"))
+  if (is.null(x[[method]])) list(short = method, package = method, model = method, test = "test", fdr = "Benjamini-Hochberg FDR") else x[[method]]
 }
 
 #' Fit the model of one modality (or of a pooled ratio model)
@@ -169,7 +211,7 @@ differential_backend_counts <- function(fit) {
   if (methods::is(fit$model, "DESeqDataSet")) DESeq2::counts(fit$model) else fit$model$counts
 }
 
-# DESeq2 backend: Wald test, independent filtering, ashr shrinkage of single-modality contrasts.
+# DESeq2 backend (not the default): Wald test, independent filtering, ashr shrinkage of single-modality contrasts.
 # lfcShrink types "normal" / "apeglm" are NOT used: they refit on the original counts while
 # dispersions and p-values come from the outlier-replaced fit (thelovelab/DESeq2 issue 136, cells
 # with >= 7 replicates); ashr works on the reported estimate and standard error only, which are
@@ -301,23 +343,51 @@ differential_sample_qc <- function(counts, size_factors, top = 500L, max_cor = 8
 }
 
 #' Dispersion summary of a fitted model: gene-wise estimates and the fitted trend in mean bins
+#'
+#' One table for every backend that estimates a gene-wise dispersion; `kind` says which quantity:
+#'  - "nb" (deseq2, deseq2_gp): negative binomial dispersion: gene-wise estimate, fitted trend,
+#'    final (shrunken) value.
+#'  - "ql" (edger4, edger): quasi-likelihood dispersion = residual deviance / residual degrees of
+#'    freedom of the NB model (1 = the NB model fits exactly): gene-wise raw value, the prior
+#'    (trend over abundance) the genes are squeezed towards, and the posterior value used by the F
+#'    test. `nb_dispersion` is the NB dispersion under it (edger4: one common value; edger: median of
+#'    the trend), `df_prior` the median prior degrees of freedom (how strongly genes are squeezed).
+#' limma and glmGamPoi have no summary (NULL).
 #' @param fit list from differential_fit()
 #' @param bins integer
-#' @return data.table(mean, gene_median, gene_q10, gene_q90, trend, final_median, n)
+#' @return data.table(mean, gene_median, gene_q10, gene_q90, trend, final_median, n, kind,
+#'  nb_dispersion, df_prior) or NULL
 #' @keywords internal
 differential_dispersion_summary <- function(fit, bins = 40L) {
-  if (!methods::is(fit$model, "DESeqDataSet")) return(NULL)
-  md <- S4Vectors::mcols(fit$model)
-  d <- data.table::data.table(mean = md$baseMean, gene = md$dispGeneEst, trend = md$dispFit, final = md$dispersion)
-  d <- d[is.finite(mean) & mean > 0 & is.finite(gene) & gene > 1e-7]
+  if (methods::is(fit$model, "DESeqDataSet")) {
+    md <- S4Vectors::mcols(fit$model)
+    d <- data.table::data.table(mean = md$baseMean, gene = md$dispGeneEst, trend = md$dispFit, final = md$dispersion)
+    d <- d[is.finite(mean) & mean > 0 & is.finite(gene) & gene > 1e-7]
+    kind <- "nb"; nb <- NA_real_; dfp <- NA_real_
+  } else if (fit$method %in% c("edger4", "edger") && !is.null(fit$model$fit)) {
+    f <- fit$model$fit
+    dev <- if (is.null(f$deviance.adj)) f$deviance else f$deviance.adj
+    df <- if (!is.null(f$df.residual.adj)) f$df.residual.adj else if (!is.null(f$df.residual.zeros)) f$df.residual.zeros else f$df.residual
+    prior <- if (is.null(f$s2.prior)) f$var.prior else f$s2.prior
+    post <- if (is.null(f$s2.post)) f$var.post else f$s2.post
+    if (is.null(dev) || is.null(prior) || is.null(post)) return(NULL)
+    d <- data.table::data.table(mean = rowMeans(differential_backend_norm(fit)), gene = dev / df,
+                                trend = rep_len(as.numeric(prior), length(dev)), final = as.numeric(post))
+    d <- d[is.finite(mean) & mean > 0 & is.finite(gene) & df > 0.05]
+    d[, gene := pmax(gene, 1e-3)]  # exact fits (deviance 0) stay visible on the log axis
+    kind <- "ql"; nb <- stats::median(as.numeric(f$dispersion), na.rm = TRUE)
+    dfp <- stats::median(as.numeric(f$df.prior), na.rm = TRUE)
+  } else return(NULL)
   if (!nrow(d)) return(NULL)
   d[, bin := cut(log10(mean), bins, labels = FALSE)]
-  d[, .(mean = 10^mean(log10(mean)), gene_median = stats::median(gene), gene_q10 = stats::quantile(gene, 0.1, names = FALSE),
-        gene_q90 = stats::quantile(gene, 0.9, names = FALSE), trend = stats::median(trend, na.rm = TRUE),
-        final_median = stats::median(final, na.rm = TRUE), n = .N), by = bin][order(mean)][, bin := NULL][]
+  out <- d[, .(mean = 10^mean(log10(mean)), gene_median = stats::median(gene), gene_q10 = stats::quantile(gene, 0.1, names = FALSE),
+               gene_q90 = stats::quantile(gene, 0.9, names = FALSE), trend = stats::median(trend, na.rm = TRUE),
+               final_median = stats::median(final, na.rm = TRUE), n = .N), by = bin][order(mean)][, bin := NULL]
+  out[, `:=`(kind = kind, nb_dispersion = nb, df_prior = dfp)]
+  out[]
 }
 
-#' Scale of a Wald statistic (MAD); about 1 for a calibrated test with few true effects
+#' Scale of a test statistic on the z / t scale (MAD); about 1 for a calibrated test with few true effects
 #' @keywords internal
 differential_stat_scale <- function(stat) {
   stat <- stat[is.finite(stat)]

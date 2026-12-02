@@ -5,8 +5,12 @@
 #    (RNA, Ribo, disome, SSU) and their ratios (TE, ...). Precomputed per study on the product
 #    contract (differential_index / _results / _qc); missing or stale studies are computed live
 #    under a size guard. A badge shows which of the two happened.
-#  - "Subset groups": two groups of the shared library subset (Ribo-seq CDS counts of the
-#    collection), computed live: ~ group, or ~ study + group inside the studies holding both.
+#  - "Selection groups": two groups of the shared library subset (Ribo-seq CDS counts of the
+#    collection), computed live: ~ study + group inside the studies holding both; when no study
+#    holds both groups the page explains why and offers the across-study model ~ group with its
+#    caveat (group and study are confounded) instead of an empty result.
+# Statistics: the active backend (differential_method(), default edgeR quasi-likelihood); every
+# text, caution and sanity panel of the page is written per backend.
 # Views: volcano, MA, 2D (two measures, optionally of two contrasts), 3D (three measures).
 # Interaction (gene search, labels, gene sets, click a gene for a card with Browser / MegaBrowser
 # jumps, table with download) follows Kornel Labun's DESeq browser, see differential_plots.R.
@@ -100,34 +104,160 @@ differential_summary_tags <- function(rows) {
         shiny::tags$span(style = "color:#a8641a", "no replicates: effect sizes only, no p-values"))
   })
   r <- rows[1]
+  method <- sub(":.*", "", r$fit_type)
   # Calibration guard for ratio tests only (few true effects expected, Kornel Labun's check): a
   # single-assay contrast with widespread real changes has a wide statistic by nature.
   scale <- rows[kind == "ratio" & is.finite(stat_scale) & (stat_scale > 1.6 | stat_scale < 0.7)]
   shiny::tagList(items, shiny::tags$br(),
     shiny::tags$small(style = "color:#6b6a66",
-      sprintf("Model: %s; design %s%s. ", sub(":.*", "", r$fit_type), r$design, if (isTRUE(r$batch)) " (batch term from the metadata)" else ""),
+      if (identical(method, "none")) sprintf("No model (%s). ", sub("^none \\((.*)\\)$", "\\1", r$design)) else
+        sprintf("Model: %s, %s; design %s%s. ", differential_method_info(method)$short, differential_method_info(method)$test, r$design,
+                if (isTRUE(r$batch)) " (batch term from the metadata)" else ""),
       if (nrow(rows[kind == "ratio" & tested == TRUE])) "Ratios are interaction tests of a pooled model (not shrunken). ",
       differential_small_n_note(rows),
-      if (nrow(scale)) shiny::tags$span(style = "color:#a8641a", sprintf("Wald statistic scale of %s is %.2f (expected about 1): read p-values with care. ",
+      if (nrow(scale)) shiny::tags$span(style = "color:#a8641a", sprintf("Test statistic scale of %s is %.2f (expected about 1): read p-values with care. ",
                                                                          paste(lab[scale$measure], collapse = ", "), scale$stat_scale[1])),
       if (any(nzchar(rows$note))) paste0("Note: ", paste(unique(rows$note[nzchar(rows$note)]), collapse = "; "), ".")))
 }
 
-#' Caution shown for tests with few replicates (DESeq2 backend)
+#' Caution shown for tests with few replicates, per backend
 #'
-#' Measured in phase3/leadC/DE_METHOD.md (simulation with known truth, nominal FDR 5%): the DESeq2
-#' Wald test gives a true FDR of 8-10% for single-assay contrasts and 15-23% for the TE interaction
-#' with 2-3 replicates per arm (8% with 6-8); the quasi-likelihood backends stay at 3-6%.
+#' What the evidence supports (phase3/leadC/DE_METHOD.md sections 3.1, 3.2 and "C2 follow-up";
+#' simulation with known truth at nominal FDR 5% and label-permutation nulls on real studies):
+#'  - quasi-likelihood / moderated backends (edger4, edger, limma, glmgampoi): the FDR is held with
+#'    2-4 replicates per group (measured 3-6%), so the caution is about POWER: with 2-3 replicates
+#'    the test finds a minority of the true changes (simulation: 17-27% of the main effects, 4-13%
+#'    of the TE interactions), i.e. a short list is not evidence that little changed.
+#'  - DESeq2 Wald (deseq2, deseq2_gp): the FDR is not held below 4 replicates (8-10% for one assay,
+#'    15-23% for the TE interaction): significant genes are candidates.
 #' @param rows index rows of the shown measures
 #' @return shiny tag or NULL
 #' @keywords internal
 differential_small_n_note <- function(rows) {
-  r <- rows[tested == TRUE & pmin(n_cmp, n_ref) < 4L & grepl("^deseq2", fit_type)]
+  r <- rows[tested == TRUE & pmin(n_cmp, n_ref) < 4L]
   if (!nrow(r)) return(NULL)
   ratio <- any(r$kind == "ratio")
-  shiny::tags$span(style = "color:#a8641a", class = "rc-diff-small-n",
-    sprintf("Fewer than 4 replicates per group: the %s test is optimistic here (true FDR about %s at nominal 5%% in simulations); read the significant genes as candidates. ",
-            if (ratio) "interaction (ratio)" else "Wald", if (ratio) "15-23%" else "8-10%"))
+  n <- min(pmin(r$n_cmp, r$n_ref))
+  wald <- any(grepl("^deseq2", r$fit_type))
+  text <- if (wald) {
+    sprintf("Fewer than 4 replicates per group: the DESeq2 %s test is optimistic here (true FDR about %s at nominal 5%% in simulations); read the significant genes as candidates. ",
+            if (ratio) "interaction (ratio)" else "Wald", if (ratio) "15-23%" else "8-10%")
+  } else {
+    sprintf("%d replicates in the smaller group: the FDR of this test held in simulations and permutation checks, but its power is low (about %s of simulated true %s were found): a short list does not mean that little changed. ",
+            n, if (ratio) differential_small_n_power()$ratio[[as.character(n)]] else differential_small_n_power()$modality[[as.character(n)]],
+            if (ratio) "ratio (TE) changes" else "changes")
+  }
+  shiny::tags$span(style = "color:#a8641a", class = "rc-diff-small-n", `data-kind` = if (wald) "fdr" else "power", text)
+}
+
+#' Power of the default backend at 2 and 3 replicates in the simulation (DE_METHOD.md "C2 follow-up")
+#' @keywords internal
+differential_small_n_power <- function() {
+  list(modality = c(`2` = "17%", `3` = "27%"), ratio = c(`2` = "4%", `3` = "13%"))
+}
+
+#' Backend of index rows ("edger4", "deseq2", ...; "none" without a model)
+#' @keywords internal
+differential_index_method <- function(index) {
+  m <- sub(":.*", "", index$fit_type[index$fit_type != "none"])
+  if (length(m)) m[1] else differential_method()
+}
+
+#' What two selection groups allow
+#'
+#' @param tab data.table(Run, group, study)
+#' @param ref,cmp character
+#' @param within logical, "Within study" is ticked
+#' @param across logical, the user chose the across-study model for this pair
+#' @return list(mode = "within" | "across" | "blocked", n_shared (studies holding both groups),
+#'  n_within (libraries in them), n_ref, n_cmp (all libraries), n_studies_ref, n_studies_cmp, forced
+#'  (across because nothing is shared, not because the box was unticked))
+#' @keywords internal
+differential_pair_state <- function(tab, ref, cmp, within = TRUE, across = FALSE) {
+  all <- global_pair_table(tab, ref, cmp, FALSE)
+  win <- global_pair_table(tab, ref, cmp, TRUE)
+  shared <- data.table::uniqueN(win$study)
+  mode <- if (!within) "across" else if (shared > 0L) "within" else if (across) "across" else "blocked"
+  list(mode = mode, n_shared = shared, n_within = nrow(win), n_ref = sum(all$group == ref), n_cmp = sum(all$group == cmp),
+       n_studies_ref = data.table::uniqueN(all$study[all$group == ref]), n_studies_cmp = data.table::uniqueN(all$study[all$group == cmp]),
+       forced = within && shared == 0L)
+}
+
+#' The explanation shown under the selection-groups source
+#' @param st differential_pair_state() or NULL
+#' @param ns namespace function
+#' @keywords internal
+differential_pair_state_ui <- function(st, ns) {
+  if (is.null(st)) return(NULL)
+  small <- function(...) shiny::tags$div(class = paste0("rc-diff-pair rc-diff-pair-", st$mode), style = "font-size:12px; line-height:1.45; margin-bottom:6px;", ...)
+  caveat <- "Group and study (laboratory, protocol, batch) are then confounded, and libraries of one study are not independent replicates: p-values are too small by an unknown factor. Good for ranking candidates, not for claiming regulation."
+  if (st$mode == "within") return(small(sprintf("Model ~ study + group on %d libraries of the %d stud%s holding both groups (the study is a blocking term).",
+                                                st$n_within, st$n_shared, if (st$n_shared == 1L) "y" else "ies")))
+  if (st$mode == "blocked") return(small(style = "font-size:12px; line-height:1.45; margin-bottom:6px; color:#a8641a;",
+    shiny::tags$b("No study holds both groups, "), sprintf("so the within-study model has no libraries (%d libraries of %d stud%s vs %d of %d). ",
+                                                           st$n_cmp, st$n_studies_cmp, if (st$n_studies_cmp == 1L) "y" else "ies", st$n_ref, st$n_studies_ref),
+    "You can compare the groups across studies with the model ~ group. ", caveat, shiny::tags$br(),
+    shiny::actionButton(ns("g_across"), "Compare across studies (~ group)", class = "btn-outline-secondary btn-sm", style = "margin-top:4px;")))
+  small(style = "font-size:12px; line-height:1.45; margin-bottom:6px; color:#a8641a;",
+        sprintf("Across-study model on all %d libraries (%d vs %d); the study is a blocking term only where the design allows it. ", st$n_cmp + st$n_ref, st$n_cmp, st$n_ref),
+        if (st$n_shared == 0L) caveat else "Libraries of studies holding one group only are included: differences between those studies add to the group difference.",
+        if (isTRUE(st$forced)) shiny::actionLink(ns("g_within_again"), " Back to the within-study model"))
+}
+
+#' Note of a custom contrast (index column `note`)
+#' @keywords internal
+differential_custom_note <- function(res, st) {
+  across <- if (identical(st$mode, "across") && isTRUE(res$confounded)) "across studies, ~ group: group and study confounded, p-values not reliable" else
+    if (identical(st$mode, "across")) "across studies (libraries of studies holding one group included)" else ""
+  paste(c(across[nzchar(across)], res$note[nzchar(res$note) & !isTRUE(res$confounded)]), collapse = "; ")
+}
+
+#' One line under the dispersion panel: what the panel shows for this backend
+#' @param disp dispersion summary of the qc product or NULL
+#' @param method backend of the shown contrast
+#' @keywords internal
+differential_dispersion_note <- function(disp, method = differential_method()) {
+  if (is.null(disp) || !NROW(disp)) return("")
+  if (identical(disp$kind[1], "ql")) {
+    return(sprintf(paste0("Residual deviance / degrees of freedom of the negative binomial fit per gene (1 = the NB model with dispersion %.3g fits; above 1 = extra variability between replicates). ",
+                          "The F test uses the squeezed value: prior degrees of freedom %s (large = genes share one value, small = gene-wise values are trusted)."),
+                   disp$nb_dispersion[1], if (is.finite(disp$df_prior[1])) format(signif(disp$df_prior[1], 3)) else "infinite"))
+  }
+  "Negative binomial dispersion per gene (squared biological coefficient of variation): gene-wise estimates, the fitted trend, and the values DESeq2 uses after shrinking towards the trend."
+}
+
+#' Gene box values of a collection: transcript -> "<symbol>-<gene id>" (as get_gene_name_categories())
+#' @param df ORFik experiment
+#' @return data.table(tx, gene_id, symbol), cached per collection
+#' @keywords internal
+differential_gene_values <- function(df) {
+  key <- paste("gene_values", tryCatch(ORFik::name(df), error = function(e) ""))
+  if (is.null(differential_cache[[key]])) {
+    sym <- tryCatch(data.table::as.data.table(suppressMessages(ORFik::symbols(df))), error = function(e) NULL)
+    out <- if (is.null(sym) || !nrow(sym) || !all(c("ensembl_tx_name", "ensembl_gene_id") %in% names(sym))) {
+      data.table::data.table(tx = character(), gene_id = character(), symbol = character())
+    } else data.table::data.table(tx = sym$ensembl_tx_name, gene_id = sym$ensembl_gene_id,
+                                  symbol = if ("external_gene_name" %in% names(sym)) sym$external_gene_name else NA_character_)
+    assign(key, out, envir = differential_cache)
+  }
+  differential_cache[[key]]
+}
+
+#' Value of the shared gene state for a tested transcript
+#'
+#' "ATF4-ENSG00000128272" for a gene with a symbol, the bare gene id without one (the label rule
+#' of get_gene_name_categories()); the transcript id when the collection has no symbol table.
+#' @param tx character(1), transcript id of the result row
+#' @param symbol character(1), gene symbol of the result row
+#' @param values data.table from differential_gene_values()
+#' @return character(1)
+#' @keywords internal
+differential_gene_value <- function(tx, symbol, values) {
+  i <- match(tx, values$tx)
+  if (is.na(i) || is.na(values$gene_id[i]) || !nzchar(values$gene_id[i])) return(tx)
+  sym <- values$symbol[i]
+  if (is.na(sym) || !nzchar(sym)) sym <- if (!is.na(symbol) && !identical(symbol, values$gene_id[i]) && !identical(symbol, tx)) symbol else ""
+  if (nzchar(sym)) paste0(sym, "-", values$gene_id[i]) else values$gene_id[i]
 }
 
 #' Differential expression: UI
@@ -159,8 +289,8 @@ differential_ui <- function(id) {
             shiny::conditionalPanel("input.source == 'atlas'", ns = ns,
               shiny::selectizeInput(ns("atlas_contrast"), "TE atlas contrast (custom access)", choices = NULL, width = "100%")),
             shiny::conditionalPanel("input.source == 'groups'", ns = ns, shiny::fluidRow(
-              shiny::column(8, shiny::uiOutput(ns("g_text"))),
-              shiny::column(4, shiny::br(), shiny::actionButton(ns("g_run"), "Update plot", class = "btn-primary btn-sm")))))),
+              shiny::column(9, shiny::uiOutput(ns("g_text"))),
+              shiny::column(3, shiny::br(), shiny::actionButton(ns("g_run"), "Update plot", class = "btn-primary btn-sm")))))),
         shiny::fluidRow(
           shiny::column(3, shinyWidgets::radioGroupButtons(ns("view"), "View", choices = views, selected = "2d", size = "sm")),
           shiny::column(2, shiny::selectInput(ns("mx"), "X / measure", choices = NULL)),
@@ -180,7 +310,9 @@ differential_ui <- function(id) {
             shiny::column(2, shiny::numericInput(ns("top_n"), "Label top genes", 10, min = 0, max = 50, step = 1)),
             shiny::column(2, shiny::numericInput(ns("min_lfc"), "Min |log2 FC| (volcano / MA colour)", 0, min = 0, max = 5, step = 0.5)),
             shiny::column(2, shiny::br(), shiny::checkboxInput(ns("shrunk"), "Shrunken log2 FC", TRUE))))),
-      shiny::div(class = "rc-diff-status", shiny::uiOutput(ns("status"))),
+      shiny::div(class = "rc-diff-status", style = "display:flex; gap:10px; align-items:flex-start; justify-content:space-between;",
+                 shiny::div(shiny::uiOutput(ns("status"))),
+                 shiny::div(class = "rc-diff-export", style = "flex:0 0 auto;", rc_export_ui(ns("export"), label = "Download"))),
       spin(plotly::plotlyOutput(ns("plot"), height = "620px")),
       shiny::uiOutput(ns("gene_card")),
       shiny::tabsetPanel(
@@ -188,12 +320,15 @@ differential_ui <- function(id) {
                                            shiny::downloadButton(ns("download_all"), "All measures of this contrast (csv)", class = "btn-sm")),
                         spin(DT::DTOutput(ns("table")))),
         shiny::tabPanel("Samples and model",
-          shiny::helpText("Sanity checks of the study: the libraries the models used, their normalisation and whether replicates agree."),
+          shiny::div(style = "display:flex; gap:10px; align-items:flex-start; justify-content:space-between;",
+            shiny::helpText("Sanity checks of the study: the libraries the models used, their normalisation and whether replicates agree."),
+            shiny::div(style = "flex:0 0 auto;", rc_export_ui(ns("export_qc"), label = "Download"))),
           shiny::h5("PCA of the libraries (log2 normalised counts, 500 most variable genes; open circles: not in a model)"),
           spin(plotly::plotlyOutput(ns("pca"), height = "360px")),
           shiny::fluidRow(
             shiny::column(6, shiny::h5("Library sizes used (reads counted in the region)"), spin(plotly::plotlyOutput(ns("libsizes"), height = "320px"))),
-            shiny::column(6, shiny::h5(shiny::textOutput(ns("disp_title"), inline = TRUE)), spin(plotly::plotlyOutput(ns("dispersion"), height = "320px")))),
+            shiny::column(6, shiny::h5(shiny::textOutput(ns("disp_title"), inline = TRUE)), spin(plotly::plotlyOutput(ns("dispersion"), height = "320px")),
+                          shiny::tags$small(style = "color:#6b6a66", shiny::textOutput(ns("disp_note"), inline = TRUE)))),
           shiny::fluidRow(
             shiny::column(3, shiny::selectInput(ns("cor_modality"), "Sample correlation of", choices = NULL)),
             shiny::column(9, spin(plotly::plotlyOutput(ns("cor"), height = "420px")))),
@@ -201,27 +336,59 @@ differential_ui <- function(id) {
         shiny::tabPanel("Method", shiny::div(style = "max-width:900px; font-size:13px; margin-top:8px;", differential_method_text())))))
 }
 
-#' Method text of the page
+#' Method text of the page, for the active backend
+#' @param method backend (differential_method())
 #' @keywords internal
-differential_method_text <- function() {
+differential_method_text <- function(method = differential_method()) {
+  info <- differential_method_info(method)
+  ql <- !grepl("^deseq2", method)
+  ashr <- differential_shrink_type() == "ashr"
+  p <- shiny::tags$p; b <- shiny::tags$b
+  statistics <- if (ql) p(b("Statistics. "), info$model, " per assay (", shiny::tags$code(method), "), design ~ 0 + group (+ batch when the metadata has one). ",
+      "Normalisation: size factors by median of ratios inside the assay, used as effective library sizes. ",
+      if (method == "edger4") "Variance: one negative binomial dispersion for the assay plus a gene-wise quasi-likelihood dispersion, moderated towards its abundance trend by robust empirical Bayes (edgeR::glmQLFit(robust = TRUE, legacy = FALSE)). "
+      else if (method == "edger") "Variance: trended negative binomial dispersion plus a gene-wise quasi-likelihood dispersion, moderated by robust empirical Bayes (edgeR::estimateDisp, glmQLFit(robust = TRUE)). "
+      else if (method == "limma") "Variance: precision weights from the mean-variance trend (voom), gene-wise variance moderated by robust empirical Bayes. "
+      else "Variance: gene-wise quasi-likelihood overdispersion moderated towards its trend. ",
+      "Test: ", info$test, " of the contrast (comparison - reference), which accounts for the uncertainty of the dispersion with few replicates. ",
+      "Multiple testing: ", info$fdr, " (at least 10 reads in at least 2 libraries). ",
+      "Groups with fewer than two libraries get effect sizes only: no p-values, no classes.")
+    else p(b("Statistics. "), info$model, " per assay (", shiny::tags$code(method), "), design ~ 0 + group (+ batch when the metadata has one), size factors by median of ratios inside the assay, ",
+      info$test, " of the contrast, ", info$fdr, ". Groups with fewer than two libraries get effect sizes only: no p-values, no classes.")
+  fold <- p(b("Fold changes. "), "Two log2 fold changes are stored per gene. The tested one is the maximum-likelihood estimate of the model",
+      if (method %in% c("edger4", "edger")) " (edgeR adds a prior count of 0.125 so that all-zero groups stay finite)", ". ",
+      if (ashr) shiny::tagList("The one shown by default (box 'Shrunken log2 FC') is its ashr posterior mean (Stephens 2017): adaptive shrinkage that pulls noisy estimates of low-count genes towards zero and leaves well-measured ones in place",
+        if (ql) ", with the standard error that matches the reported p-value, so genes with few residual degrees of freedom are not over-trusted",
+        ". Shrinkage changes the display and the ranking by effect size only: p-values, FDR and regulation classes always come from the unshrunken test. ")
+      else "The shrunken value is not available in this installation (package ashr missing): the plots show the tested estimate. ",
+      "Ratio (TE) fold changes are never shrunken.")
+  why <- if (ql) p(b("Why this test, and its limits. "), "In simulations with known truth at nominal FDR 5% the ", info$test, " kept the true FDR at 3-6% with 2 to 8 replicates per group, also for the TE interaction, ",
+      "and it called no gene on label-permuted real studies; the DESeq2 Wald test gave 8-10% (15-23% for the TE interaction with 2-3 replicates) and hundreds of calls on permuted labels. ",
+      "The price of an honest FDR is power: with 2-3 replicates per group only a minority of the true changes is found (the page says so next to such contrasts). ",
+      "Absence of significance is not evidence of no change. DESeq2 remains available as an engine option.")
+    else p(b("Limits of this test. "), "With 2-3 replicates per group the Wald test is optimistic: in simulations with known truth its false discovery rate was 8-10% at nominal 5% ",
+      "(15-23% for the TE interaction), and it called hundreds of genes on label-permuted real studies; the page says so next to such contrasts. ",
+      "The app's default backend is the edgeR quasi-likelihood F test, which holds 3-6%.")
   shiny::tagList(
-    shiny::tags$p(shiny::tags$b("Counts. "), "Raw read counts per transcript from the public count tables of each study: RNA-seq over the whole mRNA, ",
-                  "Ribo-seq and disome-seq over the CDS, SSU over the leader. One transcript per gene: the canonical isoform when the reference lists one, else the one with most reads."),
-    shiny::tags$p(shiny::tags$b("Contrasts. "), "From the curated design of the study (cell line, tissue, condition + gene, time point): two groups that differ in exactly one factor. ",
-                  "RNA and Ribo of a contrast are the libraries of the same two groups in each assay; inhibitor and fraction must be equal in both arms of an assay. ",
-                  "Factors with more than four levels are compared against their control only."),
-    shiny::tags$p(shiny::tags$b("Statistics. "), "DESeq2 negative binomial model per assay, design ~ 0 + group (+ batch when the metadata has one), size factors by median of ratios inside the assay, ",
-                  "Wald test of the contrast, Benjamini-Hochberg FDR with independent filtering. Shown fold changes are shrunken with ashr when the box is ticked; tests always use the unshrunken estimate. ",
-                  "Groups with fewer than two libraries get effect sizes only: no p-values, no classes. ",
-                  "With 2-3 replicates per group the Wald test is optimistic: in simulations with known truth its false discovery rate was 8-10% at nominal 5% ",
-                  "(15-23% for the TE interaction); the page says so next to such contrasts. Quasi-likelihood backends (edgeR) hold 3-6% and are available as an engine option."),
-    shiny::tags$p(shiny::tags$b("TE and other ratios. "), "One pooled model of both assays (size factors kept per assay, local dispersion trend); the test is the interaction ",
-                  "(numerator comparison - numerator reference) - (denominator comparison - denominator reference). The interaction estimate is not shrunken."),
-    shiny::tags$p(shiny::tags$b("Regulation classes "), "(deltaTE, Chothani et al. 2019; as ORFik::DTEG.analysis) at FDR 5% of the RNA, Ribo and TE tests: ",
-                  shiny::tags$i("Translation"), " (TE and Ribo), ", shiny::tags$i("Forwarded"), " (RNA and Ribo, TE unchanged), ", shiny::tags$i("Intensified"),
-                  " (all three, TE with RNA), ", shiny::tags$i("Buffered"), " (TE against RNA, or TE and RNA without a Ribo change), ",
-                  shiny::tags$i("mRNA only / Ribo only / TE only"), " (one test alone). Absence of significance is not evidence of no change."),
-    shiny::tags$p(shiny::tags$b("Credits. "), "Model invariants and browser interaction after Kornel Labun's DESeq translation browser; regulation classes after ORFik (H. Tjeldnes) and deltaTE."))
+    p(b("Counts. "), "Raw read counts per transcript from the public count tables of each study: RNA-seq over the whole mRNA, ",
+      "Ribo-seq and disome-seq over the CDS, SSU over the leader. One transcript per gene: the canonical isoform when the reference lists one, else the one with most reads."),
+    p(b("Contrasts. "), "From the curated design of the study (cell line, tissue, condition + gene, time point): two groups that differ in exactly one factor. ",
+      "RNA and Ribo of a contrast are the libraries of the same two groups in each assay; inhibitor and fraction must be equal in both arms of an assay. ",
+      "Factors with more than four levels are compared against their control only. A BATCH column of the metadata enters the model as a blocking term when the design stays estimable."),
+    statistics, fold,
+    p(b("TE and other ratios. "), "One pooled model of both assays, ~ 0 + assay:group, with the size factors kept per assay",
+      if (!ql) " (local dispersion trend)", "; the test is the interaction ",
+      "(numerator comparison - numerator reference) - (denominator comparison - denominator reference), by the same ", info$test, ". It needs replicates of both assays in both groups."),
+    why,
+    p(b("Selection groups (live). "), "Ribo-seq CDS counts of the collection for two groups of the selection, same model. Inside the studies that hold both groups the study is a blocking term (~ study + group). ",
+      "When no study holds both groups, the across-study model ~ group is offered: group and study (laboratory, protocol, batch) are then confounded and libraries of one study are not independent replicates, ",
+      "so its p-values are too small by an unknown factor: use it to rank genes, not to claim regulation."),
+    p(b("Regulation classes "), "(deltaTE, Chothani et al. 2019; as ORFik::DTEG.analysis) at FDR 5% of the RNA, Ribo and TE tests: ",
+      shiny::tags$i("Translation"), " (TE and Ribo), ", shiny::tags$i("Forwarded"), " (RNA and Ribo, TE unchanged), ", shiny::tags$i("Intensified"),
+      " (all three, TE with RNA), ", shiny::tags$i("Buffered"), " (TE against RNA, or TE and RNA without a Ribo change), ",
+      shiny::tags$i("mRNA only / Ribo only / TE only"), " (one test alone)."),
+    p(b("Credits. "), "edgeR: Chen, Chen, Lun, Baldoni and Smyth 2025; DESeq2: Love, Huber and Anders 2014; ashr: Stephens 2017. ",
+      "Model invariants and browser interaction after Kornel Labun's DESeq translation browser; regulation classes after ORFik (H. Tjeldnes) and deltaTE."))
 }
 
 #' Differential expression: server
@@ -315,42 +482,60 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       differential_te_atlas_results(te_atlas_dir, input$atlas_contrast, allow = atlas_ok())
     })
 
-    # Subset groups (live)
+    # Selection groups (live)
+    method <- differential_method()
+    minfo <- differential_method_info(method)
     group_tab <- shiny::reactive({
       m <- data.table::as.data.table(meta())
-      runs <- if (is.null(subset())) character() else rc_subset_table(subset())$Run
       g <- if (is.null(subset())) NULL else rc_subset_table(subset())
       shiny::validate(shiny::need(!is.null(g) && data.table::uniqueN(g$group) >= 2L,
                                   "Comparisons need two groups: split the selection above."))
       g[, study := as.character(m$BioProject[match(Run, m$Run)])]
       g
     })
+    # Across-study model, chosen by the user for one pair after the page explained the caveat
+    across <- shiny::reactiveVal(NULL)
+    pair_key <- function(p) if (is.null(p)) "" else paste(p$ref, p$cmp, sep = "\r")
+    shiny::observeEvent(input$g_across, across(pair_key(pair())))
+    shiny::observeEvent(input$g_within_again, across(NULL))
+    # What the two groups allow: libraries inside the studies holding both, and in total
+    pair_state <- shiny::reactive({
+      p <- pair()
+      if (is.null(p) || is.null(subset())) return(NULL)
+      differential_pair_state(group_tab(), p$ref, p$cmp, isTRUE(p$within), identical(across(), pair_key(p)))
+    })
     output$g_text <- shiny::renderUI({
       p <- pair()
       if (is.null(p)) return(shiny::tags$p(style = "margin-top:22px; color:#a8641a;", "Comparisons need two groups: split the selection above."))
-      shiny::tags$p(style = "margin-top:22px;", shiny::tags$b(p$cmp), " vs ", shiny::tags$b(p$ref), " (reference)",
-                    if (p$within) ", inside the studies holding both groups (study as blocking term)" else ", all libraries",
-                    ". Ribo-seq CDS counts of the collection, DESeq2, computed live.")
+      st <- pair_state()
+      shiny::tagList(
+        shiny::tags$p(style = "margin:18px 0 4px;", shiny::tags$b(p$cmp), " vs ", shiny::tags$b(p$ref), " (reference). ",
+                      sprintf("Ribo-seq CDS counts of the collection, %s, computed live.", minfo$short)),
+        differential_pair_state_ui(st, ns))
     })
     custom <- shiny::reactive({
-      tab <- group_tab(); p <- pair()
-      shiny::validate(shiny::need(!is.null(p), "Comparisons need two groups: split the selection above."))
-      x <- global_pair_table(tab, p$ref, p$cmp, p$within)
+      tab <- group_tab(); p <- pair(); st <- pair_state()
+      shiny::validate(shiny::need(!is.null(p) && !is.null(st), "Comparisons need two groups: split the selection above."),
+                      shiny::need(st$mode != "blocked", "No study holds both groups: read the note above the plot controls and choose 'Compare across studies' to continue."))
+      within <- identical(st$mode, "within")
+      x <- global_pair_table(tab, p$ref, p$cmp, within)
       cost <- differential_live_cost(nrow(x), getOption("RiboCrypt.differential_custom_max", 200L))
-      shiny::validate(shiny::need(nrow(x) > 0, "No libraries left: the groups share no study (untick 'Within study')."),
+      shiny::validate(shiny::need(nrow(x) > 0, "No libraries in the two groups."),
                       shiny::need(cost$ok, sub("Not precomputed, and ", "", cost$message)))
-      shiny::withProgress(message = "DESeq2 on the subset groups", detail = sprintf("%d libraries, about %d s", nrow(x), cost$seconds), value = 0.3, {
+      shiny::withProgress(message = paste(minfo$short, "on the selection groups"), detail = sprintf("%d libraries, about %d s", nrow(x), cost$seconds), value = 0.3, {
         df <- collection()
         counts <- global_collection_counts(df)
         counts <- counts[, colnames(counts) %in% x$Run, drop = FALSE]
         sym <- ORFik::symbols(df)
         genes <- differential_gene_rows(rownames(counts), rowSums(counts), sym)
-        res <- differential_custom(counts[genes$id, , drop = FALSE], tab, p$ref, p$cmp, p$within)
+        res <- differential_custom(counts[genes$id, , drop = FALSE], tab, p$ref, p$cmp, within)
         res$table[, gene := genes$gene[match(id, genes$id)]]
         res$label <- paste(p$cmp, "vs", p$ref)
+        res$mode <- st$mode
+        res$note <- differential_custom_note(res, st)
         res
       })
-    }) |> shiny::bindCache(ORFik::name(collection()), if (is.null(subset())) "All" else subset()$hash, pair()) |>
+    }) |> shiny::bindCache(ORFik::name(collection()), if (is.null(subset())) "All" else subset()$hash, pair(), pair_state()$mode, method) |>
       shiny::bindEvent(input$g_run)
 
     # Index rows + long results of what is shown
@@ -360,7 +545,7 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
         return(data.table::data.table(study = "subset", contrast_id = "custom", measure = "ribo", kind = "modality",
           label = r$label, n_cmp = r$n_cmp, n_ref = r$n_ref, tested = r$tested,
           n_genes = nrow(r$table), n_sig = sum(r$table$padj < 0.05, na.rm = TRUE), design = r$design, batch = FALSE,
-          fit_type = differential_method(), stat_scale = differential_stat_scale(r$table$stat), note = r$note))
+          fit_type = if (isTRUE(r$tested)) paste0(method, ":", method) else "none", stat_scale = differential_stat_scale(r$table$stat), note = r$note))
       }
       if (input$source == "atlas") return(atlas()$index)
       shiny::req(input$contrast)
@@ -494,11 +679,14 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
     output$status <- shiny::renderUI({
       i <- index()
       rows <- i[i$measure %in% union(shown(), if (all(c("rna", "ribo") %in% shown())) "te")]
-      badge <- if (input$source == "groups") rc_product_badge(list(id = "differential_custom", source = "live", status = "custom", reason = "custom contrast of subset groups",
-                                                                  built_at = NA, path = NA, seconds = NA_real_)) else if (input$source == "atlas")
+      badge <- if (input$source == "groups") rc_product_badge(list(id = "differential_custom", source = "live", status = "custom", reason = "custom contrast of selection groups",
+                                                                  built_at = NA, path = NA, seconds = NA_real_), prefix = paste0(minfo$short, " · ")) else if (input$source == "atlas")
         rc_product_badge(list(id = "te_atlas_contrasts", source = "live", status = "private", reason = paste0("TE atlas release ", basename(normalizePath(te_atlas_dir)), " (private, not a stable product)"),
-                              built_at = NA, path = NA, seconds = NA_real_)) else rc_product_badge(study()$index)
-      shiny::tagList(badge, shiny::tags$span(style = "margin-left:10px;"), differential_summary_tags(rows))
+                              built_at = NA, path = NA, seconds = NA_real_)) else
+        rc_product_badge(study()$index, prefix = paste0(differential_method_info(differential_index_method(i))$short, " · "))
+      shiny::tagList(badge, shiny::tags$span(style = "margin-left:10px;"), differential_summary_tags(rows),
+                     if (input$source == "groups" && isTRUE(custom()$confounded)) shiny::tags$div(class = "rc-diff-confounded", style = "color:#a8641a; font-size:12px;",
+                       "Across-study comparison: group and study are confounded and libraries of one study are not independent replicates. P-values and FDR are too small by an unknown factor: use the ranking, do not claim regulation from this plot."))
     })
 
     view_request <- shiny::reactiveVal(NULL)
@@ -521,7 +709,8 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       id <- utils::tail(clicked(), 1L)
       shiny::req(length(id) == 1L)
       w <- wide()
-      view_request(tryCatch(rc_view_request("single_locus", subset(), locus = list(id = id, gene = w$gene[match(id, w$id)]), target = target),
+      view_request(tryCatch(rc_view_request("single_locus", subset(), locus = list(id = id, gene = w$gene[match(id, w$id)]), target = target,
+                                            organism = BiocGenerics::organism(collection())),
                             error = function(e) NULL))
     }
     shiny::observeEvent(input$open_browser, jump("browser"))
@@ -560,11 +749,15 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
     output$pca <- plotly::renderPlotly({ need_study(); p <- differential_plot_pca(qc()$samples, qc()$pca_var); shiny::validate(shiny::need(!is.null(p), "Too few libraries for a PCA.")); p })
     output$libsizes <- plotly::renderPlotly({ need_study(); differential_plot_libsizes(qc()$samples) })
     disp_model <- shiny::reactive({ m <- shown()[1]; if (m %in% names(qc()$dispersion)) m else names(qc()$dispersion)[1] })
-    output$disp_title <- shiny::renderText(sprintf("Dispersion of the %s model", differential_measure_labels(short = TRUE)[[disp_model() %||% "rna"]]))
+    output$disp_title <- shiny::renderText({
+      d <- qc()$dispersion[[disp_model() %||% ""]]
+      sprintf("%s of the %s model", if (identical(d$kind[1], "ql")) "Quasi-likelihood dispersion" else "Dispersion",
+              differential_measure_labels(short = TRUE)[[disp_model() %||% "rna"]])
+    })
     output$dispersion <- plotly::renderPlotly({
       need_study()
       p <- differential_plot_dispersion(qc()$dispersion[[disp_model() %||% ""]])
-      shiny::validate(shiny::need(!is.null(p), "No model was fitted (no replicated groups)."))
+      shiny::validate(shiny::need(!is.null(p), if (!length(qc()$dispersion) && any(index()$tested)) "This backend stores no dispersion summary." else "No model was fitted (no replicated groups)."))
       p
     })
     output$cor <- plotly::renderPlotly({
@@ -580,12 +773,44 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       DT::datatable(s, rownames = FALSE, options = list(pageLength = 10, scrollX = TRUE, dom = "tip"))
     })
 
-    # Last clicked gene for the shared gene state of the app (v2$gene): list(id, label, organism)
+    output$disp_note <- shiny::renderText({
+      need_study()
+      differential_dispersion_note(qc()$dispersion[[disp_model() %||% ""]], differential_index_method(index()))
+    })
+
+    # Export menus (R/rc_export.R): figure + plotted table with provenance
+    view_now <- shiny::reactive(tryCatch(rc_view_request("global", subset(), study = if (input$source == "study") input$study), error = function(e) NULL))
+    sentence <- shiny::reactive({
+      i <- index(); m <- differential_index_method(i); lab <- differential_measure_labels()
+      tested <- any(i$tested[i$measure %in% shown()])
+      paste0("Differential expression, ", title(), ": ", paste(lab[shown()], collapse = ", "), " as log2 fold change (comparison / reference", if (isTRUE(input$shrunk) && tested) ", ashr-shrunken for display" else "",
+             "). Raw counts, size factors by median of ratios per assay; ",
+             if (tested) paste0(differential_method_info(m)$model, ", ", differential_method_info(m)$test, ", ", differential_method_info(m)$fdr, "; design ", i$design[1], ".") else "no replicates: effect sizes only, no p-values.",
+             if (input$source == "groups" && isTRUE(custom()$confounded)) " Across-study comparison: group and study are confounded; p-values are not reliable." else "")
+    })
+    rc_export_server("export", plot_id = ns("plot"), data = shiny::reactive(table()),
+                     provenance = shiny::reactive(rc_export_provenance(page = "Differential", sentence = sentence(), collection = collection(),
+                       subset = if (input$source == "groups") subset() else NULL, metadata = meta(), request = view_now(),
+                       normalisation = "median-of-ratios size factors per assay",
+                       n_libraries = if (input$source == "groups") NULL else max(index()$n_cmp) + max(index()$n_ref),
+                       n_studies = if (input$source == "groups") NULL else 1L, restricted = identical(input$source, "atlas"))),
+                     filename = shiny::reactive(file_stem()))
+    rc_export_server("export_qc", plot_id = ns("pca"), data = shiny::reactive({ need_study(); data.table::as.data.table(qc()$samples) }),
+                     provenance = shiny::reactive(rc_export_provenance(page = "Differential: samples and model",
+                       sentence = paste0("Libraries of study ", input$study, " used by the differential models: reads counted in the region, median-of-ratios size factor, PC1 / PC2 of log2 normalised counts (500 most variable genes)."),
+                       collection = collection(), subset = NULL, metadata = meta(), request = view_now(), n_libraries = nrow(qc()$samples), n_studies = 1L)),
+                     filename = shiny::reactive(paste0(file_stem(), "_samples")))
+
+    # Last clicked gene for the shared gene state of the app (v2$gene): list(id, label, organism).
+    # `id` is the value format of the app's gene boxes and of the context bar, "<symbol>-<gene id>"
+    # (rc_context_gene_label(); same convention as the gene card), `tx` the tested transcript.
+    gene_values <- shiny::reactive(differential_gene_values(collection()))
     gene_out <- shiny::reactive({
       id <- utils::tail(clicked(), 1L)
       if (!length(id)) return(NULL)
       w <- wide()
-      list(id = id, label = w$gene[match(id, w$id)], organism = BiocGenerics::organism(collection()))
+      symbol <- w$gene[match(id, w$id)]
+      list(id = differential_gene_value(id, symbol, gene_values()), label = symbol, tx = id, organism = BiocGenerics::organism(collection()))
     })
     list(view_request = shiny::reactive(view_request()), gene = gene_out)
   })

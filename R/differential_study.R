@@ -13,6 +13,12 @@
 #  differential_studies  differential_studies.fst           build status per study (incl. skipped)
 
 #' Register the differential products
+#'
+#' The products of the DEFAULT backend keep the plain ids and files (`differential/<study>...`);
+#' every other backend has its own set, id `<id>_<method>` in `differential_<method>/` (catalog and
+#' status table: `differential_catalog_<method>.fst`, `differential_studies_<method>.fst`), so the
+#' products of two backends live side by side and one is never served for the other. On top of
+#' that the method is part of the manifest parameters (differential_params()).
 #' @keywords internal
 rc_register_differential_products <- function() {
   index <- c(study = "character", contrast_id = "character", measure = "character", kind = "character",
@@ -20,23 +26,38 @@ rc_register_differential_products <- function() {
              n_cmp = "integer", n_ref = "integer", tested = "logical", n_genes = "integer", n_sig = "integer",
              row_from = "integer", row_to = "integer", design = "character", batch = "logical",
              fit_type = "character", shrink = "character", stat_scale = "numeric", note = "character")
-  rc_product_register("differential_index", "differential/%s.index.fst", version = 1L, schema = index,
-                      description = "Study contrasts: one row per contrast x measure (arms, model, tests)")
-  rc_product_register("differential_results", "differential/%s.results.fst", version = 1L,
-                      schema = c(contrast_id = "character", measure = "character", id = "character", gene = "character",
-                                 mean = "numeric", lfc = "numeric", se = "numeric", shrunk = "numeric", stat = "numeric",
-                                 pvalue = "numeric", padj = "numeric", class = "character"),
-                      description = "Study contrasts: DESeq2 results per contrast x measure x gene")
-  rc_product_register("differential_qc", "differential/%s.qc.rds", version = 1L, format = "rds",
-                      schema = c(samples = "data.frame", dispersion = "any", cor = "any", pca_var = "any", params = "list"),
-                      description = "Study contrasts: samples, size factors, PCA, correlations, dispersion")
-  rc_product_register("differential_catalog", "differential_catalog.fst", version = 1L, schema = index,
-                      description = "All study contrasts of a collection (picker)")
-  rc_product_register("differential_studies", "differential_studies.fst", version = 1L,
-                      schema = c(study = "character", status = "character", reason = "character", n_contrasts = "integer",
-                                 n_tested = "integer", modalities = "character", n_libraries = "integer", seconds = "numeric"),
-                      description = "Differential build status per study")
+  for (method in differential_methods()) {
+    id <- function(base) differential_product_id(base, method)
+    dir <- if (identical(method, differential_default_method())) "differential" else paste0("differential_", method)
+    flat <- function(stem) if (identical(method, differential_default_method())) paste0(stem, ".fst") else paste0(stem, "_", method, ".fst")
+    what <- differential_method_info(method)$short
+    rc_product_register(id("differential_index"), file.path(dir, "%s.index.fst"), version = 1L, schema = index,
+                        description = paste0("Study contrasts (", what, "): one row per contrast x measure (arms, model, tests)"))
+    rc_product_register(id("differential_results"), file.path(dir, "%s.results.fst"), version = 1L,
+                        schema = c(contrast_id = "character", measure = "character", id = "character", gene = "character",
+                                   mean = "numeric", lfc = "numeric", se = "numeric", shrunk = "numeric", stat = "numeric",
+                                   pvalue = "numeric", padj = "numeric", class = "character"),
+                        description = paste0("Study contrasts (", what, "): results per contrast x measure x gene"))
+    rc_product_register(id("differential_qc"), file.path(dir, "%s.qc.rds"), version = 1L, format = "rds",
+                        schema = c(samples = "data.frame", dispersion = "any", cor = "any", pca_var = "any", params = "list"),
+                        description = paste0("Study contrasts (", what, "): samples, size factors, PCA, correlations, dispersion"))
+    rc_product_register(id("differential_catalog"), flat("differential_catalog"), version = 1L, schema = index,
+                        description = paste0("All study contrasts of a collection (picker; ", what, ")"))
+    rc_product_register(id("differential_studies"), flat("differential_studies"), version = 1L,
+                        schema = c(study = "character", status = "character", reason = "character", n_contrasts = "integer",
+                                   n_tested = "integer", modalities = "character", n_libraries = "integer", seconds = "numeric"),
+                        description = paste0("Differential build status per study (", what, ")"))
+  }
   invisible()
+}
+
+#' Product id of a differential product for a backend
+#' @param base "differential_index", "_results", "_qc", "_catalog" or "_studies"
+#' @param method backend (default: the active one)
+#' @return character(1): `base` for the default backend, else `<base>_<method>`
+#' @keywords internal
+differential_product_id <- function(base, method = differential_method()) {
+  if (identical(method, differential_default_method())) base else paste0(base, "_", method)
 }
 
 differential_cache <- new.env(parent = emptyenv())
@@ -355,16 +376,31 @@ differential_study_run <- function(inputs, alpha = 0.05, max_contrasts = 40L, pr
 }
 
 #' Size guard of a live computation
+#'
+#' Seconds for a whole study (all contrasts, ratios, ashr, sanity outputs) as a function of the
+#' number of libraries, per backend: quadratic fits to the six human studies of
+#' phase3/leadC/DE_METHOD.md section 2.1 (8 to 180 libraries, measured at machine load 50-90, so an
+#' upper bound on a quiet machine): edger4 5.5-150 s, deseq2 18-436 s.
 #' @param n_libraries integer
 #' @param limit integer, options(RiboCrypt.differential_live_max =) (default 80 libraries)
+#' @param method backend
 #' @return list(ok, seconds, message)
 #' @keywords internal
-differential_live_cost <- function(n_libraries, limit = getOption("RiboCrypt.differential_live_max", 80L)) {
-  seconds <- round(8 + 1.2 * n_libraries + 0.02 * n_libraries^2)
+differential_live_cost <- function(n_libraries, limit = getOption("RiboCrypt.differential_live_max", 80L),
+                                   method = differential_method()) {
+  k <- differential_live_cost_coef()
+  k <- if (method %in% rownames(k)) k[method, ] else k["deseq2", ]
+  seconds <- round(k[["a"]] + k[["b"]] * n_libraries + k[["c"]] * n_libraries^2)
   ok <- n_libraries <= limit
   list(ok = ok, seconds = seconds,
        message = if (ok) sprintf("Not precomputed: computing live for %d libraries, about %d s.", n_libraries, seconds) else
          sprintf("Not precomputed, and %d libraries exceed the live limit of %d: ask for this study to be precomputed.", n_libraries, limit))
+}
+
+# seconds = a + b * n + c * n^2 (n = libraries of the study)
+differential_live_cost_coef <- function() {
+  rbind(edger4 = c(a = 4, b = 0.45, c = 0.002), edger = c(a = 4, b = 0.55, c = 0.005), limma = c(a = 3, b = 0.2, c = 0.001),
+        glmgampoi = c(a = 8, b = 0.6, c = 0.003), deseq2 = c(a = 8, b = 1.2, c = 0.007), deseq2_gp = c(a = 12, b = 1.3, c = 0.006))
 }
 
 #' The differential products of a study through the contract
@@ -382,7 +418,7 @@ differential_study_get <- function(collection_dir, study, exp_dir = NULL, availa
   live <- NULL
   live_all <- function() {
     if (is.null(live)) {
-      key <- digest::digest(list("differential_live", study, exp_dir, metadata_sources), algo = "xxhash64")
+      key <- digest::digest(list("differential_live", study, exp_dir, metadata_sources, differential_params()), algo = "xxhash64")
       store <- rc_product_cache()
       hit <- store$get(key)
       if (cachem::is.key_missing(hit)) {
@@ -398,13 +434,14 @@ differential_study_get <- function(collection_dir, study, exp_dir = NULL, availa
   }
   # the parameters (thresholds, backend, regions) must be the app's: a product built otherwise is stale
   params <- differential_params()
-  index <- rc_product_get("differential_index", collection_dir, study, compute = function() live_all()$index, cache = FALSE, params = params)
+  id <- differential_product_id
+  index <- rc_product_get(id("differential_index"), collection_dir, study, compute = function() live_all()$index, cache = FALSE, params = params)
   list(index = index,
-       qc = function() rc_product_get("differential_qc", collection_dir, study, compute = function() live_all()$qc, cache = FALSE, params = params),
+       qc = function() rc_product_get(id("differential_qc"), collection_dir, study, compute = function() live_all()$qc, cache = FALSE, params = params),
        results = function(contrast, measures) {
          rows <- index[index$contrast_id %in% contrast & index$measure %in% measures]
          data.table::rbindlist(lapply(seq_len(nrow(rows)), function(i) {
-           rc_product_get("differential_results", collection_dir, study, compute = function() live_all()$results,
+           rc_product_get(id("differential_results"), collection_dir, study, compute = function() live_all()$results,
                           rows = c(rows$row_from[i], rows$row_to[i]), cache = FALSE, params = params)
          }))
        })
@@ -413,13 +450,17 @@ differential_study_get <- function(collection_dir, study, exp_dir = NULL, availa
 #' Catalog of the precomputed study contrasts of a collection (NULL when not built)
 #' @keywords internal
 differential_catalog <- function(collection_dir) {
-  rc_product_get("differential_catalog", collection_dir)
+  rc_product_get(differential_product_id("differential_catalog"), collection_dir)
 }
 
 #' Custom contrast between two groups of libraries of one modality (live)
 #'
-#' DESeq2 on raw counts, design ~ group, or ~ study + group when the groups span several studies
-#' (`within_study`: only studies holding both groups are used, and the study is a blocking term).
+#' The active backend (differential_method()) on raw counts, design ~ group, or ~ study + group when
+#' the groups span several studies (`within_study`: only studies holding both groups are used, and
+#' the study is a blocking term). Without `within_study` every library of the two groups is used;
+#' the study is still a blocking term when the design allows it, and when it does not (groups and
+#' studies are confounded, e.g. no study holds both groups) the model is ~ group and the result
+#' says so in `note` and `confounded`.
 #' @param counts integer matrix genes x Runs
 #' @param tab data.table(Run, group, study)
 #' @param ref,cmp character, group names
@@ -441,7 +482,9 @@ differential_custom <- function(counts, tab, ref, cmp, within_study = TRUE, alph
   batch <- if (data.table::uniqueN(x$study) > 1L) x$study
   fit <- differential_fit(cm, x$group, batch, sf)
   if (is.null(fit)) stop("The model is not estimable for these groups")
-  note <- if (!is.null(batch) && !fit$batch) "study could not be used as a blocking term (confounded with the groups)" else ""
+  confounded <- !is.null(batch) && !fit$batch
+  note <- if (confounded) "study could not be used as a blocking term (confounded with the groups)" else ""
   list(table = differential_test(fit, stats::setNames(c(1, -1), c(cmp, ref)), alpha), n_cmp = n_cmp, n_ref = n_ref,
-       design = sub("batch", "study", fit$design), tested = TRUE, note = note, stat_scale = NA_real_)
+       design = sub("batch", "study", fit$design), tested = TRUE, note = note, stat_scale = NA_real_, confounded = confounded,
+       n_studies = data.table::uniqueN(x$study), method = fit$method)
 }

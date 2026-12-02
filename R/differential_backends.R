@@ -151,11 +151,10 @@ differential_backend_fit_glmgampoi <- function(counts, cd, design, size_factors,
 differential_backend_test_glmgampoi <- function(fit, w, alpha, shrink) {
   m <- fit$model
   wv <- differential_backend_weights(w, colnames(m$X))
-  tab <- glmGamPoi::test_de(m$fit, contrast = wv, max_lfc = Inf)
-  lfc <- tab$lfc
-  # A cell with only zeros has no finite estimate: reported as NA instead of +-Inf
-  lfc[!is.finite(lfc)] <- NA_real_
-  differential_backend_table(rownames(m$counts), lfc, sign(lfc) * sqrt(pmax(tab$f_statistic, 0)), tab$pval, shrink)
+  # A cell with only zeros has no finite estimate (the coefficient runs to about -1e8): the fold
+  # change is capped at glmGamPoi's default, |log2 FC| <= 10; the F test is not affected.
+  tab <- glmGamPoi::test_de(m$fit, contrast = wv, max_lfc = 10)
+  differential_backend_table(rownames(m$counts), tab$lfc, sign(tab$lfc) * sqrt(pmax(tab$f_statistic, 0)), tab$pval, shrink)
 }
 
 # DESeq2 with glmGamPoi dispersions ----------------------------------------------------------------

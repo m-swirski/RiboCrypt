@@ -123,6 +123,19 @@ for (backend in backends_to_test) local({
   })
 })
 
+test_that("a cell of zeros gives a finite, capped fold change in every backend", {
+  sim <- backend_sim(genes = 300L, seed = 16L)
+  rna <- sim$cells$assay == "rna"
+  counts <- sim$counts[, rna]
+  counts[1:5, sim$cells$cond[rna] == "trt"] <- 0L
+  for (b in intersect(backends_to_test, differential_backends_available())) {
+    tab <- differential_test(differential_fit(counts, sim$cells$cond[rna], method = b), c(trt = 1, ctrl = -1), shrink = FALSE)
+    z <- tab[match(rownames(counts)[1:5], id)]
+    expect_true(all(is.finite(z$lfc) & z$lfc < -3 & abs(z$lfc) < 50), info = b)
+    expect_true(all(is.finite(tab$pvalue)), info = b)
+  }
+})
+
 test_that("backends agree with each other on the same data", {
   avail <- intersect(backends_to_test, differential_backends_available())
   skip_if(length(avail) < 2L, "fewer than two backends installed")

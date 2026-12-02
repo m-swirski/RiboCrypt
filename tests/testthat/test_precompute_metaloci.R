@@ -17,7 +17,9 @@ pm_toy <- function(env = parent.frame()) {
   }
   saveRDS(list(anchors = c("TIS", "TTS", "PP"), extension = 30), file.path(dir, "motif_params.rds"))
   stage <- file.path(root, "stage")
-  withr::local_options(list(RiboCrypt.product_root = stage, RiboCrypt.product_root_first = FALSE), .local_envir = env)
+  # ratio 0: the toy tables are tiny, always read the product when it is a hit (rule tested below)
+  withr::local_options(list(RiboCrypt.product_root = stage, RiboCrypt.product_root_first = FALSE,
+                            RiboCrypt.metaloci_matrix_min_ratio = 0), .local_envir = env)
   withr::defer(unlink(root, recursive = TRUE), envir = env)
   list(coll = coll, dir = dir, stage = stage, runs = runs, files = metalocus_motif_files(dir))
 }
@@ -313,4 +315,22 @@ test_that("Meta-loci page: stored source goes through the contract, same result 
   groups <- metalocus_groups(NULL, toy$runs)
   expect_identical(strip(pre$result), metalocus_view(metalocus_read(toy$files[["TTS"]], toy$runs, c(-6L, 11L), "TTS"),
                                                      groups, "share", "anchor", "TTS", 100))
+})
+
+test_that("small subsets with wide windows are read directly (cheaper), same matrix, honest label", {
+  toy <- pm_toy()
+  metalocus_products_build(toy$coll, toy$stage)
+  file <- toy$files[["TIS"]]
+  withr::local_options(list(RiboCrypt.metaloci_matrix_min_ratio = 1))   # product when libraries >= positions
+  wide <- metalocus_counts_get(toy$coll, file, "TIS", toy$runs, c(-30L, 29L))      # 9 libraries, 60 positions
+  expect_equal(rc_product_info(wide)$source, "live")
+  expect_equal(rc_product_info(wide)$status, "hit")
+  expect_match(rc_product_label(rc_product_info(wide)), "computed live: small subset")
+  expect_identical(pm_strip(wide), metalocus_read(file, toy$runs, c(-30L, 29L), "TIS"))
+  narrow <- metalocus_counts_get(toy$coll, file, "TIS", toy$runs, c(0L, 5L))       # 9 libraries, 6 positions
+  expect_equal(rc_product_info(narrow)$source, "precomputed")
+  expect_identical(pm_strip(narrow), metalocus_read(file, toy$runs, c(0L, 5L), "TIS"))
+  few <- metalocus_counts_get(toy$coll, file, "TIS", toy$runs[1:3], c(0L, 5L))     # 3 libraries, 6 positions
+  expect_equal(rc_product_info(few)$source, "live")
+  expect_identical(pm_strip(few), metalocus_read(file, toy$runs[1:3], c(0L, 5L), "TIS"))
 })

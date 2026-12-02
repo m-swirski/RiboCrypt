@@ -76,6 +76,8 @@ metalocus_matrix_params <- function(n_positions) {
 #' @param collection_dir character or NULL, the collection directory (resFolder of the collection)
 #' @inheritParams metalocus_read
 #' @return numeric matrix, libraries x positions, with attribute "rc_product"
+#' @details `options(RiboCrypt.metaloci_matrix_min_ratio =)` (default 4.5): the product is read when
+#'  the request has at least this many libraries per window position; 0 = always when it is a hit.
 #' @keywords internal
 metalocus_counts_get <- function(collection_dir, file, anchor, runs, window) {
   metalocus_products_registered()
@@ -90,6 +92,18 @@ metalocus_counts_get <- function(collection_dir, file, anchor, runs, window) {
     window <- sort(pmin(pmax(as.integer(window), min(pos)), max(pos)))
     rows <- match(window, pos)
     cols <- c("Run", metalocus_matrix_columns(rows[1]:rows[2]))
+  }
+  # Both paths give the same matrix, so the cheaper one is taken: the product reads every library
+  # for the window's columns (about 0.15 ms per position column), the motif table one fst column
+  # per library (about 0.035 ms each); small subsets with wide windows are faster read directly
+  # (measured on the human collection, leadC/METALOCI_PROFILE.md).
+  ratio <- getOption("RiboCrypt.metaloci_matrix_min_ratio", 4.5)
+  if (!is.null(cols) && length(runs) < ratio * (length(cols) - 1L)) {
+    t0 <- proc.time()[["elapsed"]]
+    m <- live()
+    return(rc_product_tag(m, list(id = id, key = anchor, source = "live", status = "hit",
+                                  reason = "small subset, direct read is faster", built_at = st$built_at,
+                                  path = st$path, seconds = proc.time()[["elapsed"]] - t0)))
   }
   value <- rc_product_get(id, collection_dir, key = anchor, compute = live, columns = cols, cache = FALSE)
   info <- rc_product_info(value)

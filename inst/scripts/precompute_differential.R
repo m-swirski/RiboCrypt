@@ -16,7 +16,9 @@
 # Usage:
 #   Rscript precompute_differential.R --pkg <RiboCrypt worktree> --collection <collection dir> \
 #     --out <staging root> --organism "Homo sapiens" [--stability <csv>] [--studies a,b,c] \
-#     [--workers 6] [--progress <file>] [--done <marker file>] [--lib <extra R library>] [--force]
+#     [--workers 6] [--progress <file>] [--done <marker file>] [--lib <extra R library>] [--force] \
+#     [--method edger4|deseq2|...]   (default: the package default, edger4; other backends are written to their
+#                                     own files, differential_<method>/, and never replace the default's)
 
 args <- commandArgs(trailingOnly = TRUE)
 arg <- function(name, default = NULL) {
@@ -84,20 +86,22 @@ if (!is.null(stab_file)) {
   status[!study %in% known, `:=`(status = "unstable", reason = "not in the stability table")]
 }
 todo <- status[status == "todo", study]
-say("START %s: %d public studies, %d to build (%d unstable -> live fallback), %d workers", basename(collection),
-    nrow(status), length(todo), sum(status$status == "unstable"), workers)
-
+if (!is.null(arg("method"))) options(RiboCrypt.differential_method = arg("method"))
 params <- rc("differential_params")()
+pid <- function(base) rc("differential_product_id")(base, params$method)  # products of a non-default backend have their own ids / files
+say("START %s: backend %s; %d public studies, %d to build (%d unstable -> live fallback), %d workers", basename(collection),
+    params$method, nrow(status), length(todo), sum(status$status == "unstable"), workers)
+
 build_one <- function(study) {
   t0 <- proc.time()[["elapsed"]]
   row <- list(study = study, status = "built", reason = "", n_contrasts = 0L, n_tested = 0L, modalities = "",
               n_libraries = 0L, seconds = NA_real_)
   res <- tryCatch({
     if (!force) {
-      st <- vapply(c("differential_index", "differential_results", "differential_qc"),
+      st <- vapply(c(pid("differential_index"), pid("differential_results"), pid("differential_qc")),
                    function(id) rc("rc_product_status")(id, collection, study, params = params)$status, character(1))
       if (all(st == "hit")) {
-        idx <- rc("rc_product_get")("differential_index", collection, study)
+        idx <- rc("rc_product_get")(pid("differential_index"), collection, study)
         row$status <- "built"; row$reason <- "kept"
         row$n_contrasts <- uniqueN(idx$contrast_id); row$n_tested <- uniqueN(idx$contrast_id[idx$tested])
         row$modalities <- paste(unique(idx$measure[idx$kind == "modality"]), collapse = ",")
@@ -116,7 +120,7 @@ build_one <- function(study) {
     runs <- unlist(lapply(inp$counts, colnames), use.names = FALSE)
     w <- function(id, value) rc("rc_product_write")(id, value, out_dir, key = study, inputs = inp$inputs, runs = runs,
                                                     params = params, seconds = secs)
-    w("differential_results", out$results); w("differential_qc", out$qc); w("differential_index", out$index)
+    w(pid("differential_results"), out$results); w(pid("differential_qc"), out$qc); w(pid("differential_index"), out$index)
     row$n_contrasts <- uniqueN(out$index$contrast_id); row$n_tested <- uniqueN(out$index$contrast_id[out$index$tested])
     row
   }, error = function(e) { row$status <- "failed"; row$reason <- substr(conditionMessage(e), 1L, 300L); row })
@@ -126,9 +130,9 @@ build_one <- function(study) {
 
 write_catalog <- function(status) {
   built <- status[status == "built", study]
-  idx <- rbindlist(lapply(built, function(s) tryCatch(rc("rc_product_get")("differential_index", collection, s), error = function(e) NULL)))
-  if (nrow(idx)) rc("rc_product_write")("differential_catalog", idx, out_dir, params = params)
-  rc("rc_product_write")("differential_studies", status, out_dir, params = params)
+  idx <- rbindlist(lapply(built, function(s) tryCatch(rc("rc_product_get")(pid("differential_index"), collection, s), error = function(e) NULL)))
+  if (nrow(idx)) rc("rc_product_write")(pid("differential_catalog"), idx, out_dir, params = params)
+  rc("rc_product_write")(pid("differential_studies"), status, out_dir, params = params)
 }
 
 t_start <- proc.time()[["elapsed"]]
@@ -137,18 +141,20 @@ t_start <- proc.time()[["elapsed"]]
 counter <- tempfile("diffcount_", tmpdir = dirname(progress_file))
 file.create(counter)
 build_logged <- function(study) {
+  say("batch %s start", study)   # "batch ... start / end" lines: the job watcher's stall pattern
   r <- build_one(study)
   cat(study, "\n", file = counter, append = TRUE, sep = "")
   n <- length(readLines(counter, warn = FALSE))
   el <- proc.time()[["elapsed"]] - t_start
   say("PROGRESS %d/%d studies; %s %s (%s libraries, %.0f s); elapsed %.0f min; ETA %.0f min", n, length(todo), study, r$status,
       r$n_libraries, r$seconds, el / 60, el / n * (length(todo) - n) / 60)
+  say("batch %s end (%s)", study, r$status)
   r
 }
 refresher <- parallel::mcparallel({
   repeat {
     Sys.sleep(300)
-    done_now <- sub("\\.index\\.fst$", "", list.files(file.path(out_dir, "differential"), "\\.index\\.fst$"))
+    done_now <- sub("\\.index\\.fst$", "", list.files(file.path(out_dir, dirname(rc("rc_products")(pid("differential_index"))$file)), "\\.index\\.fst$"))
     st <- copy(status); st[study %in% rc("rc_product_safe_key")(done_now) | study %in% done_now, status := "built"]
     try(write_catalog(st[status != "todo"]), silent = TRUE)
   }
@@ -163,8 +169,8 @@ for (i in seq_along(rows)) {
 }
 unlink(counter)
 write_catalog(status)
-fwrite(status, file.path(out_root, paste0("differential_studies_", basename(collection), ".csv")))
-say("DONE %s: built %d, no_contrasts %d, failed %d, unstable %d; %.0f min", basename(collection), sum(status$status == "built"),
+fwrite(status, file.path(out_root, paste0(pid("differential_studies"), "_", basename(collection), ".csv")))
+say("DONE %s (%s): built %d, no_contrasts %d, failed %d, unstable %d; %.0f min", basename(collection), params$method, sum(status$status == "built"),
     sum(status$status == "no_contrasts"), sum(status$status == "failed"), sum(status$status == "unstable"),
     (proc.time()[["elapsed"]] - t_start) / 60)
 writeLines(c(format(Sys.time(), tz = "UTC", usetz = TRUE), capture.output(print(status[, .N, by = status]))), done_file)

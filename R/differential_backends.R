@@ -1,13 +1,13 @@
 # Differential expression, extra backends of the engine (R/differential_engine.R).
 #
-# Selected with options(RiboCrypt.differential_method = "<x>"); "deseq2" (the default) lives in
-# the engine. All backends receive the SAME inputs: the filtered integer count matrix, the sample
+# Selected with options(RiboCrypt.differential_method = "<x>"); the default is "edger4"
+# (differential_default_method()); "deseq2" lives in the engine file. All backends receive the SAME inputs: the filtered integer count matrix, the sample
 # table, the design (~ 0 + group (+ batch)) and the size factors chosen by the engine, so the
 # normalisation is identical and only the dispersion model and the test differ:
 #
 #  edger      edgeR quasi-likelihood: NB trend dispersion (estimateDisp), glmQLFit(robust = TRUE),
 #             glmQLFTest(contrast = w). Small-sample F test with moderated QL dispersion.
-#  edger4     the edgeR v4 pipeline (Chen et al. 2025): no estimateDisp; glmQLFit(legacy = FALSE)
+#  edger4     THE DEFAULT. The edgeR v4 pipeline (Chen et al. 2025): no estimateDisp; glmQLFit(legacy = FALSE)
 #             takes one NB dispersion from the most highly expressed genes and puts all gene-wise
 #             variation into the moderated QL dispersion (bias-adjusted deviances). Same test.
 #             About 40% less time than "edger" on real studies, near-identical calls.

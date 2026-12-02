@@ -104,8 +104,10 @@ codon_atlas_read <- function(dir, organism) {
   f_epa <- file.path(dir, paste0("codon_atlas_epa_", key, ".fst"))
   stopifnot(file.exists(f_libs), file.exists(f_epa))
   codon_atlas_cached(paste(f_epa, file.mtime(f_epa)), function() {
-    libs <- fst::read_fst(f_libs, as.data.table = TRUE)
-    w <- fst::read_fst(f_epa)
+    # read through the product contract when the files carry a contract manifest (products registered in
+    # precompute_adopted.R: schema checked, provenance in attribute "rc_product"); plain read otherwise
+    libs <- rc_product_read_dir("codon_atlas_libs", dir, key)
+    w <- as.data.frame(rc_product_read_dir("codon_atlas_epa", dir, key))
     code <- codon_atlas_code(organism)
     codons <- code[stop == FALSE, codon]
     runs <- intersect(libs$Run, w$Run)

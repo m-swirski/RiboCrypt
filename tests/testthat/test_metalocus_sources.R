@@ -102,6 +102,16 @@ test_that("cost check and evenly spread sampling", {
   expect_equal(metalocus_sample(100, 3), c(1L, 50L, 100L))
   expect_equal(names(metalocus_annotation_choices(c("uORF", "dORF", NA, "uORF"))),
                c("Annotated CDS", "Predicted translons: dORF", "Predicted translons: uORF"))
+  # an organism without a predicted translon table: the CDS class alone, no error
+  expect_identical(metalocus_annotation_choices(character()), c(`Annotated CDS` = "CDS"))
+  expect_identical(metalocus_annotation_choices(), c(`Annotated CDS` = "CDS"))
+  expect_identical(metalocus_annotation_choices(c(NA, "")), c(`Annotated CDS` = "CDS"))
+})
+
+test_that("Meta-loci page carries the Download menu and the fairness badge slot", {
+  html <- as.character(metalocus_ui("metalocus"))
+  expect_match(html, 'id="metalocus-export-csv"', fixed = TRUE)
+  expect_match(html, 'id="metalocus-fairness"', fixed = TRUE)
 })
 
 test_that("aggregation over loci gives per-library and per-locus sums", {

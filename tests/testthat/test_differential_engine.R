@@ -1,6 +1,9 @@
 # Differential statistics: a simulated study with known effects is recovered; ORFik::DTEG.analysis
 # gives the same answer on the same counts; effect-only arms have no p-values.
+# This file runs the DESeq2 backend (comparison with ORFik's DESeq2 pipeline); the default backend
+# (edger4) has its own file, test_differential_default.R.
 skip_if_not_installed("DESeq2")
+withr::local_options(list(RiboCrypt.differential_method = "deseq2"))
 
 # Negative binomial counts for RNA and Ribo of two conditions with planted effects:
 # genes 1-60 RNA changes and Ribo follows (forwarded), 61-120 Ribo only (translation), 121-180 RNA
@@ -67,9 +70,9 @@ test_that("known RNA, Ribo and interaction (TE) effects are recovered with FDR c
   expect_true(all(out$qc$samples$in_model))
   expect_true(all(c("rna", "ribo", "te") %in% names(out$qc$dispersion)))
   expect_equal(dim(out$qc$cor$rna), c(6L, 6L))
-  expect_identical(rc_product_schema_check(out$index, rc_products("differential_index")$schema), "")
-  expect_identical(rc_product_schema_check(out$results, rc_products("differential_results")$schema), "")
-  expect_identical(rc_product_schema_check(out$qc, rc_products("differential_qc")$schema), "")
+  expect_identical(rc_product_schema_check(out$index, rc_products(differential_product_id("differential_index"))$schema), "")
+  expect_identical(rc_product_schema_check(out$results, rc_products(differential_product_id("differential_results"))$schema), "")
+  expect_identical(rc_product_schema_check(out$qc, rc_products(differential_product_id("differential_qc"))$schema), "")
 })
 
 test_that("size factors are estimated per assay and correct for depth", {
@@ -192,7 +195,7 @@ test_that("study products round-trip through the contract; a changed count table
   coll <- file.path(root, "all_samples-Test"); dir.create(coll)
   input <- file.path(root, "countTable.qs"); writeLines("v1", input)
   od <- file.path(coll, "app_products")
-  for (p in c("results", "qc", "index")) rc_product_write(paste0("differential_", p), out[[p]], od, key = "simstudy", inputs = input,
+  for (p in c("results", "qc", "index")) rc_product_write(differential_product_id(paste0("differential_", p)), out[[p]], od, key = "simstudy", inputs = input,
                                                          params = differential_params())
   withr::local_options(list(RiboCrypt.product_root = NULL, RiboCrypt.product_cache_mb = runif(1, 100, 200)))
   st <- differential_study_get(coll, "simstudy")
@@ -202,13 +205,16 @@ test_that("study products round-trip through the contract; a changed count table
   expect_equal(te$lfc, out$results[measure == "te", lfc])
   expect_identical(unique(st$results(cid, c("rna", "ribo"))$measure), c("rna", "ribo"))
   expect_identical(names(st$qc()$dispersion), names(out$qc$dispersion))
-  # another backend is another product: stale for this app
-  withr::with_options(list(RiboCrypt.differential_method = "deseq2"), expect_identical(rc_product_status("differential_index", coll, "simstudy", params = differential_params())$status, "hit"))
+  # another backend is another product: its own files, and stale by its parameters if copied over
+  did <- differential_product_id("differential_index")
+  expect_identical(did, "differential_index_deseq2")
+  expect_identical(rc_product_status(did, coll, "simstudy", params = differential_params())$status, "hit")
+  expect_identical(rc_product_status("differential_index", coll, "simstudy")$status, "miss")
   other <- differential_params(); other$method <- "edger"
-  expect_identical(rc_product_status("differential_index", coll, "simstudy", params = other)$reason, "parameters changed")
+  expect_identical(rc_product_status(did, coll, "simstudy", params = other)$reason, "parameters changed")
   # the count table changes (re-shift, re-trim): stale -> the live path is asked (here it fails: no experiment)
   writeLines(c("v2", "longer"), input)
-  expect_identical(rc_product_status("differential_index", coll, "simstudy")$status, "stale")
+  expect_identical(rc_product_status(did, coll, "simstudy")$status, "stale")
   expect_error(differential_study_get(coll, "simstudy", exp_dir = root, available = character()), "No experiment found")
   expect_false(differential_live_cost(500L)$ok)
   expect_true(differential_live_cost(12L)$ok)

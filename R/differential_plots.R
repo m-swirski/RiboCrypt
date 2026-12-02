@@ -200,7 +200,7 @@ differential_thin <- function(w, classes, background, max_points = 2500L) {
 #' @keywords internal
 differential_plot_1d <- function(w, m, view = c("volcano", "ma"), alpha = 0.05, min_lfc = 0, use_shrunk = TRUE,
                                  label_ids = character(), set_ids = NULL, set_name = "Gene set", title = "",
-                                 is_cellphone = FALSE, source = "differential") {
+                                 is_cellphone = FALSE, source = "differential", test = "") {
   view <- match.arg(view)
   v <- w[[paste0("v_", m)]]; padj <- w[[paste0("padj_", m)]]; p <- w[[paste0("pvalue_", m)]]; mean <- w[[paste0("mean_", m)]]
   tested <- any(is.finite(p))
@@ -213,7 +213,7 @@ differential_plot_1d <- function(w, m, view = c("volcano", "ma"), alpha = 0.05, 
   if (view == "volcano") {
     y <- -log10(pmax(p, 1e-300)); x <- v
     xt <- list(title = list(text = differential_axis_title(m, shrunk)))
-    yt <- list(title = list(text = "-log10 p-value (Wald test)"), rangemode = "tozero")
+    yt <- list(title = list(text = paste0("-log10 p-value", if (nzchar(test)) paste0(" (", test, ")"))), rangemode = "tozero")
   } else { y <- v; yt <- list(title = list(text = differential_axis_title(m, shrunk))) }
   ok <- is.finite(x) & is.finite(y)
   n_class <- table(classes[ok])
@@ -412,22 +412,36 @@ differential_plot_cor <- function(cor, samples) {
   plotly::config(p, displaylogo = FALSE)
 }
 
-#' Dispersion of a model: gene-wise estimates (median and 10-90% band per mean bin) and fitted trend
+#' Dispersion panel of a model, for the quantity the backend estimates
+#'
+#' `disp$kind` (differential_dispersion_summary()): "nb" = negative binomial dispersion (DESeq2:
+#' gene-wise estimate, fitted trend, final value); "ql" = quasi-likelihood dispersion (edgeR:
+#' gene-wise residual deviance / df, prior trend, squeezed value used by the F test; reference
+#' line at 1 = the NB model fits). Products built before `kind` existed are "nb".
 #' @param disp data.table from differential_dispersion_summary()
-#' @param name character, model name
+#' @param name character, appended to the y axis title
 #' @keywords internal
 differential_plot_dispersion <- function(disp, name = "") {
-  if (is.null(disp) || !nrow(disp)) return(NULL)
+  if (is.null(disp) || !NROW(disp)) return(NULL)
+  disp <- data.table::as.data.table(disp)
+  ql <- identical(disp$kind[1], "ql")
+  what <- if (ql) "QL dispersion" else "dispersion"
   p <- plotly::plot_ly(disp, x = ~mean)
   p <- plotly::add_ribbons(p, ymin = ~gene_q10, ymax = ~gene_q90, name = "gene-wise, 10-90%", line = list(width = 0),
                            fillcolor = "rgba(42,120,214,0.18)", hoverinfo = "skip")
   p <- plotly::add_trace(p, y = ~gene_median, type = "scatter", mode = "markers", name = "gene-wise median",
-                         marker = list(color = "#2a78d6", size = 7), hovertemplate = "mean %{x:.3g}<br>dispersion %{y:.3g}<extra></extra>")
-  p <- plotly::add_trace(p, y = ~trend, type = "scatter", mode = "lines", name = "fitted trend", line = list(color = "#eb6834", width = 2),
-                         hovertemplate = "mean %{x:.3g}<br>trend %{y:.3g}<extra></extra>")
-  p <- plotly::layout(p, font = differential_font(), plot_bgcolor = "#ffffff",
+                         marker = list(color = "#2a78d6", size = 7), hovertemplate = paste0("mean %{x:.3g}<br>", what, " %{y:.3g}<extra></extra>"))
+  p <- plotly::add_trace(p, y = ~trend, type = "scatter", mode = "lines", name = if (ql) "prior (trend)" else "fitted trend",
+                         line = list(color = "#eb6834", width = 2), hovertemplate = "mean %{x:.3g}<br>trend %{y:.3g}<extra></extra>")
+  if (any(is.finite(disp$final_median))) {
+    p <- plotly::add_trace(p, y = ~final_median, type = "scatter", mode = "lines", name = if (ql) "used by the test (squeezed), median" else "final (shrunken), median",
+                           line = list(color = "#1baf7a", width = 2, dash = "dot"), hovertemplate = "mean %{x:.3g}<br>used %{y:.3g}<extra></extra>")
+  }
+  shapes <- if (ql) list(list(type = "line", xref = "paper", x0 = 0, x1 = 1, y0 = 1, y1 = 1, line = list(color = "#8f8e88", width = 1, dash = "dash")))
+  p <- plotly::layout(p, font = differential_font(), plot_bgcolor = "#ffffff", shapes = shapes,
                       xaxis = list(type = "log", title = "Mean normalised count", gridcolor = differential_grid()),
-                      yaxis = list(type = "log", title = paste("Dispersion", name), gridcolor = differential_grid()),
+                      yaxis = list(type = "log", title = trimws(paste(if (ql) "QL dispersion (deviance / df)" else "NB dispersion", name)),
+                                   gridcolor = differential_grid()),
                       legend = list(orientation = "h", y = -0.3, font = list(size = 10)), margin = list(t = 10))
   plotly::config(p, displaylogo = FALSE)
 }

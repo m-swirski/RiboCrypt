@@ -43,8 +43,8 @@ predicted_translons_css <- function() {
                         border-radius: 50%; background: #6dbaff; color: white; font-size: 0.75em; cursor: help; }
     .rc-translon-badge { font-weight: 500; } .rc-translon-flag { margin-left: 6px; color: #D55E00; cursor: help; }
     .rc-translon-conserved { color: #0072B2; font-weight: 600; }
-    table.dataTable td.dt-id { color: #007BFF; cursor: pointer; text-decoration: underline; }
-    table.dataTable td.dt-id:hover { color: #0056b3; }
+    table.dataTable td.dt-id { color: var(--rc-accent,#218477); cursor: pointer; font-weight: 500; text-decoration: none; }
+    table.dataTable td.dt-id:hover { text-decoration: underline; }
     table.dataTable tbody tr { cursor: pointer; }
   "))
 }
@@ -70,7 +70,7 @@ predicted_translons_ui <- function(id, all_exp_translons, label = "predicted_tra
           tags$small(class = "text-muted", "Species in the order of the home tree, dot = clade. Click a species to open its table.")),
         uiOutput(ns("atlas_kpis")),
         plotlyOutput(ns("atlas_plot"), height = "auto") %>% shinycssloaders::withSpinner(color = "#0dc5c1"),
-        tags$details(tags$summary("Atlas table"), DT::DTOutput(ns("atlas_table")))),
+        tags$details(tags$summary("Atlas table"), rc_table_output(ns("atlas_table")))),
       bslib::nav_panel("Table", value = "table", icon = icon("table"),
         bslib::layout_sidebar(
           sidebar = bslib::sidebar(width = 300, open = "desktop", title = "Filters", uiOutput(ns("filters"))),
@@ -80,7 +80,7 @@ predicted_translons_ui <- function(id, all_exp_translons, label = "predicted_tra
             plot_tab("Start codon", "plot_starts"), plot_tab("Position vs CDS", "plot_position"),
             plot_tab("Score vs length", "plot_score")),
           tags$p(class = "rc-translon-note", "Click a row to open its card; click a pep ID to show its predicted structure."),
-          DT::DTOutput(ns("translon_table")) %>% shinycssloaders::withSpinner(color = "#0dc5c1"))),
+          rc_table_output(ns("translon_table")) %>% shinycssloaders::withSpinner(color = "#0dc5c1"))),
       bslib::nav_panel("Card", value = "card", icon = icon("id-card"),
         uiOutput(ns("card")), uiOutput(ns("proteinStruct"))),
       bslib::nav_panel("Downloads", value = "downloads", icon = icon("download"),
@@ -200,7 +200,7 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
         selected(tab()[rc_row == as.integer(e$customdata)])
       })
 
-      output$translon_table <- DT::renderDT({
+      output$translon_table <- rc_render_table({
         req(plot_triggered())
         # table with links: once per table, filter set and app URL for all sessions (speed_app_memo.R)
         host <- getHostFromURL(session)
@@ -351,8 +351,7 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
       })
       output$atlas_kpis <- renderUI(predicted_translons_atlas_kpis(atlas()))
       output$atlas_plot <- rc_render_plotly(translon_atlas_plot(atlas(), input$atlas_mode, is_phone, source = ns("atlas")))
-      output$atlas_table <- DT::renderDT(DT::datatable(atlas(), rownames = FALSE, filter = "top",
-                                                       options = list(scrollX = TRUE, pageLength = 15)))
+      output$atlas_table <- rc_render_table(rc_table(atlas(), filter = "top", page_length = 10L))
       observeEvent(suppressWarnings(plotly::event_data("plotly_click", source = ns("atlas"))), ignoreInit = TRUE, {
         e <- plotly::event_data("plotly_click", source = ns("atlas"))
         req(e$customdata)

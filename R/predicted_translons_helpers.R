@@ -195,36 +195,30 @@ render_translon_datatable <- function(data, session, add_links = TRUE, selection
   id_target <- which(names(data) == "ID")
   if (length(id_target) != 1) stop("ID column not found or ambiguous")
 
-  datatable(
+  rc_table(
     data,
-    escape = FALSE,
     filter = "top",
-    rownames = FALSE,
     selection = selection,
-    extensions = "Buttons",
-    options = list(
-      dom = "Bfrtip",
-      scrollX = TRUE,
-      buttons = rc_access_export_buttons(list(
-        list(
-          extend = "csv",
-          text = "Download current page (CSV)",
-          filename = "current",
-          exportOptions = list(modifier = list(page = "current"), columns = ":visible")
-        ),
-        list(
-          extend = "excel",
-          text = "Download current page (Excel)",
-          filename = "current",
-          exportOptions = list(modifier = list(page = "current"), columns = ":visible")
-        )
-      )),
-      # Tag the ID column's cells so we can bind a click handler only there
-      columnDefs = list(list(
-        targets = id_target - 1,     # DataTables is 0-based
-        className = "dt-id"
-      ))
+    escape = FALSE,
+    export = list(
+      list(
+        extend = "csv",
+        text = "CSV (page)",
+        filename = "current",
+        exportOptions = list(modifier = list(page = "current"), columns = ":visible")
+      ),
+      list(
+        extend = "excel",
+        text = "Excel (page)",
+        filename = "current",
+        exportOptions = list(modifier = list(page = "current"), columns = ":visible")
+      )
     ),
+    # Tag the ID column's cells so we can bind a click handler only there
+    options = list(columnDefs = list(list(
+      targets = id_target - 1,     # DataTables is 0-based
+      className = "dt-id"
+    ))),
     # JS callback: fire event when clicking on ID cells
     callback = DT::JS(translon_simplified_callback(names(data), ns), sprintf("
       var tbl = table.table().node();

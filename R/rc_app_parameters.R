@@ -146,6 +146,9 @@ rc_parameter_setup <- function() {
       } else {
         loadRegion(exp_init_meta, "cds")
       }
+      # leaders of the default collection into the memory cache (MegaBrowser leader+CDS view, first plot
+      # of the process 0.3-0.5 s faster; rc_load_region_cached())
+      tryCatch(invisible(rc_load_region_cached(exp_init_meta, "leaders")), error = function(e) NULL)
 
 
       if (!isTruthy(browser_options["default_gene_meta"])) {

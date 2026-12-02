@@ -86,7 +86,7 @@ test_that("group profiles, CDS share statistics and plots", {
   st <- megabrowser_cds_share_stats(share, groups)
   expect_identical(st$group, c("control", "stress"))
   expect_equal(st$median_cds_share, c(0.2, 32 / 34))
-  expect_true(is.na(st$p_vs_reference[1]) && st$p_vs_reference[2] < 0.2)
+  expect_true(all(is.na(st$p_vs_reference)))   # no study ids: no library-level P (builder M)
   b <- plotly::plotly_build(megabrowser_cds_share_plot(share, groups))
   expect_true(all(vapply(b$x$data, `[[`, "", "type") == "box"))
 })

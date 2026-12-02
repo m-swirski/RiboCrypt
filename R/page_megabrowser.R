@@ -116,7 +116,7 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
                            DTOutput(ns("group_summary"))),
                   tabPanel("Subset groups",
                            tags$p("CDS share = CDS / (leader + CDS) signal per library of the active subset; ",
-                                  "two-sided Wilcoxon test against the reference group (descriptive: groups may mix studies)."),
+                                  "difference of medians to the reference group (descriptive). P: per-study differences (studies with libraries in both groups), Wilcoxon signed-rank over studies, BH over groups; given only from 6 such studies."),
                            plotlyOutput(ns("cds_share_plot")),
                            tableOutput(ns("cds_share_stats")),
                            tags$p("Frame share inside the CDS per group (frame 0 = CDS frame; mean over libraries)."),
@@ -456,7 +456,8 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         share <- req(cds_share())
         reference <- if (isTRUE(input$reference_group %in% names(subset_groups_runs()))) input$reference_group else
           names(subset_groups_runs())[1]
-        megabrowser_cds_share_stats(share, subset_groups_runs(), reference)
+        megabrowser_cds_share_stats(share, subset_groups_runs(), reference,
+                                    study = megabrowser_run_studies(grouped_metadata()$meta, names(share)))
       }, digits = 3)
 
       output$group_frame_share <- renderPlotly({

@@ -60,8 +60,35 @@ rc_strip_rows <- function(stats, selection = NULL, max_rows = 30L, only_boxes = 
 rc_study_strip_plot <- function(studies, rows, selection = NULL, scale = "log", x_title = "", value_label = "value",
                                 digits = 1L, row_colours = NULL, zero_line = FALSE, is_cellphone = FALSE,
                                 source = NULL) {
-  col <- gene_card_colours()
   if (!nrow(rows)) return(rc_empty_plot("No group has enough studies to summarise."))
+  q <- rc_study_strip_parts(studies, rows, selection, scale, x_title, value_label, digits, row_colours, zero_line, is_cellphone)
+  p <- plotly::plot_ly(source = source, height = q$height)
+  if (q$has_boxes) {
+    p <- plotly::add_trace(p, type = "scatter", mode = "lines", x = q$whisk$x, y = q$whisk$y, hoverinfo = "skip", showlegend = FALSE,
+                           line = list(color = "#8fa3a4", width = 1))
+    p <- plotly::add_trace(p, type = "scatter", mode = "lines", x = q$med$x, y = q$med$y, hoverinfo = "skip", showlegend = FALSE,
+                           line = list(color = q$col[["ink"]], width = 2))
+  }
+  p <- plotly::add_trace(p, type = "scatter", mode = "markers", x = q$pts_x, y = q$pts_y, showlegend = FALSE,
+    customdata = q$pts_customdata, marker = q$pts_marker, text = q$pts_text, hoverinfo = "text")
+  # one hover target per row with the group summary (at the right edge, outside the dots)
+  p <- plotly::add_trace(p, type = "scatter", mode = "markers", x = q$sum_x, y = q$sum_y,
+                         marker = list(size = 14, color = "rgba(0,0,0,0)"), text = q$sum_text, hoverinfo = "text", showlegend = FALSE)
+  p <- plotly::layout(p, shapes = q$shapes, hovermode = "closest", dragmode = FALSE,
+    xaxis = q$xaxis, yaxis = q$yaxis, margin = q$margin,
+    paper_bgcolor = "rgba(0,0,0,0)", plot_bgcolor = "rgba(0,0,0,0)",
+    hoverlabel = list(bgcolor = "#ffffff", bordercolor = q$col[["grid"]], font = list(color = q$col[["ink"]], size = 12)))
+  if (!is.null(source)) p <- plotly::event_register(p, "plotly_click")
+  plotly::config(p, displayModeBar = FALSE, responsive = TRUE)
+}
+
+#' Data of a study strip plot (rc_study_strip_plot(); the gene card's fast payload uses the same values)
+#' @inheritParams rc_study_strip_plot
+#' @return list of the trace arrays, shapes, axes, margin and height
+#' @keywords internal
+rc_study_strip_parts <- function(studies, rows, selection = NULL, scale = "log", x_title = "", value_label = "value",
+                                 digits = 1L, row_colours = NULL, zero_line = FALSE, is_cellphone = FALSE) {
+  col <- gene_card_colours()
   fmt <- function(v) formatC(v, format = "f", digits = digits, big.mark = ",")
   tf <- function(v) rc_strip_transform(v, scale)
   colour_of <- function(kind, group) ifelse(kind == "selection", col[["selection"]],
@@ -96,20 +123,6 @@ rc_study_strip_plot <- function(studies, rows, selection = NULL, scale = "log", 
   seg <- function(x0, x1, y0, y1) list(x = as.vector(rbind(x0, x1, NA)), y = as.vector(rbind(y0, y1, NA)))
   whisk <- seg(c(tf(boxed$min), tf(boxed$q75)), c(tf(boxed$q25), tf(boxed$max)), rep(boxed$row, 2), rep(boxed$row, 2))
   med <- seg(tf(boxed$median), tf(boxed$median), boxed$row - 0.32, boxed$row + 0.32)
-  p <- plotly::plot_ly(source = source, height = 70L + 26L * nrow(rows))
-  if (nrow(boxed)) {
-    p <- plotly::add_trace(p, type = "scatter", mode = "lines", x = whisk$x, y = whisk$y, hoverinfo = "skip", showlegend = FALSE,
-                           line = list(color = "#8fa3a4", width = 1))
-    p <- plotly::add_trace(p, type = "scatter", mode = "lines", x = med$x, y = med$y, hoverinfo = "skip", showlegend = FALSE,
-                           line = list(color = col[["ink"]], width = 2))
-  }
-  p <- plotly::add_trace(p, type = "scatter", mode = "markers", x = tf(pts$value), y = pts$y, showlegend = FALSE,
-    customdata = paste(pts$kind, pts$group, pts$study, sep = "\t"),
-    marker = list(color = pts$colour, size = if (is_cellphone) 7 else 8, opacity = 0.85, line = list(color = "#ffffff", width = 1)),
-    text = sprintf("<b>%s</b><br>%s<br>%s (study median): %s<br>%s %s", htmltools::htmlEscape(pts$study), htmltools::htmlEscape(pts$group),
-                   value_label, fmt(pts$value), pts$n_libraries, ifelse(pts$n_libraries == 1L, "library", "libraries")),
-    hoverinfo = "text")
-  # one hover target per row with the group summary (at the right edge, outside the dots)
   summary_text <- sprintf("<b>%s</b><br>%s studies, %s libraries<br>median of study medians: %s%s", htmltools::htmlEscape(rows$group),
     rows$n_studies, format(rows$n_libraries, big.mark = ","), fmt(rows$median),
     ifelse(rows$box, sprintf("<br>quartiles: %s to %s", fmt(rows$q25), fmt(rows$q75)), "<br>fewer than 3 studies: no box"))
@@ -118,17 +131,15 @@ rc_study_strip_plot <- function(studies, rows, selection = NULL, scale = "log", 
   axis_x <- list(title = list(text = x_title, font = list(size = 12)), range = c(xr[1] - pad, xr[2] + pad), zeroline = FALSE,
                  gridcolor = col[["grid"]], fixedrange = TRUE, tickfont = list(size = 11))
   if (identical(scale, "log")) axis_x <- c(axis_x, rc_strip_log_ticks(max(pts$value, na.rm = TRUE)))
-  p <- plotly::add_trace(p, type = "scatter", mode = "markers", x = rep(xr[2] + pad * 0.6, nrow(rows)), y = rows$row,
-                         marker = list(size = 14, color = "rgba(0,0,0,0)"), text = summary_text, hoverinfo = "text", showlegend = FALSE)
-  p <- plotly::layout(p, shapes = shapes, hovermode = "closest", dragmode = FALSE,
-    xaxis = axis_x,
-    yaxis = list(title = "", tickmode = "array", tickvals = rows$row, ticktext = ticktext, range = c(nrow(rows) + 0.6, 0.4),
-                 showgrid = FALSE, zeroline = FALSE, fixedrange = TRUE, automargin = !is_cellphone, tickfont = list(size = if (is_cellphone) 10 else 12)),
-    margin = list(l = left, r = 8, t = 8, b = 44),
-    paper_bgcolor = "rgba(0,0,0,0)", plot_bgcolor = "rgba(0,0,0,0)",
-    hoverlabel = list(bgcolor = "#ffffff", bordercolor = col[["grid"]], font = list(color = col[["ink"]], size = 12)))
-  if (!is.null(source)) p <- plotly::event_register(p, "plotly_click")
-  plotly::config(p, displayModeBar = FALSE, responsive = TRUE)
+  list(col = col, height = 70L + 26L * nrow(rows), has_boxes = nrow(boxed) > 0L, whisk = whisk, med = med,
+       pts_x = tf(pts$value), pts_y = pts$y, pts_customdata = paste(pts$kind, pts$group, pts$study, sep = "\t"),
+       pts_marker = list(color = pts$colour, size = if (is_cellphone) 7 else 8, opacity = 0.85, line = list(color = "#ffffff", width = 1)),
+       pts_text = sprintf("<b>%s</b><br>%s<br>%s (study median): %s<br>%s %s", htmltools::htmlEscape(pts$study), htmltools::htmlEscape(pts$group),
+                          value_label, fmt(pts$value), pts$n_libraries, ifelse(pts$n_libraries == 1L, "library", "libraries")),
+       sum_x = rep(xr[2] + pad * 0.6, nrow(rows)), sum_y = rows$row, sum_text = summary_text, shapes = shapes, xaxis = axis_x,
+       yaxis = list(title = "", tickmode = "array", tickvals = rows$row, ticktext = ticktext, range = c(nrow(rows) + 0.6, 0.4),
+                    showgrid = FALSE, zeroline = FALSE, fixedrange = TRUE, automargin = !is_cellphone, tickfont = list(size = if (is_cellphone) 10 else 12)),
+       margin = list(l = left, r = 8, t = 8, b = 44))
 }
 
 #' Empty plot with a message

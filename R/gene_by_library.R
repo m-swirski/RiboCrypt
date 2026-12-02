@@ -52,7 +52,14 @@ gene_by_library_manifest_path <- function(dir, part) {
 
 #' Order-independent digest of a Run list (same as the product contract's)
 #' @keywords internal
-gene_by_library_runs_digest <- function(runs) digest::digest(sort(unique(as.character(runs))))
+gene_by_library_runs_digest <- function(runs) {
+  # memoised per Run vector (speed_gene_card.R): the status key of every read hashed all ~5,000 Runs
+  memo <- gene_by_library_cache$runs_digest_memo
+  if (!is.null(memo) && identical(memo$runs, runs)) return(memo$digest)
+  value <- digest::digest(sort(unique(as.character(runs))))
+  assign("runs_digest_memo", list(runs = runs, digest = value), envir = gene_by_library_cache)
+  value
+}
 
 #' Size and mtime of input files
 #' @keywords internal
@@ -339,11 +346,17 @@ gene_by_library_gene_index <- function(collection_dir, df = NULL, lib_sizes = NU
 #' @keywords internal
 gene_by_library_resolve <- function(x, genes) {
   if (!is.character(x) || length(x) != 1L || is.na(x) || !nzchar(x) || is.null(genes) || !nrow(genes)) return(NULL)
-  if (x %in% genes$gene_id) return(x)
-  hit <- genes$gene_id[endsWith(x, paste0("-", genes$gene_id))]
-  if (length(hit)) return(hit[which.max(nchar(hit))])
-  hit <- genes$gene_id[toupper(genes$symbol) == toupper(x)]
-  if (length(hit)) hit[1] else NULL
+  # hashed lookups built once per gene table (speed_gene_card.R); same answers as the scans over all genes:
+  # a gene id, else the longest gene id that ends `x` after a "-", else the first gene with the symbol
+  lk <- gene_by_library_lookup(genes)
+  if (!is.null(lk$id[[x]])) return(x)
+  pos <- gregexpr("-", x, fixed = TRUE)[[1]]
+  if (pos[1] > 0L) {
+    after <- substring(x, pos + 1L)
+    hit <- after[nzchar(after) & vapply(after, function(a) nzchar(a) && !is.null(lk$id[[a]]), logical(1), USE.NAMES = FALSE)]
+    if (length(hit)) return(hit[which.max(nchar(hit))])
+  }
+  lk$symbol[[toupper(x)]]
 }
 
 #' Counts of one gene in every library of a collection
@@ -380,13 +393,10 @@ gene_by_library_read <- function(collection_dir, gene_id, regions = gene_by_libr
     genes <- gene_by_library_genes(dir)
     gid <- gene_by_library_resolve(gene_id, genes)
     if (is.null(gid)) return(NULL)
-    parts <- lapply(stats::setNames(regions, regions), function(region)
-      fst::read_fst(file.path(dir, gene_by_library_file(region)), columns = c("Run", gid)))
-    out <- data.table::data.table(Run = as.character(parts[[1]]$Run))
-    for (region in regions) {
-      if (!identical(as.character(parts[[region]]$Run), out$Run)) stop("gene_by_library: Run order differs between regions")
-      out[, (region) := as.numeric(parts[[region]][[gid]])]
-    }
+    # Run column read and checked once per product files (gene_by_library_runs_cached()); a read is the gene's column
+    out <- data.table::data.table(Run = gene_by_library_runs_cached(dir, regions))
+    for (region in regions)
+      out[, (region) := as.numeric(fst::read_fst(file.path(dir, gene_by_library_file(region)), columns = gid)[[1L]])]
   } else {
     if (is.null(df)) return(NULL)
     genes <- gene_by_library_genes_live(df)
@@ -457,12 +467,35 @@ gene_group_summary <- function(dt, metadata, by = "tissue_cell_line", value = "c
 #' are NA below `min_studies`; sorted by median, then upper quartile and maximum, descending
 #' @keywords internal
 gene_group_stats <- function(studies, min_studies = 3L) {
-  out <- studies[, {
-    box <- .N >= min_studies
-    q <- if (box) stats::quantile(value, c(.25, .75), names = FALSE) else c(NA_real_, NA_real_)
-    list(n_studies = .N, n_libraries = sum(n_libraries), median = stats::median(value), q25 = q[1], q75 = q[2],
-         min = min(value), max = max(value), box = box)
-  }, by = group]
+  # vectorised (speed_gene_card.R): one sort instead of a data.table group with median / quantile per group;
+  # the values of stats::median(), stats::quantile(type 7), min(), max() and sum() per group
+  grp <- as.character(studies$group)
+  u <- unique(grp); ng <- length(u)
+  g <- match(grp, u)
+  v <- as.numeric(studies$value)
+  n <- tabulate(g, ng)
+  o <- order(g, v, method = "radix")
+  sv <- v[o]
+  start <- cumsum(c(0L, n[-ng]))
+  bad <- tabulate(g[is.na(v)], ng) > 0L
+  box <- n >= min_studies
+  q7 <- function(p) {
+    out <- rep(NA_real_, ng)
+    k <- which(box & !bad)
+    index <- 1 + (n[k] - 1) * p
+    lo <- floor(index); hi <- ceiling(index)
+    qs <- sv[start[k] + lo]; xhi <- sv[start[k] + hi]
+    i <- which(index > lo & xhi != qs)
+    h <- (index - lo)[i]
+    qs[i] <- (1 - h) * qs[i] + h * xhi[i]
+    out[k] <- qs
+    out
+  }
+  nl <- studies$n_libraries
+  n_lib <- if (ng) as.vector(rowsum(nl, g, reorder = TRUE)) else nl[0]
+  out <- data.table::data.table(group = studies$group[match(u, grp)],
+    n_studies = n, n_libraries = n_lib, median = rc_median_by(v, g, ng), q25 = q7(.25), q75 = q7(.75),
+    min = ifelse(bad, NA_real_, sv[start + 1L]), max = ifelse(bad, NA_real_, sv[start + n]), box = box)
   out[order(-median, -ifelse(is.na(q75), -Inf, q75), -max, group)]
 }
 

@@ -1,5 +1,23 @@
 # RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
 
+## Speed: Single locus > Gene (2026-12-02)
+
+* Gene tab click 1.9 s -> 0.15 s warm and 3.0 s -> 0.15 s on the first visit after a 3 s read (module and start
+  gene built in idle time, `options(ribocrypt.gene_card_prewarm = FALSE)`; the hidden tab keeps its width until the
+  card is drawn, so showing it needs no relayout). Gene change ~1.0-1.2 s -> 0.38-0.45 s (first screen 0.26-0.30 s)
+  for a gene seen before in the process, 0.5 s for a gene highlighted in the gene list before the click (prefetch,
+  `options(ribocrypt.gene_card_prefetch = FALSE)`), 0.6-0.7 s for a new gene clicked at once.
+* Data (`speed_gene_card.R`): one memoised card per (collection, gene, grade-D setting) shared by sessions; product
+  Run list read and checked once per product files; hashed gene lookup; per-Run metadata join made once instead of
+  per gene; vectorised study medians and group statistics (exact `stats::median` / `quantile` values); translon rows
+  indexed by gene; library sizes read once per file; product files read into the OS file cache at app start.
+* Plots: payload built once per card and settings without `plot_ly()` / `plotly_build()` (template per plot
+  structure, same JSON as before, tested byte for byte), sent without the builder's copy of the data (half the size),
+  and redrawn with `Plotly.react` instead of purge + `newPlot` (`inst/js/plotly_react_update.js`, only for
+  `rc-plotly-react` outputs). Header, tiles and expression plot are sent before the panels below them.
+* App start: default collection's card computed (`options(ribocrypt.gene_card_preload = FALSE)` to skip, ~1-3 s).
+* Values unchanged (DOM signatures of 14 genes identical; R checksums of 307 genes identical).
+
 ## Speed: Translons Atlas, Table and Card (2026-12-02)
 
 * The work the Translons page did per session is done once per process and table version and shared by all

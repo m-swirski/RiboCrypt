@@ -83,6 +83,9 @@ gene_card_ui <- function(id = "gene_card", label = "Gene", gene_input = TRUE) {
   tags <- shiny::tags
   shiny::tabPanel(label, value = id, icon = shiny::icon("id-card"),
     tags$style(shiny::HTML(gene_card_css())),
+    rc_plotly_react_script(),
+    if (gene_input) gene_card_prefetch_script(id),
+    gene_card_prerender_ui(),
     tags$div(class = "rc-gene-page",
       tags$div(class = "rc-card",
         tags$div(class = "rc-gene-head",
@@ -108,7 +111,7 @@ gene_card_ui <- function(id = "gene_card", label = "Gene", gene_input = TRUE) {
                 shiny::radioButtons(ns("ratio_region"), "Ratio panel", c("Leader : CDS" = "leaders", "Trailer : CDS" = "trailers"),
                                     selected = "leaders", inline = TRUE)))),
           shiny::uiOutput(ns("chips")),
-          shinycssloaders::withSpinner(plotly::plotlyOutput(ns("expression"), height = "auto"), type = 8, size = 0.5, color = "#218477"),
+          shinycssloaders::withSpinner(rc_plotly_react_output(ns("expression")), type = 8, size = 0.5, color = "#218477"),
           shiny::uiOutput(ns("picked")),
           tags$p(class = "rc-gene-note", "CPM = P-sites in the CDS of the gene's primary isoform per million gene-level mRNA P-sites of the library (all mappers).",
                  "Ribo-seq CDS counts = mRNA level x translation: this plot cannot separate them (use Global / differential for RNA-matched comparisons).",
@@ -119,7 +122,7 @@ gene_card_ui <- function(id = "gene_card", label = "Gene", gene_input = TRUE) {
         tags$div(class = "rc-card",
           tags$h3(class = "rc-gene-h", shiny::textOutput(ns("ratio_title"), inline = TRUE)),
           tags$p(class = "rc-gene-note", style = "margin-top:0", shiny::textOutput(ns("ratio_sub"), inline = TRUE)),
-          plotly::plotlyOutput(ns("ratio"), height = "auto"),
+          rc_plotly_react_output(ns("ratio")),
           tags$div(class = "rc-gene-legend",
             tags$span(tags$i(style = "background:#0b8f7c"), "elongation inhibitor / none"),
             tags$span(tags$i(style = "background:#d0651f"), "initiation inhibitor (harringtonine, lactimidomycin)")),
@@ -163,7 +166,7 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
     public <- shiny::reactive(!grepl("^local", collection_name()))
     organism <- shiny::reactive(as.character(BiocGenerics::organism(df())))
     collection_dir <- shiny::reactive(rc_collection_dir(df()))
-    lib_sizes <- shiny::reactive(tryCatch(collection_lib_sizes(collection_lib_sizes_file(df())), error = function(e) NULL))
+    lib_sizes <- shiny::reactive(tryCatch(collection_lib_sizes_cached(collection_lib_sizes_file(df())), error = function(e) NULL))
     genes <- shiny::reactive({
       shiny::req(public(), !is.null(lib_sizes()))
       gene_by_library_gene_index(collection_dir(), df(), lib_sizes())
@@ -184,8 +187,22 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
       if (is_rc_view_request(r) && identical(r$level, "gene_card")) r$locus$gene %||% r$locus$id else NULL
     }
     shared_gene <- function() if (shiny::is.reactive(gene)) gene()$id else NULL
+    # The card may be built before its tab is first shown (idle prewarm, speed_gene_card.R): the gene is written to
+    # the shared state only once the tab has been shown, as when the module was built on the first visit.
+    root_input <- session$rootScope()$input
+    shown <- shiny::isolate(is.null(root_input$navbarID) || identical(root_input$navbarID, id))
+    pending_share <- NULL
+    if (!shown) {
+      shown_obs <- shiny::observeEvent(root_input$navbarID, {
+        if (!identical(root_input$navbarID, id)) return()
+        shown <<- TRUE
+        shown_obs$destroy()
+        if (!is.null(pending_share)) { pending_share <<- NULL; share(current(), genes()) }  # the gene shown now
+      }, ignoreInit = FALSE, priority = 10)
+    }
     share <- function(gid, g) {
       if (!inherits(gene, "reactiveVal")) return(invisible(NULL))
+      if (!shown) { pending_share <<- list(gid = gid, g = g); return(invisible(NULL)) }
       row <- g[match(gid, gene_id)]
       value <- list(id = paste0(row$symbol, "-", row$gene_id), label = row$symbol, input = ns("gene"))
       if (!identical(shiny::isolate(gene())$id, value$id)) gene(value)
@@ -234,18 +251,23 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
     }, ignoreInit = TRUE)
 
     # ---- data ----
-    counts <- shiny::reactive({
+    # one memoised computation per (collection, gene, grade D shown) shared by sessions (speed_gene_card.R)
+    card <- shiny::reactive({
       shiny::req(current())
-      gene_by_library_read(collection_dir(), current(), df = df(), lib_sizes = lib_sizes())
+      gene_card_gene_data(df(), current(), meta(), lib_sizes(), show_d = isTRUE(input$show_d))
     })
+    counts <- shiny::reactive(shiny::req(card()$counts))
     gene_row <- shiny::reactive(attr(shiny::req(counts()), "gene"))
-    grades <- shiny::reactive(tryCatch(qc_collection_data(df())$table[, .(Run, grade)], error = function(e) NULL))
-    libs_all <- shiny::reactive(gene_card_libraries(shiny::req(counts()), meta(), grades(), hide_grade_d = FALSE))
-    libs <- shiny::reactive(if (isTRUE(input$show_d)) libs_all() else libs_all()[!grade %in% "D"])
-    studies <- shiny::reactive(libs()[, .(n_libraries = .N, value = stats::median(cpm)), by = .(group, study)])
-    group_stats <- shiny::reactive(gene_group_stats(studies()))
-    stats <- shiny::reactive(gene_card_stats(libs()))
+    libs_all <- shiny::reactive(card()$libs_all)
+    libs <- shiny::reactive(card()$libs)
+    studies <- shiny::reactive(card()$studies)
+    group_stats <- shiny::reactive(card()$group_stats)
+    stats <- shiny::reactive(card()$stats)
     selection <- shiny::reactive(gene_card_selection(libs(), subset()))
+    # cache keys of the rendered outputs (bindCache, app cache shared by sessions): the card (collection, gene,
+    # grade-D setting, product, metadata, grades) + the page settings an output uses
+    gck <- function() tryCatch(card()$key, error = function(e) NA_character_)
+    sel_key <- shiny::reactive(rc_gene_card_subset_key(selection()))
     metrics <- shiny::reactive(tryCatch(global_metrics_load(df()), error = function(e) NULL))
 
     # ---- header ----
@@ -257,7 +279,7 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
         tags$p(class = "rc-gene-sub", tags$em(organism()), " · ", tags$code(g$gene_id), " · primary isoform ", tags$code(g$tx_name),
                sprintf(" · CDS %s nt · leader %s nt · trailer %s nt", format(g$cds_len, big.mark = ","),
                        format(g$utr5_len, big.mark = ","), format(g$utr3_len, big.mark = ","))))
-    })
+    }) |> shiny::bindCache(gck(), public())  # speed_gene_card.R: rendered once per card
     output$jumps <- shiny::renderUI({
       shiny::req(public(), gene_row())
       info <- attr(counts(), "rc_product")
@@ -273,7 +295,7 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
                   title = if (identical(info$source, "live")) paste0("Product gene_by_library: ", info$status, " (", info$reason, "). Counts were computed from the collection count table.")
                           else paste("Product gene_by_library, built", info$built_at),
                   if (identical(info$source, "live")) "computed live: product not built" else "precomputed"))
-    })
+    }) |> shiny::bindCache(gck(), public())  # speed_gene_card.R: rendered once per card
     output$notice <- shiny::renderUI({
       if (!public()) return(tags$div(class = "rc-card", "The gene card shows public collections only."))
       if (is.null(lib_sizes())) return(tags$div(class = "rc-card", "This collection has no Run-keyed library sizes (QC_STATS/libSizes_gene_mrna.rds): CPM is not available."))
@@ -296,7 +318,7 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
              sprintf("over %d tissue | cell line groups with >= 3 studies; 0 = even, 1 = one group; descriptive", s$n_groups)),
         tile("Highest group", if (is.na(s$top_group)) "n/a" else tags$span(style = "font-size:18px", s$top_group),
              "by the median of its study medians"))
-    })
+    }) |> shiny::bindCache(gck())  # speed_gene_card.R: rendered once per card
     output$chips <- shiny::renderUI({
       x <- libs_all()
       sel <- selection()
@@ -308,19 +330,16 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
         if (n_d > 0L) chip(if (isTRUE(input$show_d)) sprintf("QC grade D included (%s libraries)", format(n_d, big.mark = ","))
                            else sprintf("QC grade D hidden (%s libraries; Plot settings)", format(n_d, big.mark = ","))),
         if (attr(x, "n_no_metadata") > 0L) chip(sprintf("%s libraries without curated metadata not shown", format(attr(x, "n_no_metadata"), big.mark = ","))))
-    })
+    }) |> shiny::bindCache(gck(), sel_key(), isTRUE(input$show_d))  # speed_gene_card.R: rendered once per card
 
     # ---- expression plot ----
-    rows <- shiny::reactive({
+    rows <- shiny::reactive({  # the plot's rows (gene_card_expression_plot() builds them from the same inputs)
       mode <- input$rows %||% "top"
       rc_strip_rows(group_stats(), selection(), max_rows = if (identical(mode, "top")) 30L else 1000L, only_boxes = !identical(mode, "all"))
     })
-    output$expression <- plotly::renderPlotly({
-      scale <- input$scale %||% "log"
-      rc_study_strip_plot(studies(), rows(), selection(), scale = scale,
-        x_title = paste0(if (is_phone) "CPM" else "CPM in the CDS", if (identical(scale, "log")) " (log scale)"),
-        value_label = "CPM", digits = 1L, is_cellphone = is_phone, source = ns("expr"))
-    })
+    # payload built once per card and settings, shared by sessions (speed_gene_card.R)
+    output$expression <- rc_render_plotly_payload(
+      gene_card_expression_plot(card(), input$scale %||% "log", input$rows %||% "top", selection(), is_phone, ns("expr")))
     picked <- shiny::reactiveVal(NULL)
     shiny::observeEvent(current(), picked(NULL))
     shiny::observeEvent(suppressWarnings(plotly::event_data("plotly_click", source = ns("expr"))), {
@@ -358,29 +377,18 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
     shiny::observeEvent(input$study_picked, view_request(rc_view_request("data", study = shiny::req(picked())$study)))
 
     # ---- leader / trailer : CDS ----
-    ratio <- shiny::reactive(gene_card_ratio(libs(), gene_row(), input$ratio_region %||% "leaders"))
+    ratio <- shiny::reactive(gene_card_ratio_cached(card(), input$ratio_region %||% "leaders"))
     output$ratio_title <- shiny::renderText(if (identical(input$ratio_region, "trailers")) "Trailer : CDS occupancy by inhibitor" else "Leader : CDS occupancy by inhibitor")
     output$ratio_sub <- shiny::renderText({
       r <- ratio()
       if (!is.null(r$message)) return(r$message)
       sprintf("log2 of P-site density (per nt) in the %s over the CDS, per study; %s libraries with >= 30 CDS P-sites.",
               if (identical(input$ratio_region, "trailers")) "trailer" else "leader", format(r$n_libraries, big.mark = ","))
-    })
-    output$ratio <- plotly::renderPlotly({
-      r <- ratio()
-      if (!is.null(r$message)) return(rc_empty_plot(""))
-      col <- gene_card_colours()
-      rows <- rc_strip_rows(r$stats, NULL, max_rows = 8L, only_boxes = sum(r$stats$box) > 0L)
-      colours <- stats::setNames(ifelse(gene_card_is_initiation_inhibitor(rows$group), col[["selection"]], col[["main"]]), rows$group)
-      rc_study_strip_plot(r$studies, rows, scale = "linear", x_title = if (is_phone) "log2 density ratio" else "log2 density ratio (0 = same density as the CDS)",
-                          value_label = "log2 ratio", digits = 2L, row_colours = colours, zero_line = TRUE, is_cellphone = is_phone)
-    })
+    }) |> shiny::bindCache(gck(), input$ratio_region %||% "leaders")  # speed_gene_card.R: rendered once per card
+    output$ratio <- rc_render_plotly_payload(gene_card_ratio_plot(card(), input$ratio_region %||% "leaders", is_phone))
 
     # ---- translons + orthologs ----
-    translons <- shiny::reactive({
-      ref <- tryCatch(ORFik::refFolder(df()), error = function(e) NULL)
-      gene_card_translons(if (!is.null(ref)) translon_table_file(ref), gene_row()$gene_id)
-    })
+    translons <- shiny::reactive(card()$translons)
     output$translon_title <- shiny::renderText({
       t <- translons()
       if (is.null(t)) "Translons in this gene" else sprintf("Translons in this gene (n = %d)", nrow(t))
@@ -407,7 +415,7 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
             tags$td(format(round(shown$psites[i]), big.mark = ","))))))),
         tags$p(class = "rc-gene-note", if (nrow(t) > nrow(shown)) sprintf("Top %d of %d by ORF score. ", nrow(shown), nrow(t)),
                "Evidence columns are from the merged track of all libraries; open a card for usage across libraries."))
-    })
+    }) |> shiny::bindCache(gck())  # speed_gene_card.R: rendered once per card
     shiny::observeEvent(input$translon_click, {
       id <- input$translon_click$id
       shiny::req(is.character(id), nzchar(id))
@@ -415,13 +423,12 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
     })
     output$orthologs <- shiny::renderUI({
       g <- gene_row()
-      src <- ortholog_table_source(collection_dir())
-      o <- tryCatch(gene_card_orthologs(ortholog_table_option(src), organism(), c(g$gene_id, g$symbol)), error = function(e) NULL)
+      o <- card()$orthologs
       if (is.null(o)) return(NULL)
       tags$div(style = "margin-top:12px", tags$h3(class = "rc-gene-h", "Other species"),
         lapply(seq_len(nrow(o)), function(i) tags$span(class = "rc-gene-chip", tags$em(o$organism[i]), o$gene[i])),
         tags$p(class = "rc-gene-note", "From the collection's ortholog table; the Ortholog button aligns their tracks."))
-    })
+    }) |> shiny::bindCache(gck())  # speed_gene_card.R: rendered once per card
 
     # ---- jumps ----
     locus <- function() list(id = gene_row()$tx_name, gene = gene_row()$gene_id)
@@ -461,13 +468,28 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
     shiny::observeEvent(reco$subset_out(), subset_out(reco$subset_out()), ignoreNULL = TRUE)
     shiny::observeEvent(reco$view_request(), view_request(reco$view_request()), ignoreNULL = TRUE)
 
+    # Built before the first visit (idle prewarm): the card's outputs render once while hidden, so the first click
+    # on the tab shows a drawn page; afterwards they are suspended while hidden again (speed_gene_card.R).
+    if (!shown) gene_card_render_hidden_once(output, session, card)
+    # first screen first: header, tiles and the expression plot are computed and sent before the panels below it
+    gene_card_output_priorities(output)
+    # a gene highlighted in the gene box's list (mouse or first match) is computed before it is clicked
+    shiny::observeEvent(input$prefetch, {
+      id <- input$prefetch$id
+      g <- genes()
+      shiny::req(is.character(id), length(id) == 1L, !identical(id, current()), id %in% g$gene_id)
+      gene_card_prefetch(df(), id, meta(), lib_sizes(), show_d = isTRUE(input$show_d), scale = input$scale %||% "log",
+                         mode = input$rows %||% "top", subset = subset(), is_phone = is_phone, source = ns("expr"),
+                         region = input$ratio_region %||% "leaders")
+    }, ignoreInit = TRUE)
+
     list(subset_out = shiny::reactive(subset_out()), view_request = shiny::reactive(view_request_value()),
          gene = shiny::reactive(current()),
          current_view = shiny::reactive({
            g <- tryCatch(gene_row(), error = function(e) NULL)
            if (is.null(g)) return(NULL)
            # the symbol reads better in a link; the gene id when the symbol is not unique in this species
-           unique_symbol <- sum(toupper(genes()$symbol) == toupper(g$symbol)) == 1L
+           unique_symbol <- identical(gene_by_library_lookup(genes())$symbol_n[[toupper(g$symbol)]], 1L)  # = sum(toupper(symbol) == ...) == 1
            rc_view_request("gene_card", subset(), locus = if (unique_symbol) g$symbol else g$gene_id)
          }))
   })

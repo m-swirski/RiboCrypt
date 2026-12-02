@@ -226,10 +226,38 @@ allsamples_sidebar_ggproto <- function(meta) {
 }
 
 
+#' Enrichment table of the Statistics tab
+#'
+#' With clusters: one row per metadata term x cluster with the study-aware statistic
+#' (megabrowser_study_enrichment); rows with BH < 0.05 are highlighted, unsupported rows are grey.
+#' Without clusters: library counts per term.
+#' @keywords internal
 allsamples_meta_stats_shiny <- function(dt) {
-  # Add Chi squared significane coloring
-  datatable(round(dt, 2)) %>% formatStyle(columns = seq(ncol(dt)),
-                                          backgroundColor = styleInterval(c(-3, 3), c('yellow', 'white', 'yellow')))
+  cells <- attr(dt, "cells")
+  if (is.null(cells)) return(datatable(round(dt, 2)))
+  show <- data.table::copy(cells)
+  show[, Supported := ifelse(Supported, "yes", "no")]
+  data.table::setnames(show, c("Libraries_term", "Studies_term", "Largest_study_pct", "Share_term_pct", "Share_other_pct", "Difference_pp"),
+                       c("Libraries of term", "Studies of term", "Largest study (% of cell)", "Share, term (%)", "Share, other terms (%)", "Difference (pp)"))
+  group <- attr(dt, "group_label") %||% "Cluster"
+  data.table::setnames(show, "Cluster", group)
+  datatable(show, rownames = FALSE, filter = "top",
+            caption = megabrowser_enrichment_caption(group),
+            options = list(pageLength = 25, scrollX = TRUE, order = list(list(10, "asc")))) %>%
+    DT::formatRound(c("Largest study (% of cell)", "Share, term (%)", "Share, other terms (%)", "Difference (pp)"), 1) %>%
+    DT::formatSignif(c("P", "BH"), 2) %>%
+    formatStyle("BH", target = "row", backgroundColor = styleInterval(0.05, c("#fff3b0", "white"))) %>%
+    formatStyle("Supported", target = "row", color = DT::styleEqual("no", "#9a9a9a"))
+}
+
+#' One-sentence method of the enrichment statistic (plot subtitle, table caption)
+#' @keywords internal
+megabrowser_enrichment_caption <- function(group = "Cluster") {
+  n <- megabrowser_min_studies()
+  sprintf(paste0("Unit = study: for each study, the share of its libraries of a term that fall in a %s. ",
+                 "Difference = mean share over the term's studies minus mean share over studies of other terms (percentage points). ",
+                 "P: Wilcoxon rank-sum over studies, BH over all tested cells; no P and grey when fewer than %d studies."),
+          tolower(group), n)
 }
 
 allsamples_meta_stats <- function(meta, attr_xlab = attr(meta, "xlab"), attr_ylab = attr(meta, "ylab")) {
@@ -243,15 +271,20 @@ allsamples_meta_stats <- function(meta, attr_xlab = attr(meta, "xlab"), attr_yla
   res[, grouping := as.character(grouping)]
 
   clustering_was_done <- !is.null(res$cluster)
-  study_table <- NULL
+  study_table <- cells <- NULL
   if (clustering_was_done) {
     concat_table <- table(res$grouping, res$cluster)
-    study_table <- megabrowser_enrichment_studies(res, attr(meta, "runIDs"), concat_table)
-    res <- if (all(dim(concat_table) > 1L) && all(rowSums(concat_table) > 0) &&
-               all(colSums(concat_table) > 0)) suppressWarnings(chisq.test(concat_table))$stdres else
-      matrix(0, nrow(concat_table), ncol(concat_table), dimnames = dimnames(concat_table))
-    res[concat_table %in% c(1,2)] <- res[concat_table %in% c(1,2)] / 3
-    tooltipe <- "Chi-squared-stdres: "
+    run_ids <- attr(meta, "runIDs")
+    study_table <- megabrowser_enrichment_studies(res, run_ids, concat_table)
+    study <- if (!is.null(study_table)) as.character(run_ids$BioProject[match(res$Run, run_ids$Run)]) else NULL
+    cluster <- if (is.factor(res$cluster)) factor(res$cluster, levels = colnames(concat_table)) else
+      factor(as.character(res$cluster), levels = colnames(concat_table))
+    cells <- megabrowser_study_enrichment(res$grouping, cluster, study, megabrowser_min_studies())
+    res <- matrix(cells$Difference_pp[match(paste(rep(rownames(concat_table), ncol(concat_table)), rep(colnames(concat_table), each = nrow(concat_table)), sep = "\r"),
+                                            paste(cells$Term, cells$Cluster, sep = "\r"))],
+                  nrow(concat_table), ncol(concat_table), dimnames = dimnames(concat_table))
+    res[is.na(res)] <- 0
+    tooltipe <- "Difference (pp): "
   } else {
     concat_table <- table(res$grouping)
     res <- matrix(concat_table, ncol = 1)
@@ -265,6 +298,8 @@ allsamples_meta_stats <- function(meta, attr_xlab = attr(meta, "xlab"), attr_yla
   attr(res, "tooltip") <- tooltipe
   attr(res, "concat_table") <- concat_table
   attr(res, "study_table") <- study_table
+  attr(res, "cells") <- cells
+  attr(res, "group_label") <- if (is.factor(meta$cluster)) "Group" else "Cluster"
 
   timer_done_nice_print("-- metabrowser statistics done: ", time_before)
   return(res)
@@ -290,24 +325,37 @@ megabrowser_enrichment_studies <- function(res, run_ids, concat_table) {
 
 #' Axis title of the enrichment bars: what the number is and what it counts
 #' @keywords internal
-megabrowser_enrichment_axis_title <- function() "Std. residual (chi-squared, libraries)"
+megabrowser_enrichment_axis_title <- function(with_studies = TRUE)
+  if (with_studies) "Share of a study's libraries in the cluster:<br>term minus other terms (percentage points)" else
+    "Share of libraries in the cluster:<br>term minus other terms (pp; no study ids, no test)"
 
+#' Bars of the cluster x metadata enrichment (study-aware effect size) or of library counts
+#'
+#' Enrichment view: one bar per term x cluster = difference in percentage points
+#' (megabrowser_study_enrichment). Cluster colour when the cell is supported by enough studies,
+#' grey otherwise; a black outline marks BH < 0.05. Hover: studies, libraries, largest-study share,
+#' P and BH. There is no fixed significance line.
+#' @param enrich data.frame from allsamples_meta_stats()
+#' @keywords internal
 allsamples_enrich_bar_plotly <- function(enrich) {
   stopifnot(!is.null(enrich))
   time_before <- Sys.time()
 
-  # Build long table (same semantics as your ggplot version)
   enrich_dt <- data.table::as.data.table(enrich, keep.rownames = TRUE)
   enrich_dt <- suppressWarnings(data.table::melt(enrich_dt, id.vars = "rn"))
-  enrich_dt[, variable := factor(as.character(variable))]
+  enrich_dt[, variable := factor(as.character(variable), levels = unique(as.character(variable)))]
   enrich_dt[, N := as.data.table(attr(enrich, "concat_table"))$N]
   enrich_dt[, N_total := sum(N), by = rn]
-  study_table <- attr(enrich, "study_table")
-  has_studies <- !is.null(study_table) && length(study_table) == nrow(enrich_dt)
-  if (has_studies) enrich_dt[, Studies := as.data.table(study_table)$N]
-  enrich_dt <- enrich_dt[rn != "", ]
+  cells <- attr(enrich, "cells")
   did_enrichment_test <- all(as.character(enrich_dt$variable) != "counts")
-  # Tooltips (match your HTML line breaks)
+  has_studies <- FALSE
+  if (did_enrichment_test && !is.null(cells)) {
+    hit <- match(paste(enrich_dt$rn, enrich_dt$variable, sep = "\r"), paste(cells$Term, cells$Cluster, sep = "\r"))
+    for (column in c("Studies", "Studies_term", "Largest_study_pct", "Share_term_pct", "Share_other_pct", "P", "BH", "Supported"))
+      data.table::set(enrich_dt, j = column, value = cells[[column]][hit])
+    has_studies <- any(!is.na(enrich_dt$Studies_term))
+  }
+  enrich_dt <- enrich_dt[rn != "", ]
   tip_prefix <- attr(enrich, "tooltip")
   if (is.null(tip_prefix)) tip_prefix <- ""
 
@@ -317,73 +365,82 @@ allsamples_enrich_bar_plotly <- function(enrich) {
   ylab_attr <- attr(enrich, "ylab")
   if (is.null(ylab_attr)) ylab_attr <- "Value"
   # "Enrichment" alone does not say what is plotted: name the statistic and its unit of counting.
-  if (did_enrichment_test) ylab_attr <- megabrowser_enrichment_axis_title()
+  if (did_enrichment_test) ylab_attr <- megabrowser_enrichment_axis_title(has_studies)
+  group_word <- attr(enrich, "group_label") %||% "Cluster"
+  min_studies <- megabrowser_min_studies()
 
   enrich_dt[, tooltip_text := paste0(
     "Category : ", rn, "<br>",
-    tip_prefix, round(value, 2), "<br>",
+    tip_prefix, round(value, 1), "<br>",
     if (did_enrichment_test) {
-      paste0(sub("s \\(K-means\\)", "", xlab_attr), ": ", as.character(variable), "<br>",
+      paste0(group_word, ": ", as.character(variable), "<br>",
              "Samples: ", N, "/", N_total,
-             if (has_studies) paste0("<br>Studies: ", Studies,
-                                     ifelse(Studies < 3L, " (fewer than 3)", "")) else "")
+             if (has_studies) paste0(
+               "<br>Studies: ", Studies, "/", Studies_term, ifelse(Studies_term < min_studies, sprintf(" (fewer than %d: not tested)", min_studies), ""),
+               ifelse(is.na(Largest_study_pct), "", sprintf("<br>Largest study: %.0f %% of these samples", Largest_study_pct)),
+               sprintf("<br>Mean share per study: %.1f %% vs %.1f %% (other terms)", Share_term_pct, Share_other_pct),
+               ifelse(is.na(P), "", paste0("<br>P (Wilcoxon over studies): ", signif(P, 2), "; BH: ", signif(BH, 2)))) else
+                 "<br>No study ids: descriptive only")
     } else {
       ""
     }
   )]
 
-  # Direct plotly grouped bar chart
-  p <- plotly::plot_ly(
-    data = enrich_dt,
-    x = ~rn,
-    y = ~value,
-    color = ~variable,
-    customdata = ~as.character(variable),
-    source = "mb_enrich",
-    colors = "Set2",
-    type = "bar",
-    text = ~tooltip_text,
-    hoverinfo = "text"
-  ) %>%
+  if (did_enrichment_test) {
+    levels_k <- levels(enrich_dt$variable)
+    set2 <- c("#66C2A5", "#FC8D62", "#8DA0CB", "#E78AC3", "#A6D854", "#FFD92F", "#E5C494", "#B3B3B3")
+    palette <- stats::setNames(if (length(levels_k) <= 7L) set2[seq_along(levels_k)] else
+      grDevices::colorRampPalette(set2[1:7])(length(levels_k)), levels_k)
+    enrich_dt[, supported := if (has_studies) Supported %in% TRUE else FALSE]
+    enrich_dt[, bar_line := ifelse(supported & !is.na(BH) & BH < 0.05, 2, 0)]
+    p <- plotly::plot_ly(source = "mb_enrich")
+    for (k in levels_k) {
+      # two traces per cluster in one bar slot (offsetgroup): supported cells in the cluster colour
+      # (legend entry), cells resting on too few studies in grey
+      for (ok in c(TRUE, FALSE)) {
+        d <- enrich_dt[variable == k & supported == ok]
+        if (!nrow(d) && !ok) next
+        # no supported cell in this cluster: keep its legend entry with an empty bar
+        if (!nrow(d)) d <- enrich_dt[variable == k][1][, `:=`(value = 0, bar_line = 0, tooltip_text = "")]
+        p <- plotly::add_trace(p, x = d$rn, y = d$value, type = "bar", name = k,
+                               customdata = as.character(d$variable), text = d$tooltip_text, hoverinfo = "text",
+                               textposition = "none", legendgroup = k, offsetgroup = k, showlegend = ok,
+                               marker = list(color = if (ok) palette[[k]] else "#d0d0d0",
+                                             line = list(color = "#000000", width = d$bar_line)))
+      }
+    }
+    note <- if (has_studies) sprintf("Unit = study. Colour: at least %d studies; grey: fewer (not tested). Black outline: BH < 0.05 (Wilcoxon over studies, BH over all tested cells).", min_studies) else
+      "No study ids for these libraries: pooled library shares, no test."
+    p <- plotly::layout(p, annotations = list(list(text = note, xref = "paper", yref = "paper", x = 0, y = 1.08,
+                                                   xanchor = "left", yanchor = "bottom", showarrow = FALSE,
+                                                   font = list(size = 12, color = "#555555"))),
+                        margin = list(t = 60))
+  } else {
+    p <- plotly::plot_ly(
+      data = enrich_dt, x = ~rn, y = ~value, color = ~variable, customdata = ~as.character(variable),
+      source = "mb_enrich", colors = "Set2", type = "bar", text = ~tooltip_text, hoverinfo = "text", textposition = "none")
+  }
+  p <- p %>%
     plotly::layout(
       barmode = "group",
       xaxis = list(
         title = xlab_attr,
         tickangle = 45,
-        titlefont = list(size = 30),
-        tickfont  = list(size = 20)
+        titlefont = list(size = if (did_enrichment_test) 20 else 30),
+        tickfont  = list(size = 20),
+        categoryorder = "array", categoryarray = unique(enrich_dt$rn)
       ),
       yaxis = list(
         title = ylab_attr,
-        titlefont = list(size = 30),
-        tickfont  = list(size = 20)
+        titlefont = list(size = if (did_enrichment_test) 16 else 30),
+        tickfont  = list(size = 20),
+        zeroline = TRUE
       ),
       legend = list(
-        title = list(text = "Cluster", font = list(size = 22)),
+        title = list(text = group_word, font = list(size = 22)),
         font  = list(size = 15)
       )
     )
-
-  # Optional dashed red threshold lines at y = 3 and y = -3
-  if (did_enrichment_test) {
-    p <- p %>%
-      plotly::layout(
-        shapes = list(
-          list(
-            type = "line", xref = "paper", yref = "y",
-            x0 = 0, x1 = 1, y0 = 3, y1 = 3,
-            line = list(color = "red", width = 1, dash = "dash"),
-            opacity = 0.7
-          ),
-          list(
-            type = "line", xref = "paper", yref = "y",
-            x0 = 0, x1 = 1, y0 = -3, y1 = -3,
-            line = list(color = "red", width = 1, dash = "dash"),
-            opacity = 0.7
-          )
-        )
-      )
-  }
   p <- suppressWarnings(plotly::plotly_build(p))
   timer_done_nice_print("-- metabrowser enrichment plot done: ", time_before)
   plotly::event_register(p, "plotly_click")

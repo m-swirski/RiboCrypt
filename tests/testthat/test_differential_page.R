@@ -33,6 +33,11 @@ test_that("summary line states arms, tests and missing replicates", {
   expect_match(txt, "Wald statistic scale of TE is 1.90", fixed = TRUE)
   expect_match(txt, "Model: deseq2; design ~0 + group", fixed = TRUE)
   expect_match(txt, "interaction tests", fixed = TRUE)
+  # few replicates with the DESeq2 backend: the caution is shown (ratio wording when a ratio is among them)
+  expect_match(txt, "Fewer than 4 replicates per group: the interaction (ratio) test is optimistic", fixed = TRUE)
+  expect_null(differential_small_n_note(data.table::copy(rows)[, `:=`(n_cmp = 5L, n_ref = 6L)]))
+  expect_null(differential_small_n_note(data.table::copy(rows)[, fit_type := "edger4:edger4"]))
+  expect_match(as.character(differential_small_n_note(rows[measure == "rna"])), "the Wald test is optimistic", fixed = TRUE)
 })
 
 test_that("badge of a live custom contrast and of a precomputed table", {

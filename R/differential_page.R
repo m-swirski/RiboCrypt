@@ -107,9 +107,27 @@ differential_summary_tags <- function(rows) {
     shiny::tags$small(style = "color:#6b6a66",
       sprintf("Model: %s; design %s%s. ", sub(":.*", "", r$fit_type), r$design, if (isTRUE(r$batch)) " (batch term from the metadata)" else ""),
       if (nrow(rows[kind == "ratio" & tested == TRUE])) "Ratios are interaction tests of a pooled model (not shrunken). ",
+      differential_small_n_note(rows),
       if (nrow(scale)) shiny::tags$span(style = "color:#a8641a", sprintf("Wald statistic scale of %s is %.2f (expected about 1): read p-values with care. ",
                                                                          paste(lab[scale$measure], collapse = ", "), scale$stat_scale[1])),
       if (any(nzchar(rows$note))) paste0("Note: ", paste(unique(rows$note[nzchar(rows$note)]), collapse = "; "), ".")))
+}
+
+#' Caution shown for tests with few replicates (DESeq2 backend)
+#'
+#' Measured in phase3/leadC/DE_METHOD.md (simulation with known truth, nominal FDR 5%): the DESeq2
+#' Wald test gives a true FDR of 8-10% for single-assay contrasts and 15-23% for the TE interaction
+#' with 2-3 replicates per arm (8% with 6-8); the quasi-likelihood backends stay at 3-6%.
+#' @param rows index rows of the shown measures
+#' @return shiny tag or NULL
+#' @keywords internal
+differential_small_n_note <- function(rows) {
+  r <- rows[tested == TRUE & pmin(n_cmp, n_ref) < 4L & grepl("^deseq2", fit_type)]
+  if (!nrow(r)) return(NULL)
+  ratio <- any(r$kind == "ratio")
+  shiny::tags$span(style = "color:#a8641a", class = "rc-diff-small-n",
+    sprintf("Fewer than 4 replicates per group: the %s test is optimistic here (true FDR about %s at nominal 5%% in simulations); read the significant genes as candidates. ",
+            if (ratio) "interaction (ratio)" else "Wald", if (ratio) "15-23%" else "8-10%"))
 }
 
 #' Differential expression: UI
@@ -194,7 +212,9 @@ differential_method_text <- function() {
                   "Factors with more than four levels are compared against their control only."),
     shiny::tags$p(shiny::tags$b("Statistics. "), "DESeq2 negative binomial model per assay, design ~ 0 + group (+ batch when the metadata has one), size factors by median of ratios inside the assay, ",
                   "Wald test of the contrast, Benjamini-Hochberg FDR with independent filtering. Shown fold changes are shrunken with ashr when the box is ticked; tests always use the unshrunken estimate. ",
-                  "Groups with fewer than two libraries get effect sizes only: no p-values, no classes."),
+                  "Groups with fewer than two libraries get effect sizes only: no p-values, no classes. ",
+                  "With 2-3 replicates per group the Wald test is optimistic: in simulations with known truth its false discovery rate was 8-10% at nominal 5% ",
+                  "(15-23% for the TE interaction); the page says so next to such contrasts. Quasi-likelihood backends (edgeR) hold 3-6% and are available as an engine option."),
     shiny::tags$p(shiny::tags$b("TE and other ratios. "), "One pooled model of both assays (size factors kept per assay, local dispersion trend); the test is the interaction ",
                   "(numerator comparison - numerator reference) - (denominator comparison - denominator reference). The interaction estimate is not shrunken."),
     shiny::tags$p(shiny::tags$b("Regulation classes "), "(deltaTE, Chothani et al. 2019; as ORFik::DTEG.analysis) at FDR 5% of the RNA, Ribo and TE tests: ",

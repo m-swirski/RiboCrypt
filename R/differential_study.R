@@ -331,9 +331,17 @@ differential_study_compute <- function(samples, counts, genes = NULL, study = ""
   qc <- list(samples = as.data.frame(data.table::rbindlist(qs)), dispersion = disp, cor = cors, pca_var = pvar,
              params = c(differential_params(alpha, max_contrasts, min_count),
                         list(study = study, dropped_contrasts = des$dropped, notes = notes,
-                             versions = c(DESeq2 = as.character(utils::packageVersion("DESeq2")),
-                                          shrink = differential_shrink_type()))))
+                             versions = differential_versions())))
   list(index = index, results = results, qc = qc)
+}
+
+#' Versions of the statistical packages behind the active backend
+#' @keywords internal
+differential_versions <- function() {
+  pkgs <- unique(c(switch(differential_method(), deseq2 = , deseq2_gp = "DESeq2", edger = , edger4 = "edgeR", limma = c("limma", "edgeR"),
+                          glmgampoi = "glmGamPoi", character()), "DESeq2", if (differential_shrink_type() == "ashr") "ashr"))
+  ok <- vapply(pkgs, requireNamespace, logical(1), quietly = TRUE)
+  c(method = differential_method(), vapply(pkgs[ok], function(p) as.character(utils::packageVersion(p)), character(1)))
 }
 
 #' Run a study from its inputs

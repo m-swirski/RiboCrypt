@@ -445,7 +445,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         bindCache(controller()$table_hash, controller()$enrichment_term, enrichment_field(), subset_order_key())
 
       output$d <- renderPlotly({
-        allsamples_sidebar_plotly(display_table()$meta, templates = templates)
+        rc_plotly_slim(allsamples_sidebar_plotly(display_table()$meta, templates = templates))  # no second copy of the per-library text
       }) %>%
         bindCache(controller()$table_hash, controller()$enrichment_term, isTRUE(input$collapsed_clusters), selected_groups(),
                   subset_key()) %>%

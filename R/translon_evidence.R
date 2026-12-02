@@ -95,12 +95,19 @@ translon_ti_sum <- function(cov, query) {
 #' Candidate starts of a translon: rows of the same transcript that share its stop codon
 #' @param x output of translon_prepare_table
 #' @param i integer, row of x (not rc_row)
-#' @param stops character, stop key per row of x (translon_stop_keys)
+#' @param stops character, stop key per row of x (translon_stop_keys), or NULL: computed only for the rows
+#'  of the translon's transcript (same result; parsing all 60,784 coordinates of the human table took ~0.8 s
+#'  per card)
 #' @return integer rows of x (i included)
 #' @keywords internal
-translon_ti_candidates <- function(x, i, stops) {
+translon_ti_candidates <- function(x, i, stops = NULL) {
   tx <- if ("ensembl_tx_name" %in% names(x)) x$ensembl_tx_name else rep("", nrow(x))
-  which(tx == tx[i] & stops == stops[i] & !is.na(stops))
+  if (!is.null(stops)) return(which(tx == tx[i] & stops == stops[i] & !is.na(stops)))
+  same <- which(tx == tx[i])
+  if (!length(same)) return(integer())
+  stops <- translon_stop_keys(x$coordinates[same])
+  own <- translon_stop_keys(x$coordinates[i])
+  same[which(stops == own & !is.na(stops))]
 }
 
 #' Stop key per translon: "seqnames:stop:strand" from the coordinates column

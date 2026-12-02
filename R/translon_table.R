@@ -174,6 +174,9 @@ translon_apply_filters <- function(x, f) {
     hit <- Reduce(`|`, lapply(cols, function(col) grepl(pattern, toupper(x[[col]]), fixed = TRUE)), FALSE)
     keep <- keep & hit
   }
+  # no row dropped: the table itself (a row subset copies ~60 MB and, in a large app process, triggers
+  # full garbage collections; the result is only read)
+  if (all(keep)) return(x)
   x[which(keep)]
 }
 

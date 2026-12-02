@@ -195,8 +195,14 @@ load_data_internal <- function(species) {
                           "predicted_translons",
                           "predicted_translons_with_sequence.fst")
   if (file.exists(table_path)) {
-    translon_table <- fst::read_fst(table_path, as.data.table = TRUE)
-    setattr(translon_table, "exp", species)
+    # one read per process and table version (path + mtime): every session used to read the whole
+    # table again (0.4-0.8 s for the 60,784 x 27 human table). Shared object: callers copy before modifying.
+    key <- paste(species, table_path, format(as.numeric(file.mtime(table_path)), digits = 15), sep = "|")
+    translon_table <- rc_mem_cached("translon_table", key, function() {
+      x <- fst::read_fst(table_path, as.data.table = TRUE)
+      setattr(x, "exp", species)
+      x
+    }, max_n = 3L)
   } else {
     NULL
   }

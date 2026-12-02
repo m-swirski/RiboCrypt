@@ -129,14 +129,106 @@ translon_genome_start_codons <- function(df, table) {
   if (!file.exists(ranges)) return(NULL)
   key <- paste0("startcodons|", path, "|", format(as.numeric(file.mtime(path)), digits = 15))
   if (rc_mem_has("translon_atlas", key)) return(rc_mem_get("translon_atlas", key)$value)  # boxed: NULL is a result
-  grl <- readRDS(ranges)
-  out <- if (length(grl) != nrow(table)) NULL else tryCatch({
-    sc <- ORFik::startCodons(grl, is.sorted = TRUE)  # a codon over an exon junction has 2 pieces
-    seqs <- as.character(Biostrings::getSeq(Rsamtools::FaFile(df@fafile), unlist(sc, use.names = FALSE)))
-    toupper(vapply(split(seqs, rep(seq_along(sc), lengths(sc))), paste, character(1), collapse = ""))
-  }, error = function(e) NULL)
+  # precomputed product (translon_start_codons_build()): the genome FASTA read took 3-14 s per species
+  out <- translon_start_codons_read(path, nrow(table))
+  if (is.null(out)) out <- translon_genome_start_codons_compute(df, ranges, nrow(table))
   rc_mem_set("translon_atlas", key, list(value = out))
   out
+}
+
+#' Start codons of the translon ranges from the genome (translon_genome_start_codons() without cache)
+#' @param df ORFik experiment of the species (genome: df@fafile)
+#' @param ranges path of the translon ranges (.rds, same row order as the table)
+#' @param n rows of the table (NULL is returned when the ranges differ)
+#' @return named character ("1", "2", ...) or NULL
+#' @keywords internal
+translon_genome_start_codons_compute <- function(df, ranges, n) {
+  grl <- readRDS(ranges)
+  if (length(grl) != n) return(NULL)
+  tryCatch({
+    sc <- ORFik::startCodons(grl, is.sorted = TRUE)  # a codon over an exon junction has 2 pieces
+    seqs <- as.character(Biostrings::getSeq(Rsamtools::FaFile(df@fafile), unlist(sc, use.names = FALSE)))
+    translon_join_codon_pieces(seqs, lengths(sc))
+  }, error = function(e) NULL)
+}
+
+#' Join the genome pieces of each start codon (upper case, named by translon index)
+#'
+#' Same result as `toupper(vapply(split(seqs, rep(seq_along(n), n)), paste, character(1), collapse = ""))`
+#' (2.2 s for 28,657 mouse translons) without splitting: single-piece codons are taken as they are.
+#' @param seqs character, one per piece (unlist of ORFik::startCodons())
+#' @param n integer, pieces per codon
+#' @keywords internal
+translon_join_codon_pieces <- function(seqs, n) {
+  if (!length(n) || any(n == 0L)) return(toupper(vapply(split(seqs, rep(seq_along(n), n)), paste, character(1), collapse = "")))
+  end <- cumsum(n)
+  out <- seqs[end]
+  multi <- which(n > 1L)
+  if (length(multi)) out[multi] <- vapply(multi, function(i) paste(seqs[(end[i] - n[i] + 1L):end[i]], collapse = ""), character(1))
+  names(out) <- as.character(seq_along(n))
+  toupper(out)
+}
+
+#' File of the precomputed start codons of a translon table (product `translon_start_codons`, schema v1)
+#' @param path translon table (.fst)
+#' @keywords internal
+translon_start_codons_file <- function(path) sub("\\.fst$", "_start_codons_v1.fst", path)
+
+#' Read the precomputed start codons of a translon table, or NULL when absent or stale
+#'
+#' Valid when it has one row per table row and is not older than the table and its ranges file.
+#' @param path translon table (.fst)
+#' @param n rows of the table
+#' @return named character (as translon_genome_start_codons_compute()) or NULL
+#' @keywords internal
+translon_start_codons_read <- function(path, n) {
+  f <- translon_start_codons_file(path)
+  if (!file.exists(f)) return(NULL)
+  ranges <- sub("\\.fst$", "_ranges.rds", path)
+  newest <- max(file.mtime(c(path, ranges[file.exists(ranges)])))
+  if (file.mtime(f) < newest) return(NULL)
+  x <- tryCatch(fst::read_fst(f, columns = "start_codon")$start_codon, error = function(e) NULL)
+  if (length(x) != n) return(NULL)
+  names(x) <- as.character(seq_len(n))
+  x
+}
+
+#' Build the start-codon product of every translon table that stores no start codon
+#'
+#' Writes `<table>_start_codons_v1.fst` (one column `start_codon`, row order of the table) beside each
+#' `predicted_translons_with_sequence.fst` that has neither `start_codons` nor `sequence_DNA` but has a
+#' ranges file; existing tables are not changed. A product that is up to date is kept.
+#' @param ref_root references directory (parent of the organism directories)
+#' @param experiment_of function(species_dir) -> ORFik experiment of the species (genome)
+#' @param force logical, rebuild up-to-date products too
+#' @return data.table(species_dir, path, rows, status, seconds)
+#' @keywords internal
+translon_start_codons_build <- function(ref_root, experiment_of, force = FALSE) {
+  tables <- translon_atlas_tables(ref_root)
+  data.table::rbindlist(lapply(seq_len(nrow(tables)), function(i) {
+    path <- tables$path[i]
+    t0 <- Sys.time()
+    status <- tryCatch({
+      cols <- fst::metadata_fst(path)$columnNames
+      n <- fst::metadata_fst(path)$nrOfRows
+      ranges <- sub("\\.fst$", "_ranges.rds", path)
+      if (any(c("start_codons", "sequence_DNA") %in% cols)) "has start codon column" else
+      if (!file.exists(ranges)) "no ranges file" else
+      if (!force && !is.null(translon_start_codons_read(path, n))) "up to date" else {
+        sc <- translon_genome_start_codons_compute(experiment_of(tables$species_dir[i]), ranges, n)
+        if (is.null(sc)) "ranges do not match the table" else {
+          out <- translon_start_codons_file(path)
+          tmp <- paste0(out, ".tmp", Sys.getpid())
+          fst::write_fst(data.frame(start_codon = unname(sc), stringsAsFactors = FALSE), tmp, compress = 75)
+          if (!file.rename(tmp, out)) stop("could not move ", tmp)
+          "written"
+        }
+      }
+    }, error = function(e) paste("error:", conditionMessage(e)))
+    data.table::data.table(species_dir = tables$species_dir[i], path = path,
+                           rows = tryCatch(fst::metadata_fst(path)$nrOfRows, error = function(e) NA_integer_),
+                           status = status, seconds = round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 2))
+  }))
 }
 
 #' Read the TI support product (cached by path + mtime)
@@ -173,16 +265,26 @@ translon_simplified_callback <- function(columns, ns) {
 #' @param host character(1), app URL (getHostFromURL(session))
 #' @return data.table link, ID, other columns
 #' @keywords internal
-translon_table_with_links <- function(data, host) {
-  urls <- translon_rc_urls(data, host)
-  data <- cbind(link = paste0('<a href=', urls, ' target=\"_blank\">',
-                              "Translon_", seq(length(urls)), '</a>'),
-                data)
+translon_table_with_links <- function(data, host, tails = translon_link_tails(data)) {
+  # the host is a plain prefix of every URL (make_rc_url()), so '<a href=' + host + tail is the link
+  data <- cbind(link = paste0('<a href=', host, tails), data)
   if ("ID" %in% colnames(data)) {
     cbind(data[, .(link, ID)], data[, !(colnames(data) %in% c("link", "ID")), with = FALSE])
   } else {
     cbind(data[, .(link)], ID = "", data[, !(colnames(data) %in% c("link", "ID")), with = FALSE])
   }
+}
+
+#' Link column of translon_table_with_links() without the app URL: URL path + query, target and label
+#'
+#' Host-independent, so it is computed once per table and filter set (60,784 URLs, ~0.7 s) and each app
+#' URL only prefixes it (translon_table_widget()).
+#' @param data data.table of display columns (attribute "exp")
+#' @return character, one per row
+#' @keywords internal
+translon_link_tails <- function(data) {
+  urls <- translon_rc_urls(data, "")
+  paste0(urls, ' target=\"_blank\">', "Translon_", seq(length(urls)), '</a>')
 }
 
 # Generalized function to render the DT table.

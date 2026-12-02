@@ -1,5 +1,19 @@
 # RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
 
+## Speed: Translons Atlas, Table and Card (2026-12-02)
+
+* The work the Translons page did per session is done once per process and table version and shared by all
+  sessions (`speed_translon_page.R`): stored table read, prepared table (genome start codons, TI columns), table
+  widget with its 60,784 links (built without the app URL; each URL only prefixes the link column), atlas
+  figure. For the default species this is done at app start (`options(ribocrypt.translon_preload = FALSE)` to skip,
+  ~3-5 s of the start) and the module is built in idle time after a page load
+  (`options(ribocrypt.translon_module_prewarm = FALSE)`).
+* Table: rendered once (was three times while the filter inputs arrived with their defaults); a filter that drops
+  no row no longer copies the table; table and card render in the flush of the click (no extra round trip).
+* Card: TI start-site candidates parse only the coordinates of the translon's transcript (was all rows, ~0.8 s).
+* A share link to a table or card no longer builds and draws the Atlas it leaves.
+* Values unchanged (widget data, prepared table and card checksums identical).
+
 ## Speed: Tutorial showcase -> MegaBrowser (2026-12-02)
 
 * Showcase "Open view" opens the card in the running session (no page reload; the address bar still gets the

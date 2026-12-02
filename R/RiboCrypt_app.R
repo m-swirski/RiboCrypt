@@ -348,7 +348,7 @@ RiboCrypt_app <- function(
                                            subset = v2$subset, collection = level_collection,
                                            request = v2$request, metadata = metadata)
           rc_connect_level(v2, tr, session = session, level = "translons")
-        })
+        }, prewarm = rc_translon_module_prewarm_delay())  # module servers built in idle time (~0.3 s of the first visit)
       }
       all_exp_full <- all_exp
       on_first_tab(input, c("MegaBrowser", "Observatory", "metalocus", "global", "ortholog", "qc",
@@ -369,7 +369,7 @@ RiboCrypt_app <- function(
         rc_connect_level(v2, predicted_translons_server("predicted_translons", all_exp, browser_options,
                                                         request = v2$request), session = session,
                          level = "translons")
-      })
+      }, prewarm = rc_translon_module_prewarm_delay())
     }
     on_first_tab(input, "Translation", function() {
       translation_server("translation", browser_options, all_exp)
@@ -384,6 +384,9 @@ RiboCrypt_app <- function(
     cat("Server total: ")
     print(round(Sys.time() - time_before, 2))
   }
+  # Translons page data of the default species (atlas, prepared table, card conservation) once at app start,
+  # so the first visit only reads caches (speed_translon_page.R; options(ribocrypt.translon_preload = FALSE) skips)
+  if (!isFALSE(getOption("ribocrypt.translon_preload", TRUE))) rc_translon_preload(all_exp, browser_options)
   app <- shinyApp(ui, server, options = options)
   attr(app, "ribocrypt_ui") <- ui
   # The UI is a static tag list (Home included: its selectize inputs get their choices from the server),

@@ -1,5 +1,20 @@
 # RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
 
+## Speed: Plotly per session, slim plots on the v2 pages, Meta-loci heatmap as float32 (2026-12-03)
+
+* Plotly (3.5 MB) is no longer run by the page before DOMContentLoaded: the page only preloads it and each session
+  loads it through Shiny's message queue right after connecting (`options(ribocrypt.observatory_plotly_preload =
+  "session")`, new default; "defer" keeps the old behaviour). Desktop medians of 3 cold page loads (master -> this):
+  DOMContentLoaded 1.0-1.4 s -> 0.4-0.7 s, Shiny connected 1.4-1.9 s -> 0.9-1.3 s, first plot drawn earlier by
+  0.7-1.4 s on Census, Meta-loci, Gene, Codon atlas and Ortholog (Global / Differential unchanged: compute bound).
+* Census, Codon atlas, Differential, Global, Meta-loci and Ortholog plots are sent without plotly's build state
+  (`rc_render_plotly`): Global scatter 1.07 MB -> 0.55 MB, box 395 -> 222 KB, Differential plot 6.2 -> 3.1 MB,
+  Ortholog plot 525 -> 265 KB, Census species map 36 -> 23 KB.
+* Meta-loci heatmap matrices travel as float32 (inline base64, or by reference over HTTP when >= 256 KB, the
+  MegaBrowser blob route): desktop heatmap message 3.3 MB -> 161 KB + 463 KB compressed fetch (session total
+  7.2 MB -> 0.2 MB), first draw 5.2 s -> 4.1 s; phone 894 KB -> 367 KB. Hover shows 4 significant digits (the
+  precision the values already had).
+
 ## Speed: Single locus > Gene (2026-12-02)
 
 * Gene tab click 1.9 s -> 0.15 s warm and 3.0 s -> 0.15 s on the first visit after a 3 s read (module and start

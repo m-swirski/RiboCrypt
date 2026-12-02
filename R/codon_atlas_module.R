@@ -209,7 +209,7 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
       runs <- runs_of(); need_runs(runs)
       stats::setNames(lapply(grid_sites(), function(s) codon_atlas_summary(have(), runs, s)), grid_sites())
     })
-    output$grid <- plotly::renderPlotly(codon_atlas_grid_plot(code_summaries(), have()$code, is_phone))
+    output$grid <- rc_render_plotly(codon_atlas_grid_plot(code_summaries(), have()$code, is_phone))
 
     # Synonymous codons
     syn_summaries <- shiny::reactive({
@@ -223,7 +223,7 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
       stats::setNames(list(codon_atlas_summary(have(), runs, site())), label)
     })
     output$syn_ui <- shiny::renderUI(codon_atlas_plot_output(ns("syn"), if (is_phone) 1350 else 520))
-    output$syn <- plotly::renderPlotly(codon_atlas_synonymous_plot(syn_summaries(), site(), have()$code, is_phone))
+    output$syn <- rc_render_plotly(codon_atlas_synonymous_plot(syn_summaries(), site(), have()$code, is_phone))
 
     # Compare groups
     output$compare_ui <- shiny::renderUI({
@@ -251,8 +251,8 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
     })
     output$design <- shiny::renderUI(shiny::div(class = "ca-design", codon_atlas_design_text(comparison()),
       " Values are differences of relative dwell: a codon changes relative to the other codons."))
-    output$compare_plot <- plotly::renderPlotly(codon_atlas_compare_plot(comparison(), site(), input$ref, input$cmp, is_phone))
-    output$compare_grid <- plotly::renderPlotly({
+    output$compare_plot <- rc_render_plotly(codon_atlas_compare_plot(comparison(), site(), input$ref, input$cmp, is_phone))
+    output$compare_grid <- rc_render_plotly({
       res <- comparison()
       s <- stats::setNames(lapply(c("E", "P", "A"), function(x) res[as.character(res$site) == x]), c("E", "P", "A"))
       codon_atlas_grid_plot(s, have()$code, is_phone, value_label = "log2 dwell difference", column = "difference")
@@ -289,14 +289,14 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
           codon_atlas_plot_output(ns("species_rank"), max(260, 40 + 20 * nrow(ct))),
           codon_atlas_plot_output(ns("species_scatter"), if (is_phone) 380 else 560)))
     })
-    output$species_rank <- plotly::renderPlotly(codon_atlas_species_rank_plot(species_cor(), input$other, is_phone, source = ns("species")))
+    output$species_rank <- rc_render_plotly(codon_atlas_species_rank_plot(species_cor(), input$other, is_phone, source = ns("species")))
     species_click <- shiny::reactive(suppressWarnings(plotly::event_data("plotly_click", source = ns("species"))))
     shiny::observeEvent(species_click(), {
       e <- species_click()
       org <- as.character(unlist(e$customdata))
       if (length(org) == 1L && !is.na(org)) shiny::updateSelectInput(session, "other", selected = org)
     })
-    output$species_scatter <- plotly::renderPlotly({
+    output$species_scatter <- rc_render_plotly({
       shiny::req(cons(), input$other)
       codon_atlas_species_scatter(cons(), org_key(), input$other, site(), have()$code, is_phone)
     })
@@ -320,7 +320,7 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
     })
     output$pos_ui <- shiny::renderUI(codon_atlas_plot_output(ns("pos"), if (is_phone) 980 else 900,
                                                              class = if (!is_phone) "ca-grid-narrow"))
-    output$pos <- plotly::renderPlotly(codon_atlas_position_plot(positions(), have()$code, is_phone))
+    output$pos <- rc_render_plotly(codon_atlas_position_plot(positions(), have()$code, is_phone))
 
     # Library
     shiny::observeEvent(atlas(), {
@@ -367,7 +367,7 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
         shiny::div(class = "ca-note", sprintf("Blue: this library with 95 %% intervals (gene-clustered SE). Grey: reference libraries of the collection. %s",
           if (is.na(rq)) "" else sprintf("Its profile agrees with the collection median better than %.0f %% of the reference libraries.", 100 * rq))))
     })
-    output$library_plot <- plotly::renderPlotly(codon_atlas_library_plot(library_data(), input$run, site(), have()$code, is_phone))
+    output$library_plot <- rc_render_plotly(codon_atlas_library_plot(library_data(), input$run, site(), have()$code, is_phone))
 
     # Heatmap
     heat <- shiny::reactive({
@@ -388,7 +388,7 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
       n <- nrow(heat()$z)
       codon_atlas_plot_output(ns("heat"), min(max(320, 90 + n * if (n <= 50) 14 else 3), 1100))
     })
-    output$heat <- plotly::renderPlotly(codon_atlas_heatmap_plot(heat(), is_phone))
+    output$heat <- rc_render_plotly(codon_atlas_heatmap_plot(heat(), is_phone))
 
     # Download of the table behind the shown view
     shown_table <- shiny::reactive({

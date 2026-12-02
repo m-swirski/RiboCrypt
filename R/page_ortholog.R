@@ -201,7 +201,7 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
     })
     plot_obj <- reactive(ortholog_plot(view_data(), frames = isTRUE(input$frames), is_cellphone = is_cellphone))
     output$plot_ui <- renderUI(plotly::plotlyOutput(session$ns("plot"), height = paste0(plot_obj()$height, "px")))
-    output$plot <- plotly::renderPlotly(plot_obj())
+    output$plot <- rc_render_plotly(plot_obj())
     output$summary <- renderTable({
       a <- view_data()$alignments
       if (!length(a)) return(NULL)

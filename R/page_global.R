@@ -169,12 +169,12 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
     })
     axes_ready <- shiny::reactive(shiny::req(input$x %in% names(values()), input$y %in% names(values())))
 
-    output$scatter <- plotly::renderPlotly({
+    output$scatter <- rc_render_plotly({
       axes_ready()
       global_scatter_plot(values(), input$x, input$y, colour(), is_phone, source = ns("scatter"))
     }) |> shiny::bindCache(global_metrics_key(collection(), qc()), extra_key(), subset_hash(), input$x, input$y,
                            input$colour, is_phone)
-    output$box <- plotly::renderPlotly({
+    output$box <- rc_render_plotly({
       axes_ready()
       global_group_box_plot(values(), input$y, colour())
     }) |> shiny::bindCache(global_metrics_key(collection(), qc()), extra_key(), subset_hash(), input$y, input$colour)
@@ -271,7 +271,7 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
       for (j in c("p_value", "fdr")) data.table::set(d, j = j, value = signif(d[[j]], 2))
       rc_table(d, selection = list(mode = "single", selected = 1L), page_length = 10L, digits = NULL)
     })
-    output$metric_diff_box <- plotly::renderPlotly({
+    output$metric_diff_box <- rc_render_plotly({
       i <- input$metric_diff_rows_selected
       shiny::req(length(i) == 1L)
       m <- metric_diff()$metric[i]

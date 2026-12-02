@@ -236,10 +236,10 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
                             min(res$peak_at), max(res$peak_at)),
                     if (!is.null(res$product)) shiny::tagList(shiny::tags$br(), rc_product_badge(res$product)))
     })
-    output$heatmap <- plotly::renderPlotly(metalocus_heatmap_plot(result(), input$heatmap_mode, row_cap))
-    output$profile <- plotly::renderPlotly(libmatrix_frame_profile_plot(result()$profile, metalocus_value_label(result()$normalise)))
-    output$frame_share <- plotly::renderPlotly(libmatrix_frame_share_plot(result()$frame_share, result()$region))
-    output$overlay <- plotly::renderPlotly({
+    output$heatmap <- rc_render_plotly(metalocus_heatmap_plot(result(), input$heatmap_mode, row_cap))
+    output$profile <- rc_render_plotly(libmatrix_frame_profile_plot(result()$profile, metalocus_value_label(result()$normalise)))
+    output$frame_share <- rc_render_plotly(libmatrix_frame_share_plot(result()$frame_share, result()$region))
+    output$overlay <- rc_render_plotly({
       res <- result()
       a <- input$group_a; b <- input$group_b
       difference <- NULL
@@ -277,7 +277,7 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
       metalocus_loci_rows(agg, if (isTruthy(input$loci_group)) input$loci_group else NULL, input$normalise,
                           metalocus_peak_positions(anchor_kind()))
     })
-    output$loci <- plotly::renderPlotly({
+    output$loci <- rc_render_plotly({
       rows <- loci_rows()
       groups <- factor(rep(sprintf("%d loci", nrow(rows$values)), nrow(rows$values)))
       zlim <- c(0, stats::quantile(rows$values, 0.995, names = FALSE))

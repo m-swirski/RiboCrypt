@@ -87,21 +87,13 @@ plotly_startup_dependencies <- function(plot_on_start) {
 # "eager" blocks the page on it; "prefetch" only downloads it; "none" loads it with the first plot.
 rc_observatory_plotly_preload <- function(enabled, plot_on_start) {
   if (!isTRUE(enabled) || isTRUE(as.logical(plot_on_start))) return(NULL)
-  mode <- getOption("ribocrypt.observatory_plotly_preload", "defer")
+  mode <- rc_plotly_preload_mode()
   if (identical(mode, "none")) return(NULL)
+  if (identical(mode, "session")) return(rc_plotly_preload_link("preload"))
   if (identical(mode, "eager")) return(plotly::plot_ly()$dependencies)
   if (identical(mode, "defer")) return(rc_plotly_deferred_dependencies())
   if (!identical(mode, "prefetch")) stop("Invalid ribocrypt.observatory_plotly_preload option")
-  deps <- plotly::plot_ly()$dependencies
-  match <- Filter(function(x) identical(x$name, "plotly-main"), deps)
-  if (length(match) != 1L) return(NULL)
-  dep <- match[[1L]]
-  if (length(dep$script) != 1L || is.null(dep$package)) return(NULL)
-  dir <- system.file(dep$src$file, package=dep$package)
-  if (!nzchar(dir) || !file.exists(file.path(dir, dep$script))) return(NULL)
-  prefix <- paste0(dep$name, "-", as.character(dep$version))
-  shiny::addResourcePath(prefix, dir)
-  shiny::tags$link(rel="prefetch", as="script", href=paste0(prefix,"/",dep$script))
+  rc_plotly_preload_link("prefetch")
 }
 
 #' Cache the rendered shell of this app's request-independent, static UI.
@@ -179,4 +171,61 @@ rc_early_tab_script <- function() {
 rc_selectize_type_replace_script <- function() {
   shiny::tags$script(shiny::HTML(paste(readLines(system.file("js", "selectize_type_replace.js", package = "RiboCrypt"),
                                                  warn = FALSE), collapse = "\n")))
+}
+
+#' How Plotly is primed (option `ribocrypt.observatory_plotly_preload`)
+#'
+#' "session" (default since app v2 phase 3 round 2): the page only downloads the library
+#' (`<link rel="preload">`); each session loads it through Shiny's own message queue right after it
+#' connects (rc_plotly_session_load()), while the server is still starting the session. Shiny handles
+#' messages in order, so the first plot waits for the library, and neither the first paint nor
+#' DOMContentLoaded / the Shiny connection wait for the 3.5 MB script (~0.7 s earlier than "defer").
+#' "defer": script in the page, run before DOMContentLoaded. "eager": blocking script. "prefetch":
+#' low-priority download only. "none": loaded with the first plot.
+#' @return character(1)
+#' @noRd
+rc_plotly_preload_mode <- function() {
+  mode <- getOption("ribocrypt.observatory_plotly_preload", "session")
+  if (!is.character(mode) || length(mode) != 1L || !mode %in% c("session", "defer", "eager", "prefetch", "none"))
+    stop("Invalid ribocrypt.observatory_plotly_preload option")
+  mode
+}
+
+#' Plotly's main library dependency (NULL when it cannot be located)
+#' @noRd
+rc_plotly_main_dependency <- function() {
+  match <- Filter(function(x) identical(x$name, "plotly-main"), plotly::plot_ly()$dependencies)
+  if (length(match) != 1L) return(NULL)
+  dep <- match[[1L]]
+  if (length(dep$script) != 1L || is.null(dep$package)) return(NULL)
+  dir <- system.file(dep$src$file, package = dep$package)
+  if (!nzchar(dir) || !file.exists(file.path(dir, dep$script))) return(NULL)
+  dep
+}
+
+#' `<link rel=...>` that downloads Plotly without running it (same URL Shiny uses for the dependency)
+#' @param rel "preload" or "prefetch"
+#' @noRd
+rc_plotly_preload_link <- function(rel = "preload") {
+  dep <- rc_plotly_main_dependency()
+  if (is.null(dep)) return(NULL)
+  prefix <- paste0(dep$name, "-", as.character(dep$version))
+  shiny::addResourcePath(prefix, system.file(dep$src$file, package = dep$package))
+  shiny::tags$link(rel = rel, as = "script", href = paste0(prefix, "/", dep$script))
+}
+
+#' Load Plotly in a session that just connected ("session" preload mode)
+#'
+#' Sent before the first flush as an insertUI message that carries only the dependency: Shiny loads and
+#' registers the script and handles later messages (the first plot) after it.
+#' @param session shiny session
+#' @param enabled logical, are there pages that plot (collections available)
+#' @return TRUE when the message was sent
+#' @noRd
+rc_plotly_session_load <- function(session = shiny::getDefaultReactiveDomain(), enabled = TRUE) {
+  if (!isTRUE(enabled) || is.null(session) || !identical(rc_plotly_preload_mode(), "session")) return(invisible(FALSE))
+  dep <- rc_plotly_main_dependency()
+  if (is.null(dep)) return(invisible(FALSE))
+  shiny::insertUI("head", "beforeEnd", ui = htmltools::tagList(dep), immediate = TRUE, session = session)
+  invisible(TRUE)
 }

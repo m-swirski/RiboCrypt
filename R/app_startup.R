@@ -133,3 +133,11 @@ rc_plotly_deferred_dependencies <- function() {
 #' @return character, navbar tab values
 #' @noRd
 rc_prewarm_busy_tabs <- function() c("MegaBrowser", "metalocus", "global", "ortholog", "qc", "Predicted Translons")
+
+#' Script that opens the tab of the URL hash while the page loads (inst/js/early_tab.js)
+#' @return script tag
+#' @noRd
+rc_early_tab_script <- function() {
+  shiny::tags$script(shiny::HTML(paste(readLines(system.file("js", "early_tab.js", package = "RiboCrypt"), warn = FALSE),
+                                       collapse = "\n")))
+}

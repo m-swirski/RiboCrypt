@@ -53,3 +53,14 @@ rc_home_data_cached <- function(all_exp, metadata, collections = all_exp$name) {
     list(catalog = catalog, totals = rc_home_counts(metadata, total = TRUE, species = catalog$name))
   }, store = "home", max_n = 8L)
 }
+
+#' Key part that separates memo entries of access-controlled sessions
+#'
+#' Without access control all sessions see the same data ("public"). With it, the entry is tied to
+#' the session's access context, so nothing computed for one permission set is served to another.
+#' @return character(1)
+#' @keywords internal
+rc_access_memo_scope <- function() {
+  context <- rc_access_context()
+  if (is.null(context)) "public" else rlang::hash(context$catalog)
+}

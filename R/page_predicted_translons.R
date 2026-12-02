@@ -194,7 +194,12 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
 
       output$translon_table <- DT::renderDT({
         req(plot_triggered())
-        render_translon_datatable(translon_display_columns(filtered()), session, selection = "single")
+        # table with links: once per table, filter set and app URL for all sessions (speed_app_memo.R)
+        host <- getHostFromURL(session)
+        shown <- rc_app_memo(rlang::hash(list(plot_key(), host, attr(tab(), "exp"), rc_access_memo_scope())),
+                             translon_table_with_links(translon_display_columns(filtered()), host),
+                             store = "translon_display", max_n = 4L)
+        render_translon_datatable(shown, session, add_links = FALSE, selection = "single")
       }, server = TRUE)
       observeEvent(input$translon_table_rows_selected, {
         i <- input$translon_table_rows_selected
@@ -319,12 +324,16 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
       })
       atlas <- reactive({
         root <- atlas_root()
-        tables <- translon_atlas_tables(root)
-        withProgress(message = "Summarising translon tables", value = 0, {
-          s <- translon_atlas_summary(tables, translon_atlas_product_path(root),
-                                      progress = function(i, n, sp) incProgress(1 / n, detail = sp))
-        })
-        translon_atlas_species(s)
+        # One species table per process and 10 minutes (new / rebuilt translon tables appear after that):
+        # every session used to list the species directories, read the product and reshape it (~1 s).
+        rc_app_memo(paste(root, rc_access_memo_scope(), floor(as.numeric(Sys.time()) / 600)), {
+          tables <- translon_atlas_tables(root)
+          withProgress(message = "Summarising translon tables", value = 0, {
+            s <- translon_atlas_summary(tables, translon_atlas_product_path(root),
+                                        progress = function(i, n, sp) incProgress(1 / n, detail = sp))
+          })
+          translon_atlas_species(s)
+        }, store = "translon_atlas", max_n = 4L)
       })
       output$atlas_kpis <- renderUI(predicted_translons_atlas_kpis(atlas()))
       output$atlas_plot <- renderPlotly(translon_atlas_plot(atlas(), input$atlas_mode, is_phone, source = ns("atlas")))

@@ -109,3 +109,32 @@ test_that("a pending MegaBrowser request plots when its isoform is selected and 
   expect_identical(megabrowser_pending_locus_step(p, "ATF4-ENSG1", "ENST1", now = p$until + 1), "expired")
   expect_gte(megabrowser_request_settle_ms(), 0)
 })
+
+test_that("translon table with links has the columns and links of the direct render path", {
+  dt <- data.table::data.table(ID = c("pep1", "pep2"), external_gene_name = c("ATF4", "GCN4"), ensembl_gene_id = c("ENSG1", "ENSG2"),
+                               ensembl_tx_name = c("ENST1", "ENST2"), coordinates = c("chr1:1-30:+", "chr2:5-40:-"), type = c("uORF", "dORF"))
+  data.table::setattr(dt, "exp", "all_merged-Homo_sapiens")
+  with_links <- translon_table_with_links(dt, "https://ribocrypt.org")
+  expect_identical(names(with_links)[1:2], c("link", "ID"))
+  expect_setequal(names(with_links), c("link", names(dt)))
+  expect_match(with_links$link[2], "^<a href=.*target=\"_blank\">Translon_2</a>$")
+  expect_match(with_links$link[1], "all_merged-Homo_sapiens", fixed = TRUE)
+  session <- list(ns = shiny::NS("t"), clientData = list(url_protocol = "https:", url_hostname = "ribocrypt.org", url_port = "", url_pathname = "/"))
+  host <- getHostFromURL(session)
+  direct <- render_translon_datatable(dt, session, selection = "single")
+  cached <- render_translon_datatable(translon_table_with_links(dt, host), session, add_links = FALSE, selection = "single")
+  expect_identical(direct$x$data, cached$x$data)
+  expect_identical(direct$x$options$columnDefs, cached$x$options$columnDefs)
+  no_id <- translon_table_with_links(dt[, !"ID"], "https://ribocrypt.org")
+  expect_identical(no_id$ID, c("", ""))
+})
+
+test_that("memo entries of access-controlled sessions are separate from public ones", {
+  expect_identical(rc_access_memo_scope(), "public")
+  session <- shiny::MockShinySession$new()
+  session$userData$ribocrypt_access <- list(catalog = data.frame(experiment = "a"))
+  scope <- shiny::withReactiveDomain(session, rc_access_memo_scope())
+  expect_false(identical(scope, "public"))
+  session$userData$ribocrypt_access <- list(catalog = data.frame(experiment = "b"))
+  expect_false(identical(shiny::withReactiveDomain(session, rc_access_memo_scope()), scope))
+})

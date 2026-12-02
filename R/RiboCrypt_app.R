@@ -136,6 +136,7 @@ RiboCrypt_app <- function(
   analysis_tabs <- analysis_ui("Analysis", all_exp, browser_options, libs, metadata)
   # User interface
   ui <- tagList(
+    rc_early_tab_script(),  # "#<tab>" URLs open their tab while the page loads (speed budget)
     plotly_startup_dependencies(browser_options[["plot_on_start"]]),
     rc_observatory_plotly_preload(!is.null(all_exp_meta) && nrow(all_exp_meta) > 0L,
                                    browser_options[["plot_on_start"]]),

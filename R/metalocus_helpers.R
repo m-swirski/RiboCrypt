@@ -102,6 +102,31 @@ metalocus_frame_region <- function(anchor, window, flank = 15L) {
   as.integer(region)
 }
 
+#' Positions of the expected P-site peak of an anchor (nt from the first nt of the anchor codon)
+#'
+#' Start codons: the initiating ribosome has the start codon in its P-site (0..2). Stop codons: the
+#' terminating ribosome has the stop codon in its A-site, so its P-site is on the last sense codon
+#' (-3..-1; human collection: 11.3x the mean at -3, 0.3-1.7x on the stop codon itself). Amino-acid
+#' motifs (stored tables such as "PP"): all codons of the motif (0..3k-1), as the Pro-Pro pause of
+#' the Global level. Anything else: the anchor codon.
+#' @param anchor character, "TIS", "TTS" or a motif name
+#' @return integer positions
+#' @keywords internal
+metalocus_peak_positions <- function(anchor = "TIS") {
+  if (identical(anchor, "TTS")) return(-3:-1)
+  if (length(anchor) == 1L && !is.na(anchor) && !anchor %in% c("TIS", "TTS") &&
+      grepl("^[ACDEFGHIKLMNPQRSTVWY*]{2,}$", anchor)) return(seq.int(0L, 3L * nchar(anchor) - 1L))
+  0:2
+}
+
+#' Axis title of the peak score: says which positions are scored against what
+#' @param at integer positions (metalocus_peak_positions())
+#' @return character(1)
+#' @keywords internal
+metalocus_peak_label <- function(at = 0:2) {
+  sprintf("Peak score<br>(nt %d to %d / window mean)", min(at), max(at))
+}
+
 #' Everything one meta-loci view needs, from a raw library x position count matrix (any source)
 #' @param counts numeric matrix, libraries (rows, named by Run) x positions (columns named by
 #' position from the anchor codon)
@@ -111,17 +136,20 @@ metalocus_frame_region <- function(anchor, window, flank = 15L) {
 #' @param anchor character, anchor name (frame region)
 #' @param min_psites numeric, libraries with fewer P-sites in the window (and empty ones) are left out
 #' @param key character, cache key of the source
-#' @return rc_libmatrix (libmatrix()) plus intensity, profile, frame_share, region and peak
-#' (named peak score per library)
+#' @return rc_libmatrix (libmatrix()) plus intensity, profile, frame_share, region, peak (named
+#' peak score per library) and peak_at (positions scored, metalocus_peak_positions())
 #' @keywords internal
 metalocus_view <- function(counts, groups, normalise = "share", order_by = "anchor", anchor = "TIS",
                            min_psites = 0, key = "") {
-  res <- libmatrix(counts, groups, normalise = normalise, order_by = order_by, min_counts = min_psites, key = key)
+  peak_at <- metalocus_peak_positions(anchor)
+  res <- libmatrix(counts, groups, normalise = normalise, order_by = order_by, min_counts = min_psites, key = key,
+                   peak_at = peak_at)
   res$region <- metalocus_frame_region(anchor, range(res$positions))
   res$intensity <- metalocus_codon_intensity(res$counts)
   res$profile <- libmatrix_group_profile(res$values, res$groups$group)
   res$frame_share <- libmatrix_frame_share(res$counts, res$groups$group, res$region)
-  res$peak <- libmatrix_peak_score(res$counts)
+  res$peak_at <- peak_at
+  res$peak <- libmatrix_peak_score(res$counts, peak_at)
   res
 }
 
@@ -160,8 +188,8 @@ metalocus_heatmap_plot <- function(res, mode = c("frame", "value"), cap = 1500L)
   zlim <- if (mode == "frame") c(0, 1) else if (diverging) c(-1, 1) * max(abs(stats::quantile(z, c(0.005, 0.995), names = FALSE))) else
     c(0, stats::quantile(z, 0.995, names = FALSE))
   side <- if (all(is.na(res$peak))) NULL else res$peak
-  libmatrix_heatmap_plot(z, res$groups$group, colorscale, zlim, cap, side = side, side_title = "Peak score",
-                         showscale = mode == "value", reversescale = diverging, source = "metalocus_heatmap")
+  libmatrix_heatmap_plot(z, res$groups$group, colorscale, zlim, cap, side = side,
+                         side_title = metalocus_peak_label(res$peak_at %||% 0:2), showscale = mode == "value", reversescale = diverging, source = "metalocus_heatmap")
 }
 
 #' Axis label of a normalisation

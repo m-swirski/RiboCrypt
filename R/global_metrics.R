@@ -249,10 +249,14 @@ global_metrics_join <- function(metrics, extra = NULL) {
 #' Human-readable metric labels
 #' @keywords internal
 global_metric_labels <- function(metrics) {
-  known <- c(pause_PP = "Pro-Pro pause (log2)", pause_TTS = "Stop-codon pause (log2)",
-             motif_depth = "Motif table depth", cds_reads = "CDS reads",
+  # Labels carry the unit and the normalisation (statistics review 2026-12-01): cds_reads is the
+  # isoform-summed P-site total of totalCounts_cds.rds (a read counts once per isoform, 4.6x the
+  # gene-level total in human), and the gene-set scores are study-centred when the study is known.
+  known <- c(pause_PP = "Pro-Pro pause (log2 vs flank)", pause_TTS = "Stop-codon pause (log2 vs flank)",
+             motif_depth = "Pro-Pro table P-sites (depth)", cds_reads = "CDS P-sites (summed over isoforms)",
              log2_leader_cds = "Leader : CDS (log2)", log2_trailer_cds = "Trailer : CDS (log2)",
-             score_TOP = "5'TOP score", score_ISR = "ISR score",
+             score_TOP = "5'TOP score (mean log2 CPM - study mean)",
+             score_ISR = "ISR score (mean log2 CPM - study mean)",
              frame0 = "Frame 0 usage", frame1 = "Frame +1 usage", frame2 = "Frame +2 usage",
              tis_peak = "TIS peak strength", tts_peak = "TTS peak strength", pp_peak = "PP peak strength",
              drop_in = "Drop-in (TIS)", drop_off = "Drop-off (TTS)", cds_vs_15nt = "CDS vs TIS+15 nt",

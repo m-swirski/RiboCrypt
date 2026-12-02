@@ -17,18 +17,20 @@
 #' @param order_by see libmatrix_row_order()
 #' @param min_counts numeric, minimum P-sites per library in the matrix
 #' @param key character, cache key of the source (libmatrix_cache_key())
+#' @param peak_at integer, positions of the expected P-site peak (order_by = "anchor"), see
+#' metalocus_peak_positions()
 #' @return list of class "rc_libmatrix": counts, values, groups (row order), positions, normalise,
 #' n_low (libraries dropped by min_counts), key
 #' @keywords internal
 libmatrix <- function(counts, groups, positions = as.integer(colnames(counts)), normalise = "share",
-                      order_by = "anchor", min_counts = 0, key = "") {
+                      order_by = "anchor", min_counts = 0, key = "", peak_at = 0:2) {
   stopifnot(is.matrix(counts), length(positions) == ncol(counts), all(rownames(counts) %in% groups$Run))
   colnames(counts) <- as.character(positions)
   deep <- rowSums(counts) >= max(min_counts, 1e-9)
   if (!any(deep)) stop("No library has at least ", min_counts, " P-sites in the window")
   counts <- counts[deep, , drop = FALSE]
   groups <- groups[match(rownames(counts), groups$Run)]
-  o <- libmatrix_row_order(counts, groups$group, order_by)
+  o <- libmatrix_row_order(counts, groups$group, order_by, peak_at)
   counts <- counts[o, , drop = FALSE]
   structure(list(counts = counts, values = libmatrix_normalise(counts, normalise), groups = groups[o],
                  positions = as.integer(positions), normalise = normalise, n_low = sum(!deep), key = key),
@@ -64,7 +66,12 @@ libmatrix_normalise <- function(m, method = c("share", "z", "raw")) {
   (m - mu) / ifelse(s > 0, s, 1)
 }
 
-#' Peak score per library: P-sites at the anchor codon (positions 0..2) relative to the window mean
+#' Peak score per library: mean P-sites per nt at the peak positions relative to the window mean
+#'
+#' 1 = no peak, > 1 = enrichment. The denominator is the mean of the whole plotted window (peak
+#' included), so the score depends on the window: compare scores only within one window. `at` is
+#' where the P-site of the paused ribosome sits, which is not always the anchor codon (stop codons:
+#' the codon before, see metalocus_peak_positions()).
 #' @param m numeric matrix, libraries x positions (raw P-sites, positions as column names)
 #' @param at integer, positions of the peak
 #' @return named numeric (NA when the window does not cover `at`)
@@ -80,11 +87,12 @@ libmatrix_peak_score <- function(m, at = 0:2) {
 #' @param groups factor, group of each row
 #' @param by "anchor" (peak score, strongest first; falls back to depth when the window does not
 #' cover the anchor) or "depth" (window total)
+#' @param at integer, peak positions of the peak score
 #' @return integer row order (groups in level order)
 #' @keywords internal
-libmatrix_row_order <- function(m, groups, by = c("anchor", "depth")) {
+libmatrix_row_order <- function(m, groups, by = c("anchor", "depth"), at = 0:2) {
   by <- match.arg(by)
-  score <- if (by == "anchor" && any(as.integer(colnames(m)) %in% 0:2)) libmatrix_peak_score(m) else rowSums(m)
+  score <- if (by == "anchor" && any(as.integer(colnames(m)) %in% at)) libmatrix_peak_score(m, at) else rowSums(m)
   order(as.integer(groups), -score)
 }
 

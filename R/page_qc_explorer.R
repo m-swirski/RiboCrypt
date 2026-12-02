@@ -243,7 +243,7 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
                      if ("CELL_LINE" %in% names(r) && !is.na(r$CELL_LINE) && nzchar(r$CELL_LINE)) paste(" |", r$CELL_LINE),
                      shiny::br(), qc_source_links(r$BioProject, r$Run, r$study), if (!is.null(fastp_link)) list(" | ", fastp_link))),
         shiny::div(style = "display:flex;gap:1em;flex-wrap:wrap;margin-top:0.6em;",
-          stat("Unique CDS P-sites", qc_format_count(r$psites_unique), "score-weighted"),
+          stat("Unique CDS P-sites", qc_format_count(r$psites_unique), "score-weighted, per CDS isoform"),
           stat("Frame 0 at top length", if (is.na(r$frame0_top)) "NA" else sprintf("%.2f", r$frame0_top),
                if (!is.na(r$top_length)) sprintf("%s nt, offset %s", r$top_length, r$top_offset)),
           stat("TIS peak", if (is.null(r$tis_peak_strength) || is.na(r$tis_peak_strength)) "NA" else sprintf("%.2f", r$tis_peak_strength), "1 = no peak"),

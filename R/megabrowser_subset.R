@@ -140,9 +140,15 @@ megabrowser_group_profile_plot <- function(profiles, x_range) {
                  legend = list(orientation = "h", x = 0, y = 1.15, font = list(size = 10), bgcolor = "rgba(0,0,0,0)"))
 }
 
-#' Median CDS share per group and two-sided Wilcoxon test against the reference group
+#' Median CDS share per group, difference to the reference group and a two-sided Wilcoxon test
+#'
+#' Descriptive: each library is one observation, and libraries of one study are not independent, so
+#' the P values are too small when groups mix studies. They are corrected for the number of groups
+#' compared (Benjamini-Hochberg) and always shown next to the effect size (difference of medians).
 #' @param share named numeric (megabrowser_cds_share), names = Run
 #' @param groups named list of Run ids (display order)
+#' @return data.frame(group, libraries, median_cds_share, difference_vs_reference, p_vs_reference,
+#' p_adjusted_BH, reference)
 #' @keywords internal
 megabrowser_cds_share_stats <- function(share, groups, reference = names(groups)[1]) {
   values <- lapply(groups, function(runs) stats::na.omit(share[intersect(runs, names(share))]))
@@ -151,9 +157,13 @@ megabrowser_cds_share_stats <- function(share, groups, reference = names(groups)
     if (identical(g, reference) || length(values[[g]]) < 2L || length(ref) < 2L) return(NA_real_)
     suppressWarnings(stats::wilcox.test(values[[g]], ref)$p.value)
   }, numeric(1))
-  data.frame(group = names(values), libraries = lengths(values),
-             median_cds_share = vapply(values, function(v) if (length(v)) stats::median(v) else NA_real_, numeric(1)),
-             p_vs_reference = signif(p, 3), reference = reference, row.names = NULL)
+  med <- vapply(values, function(v) if (length(v)) stats::median(v) else NA_real_, numeric(1))
+  difference <- med - med[[reference]]
+  difference[names(values) == reference] <- NA_real_
+  data.frame(group = names(values), libraries = lengths(values), median_cds_share = med,
+             difference_vs_reference = difference,
+             p_vs_reference = signif(p, 3), p_adjusted_BH = signif(stats::p.adjust(p, "BH"), 3),
+             reference = reference, row.names = NULL)
 }
 
 #' Box plot of the CDS share per group (SVG, one point per library)

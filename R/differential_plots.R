@@ -149,14 +149,19 @@ differential_layout <- function(p, title, subtitle, xaxis, yaxis, shapes = NULL,
   axis <- function(a) utils::modifyList(list(gridcolor = differential_grid(), zerolinecolor = "#b5b4ae", zerolinewidth = 1,
                                              linecolor = "#b5b4ae", ticks = "outside", tickcolor = "#b5b4ae",
                                              title = list(font = list(size = 13))), a)
+  if (is_cellphone) {  # narrow screens: wrapped title and subtitle
+    title <- paste(strwrap(title, 44), collapse = "<br>")
+    subtitle <- paste(strwrap(subtitle, 58), collapse = "<br>")
+  }
   p <- plotly::layout(
     p, font = differential_font(), plot_bgcolor = "#ffffff", paper_bgcolor = "#ffffff",
     title = list(text = paste0("<b>", title, "</b><br><span style='font-size:12px;color:#52514e'>", subtitle, "</span>"),
-                 x = 0, xanchor = "left", xref = "paper", font = list(size = 15), pad = list(l = 2)),
+                 x = 0, xanchor = "left", xref = "paper", font = list(size = if (is_cellphone) 12 else 15), pad = list(l = 2),
+                 y = if (is_cellphone) 0.98 else NULL, yanchor = if (is_cellphone) "top" else NULL),
     xaxis = axis(xaxis), yaxis = axis(yaxis), shapes = shapes, annotations = annotations,
     legend = if (is_cellphone) list(orientation = "h", y = -0.22, font = list(size = 10)) else
       list(orientation = "v", x = 1.01, y = 1, bgcolor = "rgba(255,255,255,0.6)", font = list(size = 11), traceorder = "reversed"),
-    margin = list(t = 70, l = 60, r = if (is_cellphone) 10 else 20, b = 55), hoverlabel = list(bgcolor = "#ffffff", bordercolor = "#b5b4ae",
+    margin = list(t = if (is_cellphone) 110 else 70, l = 60, r = if (is_cellphone) 10 else 20, b = 55), hoverlabel = list(bgcolor = "#ffffff", bordercolor = "#b5b4ae",
                                                                                        font = list(size = 12, color = "#0b0b0b"), align = "left"),
     dragmode = if (is_cellphone) FALSE else "zoom")
   plotly::config(p, displaylogo = FALSE, modeBarButtonsToRemove = c("lasso2d", "select2d", "autoScale2d"),
@@ -276,7 +281,7 @@ differential_plot_2d <- function(w, mx, my, alpha = 0.05, use_shrunk = TRUE, lab
   shapes <- list(differential_line(-lim, lim, 0, 0, "solid", "#b5b4ae"), differential_line(0, 0, -lim, lim, "solid", "#b5b4ae"),
                  differential_line(-lim, lim, -lim, lim, "dash"))
   same_scale <- list(range = c(-lim, lim), zeroline = FALSE)
-  ann <- list(list(x = lim * 0.93, y = lim * 0.93, text = if (by_class) "TE unchanged" else "y = x", showarrow = FALSE, textangle = -45,
+  ann <- list(list(x = lim * 0.8, y = lim * 0.8, text = if (by_class) "TE unchanged" else "y = x", showarrow = FALSE, textangle = -45,
                    font = list(size = 10, color = "#8f8e88"), xanchor = "right", yanchor = "bottom", xshift = -6, yshift = 6))
   r <- suppressWarnings(stats::cor(x[ok], y[ok]))
   sub <- sprintf("%s genes; Pearson r = %.2f%s", format(sum(ok), big.mark = ","), r,

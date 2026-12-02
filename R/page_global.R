@@ -239,7 +239,16 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
       shiny::fluidRow(
         shiny::column(3, shiny::selectInput(ns("ref"), "Reference group", choices = g, selected = g[1])),
         shiny::column(3, shiny::selectInput(ns("cmp"), "Comparison group", choices = g[-1], selected = g[2])),
-        shiny::column(4, shiny::br(), shiny::checkboxInput(ns("within"), "Within study (studies holding both groups)", TRUE)))
+        shiny::column(4, shiny::br(), shiny::checkboxInput(ns("within"), "Within study (studies holding both groups)", TRUE)),
+        shiny::column(2, shiny::br(), shiny::uiOutput(ns("fairness"))))
+    })
+    # Do the compared groups share studies / is the contrast confounded: builder F2's helper
+    # (R/rc_subset_report.R), called when it is part of the build.
+    output$fairness <- shiny::renderUI({
+      fn <- get0("rc_subset_fairness", mode = "function")
+      if (is.null(fn) || is.null(subset())) return(NULL)
+      x <- tryCatch(fn(subset(), meta()), error = function(e) NULL)
+      if (inherits(x, c("shiny.tag", "shiny.tag.list"))) x else if (is.character(x) && length(x) == 1L) shiny::tags$small(x)
     })
     # Never the same group twice: the comparison choices leave out the reference.
     shiny::observeEvent(input$ref, {

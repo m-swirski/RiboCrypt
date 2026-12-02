@@ -280,6 +280,8 @@ RiboCrypt_app <- function(
                               metadata = metadata, browser_options = browser_options,
                               extra_metrics = v2$metrics)
           rc_connect_level(v2, gl, session = session)
+          # A gene clicked on the Differential tab becomes the app's gene (context bar), C / T13
+          if (shiny::is.reactive(gl$gene)) shiny::observeEvent(gl$gene(), v2$gene(c(gl$gene()[c("id", "label")], list(input = "global-de"))))
         })
         on_first_tab(input, "ortholog", function() {
           ortholog_server("ortholog", subset = v2$subset, collection = level_collection,

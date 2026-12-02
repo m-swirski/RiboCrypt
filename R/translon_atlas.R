@@ -5,7 +5,6 @@
 # product `translon_atlas_summary.fst` (product id `translon_atlas`, builder
 # inst/scripts/build_translon_atlas.R) is read first and only stale or missing species are read.
 
-translon_atlas_cache <- new.env(parent = emptyenv())
 
 #' File name of the translon table inside a reference directory
 #' @keywords internal
@@ -78,11 +77,11 @@ translon_atlas_summary <- function(tables, product = NULL, progress = NULL) {
   pre <- if (!is.null(product) && file.exists(product)) {
     tryCatch(fst::read_fst(product, as.data.table = TRUE), error = function(e) NULL)
   }
-  todo <- which(!vapply(seq_len(nrow(tables)), function(i)
-    exists(translon_atlas_key(tables$path[i], tables$mtime[i]), envir = translon_atlas_cache, inherits = FALSE), logical(1)))
+  keys <- vapply(seq_len(nrow(tables)), function(i) translon_atlas_key(tables$path[i], tables$mtime[i]), character(1))
+  sums <- lapply(keys, function(k) rc_mem_get("translon_atlas", k))
+  todo <- which(vapply(sums, is.null, logical(1)))
   for (k in seq_along(todo)) {
     i <- todo[k]
-    key <- translon_atlas_key(tables$path[i], tables$mtime[i])
     hit <- if (!is.null(pre)) pre[species_dir == tables$species_dir[i] & abs(mtime - tables$mtime[i]) < 1] else NULL
     s <- if (!is.null(hit) && nrow(hit)) {
       data.table::copy(hit)[, source := "product"]
@@ -91,10 +90,11 @@ translon_atlas_summary <- function(tables, product = NULL, progress = NULL) {
       tryCatch(translon_atlas_summarise(tables$path[i])[, source := "table"],
                error = function(e) data.table::data.table(class = character(), n = integer(), source = character()))
     }
-    assign(key, s, envir = translon_atlas_cache)
+    rc_mem_set("translon_atlas", keys[i], s)
+    sums[[i]] <- s
   }
   out <- data.table::rbindlist(lapply(seq_len(nrow(tables)), function(i) {
-    s <- data.table::copy(get(translon_atlas_key(tables$path[i], tables$mtime[i]), envir = translon_atlas_cache))
+    s <- data.table::copy(sums[[i]])
     s[, `:=`(species_dir = tables$species_dir[i], organism = tables$organism[i], mtime = tables$mtime[i])]
   }), fill = TRUE)
   out[]

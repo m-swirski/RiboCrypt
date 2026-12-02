@@ -233,15 +233,14 @@ differential_dispersion_note <- function(disp, method = differential_method()) {
 #' @keywords internal
 differential_gene_values <- function(df) {
   key <- paste("gene_values", tryCatch(ORFik::name(df), error = function(e) ""))
-  if (is.null(differential_cache[[key]])) {
+  rc_mem_cached("differential", key, function() {
     sym <- tryCatch(data.table::as.data.table(suppressMessages(ORFik::symbols(df))), error = function(e) NULL)
     out <- if (is.null(sym) || !nrow(sym) || !all(c("ensembl_tx_name", "ensembl_gene_id") %in% names(sym))) {
       data.table::data.table(tx = character(), gene_id = character(), symbol = character())
     } else data.table::data.table(tx = sym$ensembl_tx_name, gene_id = sym$ensembl_gene_id,
                                   symbol = if ("external_gene_name" %in% names(sym)) sym$external_gene_name else NA_character_)
-    assign(key, out, envir = differential_cache)
-  }
-  differential_cache[[key]]
+    out
+  })
 }
 
 #' Value of the shared gene state for a tested transcript

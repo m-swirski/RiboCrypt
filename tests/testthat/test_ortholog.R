@@ -127,5 +127,5 @@ test_that("global protein alignment (pwalign) and bounded cache", {
   expect_equal(ortholog_cached(list("test_ortholog", 1), f), 1L)
   expect_equal(ortholog_cached(list("test_ortholog", 1), f), 1L)
   for (i in 1:5) ortholog_cached(list("test_ortholog_fill", i), f, max_items = 3L)
-  expect_lte(length(attr(ortholog_cache_env, "order")), 3L)
+  expect_lte(sum(rc_mem_info()$store == "ortholog"), 3L)
 })

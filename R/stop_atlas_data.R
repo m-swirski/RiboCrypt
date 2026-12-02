@@ -23,18 +23,10 @@
 #' @keywords internal
 site_atlas_version <- function() 2L
 
-site_atlas_cache <- new.env(parent = emptyenv())
 
 #' Cached value by key; keeps the last few
 #' @keywords internal
-site_atlas_cached <- function(key, compute) {
-  if (!is.null(site_atlas_cache[[key]])) return(site_atlas_cache[[key]])
-  keys <- ls(site_atlas_cache)
-  if (length(keys) >= 6L) rm(list = keys, envir = site_atlas_cache)
-  value <- compute()
-  assign(key, value, envir = site_atlas_cache)
-  value
-}
+site_atlas_cached <- function(key, compute) rc_mem_cached("site_atlas", key, compute, max_n = 6L)
 
 #' Read an fst file with a few threads
 #'

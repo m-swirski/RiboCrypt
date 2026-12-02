@@ -16,7 +16,6 @@
 # Read counts in the frame / length tables are score-weighted (collapsed reads expanded); depth
 # uses unique mappers.
 
-qc_cache <- new.env(parent = emptyenv())
 
 #' Read a file once per process (re-read when its path, size or modification time changes)
 #' @param path character, existing file
@@ -26,10 +25,10 @@ qc_cache <- new.env(parent = emptyenv())
 qc_cached_read <- function(path, reader, tag = "") {
   info <- file.info(path)
   key <- paste(normalizePath(path), info$size, as.numeric(info$mtime), tag)
-  hit <- qc_cache[[key]]
+  hit <- rc_mem_get("qc", key)
   if (!is.null(hit)) return(hit)
   value <- reader(path)
-  assign(key, value, envir = qc_cache)
+  rc_mem_set("qc", key, value)
   value
 }
 
@@ -486,13 +485,13 @@ qc_collection_data <- function(df) {
              getOption("RiboCrypt.qc_digestion", ""), unlist(getOption("RiboCrypt.qc_frames", "")))
   key <- paste(c("collection", ORFik::name(df), nrow(df), files, as.numeric(file.mtime(files)),
                  digest::digest(qc_grade_thresholds(), algo = "xxhash64")), collapse = "|")
-  hit <- qc_cache[[key]]
+  hit <- rc_mem_get("qc", key)
   if (!is.null(hit)) return(hit)
   runs <- qc_collection_runs(df)
   len <- qc_length_table(qc_frames_table(dir), qc_register_lengths(), runs, max_per_sample = 0L)
   tab <- qc_collection_table(runs, qc_library_table(), len, qc_register_flags(), qc_digestion(organism))
   value <- list(table = tab, lengths = len, source = attr(len, "source"), organism = organism, key = key)
-  assign(key, value, envir = qc_cache)
+  rc_mem_set("qc", key, value)
   value
 }
 
@@ -504,10 +503,10 @@ qc_collection_data <- function(df) {
 #' @keywords internal
 qc_runs_data <- function(data, run_ids) {
   key <- paste(data$key, "runs", digest::digest(sort(run_ids), algo = "xxhash64"))
-  hit <- qc_cache[[key]]
+  hit <- rc_mem_get("qc", key)
   if (!is.null(hit)) return(hit)
   value <- qc_runs_data_build(data, run_ids)
-  assign(key, value, envir = qc_cache)
+  rc_mem_set("qc", key, value)
   value
 }
 
@@ -537,10 +536,10 @@ qc_runs_data_build <- function(data, run_ids) {
 #' @keywords internal
 qc_collection_matrices <- function(data, mapper_type = "all") {
   key <- paste(data$key, "matrices", mapper_type)
-  hit <- qc_cache[[key]]
+  hit <- rc_mem_get("qc", key)
   if (!is.null(hit)) return(hit)
   f0 <- qc_frame0_matrix(data$lengths, mapper_type)
   value <- list(frame0 = if (length(f0)) 100 * f0 else f0, share = qc_length_share_matrix(data$lengths, mapper_type))
-  assign(key, value, envir = qc_cache)
+  rc_mem_set("qc", key, value)
   value
 }

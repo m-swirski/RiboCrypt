@@ -4,9 +4,11 @@
 #' @param grl a GRangesList, default attr(path, "range"),
 #' for new fst format, which range to get.
 #' @param columns character vector of columns to read from the collection file.
+#' @param copy logical, default TRUE: return a copy of a cached read (FALSE only for callers that never
+#'  change the table by reference, e.g. as.matrix() right away)
 #' @return a data.table in wide format
 #' @importFrom fst read_fst
-load_collection <- function(path, grl = attr(path, "range"), columns = NULL) {
+load_collection <- function(path, grl = attr(path, "range"), columns = NULL, copy = TRUE) {
   stopifnot(length(path) == 1 & is.character(path))
   context <- rc_access_context()
   if (!is.null(context)) {
@@ -24,7 +26,7 @@ load_collection <- function(path, grl = attr(path, "range"), columns = NULL) {
 
   # Public sessions share the read (speed_collection_cache.R): the same locus and libraries are read once per
   # process; authenticated sessions always read with their own column checks.
-  table <- if (is.null(context)) collection_read_cached(path, grl, columns) else load_collection_read(path, grl, columns)
+  table <- if (is.null(context)) collection_read_cached(path, grl, columns, copy = copy) else load_collection_read(path, grl, columns)
   if ("position" %in% colnames(table)) warning("Old megafst format not supported downstream anymore!")
 
   return(rc_access_collection_columns(table, context))
@@ -433,7 +435,7 @@ compute_collection_table <- function(path, lib_sizes, df,
                                      enrichment_term = metadata_field[1],
                                      clusters = 1) {
 
-  table <- as.matrix(load_collection(path))
+  table <- as.matrix(load_collection(path, copy = FALSE))  # as.matrix() copies: no data.table copy of the cached read
   intersect <- intersect(colnames(table), runIDs(df))
   if (length(intersect) == 0) stop("Malformed experiment to megafst format intersect, no matching runs!")
   table <- subset_collection_columns(table, intersect)

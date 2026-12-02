@@ -60,13 +60,11 @@ differential_product_id <- function(base, method = differential_method()) {
   if (identical(method, differential_default_method())) base else paste0(base, "_", method)
 }
 
-differential_cache <- new.env(parent = emptyenv())
 
 # Small file-backed tables cached per process by path + mtime
 differential_cached_read <- function(path, reader) {
   key <- paste(normalizePath(path, mustWork = FALSE), file.mtime(path))
-  if (is.null(differential_cache[[key]])) assign(key, reader(path), envir = differential_cache)
-  differential_cache[[key]]
+  rc_mem_cached("differential", key, function() reader(path))
 }
 
 #' Design columns of libraries from metadata tables (curated sheets as csv)

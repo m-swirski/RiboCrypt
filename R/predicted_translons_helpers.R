@@ -105,11 +105,11 @@ translon_classic_url <- function(row, session, exp = attr(row, "exp")) {
 translon_structure_ids <- function(pep_dir) {
   if (!dir.exists(pep_dir)) return(character())
   key <- paste0("structures|", pep_dir, "|", format(as.numeric(file.mtime(pep_dir)), digits = 15))
-  if (exists(key, envir = translon_atlas_cache, inherits = FALSE)) return(get(key, envir = translon_atlas_cache))
+  if (rc_mem_has("translon_atlas", key)) return(rc_mem_get("translon_atlas", key))
   dirs <- file.path(pep_dir, c(seq(0:17), paste0("nRNA_", seq(9))), "predictions")
   files <- unlist(lapply(dirs[dir.exists(dirs)], list.files, pattern = "_unrelaxed_rank_001_alphafold2_ptm_.*\\.pdb$"))
   ids <- unique(sub("_unrelaxed_rank_001_alphafold2_ptm_.*$", "", files))
-  assign(key, ids, envir = translon_atlas_cache)
+  rc_mem_set("translon_atlas", key, ids)
   ids
 }
 
@@ -128,14 +128,14 @@ translon_genome_start_codons <- function(df, table) {
   ranges <- sub("\\.fst$", "_ranges.rds", path)
   if (!file.exists(ranges)) return(NULL)
   key <- paste0("startcodons|", path, "|", format(as.numeric(file.mtime(path)), digits = 15))
-  if (exists(key, envir = translon_atlas_cache, inherits = FALSE)) return(get(key, envir = translon_atlas_cache))
+  if (rc_mem_has("translon_atlas", key)) return(rc_mem_get("translon_atlas", key)$value)  # boxed: NULL is a result
   grl <- readRDS(ranges)
   out <- if (length(grl) != nrow(table)) NULL else tryCatch({
     sc <- ORFik::startCodons(grl, is.sorted = TRUE)  # a codon over an exon junction has 2 pieces
     seqs <- as.character(Biostrings::getSeq(Rsamtools::FaFile(df@fafile), unlist(sc, use.names = FALSE)))
     toupper(vapply(split(seqs, rep(seq_along(sc), lengths(sc))), paste, character(1), collapse = ""))
   }, error = function(e) NULL)
-  assign(key, out, envir = translon_atlas_cache)
+  rc_mem_set("translon_atlas", key, list(value = out))
   out
 }
 
@@ -143,9 +143,9 @@ translon_genome_start_codons <- function(df, table) {
 #' @keywords internal
 translon_ti_read_product <- function(path) {
   key <- paste0("ti|", path, "|", format(as.numeric(file.mtime(path)), digits = 15))
-  if (exists(key, envir = translon_atlas_cache, inherits = FALSE)) return(get(key, envir = translon_atlas_cache))
+  if (rc_mem_has("translon_atlas", key)) return(rc_mem_get("translon_atlas", key))
   out <- fst::read_fst(path, as.data.table = TRUE)
-  assign(key, out, envir = translon_atlas_cache)
+  rc_mem_set("translon_atlas", key, out)
   out
 }
 

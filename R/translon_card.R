@@ -41,14 +41,14 @@ translon_card_title <- function(row) {
 #' @keywords internal
 translon_species_gene_classes <- function(path) {
   key <- paste0("genes|", path, "|", format(as.numeric(file.mtime(path)), digits = 15))
-  if (exists(key, envir = translon_atlas_cache, inherits = FALSE)) return(get(key, envir = translon_atlas_cache))
+  if (rc_mem_has("translon_atlas", key)) return(rc_mem_get("translon_atlas", key))
   cols <- intersect(c("ensembl_gene_id", "external_gene_name", "type"), fst::metadata_fst(path)$columnNames)
   x <- fst::read_fst(path, columns = cols, as.data.table = TRUE)
   out <- unique(data.table::data.table(
     gene = if ("ensembl_gene_id" %in% cols) toupper(x$ensembl_gene_id) else NA_character_,
     symbol = if ("external_gene_name" %in% cols) toupper(x$external_gene_name) else NA_character_,
     class = if ("type" %in% cols) x$type else NA_character_))
-  assign(key, out, envir = translon_atlas_cache)
+  rc_mem_set("translon_atlas", key, out)
   out
 }
 

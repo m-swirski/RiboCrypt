@@ -407,15 +407,11 @@ study_card_heatmap_locus <- function(genes, preferred = NULL) {
 #' Gene list of a collection (memoised per process)
 #' @param collection character(1) collection name
 #' @keywords internal
-study_card_collection_genes <- local({
-  cache <- new.env(parent = emptyenv())
-  function(collection) {
-    if (!is.null(cache[[collection]])) return(cache[[collection]])
-    g <- tryCatch(get_gene_name_categories(rc_read_experiment(collection, validate = FALSE, output.env = new.env())), error = function(e) NULL)
-    if (!is.null(g)) cache[[collection]] <- g
-    g
-  }
-})
+study_card_collection_genes <- function(collection) {
+  rc_mem_cached("study_card_genes", collection, function()
+    tryCatch(get_gene_name_categories(rc_read_experiment(collection, validate = FALSE, output.env = new.env())),
+             error = function(e) NULL))
+}
 
 #' Apply a study card's "Open in Heatmap" request
 #'

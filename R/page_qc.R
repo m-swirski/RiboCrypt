@@ -73,10 +73,10 @@ qc_gene_transcript <- function(id, cds, symbols = NULL) {
 #' @keywords internal
 qc_gene_annotation <- function(df) {
   key <- paste("gene_annotation", ORFik::name(df), df@txdb)
-  hit <- qc_cache[[key]]
+  hit <- rc_mem_get("qc", key)
   if (!is.null(hit)) return(hit)
   value <- list(cds = ORFik::loadRegion(df, "cds"), symbols = suppressMessages(ORFik::symbols(df)))
-  assign(key, value, envir = qc_cache)
+  rc_mem_set("qc", key, value)
   value
 }
 

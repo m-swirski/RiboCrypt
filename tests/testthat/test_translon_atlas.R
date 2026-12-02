@@ -32,7 +32,7 @@ test_that("tables are found and summarised per class", {
 test_that("summary is cached by mtime and the product is used when current", {
   dir <- withr::local_tempdir()
   translon_atlas_fixture(dir)
-  rm(list = ls(translon_atlas_cache), envir = translon_atlas_cache)
+  rc_mem_clear("translon_atlas")
   tables <- translon_atlas_tables(dir)
   calls <- 0L
   s <- translon_atlas_summary(tables, progress = function(i, n, sp) calls <<- calls + 1L)
@@ -42,7 +42,7 @@ test_that("summary is cached by mtime and the product is used when current", {
   expect_equal(calls, 3L)
   expect_equal(s, s2)
   # product: current rows are read from it, stale species from their table
-  rm(list = ls(translon_atlas_cache), envir = translon_atlas_cache)
+  rc_mem_clear("translon_atlas")
   product <- file.path(dir, "translon_atlas_summary.fst")
   translon_atlas_build(dir, product)
   pre <- fst::read_fst(product, as.data.table = TRUE)

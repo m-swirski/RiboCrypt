@@ -109,7 +109,6 @@ global_gene_diff <- function(gene_counts, tab, ref, cmp, within_study = FALSE,
   out[order(pvalue, na.last = TRUE)]
 }
 
-global_dwell_cache <- new.env(parent = emptyenv())
 
 #' Read a per-library codon dwell coefficient table (columns Run, window, offset, codon, beta, se)
 #'
@@ -121,13 +120,12 @@ global_dwell_cache <- new.env(parent = emptyenv())
 #' @keywords internal
 global_dwell_read <- function(path, window = "EPA") {
   key <- paste(normalizePath(path, mustWork = TRUE), file.mtime(path), window)
-  if (!identical(global_dwell_cache$key, key)) {
+  rc_mem_cached("global_dwell", key, function() {
+    rc_mem_clear("global_dwell")
     d <- fst::read_fst(path, columns = c("Run", "window", "offset", "codon", "beta", "se"), as.data.table = TRUE)
     wanted <- window
-    global_dwell_cache$value <- d[d$window == wanted]
-    global_dwell_cache$key <- key
-  }
-  global_dwell_cache$value
+    d[d$window == wanted]
+  }, max_n = 1L)
 }
 
 #' Location of the dwell store for a collection (option may be a single path or named by collection)

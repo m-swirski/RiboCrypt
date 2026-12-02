@@ -62,18 +62,10 @@ codon_atlas_dir <- function(organism, collection_dir = NULL, option = getOption(
   if (is.null(p)) NULL else dirname(p)
 }
 
-codon_atlas_cache <- new.env(parent = emptyenv())
 
 #' Cached value by key (file path + mtime); keeps the last few tables
 #' @keywords internal
-codon_atlas_cached <- function(key, compute) {
-  if (!is.null(codon_atlas_cache[[key]])) return(codon_atlas_cache[[key]])
-  keys <- ls(codon_atlas_cache)
-  if (length(keys) >= 8L) rm(list = keys, envir = codon_atlas_cache)
-  value <- compute()
-  assign(key, value, envir = codon_atlas_cache)
-  value
-}
+codon_atlas_cached <- function(key, compute) rc_mem_cached("codon_atlas", key, compute, max_n = 8L)
 
 #' Wide per-library table (Run, offset, <codon> columns) to a list of matrices by offset
 #' @keywords internal

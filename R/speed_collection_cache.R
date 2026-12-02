@@ -38,15 +38,17 @@ collection_read_key <- function(path, grl, columns) {
 #'
 #' Returns a copy, so a caller that changes the table by reference cannot change the stored one.
 #' @inheritParams load_collection
+#' @param copy logical, FALSE returns the stored table itself (only for callers that never change it,
+#'  e.g. as.matrix() right away)
 #' @return data.table positions x libraries
 #' @keywords internal
-collection_read_cached <- function(path, grl = attr(path, "range"), columns = NULL) {
+collection_read_cached <- function(path, grl = attr(path, "range"), columns = NULL, copy = TRUE) {
   store <- collection_read_store()
   if (is.null(store)) return(load_collection_read(path, grl, columns))
   key <- collection_read_key(path, grl, columns)
   hit <- store$get(key)
-  if (!cachem::is.key_missing(hit)) return(data.table::copy(hit))
+  if (!cachem::is.key_missing(hit)) return(if (copy) data.table::copy(hit) else hit)
   table <- load_collection_read(path, grl, columns)
   store$set(key, table)
-  data.table::copy(table)
+  if (copy) data.table::copy(table) else table
 }

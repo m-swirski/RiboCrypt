@@ -116,9 +116,11 @@ ortholog_orf_end <- function(tx_seq, cds_start) {
 #' Protein of an ORF on a transcript sequence (without the trailing stop)
 #' @keywords internal
 ortholog_translate <- function(tx_seq, cds_start, cds_end) {
+  # vectorised: one translate() call for all sequences (each call builds the fuzzy genetic code, ~0.1 s)
+  if (!length(tx_seq)) return(character())
   cds_end <- cds_start + 3L * ((cds_end - cds_start + 1L) %/% 3L) - 1L
-  dna <- Biostrings::DNAString(substr(tx_seq, cds_start, cds_end))
-  sub("\\*$", "", as.character(suppressWarnings(Biostrings::translate(dna, if.fuzzy.codon = "X"))))
+  dna <- Biostrings::DNAStringSet(substr(tx_seq, cds_start, cds_end))
+  unname(sub("\\*$", "", as.character(suppressWarnings(Biostrings::translate(dna, if.fuzzy.codon = "X")))))
 }
 
 ortholog_require_pwalign <- function() {
@@ -263,23 +265,11 @@ ortholog_track <- function(axis, counts, n_codons, species, modality) {
 
 # ---- I/O layer ---------------------------------------------------------------------------------
 
-ortholog_cache_env <- new.env(parent = emptyenv())
-
-#' Bounded in-memory cache (FIFO, at most max_items entries) shared by all sessions
+#' Bounded in-memory cache shared by all sessions: the app's shared memory cache (store "ortholog",
+#' at most max_items entries, size budget and LRU eviction of rc_mem_set())
 #' @keywords internal
 ortholog_cached <- function(key, compute, max_items = 400L) {
-  key <- digest::digest(key, algo = "xxhash64")
-  if (exists(key, envir = ortholog_cache_env, inherits = FALSE)) return(get(key, envir = ortholog_cache_env))
-  value <- compute()
-  keys <- c(attr(ortholog_cache_env, "order"), key)
-  if (length(keys) > max_items) {
-    rm(list = intersect(keys[seq_len(length(keys) - max_items)], ls(ortholog_cache_env)),
-       envir = ortholog_cache_env)
-    keys <- utils::tail(keys, max_items)
-  }
-  attr(ortholog_cache_env, "order") <- keys
-  assign(key, value, envir = ortholog_cache_env)
-  value
+  rc_mem_cached("ortholog", digest::digest(key, algo = "xxhash64"), compute, max_n = max_items)
 }
 
 #' Source of the ortholog table: `<collection>/app_products/ortholog_table.fst` of the reference
@@ -350,12 +340,17 @@ ortholog_gene_loci <- function(res, gene_ids, retain_introns = 0L) {
       cds_start <- GenomicRanges::start(ORFik::pmapToTranscriptF(start_gr[i], tx))
       seq <- as.character(ORFik::txSeqsFromFa(tx, df, is.sorted = TRUE)[[1]])
       cds_end <- if (retain_introns > 0L) ortholog_orf_end(seq, cds_start) else cds_start + sum(BiocGenerics::width(cds[[i]])) - 1L
+      g <- match(names(cds)[i], res$genes$tx)
       list(organism = res$organism, tx_id = names(cds)[i],
-           gene_id = res$genes[tx == names(cds)[i]]$gene_id[1],
-           symbol = res$genes[tx == names(cds)[i]]$symbol[1], tx = tx,
+           gene_id = res$genes$gene_id[g], symbol = res$genes$symbol[g], tx = tx, seq = seq,
            cds_start = cds_start, cds_end = cds_end, n_codons = (cds_end - cds_start + 1L) %/% 3L,
-           protein = ortholog_translate(seq, cds_start, cds_end),
            primary = names(cds)[i] %in% res$primary)
+    })
+    prot <- ortholog_translate(vapply(loci, `[[`, character(1), "seq"), vapply(loci, `[[`, numeric(1), "cds_start"),
+                               vapply(loci, `[[`, numeric(1), "cds_end"))
+    loci <- lapply(seq_along(loci), function(i) {
+      l <- loci[[i]]; l$seq <- NULL
+      append(l, list(protein = prot[i]), after = which(names(l) == "n_codons"))
     })
     names(loci) <- names(cds)
     loci

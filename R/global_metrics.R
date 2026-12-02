@@ -194,21 +194,19 @@ global_geneset_metrics <- function(df, qc = NULL) {
   global_geneset_scores(gc, study, sets, lib_size = colSums(counts))
 }
 
-global_counts_cache <- new.env(parent = emptyenv())
 
 #' CDS count matrix of a collection, columns = Run ids, cached per process (file + mtime)
 #' @keywords internal
 global_collection_counts <- function(df, region = "cds") {
   f <- file.path(ORFik::resFolder(df), "QC_STATS", paste0("countTable_", region, ".qs"))
   key <- paste(normalizePath(f, mustWork = FALSE), file.mtime(f))
-  if (!identical(global_counts_cache$key, key)) {
-    global_counts_cache$value <- NULL # free the previous collection's matrix before loading
+  rc_mem_cached("global_counts", key, function() {
+    rc_mem_clear("global_counts") # free the previous collection's matrix before loading
     se <- suppressMessages(ORFik::countTable(df, region, type = "summarized"))
     m <- SummarizedExperiment::assay(se)
     colnames(m) <- as.character(SummarizedExperiment::colData(se)$Run)
-    global_counts_cache$value <- m; global_counts_cache$key <- key
-  }
-  global_counts_cache$value
+    m
+  }, max_n = 1L)
 }
 
 #' Location of a prebuilt library metrics table

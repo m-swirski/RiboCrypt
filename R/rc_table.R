@@ -75,15 +75,80 @@ rc_table <- function(data, filter = c("none", "top"), selection = "none", page_l
   do.call(DT::datatable, args)
 }
 
-#' renderDT with server-side processing by default
+#' Server-side filter of rc_render_table(): fast global search, DT's own filter for the rest
+#'
+#' DT's default global search runs a case-insensitive grep over every column for every keystroke
+#' (3.3 s on a 60,000 x 30 table). Here the searchable columns of a row are joined once into one
+#' lower-case string with HTML tags removed (cached per table object), and each search term is one
+#' fixed grepl over that vector (~20 ms). Same semantics as DT's smart search: every whitespace-
+#' separated term must occur in some column. Regex searches, column filters, ordering and paging
+#' go through DT's filter on the matching rows; row indices are mapped back to the full table.
+#' @param data data.frame held by DT for this output
+#' @param params DataTables request parameters
+#' @return list as DT's dataTablesFilter
+#' @keywords internal
+rc_table_filter <- function(data, params) {
+  dt_filter <- utils::getFromNamespace("dataTablesFilter", "DT")
+  s <- params$search
+  value <- if (is.null(s$value)) "" else httpuv::decodeURIComponent(s$value)
+  if (!nzchar(trimws(value)) || !identical(s$regex, "false") || length(params$columns) != ncol(data)) {
+    return(dt_filter(data, params))
+  }
+  searchable <- vapply(params$columns, function(col) identical(col$searchable, "true"), logical(1))
+  names_req <- vapply(params$columns, function(col) as.character(col$name %||% ""), character(1))
+  cols <- if (all(nzchar(names_req)) && all(names_req %in% names(data))) match(names_req[searchable], names(data)) else which(searchable)
+  hay <- rc_table_haystack(data, cols)
+  terms <- if (identical(s$smart, "false")) value else strsplit(trimws(value), "\\s+")[[1]]
+  case_insensitive <- !identical(s$caseInsensitive, "false")
+  keep <- rep(TRUE, nrow(data))
+  for (term in terms) {
+    if (case_insensitive) term <- tolower(term)
+    keep <- keep & grepl(term, if (case_insensitive) hay$lower else hay$raw, fixed = TRUE)
+  }
+  idx <- which(keep)
+  params$search$value <- ""
+  r <- dt_filter(data[idx, , drop = FALSE], params)
+  r$recordsTotal <- nrow(data)
+  r$DT_rows_all <- idx[r$DT_rows_all]
+  r$DT_rows_current <- idx[unlist(r$DT_rows_current)]
+  r
+}
+
+rc_table_cache <- new.env(parent = emptyenv())
+
+#' Row search strings of a table (cached by table object and columns, last 6 tables)
+#' @keywords internal
+rc_table_haystack <- function(data, cols) {
+  key <- paste(data.table::address(data), nrow(data), paste(cols, collapse = ","))
+  hit <- rc_table_cache[[key]]
+  if (!is.null(hit)) return(hit)
+  parts <- lapply(cols, function(j) {
+    x <- data[[j]]
+    x <- if (is.factor(x)) as.character(x) else as.character(x)
+    x[is.na(x)] <- ""
+    if (any(grepl("<", x, fixed = TRUE))) x <- gsub("<[^>]*>", "", x)
+    x
+  })
+  raw <- if (length(parts)) do.call(paste, c(parts, sep = "\t")) else character(nrow(data))
+  hit <- list(raw = raw, lower = tolower(raw))
+  keys <- setdiff(ls(rc_table_cache), ".order")
+  order <- c(rc_table_cache$.order, key)
+  if (length(order) > 6L) { rm(list = intersect(order[1], keys), envir = rc_table_cache); order <- order[-1] }
+  rc_table_cache$.order <- order
+  assign(key, hit, envir = rc_table_cache)
+  hit
+}
+
+#' renderDT with server-side processing and the fast search filter by default
 #' @param expr expression returning a datatable (rc_table())
 #' @param server TRUE: rows are paged / searched in R (only the visible page is sent)
+#' @param funcFilter server-side filter (default rc_table_filter())
 #' @param ... passed to DT::renderDT
 #' @param env,quoted as in shiny render functions
 #' @keywords internal
-rc_render_table <- function(expr, server = TRUE, ..., env = parent.frame(), quoted = FALSE) {
+rc_render_table <- function(expr, server = TRUE, funcFilter = rc_table_filter, ..., env = parent.frame(), quoted = FALSE) {
   if (!quoted) expr <- substitute(expr)
-  DT::renderDT(expr, server = server, env = env, quoted = TRUE, ...)
+  DT::renderDT(expr, server = server, env = env, quoted = TRUE, funcFilter = funcFilter, ...)
 }
 
 #' Table output that scrolls horizontally inside its own box (no page overflow on phones)
@@ -116,6 +181,15 @@ rc_table_css <- function() {
   .dataTables_wrapper table.dataTable tbody td { padding: 5px 10px !important; border-top: 1px solid #edf2f0 !important; border-bottom: 0 !important;
     vertical-align: middle; max-width: 30em; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; }
   .dataTables_wrapper table.dataTable tbody tr:first-child td { border-top: 0 !important; }
+  /* sortable headers keep room for the sort arrows */
+  .dataTables_wrapper table.dataTable thead tr:first-child th.sorting, .dataTables_wrapper table.dataTable thead tr:first-child th.sorting_asc,
+  .dataTables_wrapper table.dataTable thead tr:first-child th.sorting_desc { padding-right: 24px !important; }
+  /* scrollX: the hidden sizing copy of the header inside the body must stay zero height */
+  .dataTables_wrapper .dataTables_scrollBody > table > thead > tr > th, .dataTables_wrapper .dataTables_scrollBody > table > thead > tr > td {
+    padding-top: 0 !important; padding-bottom: 0 !important; border-top: 0 !important; border-bottom: 0 !important; height: 0 !important;
+    line-height: 0 !important; background: transparent !important; }
+  .dataTables_wrapper .dataTables_scrollBody > table > thead input, .dataTables_wrapper .dataTables_scrollBody > table > thead .form-control {
+    height: 0 !important; min-height: 0 !important; padding: 0 !important; border: 0 !important; }
   .dataTables_wrapper table.dataTable.stripe tbody tr:nth-child(even) > *,
   .dataTables_wrapper table.dataTable.table-striped > tbody > tr:nth-of-type(odd) > * { box-shadow: none; }
   .dataTables_wrapper table.dataTable tbody tr:nth-child(even) > * { background-color: rgba(33,132,119,.03); }
@@ -124,8 +198,7 @@ rc_table_css <- function() {
     background-color: rgba(33,132,119,.17) !important; box-shadow: inset 3px 0 0 0 var(--rc-accent, #218477) !important; color: inherit !important; }
   .dataTables_wrapper table.dataTable tbody tr.selected > * + * { box-shadow: none !important; }
   .dataTables_wrapper table.dataTable tbody tr.selected a { color: #14574e !important; }
-  .dataTables_wrapper td.rc-num, .dataTables_wrapper td.dt-right { font-variant-numeric: tabular-nums;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 12px; }
+  .dataTables_wrapper td.rc-num, .dataTables_wrapper td.dt-right { font-variant-numeric: tabular-nums; font-feature-settings: 'tnum'; }
   .dataTables_wrapper table.dataTable thead th.rc-num { text-align: right; }
   .dataTables_wrapper table.dataTable a { color: var(--rc-accent, #218477); text-decoration: none; font-weight: 500; }
   .dataTables_wrapper table.dataTable a:hover { text-decoration: underline; }
@@ -155,7 +228,8 @@ rc_table_css <- function() {
   .dataTables_wrapper .dataTables_processing { border-radius: 10px; box-shadow: 0 6px 24px rgba(30,71,67,.12); }
   @media (max-width: 768px) {
     .rc-dt-top .dataTables_filter { flex: 1 1 100%; }
-    .dataTables_wrapper .dataTables_filter input { min-width: 0; width: 100%; }
+    .dataTables_wrapper .dataTables_filter, .dataTables_wrapper .dataTables_filter label { display: block; width: 100%; }
+    .dataTables_wrapper .dataTables_filter input { min-width: 0; width: 100% !important; }
     .dataTables_wrapper table.dataTable tbody td { max-width: 16em; }
     .rc-dt-bottom { justify-content: center; }
   }

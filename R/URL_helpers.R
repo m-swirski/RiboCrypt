@@ -416,8 +416,12 @@ rc_history_note_request <- function(state, r, session, tab = rc_view_request_tab
     col <- shiny::isolate(state$collection_request())$name %||%
       tryCatch(name(shiny::isolate(state$collection())), error = function(e) NULL)
     query <- sub("^[^?]*", "", app_share_link_url(r, "", collection = col))
-    at_start <- !isTRUE(session$userData$rc_nav_moved) &&
+    # Only the FIRST request of a session can be the one read from the URL. (The tab of a link is opened by
+    # early_tab.js while the page loads, so no tab switch marks the session as "moved": without this flag the
+    # first jump after arriving by a share link replaced the entry and Back left the app.)
+    at_start <- !isTRUE(session$userData$rc_nav_moved) && !isTRUE(session$userData$rc_nav_request_seen) &&
       length(intersect(names(shiny::isolate(shiny::getQueryString(session))), c("level", "motif")))
+    session$userData$rc_nav_request_seen <- TRUE
     out <- list(query = query, mode = if (at_start) "replace" else "push")
     if (identical(shiny::isolate(session$input$navbarID), tab)) {
       shiny::updateQueryString(rc_history_entry(tab, query), mode = "replace", session)

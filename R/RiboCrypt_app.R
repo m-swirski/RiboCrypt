@@ -152,7 +152,8 @@ RiboCrypt_app <- function(
       if (home_enabled) rc_home_ui(home_html, all_exp, metadata),
       # App v2 (PLAN.md, PLAN_PHASE2.md section 1): Select -> levels. Tab values are unchanged (old URLs);
       # removed pages redirect (rc_legacy_tab_redirects()).
-      observatory_ui("observatory", all_exp_meta, browser_options),
+      # phase 3 (F2): temporary "Selection report" button on Select; moves to the context bar (rc_subset_report_button_ui)
+      rc_with_report_button(observatory_ui("observatory", all_exp_meta, browser_options), "subset_report"),
       navbarMenu("Single locus", icon = icon("dna"),
         browser_ui("browser", all_exp, browser_options, names_init, libs),
         rc_with_share_link(browser_allsamp_ui(
@@ -169,8 +170,8 @@ RiboCrypt_app <- function(
       rc_with_share_link(predicted_translons_ui("predicted_translons", predicted_translons_experiments(all_exp)),
                          "share_translons"),
       rc_with_share_link(qc_explorer_ui("qc"), "share_qc"),
-      metadata_ui("metadata", all_exp, all_exp_meta, title = "Data"),
-      tutorial_ui("tutorial"),
+      metadata_ui("metadata", all_exp, all_exp_meta, title = "Data", extra_tabs = list(census_ui("census"))),
+      navbarMenu("Tutorial", icon = icon("question"), tutorial_ui("tutorial"), showcase_ui("showcase")),
       bslib::nav_spacer(),
       bslib::nav_item(app_search_ui("app_search")),
       rc_access_account_tab()
@@ -218,6 +219,13 @@ RiboCrypt_app <- function(
     rc_connect_level(v2, app_search_server("app_search", all_exp, metadata, gene_index = gene_name_list,
                                            collection = shiny::reactive(v2$collection())), session = session)
     rc_share_link_servers(input, v2)
+    # phase 3 feature pages (F2): selection report, atlas in numbers, showcase (rc_select_request.R)
+    rc_connect_feature(v2, rc_subset_report_server("subset_report", v2$subset, metadata, v2$collection), session)
+    if (!is.null(metadata)) {
+      on_first_tab(input, "census", function() rc_connect_feature(v2, census_server(
+        "census", metadata, all_exp, all_exp_meta$name, collection = v2$collection), session))
+      on_first_tab(input, "showcase", function() showcase_server("showcase", metadata, all_exp_meta$name))
+    }
     if (nrow(all_exp_meta) > 0) {
       collection_pages <- function(input, output, session, df,
                                    all_exp, names_init, tx_init, cds_init,
@@ -328,9 +336,9 @@ RiboCrypt_app <- function(
       translation_server("translation", browser_options, all_exp)
     })
     on_first_tab(input, c("Samples", "Studies"),
-      function() metadata_server(
+      function() rc_connect_feature(v2, metadata_server(
         "metadata", all_exp, metadata, all_exp_meta, browser_options, request = v2$request
-      ))
+      ), session))
 
     cat("Server this: ")
     print(round(Sys.time() - this_time_before, 2))

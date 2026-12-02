@@ -6,7 +6,7 @@ study_info_ui <- function(id, label = "study_info") {
            study_card_ui(ns("card")),
            rc_row_actions_hint("study"),  # phase 3 T4: row click -> "Open in ..." (rc_open_in.R)
            mainPanel(
-             DT::DTOutput(ns("metadata")) %>% shinycssloaders::withSpinner(color="#0dc5c1")
+             rc_table_output(ns("metadata")) %>% shinycssloaders::withSpinner(color="#0dc5c1")
            )
   )
 }
@@ -23,11 +23,9 @@ study_info_server <- function(id, all_exp, metadata = NULL, request = shiny::rea
       r0 <- shiny::isolate(request())
       init <- if (is_rc_view_request(r0) && identical(r0$level, "data") && !is.null(r0$study))
         rc_study_search_key(r0$study, metadata, all_exp$name) else ""
-      output$metadata <- DT::renderDT(all_exp,
-                                      extensions = 'Buttons',
-                                      filter = "top", selection = "single",
-                                      options = list(dom = 'Bfrtip', scrollX = TRUE, search = list(search = init),
-                                                     buttons = rc_access_export_buttons(c('csv', 'excel'))))
+      output$metadata <- rc_render_table(
+        rc_table(all_exp, filter = "top", selection = "single", export = TRUE,
+                 options = list(search = list(search = init))))
       shiny::observeEvent(request(), {
         r <- request()
         shiny::req(is_rc_view_request(r), identical(r$level, "data"), !is.null(r$study), !identical(r, r0))

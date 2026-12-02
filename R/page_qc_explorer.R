@@ -135,7 +135,7 @@ qc_explorer_ui <- function(id, label = "QC") {
     bslib::layout_columns(col_widths = c(6, 6),
       card("Frame-0 share per read length", spin(plotly::plotlyOutput(ns("study_frame_strip"), height = "420px"))),
       card("P-site share per read length", spin(plotly::plotlyOutput(ns("study_length_strip"), height = "420px")))),
-    card("Libraries (click a row to open it)", spin(DT::DTOutput(ns("study_table"))),
+    card("Libraries (click a row to open it)", spin(rc_table_output(ns("study_table"))),
          help = "Sorted by grade, worst first. Reasons list every unmet grade-A criterion."))
   collection_tab <- bslib::nav_panel(
     "Collection", value = "collection",
@@ -395,11 +395,11 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
                           "Uniquely mapped reads %", "rRNA_Pct", "INHIBITOR", "CELL_LINE", "reasons"), names(t))
       t[, ..cols]
     })
-    output$study_table <- DT::renderDT({
+    output$study_table <- rc_render_table({
       t <- data.table::copy(study_table())
       t[, frame0_top := round(frame0_top, 3)]
       t[, psites_unique := qc_format_count(psites_unique)]
-      DT::datatable(t, rownames = FALSE, selection = "single", options = list(pageLength = 15, scrollX = TRUE))
+      rc_table(t, selection = "single", digits = NULL)
     })
     shiny::observeEvent(input$study_table_rows_selected, {
       r <- study_table()$Run[input$study_table_rows_selected]

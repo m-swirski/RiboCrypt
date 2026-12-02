@@ -46,20 +46,20 @@ translation_body_ui <- function(id) {
     shiny::mainPanel(shiny::tabsetPanel(id=ns('mode'),
       shiny::tabPanel('Species overview',shiny::uiOutput(ns('overview_summary')),
         shiny::fluidRow(shiny::column(6,plotly::plotlyOutput(ns('overview_qc'),height='340px')),shiny::column(6,plotly::plotlyOutput(ns('overview_coverage'),height='340px'))),
-        DT::DTOutput(ns('overview_exclusions'))),
+        rc_table_output(ns('overview_exclusions'))),
       shiny::tabPanel('What changed?',
-        shiny::uiOutput(ns('match_summary')),DT::DTOutput(ns('pairs')),
+        shiny::uiOutput(ns('match_summary')),rc_table_output(ns('pairs')),
         shiny::uiOutput(ns('fit_status')),plotly::plotlyOutput(ns('differential'),height='480px'),
         shiny::uiOutput(ns('selected_effect')),plotly::plotlyOutput(ns('replicates'),height='300px'),
-        DT::DTOutput(ns('differential_table'))),
+        rc_table_output(ns('differential_table'))),
       shiny::tabPanel('Which genes move together?',shiny::uiOutput(ns('atlas_note')),
         plotly::plotlyOutput(ns('profiles'),height='350px'),
-        plotly::plotlyOutput(ns('network'),height='420px'),DT::DTOutput(ns('neighbours'))),
+        plotly::plotlyOutput(ns('network'),height='420px'),rc_table_output(ns('neighbours'))),
       shiny::tabPanel('What functions are suggested?',
         shiny::p('Candidate ranks are hypotheses, not probabilities or candidate-level significance. Negative coordination can support a regulatory relationship.'),
         shiny::selectizeInput(ns('pathway'),'Pathway (optional; clears gene filtering)',choices=NULL),
-        DT::DTOutput(ns('candidates')),plotly::plotlyOutput(ns('term_performance'),height='400px'),
-        DT::DTOutput(ns('members'))),
+        rc_table_output(ns('candidates')),plotly::plotlyOutput(ns('term_performance'),height='400px'),
+        rc_table_output(ns('members'))),
       selected='Species overview'),width=9)))
 }
 
@@ -197,12 +197,12 @@ translation_data_server <- function(input, output, session, browser_options=NULL
       plotly::plot_ly(z,x=~n_pairs,y=~profile_context,type='bar',orientation='h',text=~paste(n_studies,'studies')) |>
         plotly::layout(xaxis=list(title='Atlas pairs'),yaxis=list(title='Top contexts',autorange='reversed'),margin=list(l=140))
     })
-    output$overview_exclusions<-DT::renderDT(DT::datatable({shiny::req(input$mode=='Species overview');overview()$exclusions},rownames=FALSE,options=list(pageLength=6,dom='tip')),server=TRUE)
+    output$overview_exclusions<-rc_render_table(rc_table({shiny::req(input$mode=='Species overview');overview()$exclusions},page_length=6L))
     output$match_summary<-shiny::renderUI({
       u<-selected_units();shiny::p(paste(nrow(u),'matched profiles selected for this contrast. Counts load only when a fit is requested.'),shiny::br(),
         if(custom_pairs)'This cohort comes from your paired-count object. Confirm independent biological replication and material identity before inference.' else 'The supplied atlas mapping is metadata-supported; shared biological material has not been established. Confirm replication and material identity before inferential paired analysis.')
     })
-    output$pairs<-DT::renderDT({u<-selected_units();DT::datatable(u,rownames=FALSE,options=list(pageLength=5,scrollX=TRUE))},server=TRUE)
+    output$pairs<-rc_render_table({u<-selected_units();rc_table(u,page_length=5L)})
     active_key<-shiny::reactiveVal(NULL)
     result<-shiny::reactiveVal(NULL);fit_message<-shiny::reactiveVal('Select a study and run a descriptive or replicate-aware differential analysis.')
     selected_gene<-shiny::reactiveVal(NULL)
@@ -264,7 +264,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     })
     click_event<-shiny::reactive({shiny::req(result());plotly::event_data('plotly_click',source=session$ns('dte'))})
     shiny::observeEvent(click_event(),{e<-click_event();if(!is.null(e$key))selected_gene(e$key[1])})
-    output$differential_table<-DT::renderDT(DT::datatable(filtered(),rownames=FALSE,selection='single',options=list(pageLength=10,scrollX=TRUE)),server=TRUE)
+    output$differential_table<-rc_render_table(rc_table(filtered(),selection='single',page_length=10L))
     shiny::observeEvent(input$differential_table_rows_selected,{i<-input$differential_table_rows_selected;if(length(i))selected_gene(filtered()$gene_id[i[1]])})
     current_gene<-shiny::reactive({if(!is.null(selected_gene()) && input$mode=='What changed?')selected_gene() else input$gene})
     output$selected_effect<-shiny::renderUI({
@@ -285,7 +285,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     output$download<-shiny::downloadHandler(filename=function()'differential_TE.csv',content=function(file){rc_access_check(capability='download');data.table::fwrite(filtered(),file)})
     neighbours<-shiny::reactive({shiny::req(input$mode=='Which genes move together?');rc_access_check();shiny::req(input$gene,input$contexts);translation_neighbours(bundle(),input$gene,input$contexts,max(5L,min(100L,as.integer(input$n_neighbours))))})
     output$atlas_note<-shiny::renderUI({shiny::req(input$mode=='Which genes move together?');b<-bundle();shiny::tagList(shiny::p('Explore coordinated and opposing translation patterns across cell types and tissues. Neighbours reflect the selected contexts; GO predictions use the full reference atlas.'),shiny::tags$details(shiny::tags$summary('Method and data source'),shiny::p(b$TE_definition,shiny::br(),b$pooling,shiny::br(),paste('Source release:',basename(b$source_run)))))})
-    output$neighbours<-DT::renderDT(DT::formatRound(DT::datatable(neighbours(),rownames=FALSE,options=list(pageLength=10)),c('TE_rho','RNA_rho'),digits=3),server=TRUE)
+    output$neighbours<-rc_render_table(rc_table(neighbours(),page_length=10L))
     output$profiles<-plotly::renderPlotly({
       shiny::req(input$mode=='Which genes move together?');b<-bundle();n<-neighbours();ids<-c(input$gene,head(n$gene_id,5));x<-b$TE[ids,input$contexts,drop=FALSE]
       x<-x-rowMeans(x)
@@ -308,15 +308,15 @@ translation_data_server <- function(input, output, session, browser_options=NULL
       if(!is.null(input$pathway)&&nzchar(input$pathway))z<-z[z$GO_ID==input$pathway,] else {shiny::req(input$gene);z<-z[z$gene_id==input$gene,]}
       z
     })
-    output$candidates<-DT::renderDT({z<-as.data.frame(candidates());cols<-intersect(c('symbol','gene_id','GO_name','GO_ID','TE_rank','TE_percentile','RNA_percentile','term_TE_AUROC','term_RNA_AUROC','TE_mean_abs_rho','all_models_pass'),names(z));DT::datatable(z[,cols,drop=FALSE],rownames=FALSE,selection='single',options=list(pageLength=10,scrollX=TRUE))},server=TRUE)
+    output$candidates<-rc_render_table({z<-as.data.frame(candidates());cols<-intersect(c('symbol','gene_id','GO_name','GO_ID','TE_rank','TE_percentile','RNA_percentile','term_TE_AUROC','term_RNA_AUROC','TE_mean_abs_rho','all_models_pass'),names(z));rc_table(z[,cols,drop=FALSE],selection='single',page_length=10L)})
     shiny::observeEvent(input$candidates_rows_selected,{i<-input$candidates_rows_selected;if(length(i)){g<-candidates()$gene_id[i[1]];shiny::updateSelectizeInput(session,'gene',selected=g)}})
     output$term_performance<-plotly::renderPlotly({shiny::req(input$mode=='What functions are suggested?');b<-go_bundle();z<-b$terms;plotly::plot_ly(z,x=~RNA_AUROC,y=~TE_AUROC,text=~paste(GO_name,GO_ID,'members:',n_genes),type='scattergl',mode='markers') |>
       plotly::layout(xaxis=list(title='RNA leave-one-gene-out AUROC'),yaxis=list(title='TE leave-one-gene-out AUROC'),shapes=list(list(type='line',x0=0,y0=0,x1=1,y1=1,line=list(dash='dash',color='gray'))))})
-    output$members<-DT::renderDT({
+    output$members<-rc_render_table({
       shiny::req(input$mode=='What functions are suggested?');b<-go_bundle();term<-input$pathway
       if(is.null(term)||!nzchar(term)){z<-candidates();shiny::validate(shiny::need(nrow(z)>0,'No candidate rows for this gene in the selected evidence set. Choose a pathway or include exploratory candidates.'));term<-z$GO_ID[1]}
-      m<-b$memberships[b$memberships$GO_ID==term,];m$status<-'Known GO member';DT::datatable(m,rownames=FALSE,options=list(pageLength=10,scrollX=TRUE))
-    },server=TRUE)
+      m<-b$memberships[b$memberships$GO_ID==term,];m$status<-'Known GO member';rc_table(m,page_length=10L)
+    })
     invisible(list(base=base))
 }
 

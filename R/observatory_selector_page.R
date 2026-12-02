@@ -4,7 +4,6 @@ observatory_selector_dt_style <- function() {
       align-items: center;
       display: flex;
       flex-wrap: nowrap;
-      font-size: 0.9rem;
       gap: 0.75rem;
       margin-bottom: 0.5rem;
       overflow-x: auto;
@@ -48,10 +47,6 @@ observatory_selector_dt_style <- function() {
     .observatory-dt-top label {
       margin-bottom: 0;
     }
-
-    .observatory-dt-top .pagination {
-      margin: 0;
-    }
   "))
 }
 
@@ -89,7 +84,7 @@ observatory_selector_ui <- function(id, meta_experiment_list, browser_options, m
                             error = function(e) NULL),
         collection = as.character(browser_options["default_experiment_meta"]))),
       shiny::div(class = "rc-select-side", observatory_presets_ui(ns), rc_selection_panel_ui(ns("subset_builder"), rc_selgroups_ui(ns("groups"))))),
-    rc_scroll_x(DT::DTOutput(ns("libraries_data_table")))
+    rc_scroll_x(rc_table_output(ns("libraries_data_table")))
   )
 }
 
@@ -245,16 +240,18 @@ observatory_selector_data_table_shiny <- function(libraries_df, table_id = "libr
   numeric_targets <- unname(which(vapply(table_df, is.numeric, logical(1))) - 1L)
   left_columns <- min(sum(colnames(table_df) %in% c("Run", "BioProject", "TISSUE")), 3L)
 
-  dt <- DT::datatable(
+  dt <- rc_table(
     table_df,
-    rownames = FALSE,
     filter = "top",
+    page_length = 15L,
+    digits = NULL,
+    selection = "multiple",
     extensions = "FixedColumns",
     options = list(
       processing = FALSE,
       searching = TRUE,
       dom = '<"observatory-dt-top"l<"observatory-dt-actions">fip>rt',
-      pageLength = 15,
+      lengthChange = TRUE,
       lengthMenu = c(15, 25, 50, 100),
       language = list(
         lengthMenu = "Show _MENU_ libraries",
@@ -262,16 +259,7 @@ observatory_selector_data_table_shiny <- function(libraries_df, table_id = "libr
         infoEmpty = "Showing 0 to 0 out of 0 libraries",
         infoFiltered = "(filtered from _MAX_ total libraries)"
       ),
-      scrollX = TRUE,
-      autoWidth = FALSE,
-      deferRender = TRUE,
       fixedColumns = list(leftColumns = left_columns),
-      columnDefs = list(
-        list(
-          targets = numeric_targets,
-          className = "dt-body-right dt-head-right"
-        )
-      ),
       initComplete = DT::JS(
         "function(settings, json) {",
         "  var table = this.api();",
@@ -484,8 +472,7 @@ observatory_selector_data_table_shiny <- function(libraries_df, table_id = "libr
         "  Shiny.setInputValue(baseId + '_ready', Math.random(), {priority: 'event'});",
         "}"
       )
-    ),
-    selection = "multiple"
+    )
   )
   timer_done_nice_print("-- DT obs init done: ", time_before)
   dt
@@ -1255,7 +1242,7 @@ observatory_selector_server <- function(
       table_ready(TRUE)
     }, ignoreNULL=TRUE)
     shiny::observeEvent(input$umap_view_ready, table_ready(TRUE), ignoreNULL = TRUE)
-    output$libraries_data_table <- DT::renderDT({
+    output$libraries_data_table <- rc_render_table({
       shiny::req(table_ready())
       observatory_selector_data_table_shiny(
         libraries_df(),

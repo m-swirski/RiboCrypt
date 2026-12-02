@@ -144,3 +144,16 @@ test_that("rc_render_plotly renders the same plot as renderPlotly without the bu
     expect_equal(jsonlite::fromJSON(output$slim, simplifyVector = FALSE)$x$data[[1]]$y[[20]], 60)
   })
 })
+
+test_that("megabrowser_finite_range keeps the values of range() on every kind of matrix", {
+  set.seed(4)
+  m <- matrix(runif(600), 20, 30)
+  expect_identical(megabrowser_finite_range(m), range(m))
+  mi <- matrix(sample.int(50L, 60L, TRUE), 6, 10)
+  expect_equal(megabrowser_finite_range(mi), range(mi))
+  m[3, 4] <- NA; expect_identical(megabrowser_finite_range(m), range(m, na.rm = TRUE))
+  m[5, 6] <- Inf; expect_identical(megabrowser_finite_range(m), range(m, finite = TRUE))
+  expect_null(megabrowser_finite_range(matrix(NA_real_, 2, 2)))
+  expect_null(megabrowser_finite_range(numeric()))
+  expect_identical(megabrowser_finite_range(matrix(c(1, Inf, 3, 2), 2)), c(1, 3))
+})

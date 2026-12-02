@@ -372,7 +372,8 @@ megabrowser_heatmap_max_rows <- function() {
 #' Finite range of a matrix, NULL when it has no finite value
 #' @noRd
 megabrowser_finite_range <- function(z) {
-  r <- suppressWarnings(range(z, na.rm = TRUE))
+  # min / max without the copy that range(na.rm = TRUE) makes of a matrix of millions of cells (same values)
+  r <- if (is.numeric(z) && length(z) && !anyNA(z)) c(min(z), max(z)) else suppressWarnings(range(z, na.rm = TRUE))
   if (!all(is.finite(r))) r <- suppressWarnings(range(z, finite = TRUE))
   if (all(is.finite(r))) r else NULL
 }

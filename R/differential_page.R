@@ -310,6 +310,8 @@ differential_ui <- function(id) {
                                                      shiny::textInput(ns("gene_list"), "Genes (comma or space separated)", ""))),
             shiny::column(2, shiny::numericInput(ns("top_n"), "Label top genes", 10, min = 0, max = 50, step = 1)),
             shiny::column(2, shiny::numericInput(ns("min_lfc"), "Min |log2 FC| (volcano / MA colour)", 0, min = 0, max = 5, step = 0.5)),
+            shiny::column(2, shiny::radioButtons(ns("fdr_mode"), "FDR mode (study contrasts)", choices = differential_fdr_modes(),
+                                                 selected = differential_default_method())),
             shiny::column(2, shiny::br(), shiny::checkboxInput(ns("shrunk"), "Shrunken log2 FC", TRUE))))),
       shiny::div(class = "rc-diff-status", style = "display:flex; flex-wrap:wrap; gap:6px 10px; align-items:flex-start; justify-content:space-between;",
                  shiny::div(style = "flex:1 1 280px; min-width:0;", shiny::uiOutput(ns("status"))),
@@ -423,7 +425,9 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
     }) |> shiny::bindEvent(active(), once = TRUE)
 
     # Studies: those of the subset when one is active, else all of the collection
-    catalog <- shiny::reactive({ shiny::req(active()); differential_catalog(cdir()) })
+    # FDR mode: standard = the default backend (edgeR QL), conservative = limma-voom (its own products)
+    fdr_method <- shiny::reactive(if (isTRUE(input$fdr_mode %in% differential_methods())) input$fdr_mode else differential_method())
+    catalog <- shiny::reactive({ shiny::req(active()); differential_catalog(cdir(), fdr_method()) })
     study_names <- shiny::reactive({
       m <- data.table::as.data.table(meta())
       org <- BiocGenerics::organism(collection())
@@ -446,7 +450,7 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       shiny::req(input$source == "study", input$study)
       st <- input$study
       shiny::withProgress(message = "Differential expression", value = 0, {
-        tryCatch(differential_study_get(cdir(), st, exp_dir = exp_dir,
+        tryCatch(differential_study_get(cdir(), st, exp_dir = exp_dir, method = fdr_method(),
                                         progress = function(f, msg) shiny::setProgress(f, detail = paste(msg, "(live)"))),
                  error = function(e) shiny::validate(shiny::need(FALSE, conditionMessage(e))))
       })
@@ -820,4 +824,15 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
     })
     list(view_request = shiny::reactive(view_request()), gene = gene_out)
   })
+}
+
+#' FDR modes of the Differential page
+#'
+#' Standard: the default backend (edgeR v4 quasi-likelihood). Conservative: limma-voom, which held
+#' the nominal FDR in every simulated and real-split scenario of de_method_20261202 (incl. Ribo
+#' dispersion 4x RNA, where edgeR QL reached 9.4%) at 15-50% less power.
+#' @return named character, label -> backend
+#' @keywords internal
+differential_fdr_modes <- function() {
+  stats::setNames(c(differential_default_method(), "limma"), c("Standard (edgeR QL)", "Conservative (limma-voom)"))
 }

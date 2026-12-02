@@ -74,12 +74,12 @@ differential_cached_read <- function(path, reader) {
 #' @param runs character
 #' @param sources character, csv files with Run and the design columns (FINAL_LIST.csv of each
 #'  pipeline); rows with KEEP = FALSE are left out. Default: options(RiboCrypt.differential_metadata =)
-#' @return data.table(Run, LIBRARYTYPE, <design columns>) or NULL without sources
+#' @return data.table(Run, Experiment, LIBRARYTYPE, <design columns>) or NULL without sources
 #' @keywords internal
 differential_metadata <- function(runs, sources = getOption("RiboCrypt.differential_metadata")) {
   sources <- sources[file.exists(path.expand(as.character(sources)))]
   if (!length(sources)) return(NULL)
-  cols <- c("Run", "BioProject", "LIBRARYTYPE", "KEEP", differential_bio_factors(), differential_protocol_factors(), "REPLICATE", "BATCH")
+  cols <- c("Run", "Experiment", "BioProject", "LIBRARYTYPE", "KEEP", differential_bio_factors(), differential_protocol_factors(), "REPLICATE", "BATCH")
   tabs <- lapply(path.expand(sources), function(f) differential_cached_read(f, function(p) {
     head <- names(data.table::fread(p, nrows = 0L))
     x <- data.table::fread(p, select = intersect(cols, head), colClasses = "character", showProgress = FALSE)
@@ -172,8 +172,10 @@ differential_study_inputs <- function(study, exp_dir = NULL, available = NULL,
   samples <- data.table::rbindlist(samples)
   design_source <- "experiment"
   meta <- differential_metadata(samples$Run, metadata_sources)
+  units <- NULL
   if (!is.null(meta) && nrow(meta)) {
     meta[, modality := differential_modality_of(LIBRARYTYPE)]
+    if ("Experiment" %in% names(meta)) units <- unique(meta[, .(Run, modality, unit = as.character(Experiment))], by = c("Run", "modality"))
     meta <- differential_samples(meta)
     samples <- merge(samples[, .(Run, modality)], meta, by = c("Run", "modality"))
     design_source <- "metadata"
@@ -185,6 +187,9 @@ differential_study_inputs <- function(study, exp_dir = NULL, available = NULL,
   }
   counts <- counts[!vapply(counts, is.null, logical(1))]
   if (!length(counts)) stop("No library of study ", study, " is in the metadata (KEEP = TRUE)")
+  # Technical runs (several Runs of one SRA library) are summed into one library before any model
+  tech <- differential_collapse_runs(samples, counts, units)
+  samples <- tech$samples; counts <- tech$counts
   ids <- Reduce(intersect, lapply(counts, rownames))
   totals <- Reduce(`+`, lapply(counts, function(m) rowSums(m[ids, , drop = FALSE])))
   sym_file <- file.path(ref_dir, "gene_symbol_tx_table.fst")
@@ -195,15 +200,69 @@ differential_study_inputs <- function(study, exp_dir = NULL, available = NULL,
   genes <- differential_gene_rows(ids, totals, tx2gene, canonical)
   counts <- lapply(counts, function(m) m[genes$id, , drop = FALSE])
   list(study = study, samples = samples, counts = counts, genes = genes, inputs = unique(inputs),
-       design_source = design_source, experiments = exps)
+       design_source = design_source, experiments = exps, runs = tech$runs)
+}
+
+#' Sum technical runs of one sequencing library
+#'
+#' Several SRA Runs of ONE library (same SRA Experiment, SRX) are multinomial splits of the same
+#' molecules: counted as replicates they make the residual variance technical and the tests
+#' anti-conservative (de_method_20261202: PRJNA450369, 1,215 calls with Runs as replicates, 0 after
+#' summing). Runs are summed when they share the Experiment AND the cell, i.e. the design factors
+#' with pipeline uniqueness tags in FRACTION (`auto_<n>`, `run<n>`) ignored. A summed library is
+#' named by its Experiment (suffixed when one Experiment spans several cells). When Experiment
+#' information exists, such FRACTION tags are removed from every library (also single-run ones: the
+#' tag is a run index, so cells "run1" / "run2" would contrast runs). Within a summed library, a BATCH or
+#' REPLICATE that differs is set to "" / the first value (the run index is not a batch).
+#' Runs without an Experiment are left alone.
+#' @param samples data.table(Run, modality, <design factors>, REPLICATE, BATCH)
+#' @param counts named list modality -> matrix genes x Runs
+#' @param units data.table(Run, modality, unit) or NULL (no collapsing)
+#' @return list(samples, counts, runs = data.table(Run, modality, library))
+#' @keywords internal
+differential_collapse_runs <- function(samples, counts, units) {
+  samples <- data.table::as.data.table(samples)
+  runs_tab <- samples[, .(Run, modality, library = Run)]
+  if (is.null(units) || !nrow(units)) return(list(samples = samples, counts = counts, runs = runs_tab))
+  tag <- "^(auto_[0-9]+|run[0-9]+)$"
+  untag <- function(v) { v[grepl(tag, v)] <- ""; v }
+  s <- merge(samples, units, by = c("Run", "modality"), all.x = TRUE, sort = FALSE)
+  s[is.na(unit) | unit == "", unit := Run]
+  f <- c(differential_bio_factors(), differential_protocol_factors())
+  s[, frac_u := untag(FRACTION)]
+  s[, cellkey := do.call(paste, c(.SD, sep = "\r")), .SDcols = c(setdiff(f, "FRACTION"), "frac_u")]
+  s[, grp := paste(modality, unit, cellkey, sep = "\r")]
+  if (!anyDuplicated(s$grp)) {
+    samples[, FRACTION := untag(FRACTION)]
+    return(list(samples = samples, counts = counts, runs = runs_tab))
+  }
+  g <- s[, .(n = .N, unit = unit[1], modality = modality[1], cellkey = cellkey[1]), by = grp]
+  g[, library := if (.N == 1L) unit else paste0(unit, "_", seq_len(.N)), by = .(modality, unit)]
+  g[n == 1L, library := s$Run[match(grp, s$grp)]]  # a single run keeps its Run id
+  s[, library := g$library[match(grp, g$grp)]]
+  out_counts <- counts
+  for (m in names(counts)) {
+    sm <- s[modality == m & Run %in% colnames(counts[[m]])]
+    if (!anyDuplicated(sm$library)) { colnames(out_counts[[m]]) <- sm$library[match(colnames(counts[[m]]), sm$Run)]; next }
+    key <- factor(sm$library, levels = unique(sm$library))
+    out_counts[[m]] <- t(rowsum(t(counts[[m]][, sm$Run, drop = FALSE]), key, reorder = FALSE))
+  }
+  one <- function(v, empty = TRUE) if (length(unique(v)) == 1L) v[1] else if (empty) "" else v[1]
+  merged <- s[, c(list(Run = library[1], modality = modality[1]),
+                  lapply(.SD[, setdiff(f, "FRACTION"), with = FALSE], `[`, 1),
+                  list(FRACTION = one(frac_u),
+                       REPLICATE = one(REPLICATE, empty = FALSE), BATCH = one(BATCH))), by = grp]
+  merged[, grp := NULL]
+  data.table::setcolorder(merged, names(samples)[names(samples) %in% names(merged)])
+  list(samples = merged, counts = out_counts, runs = s[, .(Run, modality, library)])
 }
 
 #' Parameters that decide the content of the differential products (stored in the manifest)
 #' @keywords internal
-differential_params <- function(alpha = 0.05, max_contrasts = 40L, min_count = 10L) {
+differential_params <- function(alpha = 0.05, max_contrasts = 40L, min_count = 10L, method = differential_method()) {
   list(alpha = alpha, max_contrasts = as.integer(max_contrasts), min_count = as.integer(min_count),
        regions = differential_count_regions(), ratios = names(differential_ratios()),
-       method = differential_method(), isoform = "canonical_isoforms.txt, else highest count", shrink = "ashr (modalities only)",
+       method = method, technical_runs = "summed per SRA Experiment within a cell", isoform = "canonical_isoforms.txt, else highest count", shrink = "ashr (modalities only)",
        ratio_fit = "local", size_factors = "median of ratios per modality")
 }
 
@@ -371,6 +430,7 @@ differential_study_run <- function(inputs, alpha = 0.05, max_contrasts = 40L, pr
   out <- differential_study_compute(inputs$samples, inputs$counts, inputs$genes, inputs$study, alpha, max_contrasts,
                                     progress = progress)
   out$qc$params$design_source <- inputs$design_source
+  if (!is.null(inputs$runs)) out$qc$params$technical_runs <- as.data.frame(inputs$runs[Run != library])
   out$qc$params$experiments <- inputs$experiments
   out
 }
@@ -411,21 +471,27 @@ differential_live_cost_coef <- function() {
 #' @param study character
 #' @param exp_dir,available,metadata_sources see differential_study_inputs()
 #' @param progress function(fraction, message) or NULL
+#' @param method backend whose products are read or computed (default: the active one); the page's
+#'  "conservative" FDR mode passes "limma"
 #' @return list(index, qc(), results(contrast_id, measures)) with provenance in attribute "rc_product" of index
 #' @keywords internal
 differential_study_get <- function(collection_dir, study, exp_dir = NULL, available = NULL,
-                                   metadata_sources = getOption("RiboCrypt.differential_metadata"), progress = NULL) {
+                                   metadata_sources = getOption("RiboCrypt.differential_metadata"), progress = NULL,
+                                   method = differential_method()) {
+  with_method <- function(expr) { op <- options(RiboCrypt.differential_method = method); on.exit(options(op)); force(expr) }
   live <- NULL
   live_all <- function() {
     if (is.null(live)) {
-      key <- digest::digest(list("differential_live", study, exp_dir, metadata_sources, differential_params()), algo = "xxhash64")
+      key <- digest::digest(list("differential_live", study, exp_dir, metadata_sources, differential_params(method = method)), algo = "xxhash64")
       store <- rc_product_cache()
       hit <- store$get(key)
       if (cachem::is.key_missing(hit)) {
-        inputs <- differential_study_inputs(study, exp_dir, available, metadata_sources)
-        cost <- differential_live_cost(sum(vapply(inputs$counts, ncol, integer(1))))
-        if (!cost$ok) stop(cost$message)
-        hit <- differential_study_run(inputs, progress = progress)
+        hit <- with_method({
+          inputs <- differential_study_inputs(study, exp_dir, available, metadata_sources)
+          cost <- differential_live_cost(sum(vapply(inputs$counts, ncol, integer(1))), method = method)
+          if (!cost$ok) stop(cost$message)
+          differential_study_run(inputs, progress = progress)
+        })
         store$set(key, hit)
       }
       live <<- hit
@@ -433,8 +499,8 @@ differential_study_get <- function(collection_dir, study, exp_dir = NULL, availa
     live
   }
   # the parameters (thresholds, backend, regions) must be the app's: a product built otherwise is stale
-  params <- differential_params()
-  id <- differential_product_id
+  params <- differential_params(method = method)
+  id <- function(base) differential_product_id(base, method)
   index <- rc_product_get(id("differential_index"), collection_dir, study, compute = function() live_all()$index, cache = FALSE, params = params)
   list(index = index,
        qc = function() rc_product_get(id("differential_qc"), collection_dir, study, compute = function() live_all()$qc, cache = FALSE, params = params),
@@ -448,9 +514,10 @@ differential_study_get <- function(collection_dir, study, exp_dir = NULL, availa
 }
 
 #' Catalog of the precomputed study contrasts of a collection (NULL when not built)
+#' @param method backend whose products are read (default: the active one)
 #' @keywords internal
-differential_catalog <- function(collection_dir) {
-  rc_product_get(differential_product_id("differential_catalog"), collection_dir)
+differential_catalog <- function(collection_dir, method = differential_method()) {
+  rc_product_get(differential_product_id("differential_catalog", method), collection_dir)
 }
 
 #' Custom contrast between two groups of libraries of one modality (live)

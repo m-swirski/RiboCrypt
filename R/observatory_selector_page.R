@@ -1187,7 +1187,8 @@ observatory_selector_server <- function(
         return()
       }
       payload <- tryCatch(
-        rc_umap_payload_session_url(session, meta_experiment_df(), embedding, libraries_df(), qc_library_table()),
+        # the whole metadata table (not libraries_df()): the same input as the page manifest and the stored product
+        rc_umap_payload_session_url(session, meta_experiment_df(), embedding, all_libraries_df, qc_library_table()),
         error = function(e) {
           session$sendCustomMessage("rcUmap", list(id = session$ns("umap_view"), op = "error", message = conditionMessage(e)))
           umap_last <<- NULL; NULL })

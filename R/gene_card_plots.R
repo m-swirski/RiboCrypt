@@ -74,7 +74,7 @@ rc_study_strip_plot <- function(studies, rows, selection = NULL, scale = "log", 
   set.seed(1L)
   data.table::setorder(pts, row, study)
   pts[, y := row + stats::runif(.N, -0.24, 0.24)]
-  width <- if (is_cellphone) 20L else 34L
+  width <- if (is_cellphone) 16L else 34L
   short <- function(x) ifelse(nchar(x) > width, paste0(substr(x, 1L, width - 1L), "…"), x)
   ticktext <- sprintf("%s%s <span style='color:%s'>· %s</span>", ifelse(rows$kind == "selection", "<b>", ""),
                       paste0(htmltools::htmlEscape(short(rows$group)), ifelse(rows$kind == "selection", "</b>", "")), "#74888a",

@@ -244,7 +244,7 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
         jump("jump_megabrowser", "MegaBrowser", "table-cells", "All libraries at this gene, grouped by the active selection"),
         jump("jump_metaloci", "Meta-loci", "layer-group", "Meta-loci around start codons (stored TIS set) with the active selection"),
         jump("jump_ortholog", "Ortholog", "code-branch", "This gene next to its orthologs"),
-        jump("jump_translons", "Translons", "dna", "Translon table of this species"),
+        jump("jump_translons", "Translons", "dna", "Card of the gene's top translon (by ORF score), or the translon table of this species"),
         tags$span(class = paste("rc-gene-badge", if (identical(info$source, "live")) "live"),
                   title = if (identical(info$source, "live")) paste0("Product gene_by_library: ", info$status, " (", info$reason, "). Counts were computed from the collection count table.")
                           else paste("Product gene_by_library, built", info$built_at),
@@ -366,13 +366,18 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
       if (is.null(t)) return(tags$p(class = "rc-gene-note", "No translon table for this species."))
       if (!nrow(t)) return(tags$p(class = "rc-gene-note", "No predicted translon in this gene (published ORFik predictions on the merged track of all libraries)."))
       shown <- utils::head(t, 8L)
-      link <- function(id) if (is.na(id) || !nzchar(id)) "" else tags$a(href = "#", class = "rc-gene-translon", `data-id` = id,
-        onclick = sprintf("Shiny.setInputValue('%s', {id: this.dataset.id, n: Math.random()}); return false;", ns("translon_click")), id)
+      # translons without a pep ID are addressed by their coordinates (translon_request_row())
+      link <- function(id, coordinates) {
+        key <- if (is.na(id) || !nzchar(id)) coordinates else id
+        tags$a(href = "#", class = "rc-gene-translon", `data-id` = key, title = paste("Translon card:", coordinates),
+               onclick = sprintf("Shiny.setInputValue('%s', {id: this.dataset.id, n: Math.random()}); return false;", ns("translon_click")),
+               if (is.na(id) || !nzchar(id)) "open" else id)
+      }
       tagList(
         rc_scroll_x(tags$table(class = "rc-gene-table",
           tags$thead(tags$tr(tags$th("Card"), tags$th("Class"), tags$th("Length"), tags$th("ORF score"), tags$th("In frame"), tags$th("P-sites"))),
           tags$tbody(lapply(seq_len(nrow(shown)), function(i) tags$tr(
-            tags$td(link(shown$ID[i])), tags$td(shown$class[i]), tags$td(sprintf("%s aa", format(shown$length_aa[i], big.mark = ","))),
+            tags$td(link(shown$ID[i], shown$coordinates[i])), tags$td(shown$class[i]), tags$td(sprintf("%s aa", format(shown$length_aa[i], big.mark = ","))),
             tags$td(if (is.na(shown$orf_score[i])) "" else sprintf("%.1f", shown$orf_score[i])),
             tags$td(if (is.na(shown$in_frame[i])) "" else sprintf("%.0f %%", 100 * shown$in_frame[i])),
             tags$td(format(round(shown$psites[i]), big.mark = ","))))))),
@@ -404,8 +409,8 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
       locus = list(id = gene_row()$gene_id, gene = gene_row()$gene_id), target = "ortholog")))
     shiny::observeEvent(input$jump_translons, {
       t <- translons()
-      view_request(if (!is.null(t) && nrow(t) && !is.na(t$ID[1]) && nzchar(t$ID[1]))
-        rc_view_request("translons", subset(), translon = t$ID[1], organism = organism())
+      view_request(if (!is.null(t) && nrow(t))
+        rc_view_request("translons", subset(), translon = if (is.na(t$ID[1]) || !nzchar(t$ID[1])) t$coordinates[1] else t$ID[1], organism = organism())
       else rc_view_request("translons", subset(), organism = organism()))
     })
 

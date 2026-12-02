@@ -299,7 +299,7 @@ RiboCrypt_app <- function(
         on_first_tab(input, "Predicted Translons", function() {
           tr <- predicted_translons_server("predicted_translons", all_exp_full, browser_options,
                                            subset = v2$subset, collection = level_collection,
-                                           request = v2$request)
+                                           request = v2$request, metadata = metadata)
           rc_connect_level(v2, tr, session = session, level = "translons")
         })
       }

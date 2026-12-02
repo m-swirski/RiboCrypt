@@ -72,7 +72,8 @@ observatory_selector_ui <- function(id, meta_experiment_list, browser_options, m
     # One species state: this switch sets the collection every level and the context bar read.
     shiny::div(class = "rc-select-head",
       shiny::div(class = "rc-select-species",
-        experiment_input_select(meta_experiment_list$name, ns, browser_options, "default_experiment_meta", label = "Species")),
+        experiment_input_select(meta_experiment_list$name, ns, browser_options, "default_experiment_meta", label = "Species",
+                                render = rc_collection_select_render(meta_experiment_list$name, meta_experiment_list$samples))),
       shiny::div(class = "rc-select-dims", shiny::selectInput(ns("umap_embedding"), "UMAP dimensions", choices=setNames(paste0(2:6, "d"), 2:6), selected="2d", width = "130px")),
       shiny::conditionalPanel(condition="input.umap_embedding != '2d'", ns=ns, class = "rc-select-axes",
         shiny::selectInput(ns("umap_x"), "X axis", choices=1:6, selected=1, width = "80px"),

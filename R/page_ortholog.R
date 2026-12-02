@@ -29,7 +29,7 @@ ortholog_ui <- function(id, label = "Ortholog") {
     mainPanel(width = 9,
       uiOutput(ns("notice")),
       shinycssloaders::withSpinner(uiOutput(ns("plot_ui"))),
-      tableOutput(ns("summary")),
+      div(style = "overflow-x: auto; max-width: 100%;", tableOutput(ns("summary"))),  # wide table scrolls inside the page
       downloadButton(ns("download"), "Codon table (csv)")
     )
   ))

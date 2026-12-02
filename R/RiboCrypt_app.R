@@ -147,6 +147,7 @@ RiboCrypt_app <- function(
                                    browser_options[["plot_on_start"]]),
     rc_header_styling(),
     rc_header_image(),
+    rc_page_group_assets(),  # phase 4: views of one page (Single locus modes, Meta-loci views)
     helper_button_redirect_call(),
     navbarPage(
       id = "navbarID",
@@ -165,17 +166,16 @@ RiboCrypt_app <- function(
       observatory_ui("observatory", all_exp_meta, browser_options, metadata = metadata),
       navbarMenu("Single locus", icon = icon("dna"),
         rc_with_share_link(gene_card_ui("gene_card"), "share_gene_card"),  # phase 3 F1: gene atlas card (tab value "gene_card")
-        browser_ui("browser", all_exp, browser_options, names_init, libs),
-        rc_with_share_link(browser_allsamp_ui(
+        # phase 4: Tracks and Heatmap are plot modes of ONE Single-locus page (rc_page_groups.R); tab values unchanged
+        rc_page_group_member(browser_ui("browser", all_exp, browser_options, names_init, libs), "locus"),
+        rc_page_group_member(rc_with_share_link(browser_allsamp_ui(
           "browser_allsamp", all_exp_meta, browser_options, metadata,
           names_init_meta
-        ), "share_single_locus"),
+        ), "share_single_locus"), "locus"),
         ortholog_ui("ortholog")),
-      navbarMenu("Meta-loci", icon = icon("align-center"),
-        rc_with_share_link(metalocus_ui("metalocus", label = "Meta-loci"), "share_meta_loci"),
-        analysis_tabs$meta,
-        rc_with_share_link(stop_atlas_ui("stop_atlas"), "share_stop_atlas"),  # phase 3 F3
-        rc_with_share_link(tis_atlas_ui("tis_atlas"), "share_tis_atlas")),
+      # phase 4: one Meta-loci page with three views (coverage meta-loci, stop codons, start codons). The legacy
+      # single-experiment Motif metaplot page is removed (old links open Meta-loci, rc_legacy_tab_redirects()).
+      !!!rc_metaloci_tabs(),
       navbarMenu("Global / differential", icon = icon("globe"),
         rc_with_share_link(global_ui("global"), "share_global"),
         analysis_tabs$translation,  # old "Differential expression" tab: redirected to global (C, T13)
@@ -184,7 +184,7 @@ RiboCrypt_app <- function(
                          "share_translons"),
       rc_with_share_link(qc_explorer_ui("qc"), "share_qc"),
       metadata_ui("metadata", all_exp, all_exp_meta, title = "Data", extra_tabs = list(census_ui("census"))),
-      navbarMenu("Tutorial", icon = icon("question"), tutorial_ui("tutorial"), showcase_ui("showcase")),
+      tutorial_ui("tutorial", showcase = showcase_section_ui("showcase")),  # phase 4: the Showcase is a section of the Tutorial
       bslib::nav_spacer(),
       rc_access_account_tab()
     )
@@ -205,6 +205,7 @@ RiboCrypt_app <- function(
     # App v2 shared state: one rc_subset for every level, view requests between tabs.
     v2 <- rc_app_v2_state()
     rc_context_bar_server(input, output, session, v2, gene_index = gene_name_list)
+    rc_locus_mode_sync_server(input, session, v2, browser_genes = gene_name_list)  # phase 4: one locus across Tracks / Heatmap
     # phase 3 workflow (builder W, rc_flow.R): back-link, table row actions, onboarding, link notices
     rc_flow_server(input, output, session, v2, metadata = metadata, all_exp = all_exp,
                    gene_index = gene_name_list, browser_options = browser_options, home_enabled = home_enabled)
@@ -241,7 +242,7 @@ RiboCrypt_app <- function(
     if (!is.null(metadata)) {
       on_first_tab(input, "census", function() rc_connect_feature(v2, census_server(
         "census", metadata, all_exp, all_exp_meta$name, collection = v2$collection), session))
-      on_first_tab(input, "showcase", function() showcase_server("showcase", metadata, all_exp_meta$name))
+      on_first_tab(input, "tutorial", function() showcase_server("showcase", metadata, all_exp_meta$name))
     }
     if (nrow(all_exp_meta) > 0) {
       collection_pages <- function(input, output, session, df,
@@ -366,12 +367,6 @@ RiboCrypt_app <- function(
                          level = "translons")
       })
     }
-    on_first_tab(input, c("Motif metaplot", "Codon dwell time"),
-      function() analysis_server(
-        "Analysis", all_exp, without_readlengths_env,
-        with_readlengths_env, df, df_with, experiments, tx, cds, libs, org,
-        gene_name_list, rv, metadata, names_init, browser_options
-      ))
     on_first_tab(input, "Translation", function() {
       translation_server("translation", browser_options, all_exp)
     })

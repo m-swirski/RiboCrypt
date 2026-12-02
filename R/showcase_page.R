@@ -170,19 +170,25 @@ showcase_card_ui <- function(card) {
       shiny::tags$a(class = "btn btn-primary btn-sm rc-show-open", href = card$url, shiny::icon("arrow-right"), "Open view")))
 }
 
-#' Showcase UI (tab value "showcase")
+#' Showcase section (phase 4: part of the Tutorial page; Home stays fast)
+#' @param id module id
+#' @keywords internal
+showcase_section_ui <- function(id) {
+  ns <- shiny::NS(id)
+  shiny::tags$section(id = "rc-showcase", class = "rc-page rc-showcase",
+    rc_pages_style(),
+    shiny::tags$h2(class = "rc-page-title", "Showcase"),
+    shiny::p(class = "rc-page-sub", "Published biology, reproduced in one click from public data. Each card opens a real view of the atlas ",
+             "with its libraries selected; the claim is the cited paper's, the view lets you check it. The selection report of the opened view ",
+             "shows which studies are compared."),
+    shiny::uiOutput(ns("cards")))
+}
+
+#' Showcase UI as its own tab (value "showcase"; the app shows the section inside the Tutorial instead)
 #' @param id module id
 #' @keywords internal
 showcase_ui <- function(id) {
-  ns <- shiny::NS(id)
-  shiny::tabPanel(title = "Showcase", value = "showcase", icon = shiny::icon("star"),
-    rc_pages_style(),
-    shiny::div(class = "rc-page rc-showcase",
-      shiny::tags$h2(class = "rc-page-title", "Showcase"),
-      shiny::p(class = "rc-page-sub", "Published biology, reproduced in one click from public data. Each card opens a real view of the atlas ",
-               "with its libraries selected; the claim is the cited paper's, the view lets you check it. The selection report of the opened view ",
-               "shows which studies are compared."),
-      shiny::uiOutput(ns("cards"))))
+  shiny::tabPanel(title = "Showcase", value = "showcase", icon = shiny::icon("star"), showcase_section_ui(id))
 }
 
 #' Showcase server

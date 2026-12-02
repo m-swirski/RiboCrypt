@@ -13,8 +13,7 @@
 rc_back_link_tab_names <- function() {
   c(home = "Home", Observatory = "Select", browser = "Tracks", MegaBrowser = "Heatmap", ortholog = "Ortholog",
     metalocus = "Meta-loci", global = "Global", `Predicted Translons` = "Translons", qc = "QC",
-    Samples = "Data", Studies = "Data", tutorial = "Tutorial", `Motif metaplot` = "Motif metaplot",
-    `Codon dwell time` = "Codon dwell time", `Differential expression` = "Differential expression",
+    Samples = "Data", Studies = "Data", tutorial = "Tutorial", stop_atlas = "Stop codons", tis_atlas = "Start codons",
     Translation = "Translation")
 }
 

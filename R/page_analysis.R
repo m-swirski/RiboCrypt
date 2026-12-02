@@ -1,30 +1,12 @@
 #' Analysis tabs (single-experiment pages)
 #'
-#' App v2 places them in the level menus (PLAN.md): Motif metaplot under Meta-loci; Codon dwell
-#' time, Differential expression and Translation under Global / differential. Tab values are
-#' unchanged, so old URLs keep working. Frame bias and FastQ report were replaced by QC (phase 2;
-#' old links redirect, rc_legacy_tab_redirects()).
-#' @return named list of tabPanels: meta, codon, deg, translation
+#' Only Translation is left. The legacy single-experiment pages were removed: Differential expression
+#' (phase 3; Global > Differential), Codon dwell time (phase 3; Codon atlas) and, in phase 4, Motif
+#' metaplot (Meta-loci); together with the hidden Codon / DEG servers they read whole experiments per
+#' press (9-30 GB). Old links redirect (rc_legacy_tab_redirects()).
+#' @return named list of tabPanels: translation
 #' @noRd
 analysis_ui <- function(id, all_exp, browser_options, libs, metadata,
                         label = "Analysis") {
-  list(
-    meta = heatmap_ui("Heatmap", all_exp, browser_options, libs),
-    codon = codon_ui("Codon", all_exp, browser_options, libs),
-    deg = DEG_ui("DEG", all_exp, browser_options),
-    translation = translation_ui("translation")
-  )
-}
-
-analysis_server <- function(id, all_experiments, without_readlengths_env,
-                         with_readlengths_env, df, df_with, experiments,
-                         tx, cds, libs, org, gene_name_list, rv, metadata,
-                         names_init, browser_options) {
-  rv <- heatmap_server("Heatmap", all_experiments, with_readlengths_env,
-                df_with, experiments, tx, cds, libs, org, gene_name_list, rv)
-  rv <- codon_server("Codon", all_experiments, without_readlengths_env,
-                     df, experiments, tx, cds, libs, org, gene_name_list, rv)
-  rv <- DEG_server("DEG", all_experiments, without_readlengths_env, df,
-                   experiments, libs, org, gene_name_list, rv)
-  return(rv)
+  list(translation = translation_ui("translation"))
 }

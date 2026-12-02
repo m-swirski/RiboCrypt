@@ -3,7 +3,7 @@
 RiboCrypt shows ribosome profiling (Ribo-seq) and RNA-seq of thousands of public libraries. The app works in one
 direction: choose libraries in **Select**, then look at them at one of the levels below. Every example link opens
 the app in that state; the "Copy link" button on each level makes the same kind of link for your own view.
-New here? The [Showcase](#showcase) opens published results as ready-made views, and
+New here? The [Showcase](#showcase) at the end of this page opens published results as ready-made views, and
 [Atlas in numbers](#census) shows what the atlas contains.
 
 ## Start with a question
@@ -38,7 +38,8 @@ On the Home page, clicking a species in the tree opens it here.
 
 ## Single locus
 
-One gene, transcript or region. The **Heatmap** (MegaBrowser) draws every library of the selection as a row (read
+One gene, transcript or region, on one page with two plot modes (the switch on top; the gene and isoform stay
+when you switch). The **Heatmap** (MegaBrowser) draws every library of the selection as a row (read
 position on x), clustered or grouped by your selection, with the mean profile per group on top and the gene model
 below. Settings: normalisation (max per library, share of region, CPM, z-score), bin width, frame colours. Click a
 row to open that library in **Tracks** (the track browser), which shows P-site coverage in three frame colours
@@ -51,7 +52,9 @@ codon axis. A small heatmap draws by itself; a large one asks first and says how
 
 ## Meta-loci
 
-Many loci aligned on one anchor and averaged per library. Choose a locus set: a stored motif table (start codon
+One page with three views (the switch on top). **Coverage around landmarks**: many loci aligned on one anchor
+and averaged per library. **Stop codons and readthrough**: each stop codon with its +4 context, per library.
+**Start codons**: AUG and near-cognate starts, with initiation-inhibitor libraries kept apart. For coverage, choose a locus set: a stored motif table (start codon
 TIS, stop codon TTS, Pro-Pro pauses), an annotation class (for example uORFs), codons, or your own regions. The
 tabs show a heatmap of libraries, groups side by side with a difference track, merged profiles per group, frame
 share, and the single loci as rows; clicking a locus opens it in the MegaBrowser with the same subset. The peak

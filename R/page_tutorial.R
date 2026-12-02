@@ -60,7 +60,8 @@ tutorial_v2_html <- function(path = tutorial_v2_file()) {
     title <- sub("^<h2>(.*)</h2>$", "\\1", h)
     html <- sub(h, sprintf('<h2 id="%s">%s</h2>', tutorial_slug(title), title), html, fixed = TRUE)
   }
-  html
+  # the Showcase is a section of this page: scroll to it instead of following the old tab hash
+  gsub('href="#showcase"', 'href="#tutorial" data-rc-scroll="showcase"', html, fixed = TRUE)
 }
 
 #' Section of the tutorial for the in-app help buttons ("?")
@@ -86,13 +87,37 @@ tutorial_help_intros <- function() {
   stats::setNames(lapply(seq_len(nrow(s)), function(i) list(title = s$section[i], text = s$intro[i])), s$id)
 }
 
-tutorial_ui <- function(id) {
+#' Tutorial tab; `showcase` (showcase_section_ui()) is shown under the tutorial text (phase 4). A link to
+#' "#showcase" (old Showcase tab, the tutorial's own link) opens the Tutorial scrolled to it.
+#' @noRd
+tutorial_ui <- function(id, showcase = NULL) {
   ns <- NS(id)
   tabPanel(title = "Tutorial", value = "tutorial", icon = icon("question"),
            tags$style(HTML(".rc-tutorial{max-width:820px;margin:0 auto 60px auto;font-size:15px;line-height:1.55}
 .rc-tutorial h2{margin-top:1.6em;padding-top:.3em;border-top:1px solid #e5e5e5}
-.rc-tutorial ul{padding-left:1.2em}.rc-tutorial li a{font-weight:500}")),
-           div(class = "rc-tutorial", uiOutput(ns("tutorial"))))
+.rc-tutorial ul{padding-left:1.2em}.rc-tutorial li a{font-weight:500}
+.rc-tutorial-showcase{margin:10px auto 60px auto;max-width:1200px}")),
+           if (!is.null(showcase)) tags$script(HTML(tutorial_showcase_js())),
+           div(class = "rc-tutorial", uiOutput(ns("tutorial"))),
+           if (!is.null(showcase)) div(class = "rc-tutorial-showcase", showcase))
+}
+
+#' Client: scroll to the Showcase section for "#showcase" links (old tab) and the tutorial's Showcase link
+#' @noRd
+tutorial_showcase_js <- function() {
+  "(function(){
+  var want = /^#showcase\\b/i.test(window.location.hash || '');
+  function go(){ var el = document.getElementById('rc-showcase'); if (!el) return false;
+    el.scrollIntoView({behavior: 'smooth', block: 'start'}); return true; }
+  document.addEventListener('click', function(e){
+    var a = e.target.closest && e.target.closest('a[data-rc-scroll=\"showcase\"]');
+    if (!a) return; e.preventDefault(); go(); });
+  if (!want) return;
+  var tries = 0;
+  (function wait(){ var tab = document.querySelector('#navbarID a[data-value=\"tutorial\"]');
+    if (tab && tab.classList.contains('active') && document.querySelector('#rc-showcase .rc-show-card, #rc-showcase .rc-card-note')) { go(); return; }
+    if (++tries < 120) window.setTimeout(wait, 250); })();
+}());"
 }
 
 tutorial_server <- function(id) {

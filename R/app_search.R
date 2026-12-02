@@ -169,9 +169,29 @@ app_search_request <- function(query, gene_index = NULL, metadata = NULL, organi
       if (!nrow(g) || !isTRUE(g$exact[1])) {
         none(if (is.null(gene_index)) "Open a collection (Select) to search genes."
              else paste0("Gene '", hit$value, "' not found", if (!is.null(organism)) paste(" in", organism), "."))
-      } else list(request = rc_view_request("single_locus", locus = list(id = g$value[1], gene = g$label[1]),
-                                            target = "browser"), message = NULL)
+      } else list(request = app_search_gene_request(g$value[1], g$label[1]), message = NULL)
     })
+}
+
+#' Page a searched gene opens (Håkon 2026-12-02: the lead decides; phase 4)
+#'
+#' The gene card: a typed gene is a question about the gene (is it expressed / translated, where, in which
+#' libraries), which the card answers for the whole atlas from one stored row per library, and its buttons
+#' open the locus in Tracks / Heatmap / Translons. `options(RiboCrypt.search_gene_target = "single_locus")`
+#' restores the phase 3 jump to the track view.
+#' @return "gene_card" or "single_locus"
+#' @keywords internal
+app_search_gene_target <- function() {
+  x <- getOption("RiboCrypt.search_gene_target", "gene_card")
+  if (identical(x, "single_locus")) "single_locus" else "gene_card"
+}
+
+#' View request of a searched gene (transcript id `tx`, app gene label "SYMBOL-geneid")
+#' @keywords internal
+app_search_gene_request <- function(tx, label, target = app_search_gene_target()) {
+  locus <- list(id = tx, gene = label)
+  if (identical(target, "single_locus")) rc_view_request("single_locus", locus = locus, target = "browser")
+  else rc_view_request("gene_card", locus = locus)
 }
 
 #' Example queries shown in the placeholder of the Home search and after a miss
@@ -185,7 +205,8 @@ app_search_examples <- function() c("ATF4", "ENSG00000128272", "pep1", "PRJNA727
 app_search_type_info <- function(type = c("gene", "translon", "study", "run")) {
   info <- data.frame(type = c("gene", "translon", "study", "run"),
                      badge = c("Gene", "Translon", "Study", "Run"),
-                     target = c("Single locus", "Translons", "Data", "QC"), stringsAsFactors = FALSE)
+                     target = c(if (identical(app_search_gene_target(), "gene_card")) "Gene card" else "Single locus",
+                                "Translons", "Data", "QC"), stringsAsFactors = FALSE)
   info[match(type, info$type), , drop = FALSE]
 }
 

@@ -42,11 +42,17 @@ test_that("gene matches: exact symbol / gene id / transcript first, one row per 
   expect_equal(colnames(app_search_gene_matches("atf4", prepared)), c("value", "label", "symbol", "gene_id", "exact"))
 })
 
-test_that("gene query becomes a track-browser request at the gene's first transcript", {
+test_that("gene query opens the gene card at the gene's first transcript (phase 4), off switch: track view", {
   res <- app_search_request("ATF4", genes, meta, "Homo sapiens")
   expect_s3_class(res$request, "rc_view_request")
-  expect_equal(res$request$level, "single_locus"); expect_equal(res$request$target, "browser")
+  expect_equal(res$request$level, "gene_card")
   expect_equal(res$request$locus$id, "ENST00000337304")
+  expect_identical(rc_view_request_tab(res$request), "gene_card")
+  withr::with_options(list(RiboCrypt.search_gene_target = "single_locus"), {
+    res2 <- app_search_request("ATF4", genes, meta, "Homo sapiens")
+    expect_equal(res2$request$level, "single_locus"); expect_equal(res2$request$target, "browser")
+    expect_equal(app_search_type_info("gene")$target, "Single locus")
+  })
   expect_match(app_search_request("NOPE1", genes, meta, "Homo sapiens")$message, "not found in Homo sapiens")
   expect_match(app_search_request("XB", genes)$message, "not found")  # prefix only: no jump
   expect_match(app_search_request("ATF4", NULL)$message, "Open a collection")
@@ -99,7 +105,7 @@ test_that("UI and server: submit emits the request; suggestions carry type badge
     it <- session$returned$suggestions()
     expect_length(it, 1L)
     expect_equal(it[[1]][c("type", "badge", "target", "label")],
-                 list(type = "gene", badge = "Gene", target = "Single locus", label = "ATF4 (ENSG00000128272)"))
+                 list(type = "gene", badge = "Gene", target = "Gene card", label = "ATF4 (ENSG00000128272)"))
   })
 })
 
@@ -124,7 +130,7 @@ test_that("a miss gives inline help with examples and no request (phase 3, T7)",
 test_that("type badges and targets for every result type", {
   info <- app_search_type_info()
   expect_equal(info$badge, c("Gene", "Translon", "Study", "Run"))
-  expect_equal(info$target, c("Single locus", "Translons", "Data", "QC"))
+  expect_equal(info$target, c("Gene card", "Translons", "Data", "QC"))
   it <- app_search_suggestion_items(app_search_suggestions("SRR50", genes, meta))
   expect_equal(it[[1]]$badge, "Run"); expect_equal(it[[1]]$label, "SRR5090936"); expect_equal(it[[1]]$target, "QC")
   expect_equal(app_search_suggestion_items(app_search_suggestions("PRJNA", genes, meta))[[1]]$badge, "Study")

@@ -40,7 +40,11 @@ rc_legacy_tab_redirects <- function() {
     `Differential expression` = "global", DEG = "global",
     Tutorial = "tutorial", Select = "Observatory", Home = "home",
     # phase 3: the per-experiment codon page is replaced by the Codon atlas
-    `Codon dwell time` = "codon_atlas", codon = "codon_atlas", Codon = "codon_atlas", `Codon atlas` = "codon_atlas")
+    `Codon dwell time` = "codon_atlas", codon = "codon_atlas", Codon = "codon_atlas", `Codon atlas` = "codon_atlas",
+    # phase 4: Motif metaplot (single experiment) removed -> Meta-loci; Showcase is a section of the Tutorial;
+    # "locus" (single-locus page in the design) -> its first mode
+    `Motif metaplot` = "metalocus", motif_metaplot = "metalocus", heatmap_motif = "metalocus",
+    showcase = "tutorial", Showcase = "tutorial", locus = "browser", `Single locus` = "browser")
 }
 
 #' Redirect an old tab value (rc_legacy_tab_redirects()); other values are returned unchanged

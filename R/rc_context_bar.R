@@ -11,8 +11,7 @@
 #' @noRd
 rc_context_gene_inputs <- function() {
   c(browser = "browser-gene", MegaBrowser = "browser_allsamp-gene", ortholog = "ortholog-gene",
-    Observatory = "observatory-browser_obs-gene", `Motif metaplot` = "Heatmap-gene",
-    `Codon dwell time` = "Codon-gene")
+    Observatory = "observatory-browser_obs-gene")
 }
 
 #' Tabs whose page shows one gene (the bar shows the gene chip there). The gene card is one of them but is

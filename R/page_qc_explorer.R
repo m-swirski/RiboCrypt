@@ -256,7 +256,7 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
       len <- study_data()$lengths
       len[mapper == (input$lib_mapper %||% "all")]
     })
-    output$lib_frames <- plotly::renderPlotly({
+    output$lib_frames <- rc_render_plotly({
       len <- lib_mapper_len()
       lib <- len[Run == run()]
       shiny::validate(shiny::need(nrow(lib) && any(!is.na(lib$frame0)),
@@ -269,7 +269,7 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
       lib <- lib[order(read_length)]
       qc_frame_length_plot(lib, qc_matrix_band(study_m, lib$read_length), qc_matrix_band(coll, lib$read_length), flags)
     }) |> shiny::bindCache(data()$key, run(), input$lib_mapper)
-    output$lib_lengths <- plotly::renderPlotly({
+    output$lib_lengths <- rc_render_plotly({
       len <- study_data()$lengths
       share <- qc_length_share_matrix(len, "all")
       shiny::validate(shiny::need(run() %in% rownames(share), "No stored read length table for this library."))
@@ -280,7 +280,7 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
       qc_length_share_plot(lib_share, lengths, qc_matrix_band(share, lengths), qc_matrix_band(coll, lengths),
                            qc_read_lengths_raw(lib_row()$study_dir, run()))
     }) |> shiny::bindCache(data()$key, run())
-    output$lib_profile <- plotly::renderPlotly({
+    output$lib_profile <- rc_render_plotly({
       dir <- rc_collection_dir(collection())
       anchor <- input$lib_anchor %||% "TIS"
       window <- if (anchor == "TTS") c(-60L, 30L) else c(-30L, 60L)
@@ -291,7 +291,7 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
       qc_profile_plot(m[run(), ], qc_peer_band(m), coll, anchor)
     }) |> shiny::bindCache(data()$key, run(), input$lib_anchor)
     peers <- shiny::reactive(list(study = study_data()$table, collection = tab()))
-    output$lib_funnel <- plotly::renderPlotly({
+    output$lib_funnel <- rc_render_plotly({
       r <- lib_row()
       cols <- qc_library_columns()$mapping
       shiny::validate(shiny::need(all(cols[1:3] %in% names(r)) && !is.na(r[[cols[[1]]]]), "No STAR statistics for this library."))
@@ -302,11 +302,11 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
       shiny::validate(shiny::need(!is.null(tabc) && any(is.finite(tabc$value)), "Not in the QC table."))
       qc_compare_plot(tabc, xtitle)
     }
-    output$lib_mapping <- plotly::renderPlotly(compare(qc_library_columns()$mapping_pct, xtitle = "% of input reads")) |>
+    output$lib_mapping <- rc_render_plotly(compare(qc_library_columns()$mapping_pct, xtitle = "% of input reads")) |>
       shiny::bindCache(data()$key, run(), "mapping")
-    output$lib_biotype <- plotly::renderPlotly(compare(c(qc_library_columns()$biotype, qc_library_columns()$region))) |>
+    output$lib_biotype <- rc_render_plotly(compare(c(qc_library_columns()$biotype, qc_library_columns()$region))) |>
       shiny::bindCache(data()$key, run(), "biotype")
-    output$lib_ends <- plotly::renderPlotly({
+    output$lib_ends <- rc_render_plotly({
       ends <- qc_library_columns()$end_bias
       qc <- qc_library_table()
       shiny::validate(shiny::need(!is.null(qc) && all(ends %in% names(qc)), "No end-bias columns in the QC table."))
@@ -360,14 +360,14 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
       g <- sdata()$table[match(runs, Run), grade]
       paste0(runs, " (", g, ")")
     }
-    output$study_frame_strip <- plotly::renderPlotly({
+    output$study_frame_strip <- rc_render_plotly({
       m <- qc_frame0_matrix(sdata()$lengths, "all")
       shiny::validate(shiny::need(length(m) > 0, "No stored frame table for this study."))
       m <- strip_rows(m[, order(as.integer(colnames(m))), drop = FALSE])
       qc_heat_strip_plot(m, "Frame 0", c(0, 1), strip_labels(rownames(m)),
                          colours = list(c(0, "#F7F7F7"), c(0.33, "#FDDBC7"), c(0.6, "#F4A582"), c(1, "#B2182B")))
     }) |> shiny::bindCache(data()$key, study_id(), is_phone)
-    output$study_length_strip <- plotly::renderPlotly({
+    output$study_length_strip <- rc_render_plotly({
       m <- qc_length_share_matrix(sdata()$lengths, "all")
       shiny::validate(shiny::need(length(m) > 0, "No stored read length table for this study."))
       m <- strip_rows(m[, order(as.integer(colnames(m))), drop = FALSE])
@@ -411,10 +411,10 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
       if (length(msgs)) shiny::div(class = "alert alert-secondary", lapply(msgs, shiny::p))
     })
     output$collection_tiles <- shiny::renderUI(qc_grade_tiles(scoped()$grade))
-    output$grade_bars <- plotly::renderPlotly(qc_grade_bar_plot(scoped(), shiny::req(input$grade_by),
+    output$grade_bars <- rc_render_plotly(qc_grade_bar_plot(scoped(), shiny::req(input$grade_by),
                                                                 if (is_phone) 12L else 30L)) |>
       shiny::bindCache(data()$key, subset_hash(), input$scope, input$grade_by, is_phone)
-    output$histogram <- plotly::renderPlotly({
+    output$histogram <- rc_render_plotly({
       m <- shiny::req(input$hist_metric)
       th <- qc_grade_thresholds()
       marks <- switch(m, frame0_top = c(A = th$A$frame0_top, B = th$B$frame0_top),
@@ -433,7 +433,7 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
       f <- factor(v, levels = unique(c(setdiff(top, c("Other", "NA")), "Other", "NA")))
       list(f = f, pal = global_palette(levels(f)))
     })
-    output$scatter <- plotly::renderPlotly({
+    output$scatter <- rc_render_plotly({
       shiny::req(input$x, input$y)
       qc_scatter_plot(scoped(), input$x, input$y, colour()$f, colour()$pal, is_phone, source = ns("scatter"))
     }) |> shiny::bindCache(data()$key, subset_hash(), input$scope, input$x, input$y, input$colour, is_phone)

@@ -124,3 +124,23 @@ test_that("Ortholog plots once the requested gene and the default species are se
   expect_true(ortholog_plot_ready(NULL, "ENSG1", NULL, TRUE, def))           # later: the user's (empty) choice counts
   expect_true(ortholog_plot_ready(NULL, "ENSG1", NULL, FALSE, character()))  # no other species available
 })
+
+test_that("rc_render_plotly renders the same plot as renderPlotly without the build state, also when cached", {
+  server <- function(input, output, session) {
+    p <- shiny::reactive(plotly::plot_ly(x = 1:20, y = (1:20) * input$k, text = paste("lib", 1:20), type = "scatter", mode = "markers"))
+    output$slim <- rc_render_plotly(p()) |> shiny::bindCache(input$k)
+    output$full <- plotly::renderPlotly(p())
+  }
+  shiny::testServer(server, {
+    session$setInputs(k = 2)
+    slim <- jsonlite::fromJSON(output$slim, simplifyVector = FALSE)
+    full <- jsonlite::fromJSON(output$full, simplifyVector = FALSE)
+    expect_null(slim$x$attrs); expect_null(slim$x$visdat)
+    expect_false(is.null(full$x$attrs))
+    strip <- function(x) { x$x[c("attrs", "visdat", "cur_data")] <- NULL; x$x$layout$meta <- NULL; x }
+    expect_identical(strip(slim)$x$data, strip(full)$x$data)
+    expect_identical(strip(slim)$x$layout, strip(full)$x$layout)
+    session$setInputs(k = 3)
+    expect_equal(jsonlite::fromJSON(output$slim, simplifyVector = FALSE)$x$data[[1]]$y[[20]], 60)
+  })
+})

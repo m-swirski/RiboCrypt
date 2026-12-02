@@ -170,9 +170,9 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
       filtered <- reactive(translon_apply_filters(tab(), filters()))
       plot_key <- reactive(list(table_key(), filters()))
       output$table_kpis <- renderUI(predicted_translons_kpis(filtered(), nrow(tab())))
-      output$plot_classes <- renderPlotly(translon_plot_classes(filtered())) %>% bindCache(plot_key(), "classes")
-      output$plot_lengths <- renderPlotly(translon_plot_lengths(filtered())) %>% bindCache(plot_key(), "lengths")
-      output$plot_starts <- renderPlotly(translon_plot_starts(filtered())) %>% bindCache(plot_key(), "starts")
+      output$plot_classes <- rc_render_plotly(translon_plot_classes(filtered())) %>% bindCache(plot_key(), "classes")
+      output$plot_lengths <- rc_render_plotly(translon_plot_lengths(filtered())) %>% bindCache(plot_key(), "lengths")
+      output$plot_starts <- rc_render_plotly(translon_plot_starts(filtered())) %>% bindCache(plot_key(), "starts")
       regions <- reactive(list(leaders = loadRegion(md()$df, "leaders"), mrna = loadRegion(md()$df, "mrna")))  # per session
       cds_offsets <- reactive({  # per row of tab(), NA without ranges / CDS
         x <- tab()
@@ -180,11 +180,11 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
         starts <- translon_tx_starts(ranges(), regions()$mrna, x$ensembl_tx_name)
         translon_cds_offset(starts, x$ensembl_tx_name, ORFik::widthPerGroup(regions()$leaders, keep.names = TRUE))
       }) %>% bindCache(table_key(), "cds_offsets")
-      output$plot_position <- renderPlotly({
+      output$plot_position <- rc_render_plotly({
         x <- filtered()
         translon_plot_position(x, cds_offsets()[x$rc_row])
       }) %>% bindCache(plot_key(), "position")
-      output$plot_score <- renderPlotly(translon_plot_score_length(filtered(), is_cellphone = is_phone, source = ns("score_plot"))) %>%
+      output$plot_score <- rc_render_plotly(translon_plot_score_length(filtered(), is_cellphone = is_phone, source = ns("score_plot"))) %>%
         bindCache(plot_key(), "score", is_phone)
       observeEvent(suppressWarnings(plotly::event_data("plotly_click", source = ns("score_plot"))), ignoreInit = TRUE, {
         e <- plotly::event_data("plotly_click", source = ns("score_plot"))
@@ -336,7 +336,7 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
         }, store = "translon_atlas", max_n = 4L)
       })
       output$atlas_kpis <- renderUI(predicted_translons_atlas_kpis(atlas()))
-      output$atlas_plot <- renderPlotly(translon_atlas_plot(atlas(), input$atlas_mode, is_phone, source = ns("atlas")))
+      output$atlas_plot <- rc_render_plotly(translon_atlas_plot(atlas(), input$atlas_mode, is_phone, source = ns("atlas")))
       output$atlas_table <- DT::renderDT(DT::datatable(atlas(), rownames = FALSE, filter = "top",
                                                        options = list(scrollX = TRUE, pageLength = 15)))
       observeEvent(suppressWarnings(plotly::event_data("plotly_click", source = ns("atlas"))), ignoreInit = TRUE, {

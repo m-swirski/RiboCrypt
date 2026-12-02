@@ -24,3 +24,16 @@ rc_plotly_slim_json <- function(x, ...) {
   jsonlite::toJSON(x, digits = 50, auto_unbox = TRUE, force = TRUE, null = "null", na = "null",
                    time_format = "%Y-%m-%d %H:%M:%OS6", ...)
 }
+
+#' renderPlotly() whose widget is sent without the R build state (rc_plotly_slim)
+#'
+#' Drop-in for plotly::renderPlotly in page servers: same expression, same plot, smaller message.
+#' Works with bindCache / bindEvent like renderPlotly.
+#' @param expr expression returning a plotly (or ggplot) object
+#' @param env,quoted as in plotly::renderPlotly
+#' @return render function
+#' @keywords internal
+rc_render_plotly <- function(expr, env = parent.frame(), quoted = FALSE) {
+  if (!quoted) expr <- substitute(expr)
+  eval(bquote(plotly::renderPlotly(rc_plotly_slim(.(expr)))), env)
+}

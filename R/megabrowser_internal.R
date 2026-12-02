@@ -374,7 +374,8 @@ megabrowser_heatmap_max_rows <- function() {
 #' Finite range of a matrix, NULL when it has no finite value
 #' @noRd
 megabrowser_finite_range <- function(z) {
-  r <- suppressWarnings(range(z, na.rm = TRUE))
+  # min / max without the copy that range(na.rm = TRUE) makes of a matrix of millions of cells (same values)
+  r <- if (is.numeric(z) && length(z) && !anyNA(z)) c(min(z), max(z)) else suppressWarnings(range(z, na.rm = TRUE))
   if (!all(is.finite(r))) r <- suppressWarnings(range(z, finite = TRUE))
   if (all(is.finite(r))) r else NULL
 }
@@ -517,9 +518,16 @@ megabrowser_heatmap_trace_fields <- function(heatmap_data, colorscale) {
 megabrowser_widget_json <- function(x, ...) {
   x$x[c("attrs", "visdat", "cur_data")] <- NULL
   evals <- unclass(x$evals)
+  by_reference <- rc_blob_route_active()
   for (i in seq_along(x$x$data)) for (field in c("z", "customdata")) {
     value <- x$x$data[[i]][[field]]
     if (!is.matrix(value) || !is.numeric(value)) next
+    if (by_reference && length(value) * 4 >= rc_blob_min_bytes()) {
+      # large matrix: the client fetches the bytes (gzip over HTTP) and restyles the trace (speed_blob_route.R)
+      x$x$data[[i]]$meta$rc_blob[[field]] <- rc_matrix_ref(value)
+      x$x$data[[i]][[field]] <- if (field == "z") list(list(NA)) else NULL
+      next
+    }
     x$x$data[[i]][[field]] <- megabrowser_matrix_js(value)
     evals <- c(evals, sprintf("data.%d.%s", i - 1L, field))
   }
@@ -578,7 +586,10 @@ megabrowser_zoom_rows <- function(table, range, color_mult = 3, max_rows = megab
 megabrowser_zoom_server <- function(input, session, display_table) {
   observeEvent(input$mb_zoom_rows, {
     rows <- megabrowser_zoom_rows(display_table()$table, input$mb_zoom_rows, isolate(input$color_mult))
-    if (!is.null(rows)) session$sendCustomMessage("rc-mega-rows", c(list(id = session$ns("myPlotlyPlot")), rows))
+    # overview = TRUE: the client could not fetch the matrix by reference (speed_blob_route.R) and asks for the
+    # rows of the whole view over the websocket
+    if (!is.null(rows)) session$sendCustomMessage("rc-mega-rows", c(
+      list(id = session$ns("myPlotlyPlot"), overview = isTRUE(input$mb_zoom_rows$overview)), rows))
   })
 }
 

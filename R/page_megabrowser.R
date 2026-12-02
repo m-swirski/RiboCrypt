@@ -424,7 +424,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         bindCache(controller()$table_hash, controller()$enrichment_term, enrichment_field(), subset_order_key())
 
       output$d <- renderPlotly({
-        allsamples_sidebar_plotly(display_table()$meta, templates = templates)
+        rc_plotly_slim(allsamples_sidebar_plotly(display_table()$meta, templates = templates))  # no second copy of the per-library text
       }) %>%
         bindCache(controller()$table_hash, controller()$enrichment_term, isTRUE(input$collapsed_clusters), selected_groups(),
                   subset_key()) %>%
@@ -503,13 +503,32 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         }
         if (isTRUE(locus$fallback)) showNotification(locus$notice, type = "warning", duration = 8)
         gene_update_select(gene_name_list, selected = locus$gene)
-        # the gene observer resets the isoform after the gene round trip: set it (and plot) afterwards
+        # The gene observer resets the isoform after the gene round trip. The requested isoform stays pending:
+        # megabrowser_pending_locus_step() re-applies it when it is overwritten and plots as soon as it is
+        # selected (no fixed wait). The timed steps remain as the fallback for a request that changes
+        # neither gene nor isoform (no input event arrives).
         genes <- gene_name_list()
-        shinyjs::delay(400, tx_update_select_isolated(locus$gene, genes, selected = locus$tx, page = id))
-        # phase 3 T2: plot once the requested isoform is selected on the client and the app is idle (rc_flow_js();
-        # a fixed 900 ms delay drew with an empty isoform on a busy server: "Empty transcript isoform given")
-        session$sendCustomMessage("rc-click-when-ready", list(button = ns("go"), select = ns("tx"), value = locus$tx))
+        locus$until <- Sys.time() + 15
+        pending_locus(locus)
+        shinyjs::delay(400, isolate(if (!is.null(pending_locus()) && !identical(input$tx, locus$tx))
+          tx_update_select_isolated(locus$gene, genes, selected = locus$tx, page = id)))
+        # fallback for a request that changes neither gene nor isoform; never plots with another (or an empty)
+        # isoform (phase 3 T2: a fixed delay drew "Empty transcript isoform given" on a busy server)
+        shinyjs::delay(900, isolate(if (!is.null(pending_locus()) && identical(input$tx, locus$tx)) {
+          pending_locus(NULL); shinyjs::click("go") }))
       })
+      pending_locus <- reactiveVal(NULL)
+      observeEvent(list(input$gene, input$tx), {
+        p <- pending_locus()
+        req(p)
+        step <- megabrowser_pending_locus_step(p, input$gene, input$tx)
+        if (step == "expired") return(pending_locus(NULL))
+        if (step == "apply") tx_update_select_isolated(p$gene, gene_name_list(), selected = p$tx, page = id)
+        # plot once the isoform is still the requested one a moment later (late resets of the init round)
+        if (step == "plot") shinyjs::delay(megabrowser_request_settle_ms(), isolate({
+          if (!is.null(pending_locus()) && identical(input$tx, p$tx)) { pending_locus(NULL); shinyjs::click("go") }
+        }))
+      }, ignoreInit = TRUE)
       # K-means clusters as an rc_subset, offered to the Observatory subset builder (round trip).
       subset_out <- reactive({
         tab <- table_all()$table

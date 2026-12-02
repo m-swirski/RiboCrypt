@@ -335,6 +335,7 @@ test_that("view controls are scoped and layout preferences are client-only", {
   expect_match(static_layout, "calc(var(--mega-height, 700px) * 1)", fixed = TRUE)
   # layout preferences stay in the browser; the only server input is the zoom request for full rows
   js <- fetchJS("megabrowser_layout.js")
-  expect_identical(regmatches(js, gregexpr("Shiny\\.setInputValue\\([^,]+", js))[[1]],
+  # (two calls: the y zoom, and the whole view when a matrix reference could not be fetched)
+  expect_identical(unique(regmatches(js, gregexpr("Shiny\\.setInputValue\\([^,]+", js))[[1]]),
                    "Shiny.setInputValue(prefix + 'mb_zoom_rows'")
 })

@@ -223,7 +223,7 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
 
     # Differential
     shiny::observe({  # ?level=global&tab=Differential opens the tab
-      tab <- shiny::parseQueryString(session$clientData$url_search %||% "")$tab
+      tab <- session$userData$rc_url_query$tab
       if (isTRUE(tab %in% c("Differential", "Library metrics"))) shiny::updateTabsetPanel(session, "tabs", selected = tab)
     }) |> shiny::bindEvent(TRUE, once = TRUE)
     group_names <- shiny::reactive(levels(droplevels(values()$group)))

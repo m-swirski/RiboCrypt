@@ -224,7 +224,7 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
     meta <- shiny::reactive(if (shiny::is.reactive(metadata)) metadata() else metadata)
     cdir <- shiny::reactive({ shiny::req(collection()); rc_collection_dir(collection()) })
     exp_dir <- getOption("RiboCrypt.differential_exp_dir")
-    url <- shiny::isolate(shiny::parseQueryString(session$clientData$url_search %||% ""))
+    url <- session$userData$rc_url_query %||% list()  # query of the page load (RiboCrypt_app.R)
     pending <- shiny::reactiveValues(study = url$dstudy, contrast = url$dcontrast)
     if (!is.null(url$dview) && url$dview %in% c("volcano", "ma", "2d", "3d")) shiny::observe({
       shinyWidgets::updateRadioGroupButtons(session, "view", selected = url$dview)

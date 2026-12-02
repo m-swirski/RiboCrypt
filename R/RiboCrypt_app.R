@@ -194,6 +194,7 @@ RiboCrypt_app <- function(
     v2 <- rc_app_v2_state()
     rc_context_bar_server(input, output, session, v2)
     url_query <- shiny::isolate(shiny::getQueryString())
+    session$userData$rc_url_query <- url_query  # start query for modules that open later (the URL is rewritten by then)
     url_request <- rc_view_request_from_url(url_query, shiny::isolate(session$clientData$url_hash))
     url_collection <- rc_url_collection(url_query, all_exp_meta$name)
     if (!is.null(url_request) || !is.null(url_collection)) {

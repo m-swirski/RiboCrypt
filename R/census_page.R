@@ -327,8 +327,8 @@ census_server <- function(id, metadata, experiments = NULL, collections = charac
         lapply(seq_len(nrow(mod)), function(i) tile(fmt(mod$libraries[i]), paste(mod$modality[i], "libraries"),
           sprintf("%s study experiments in the app (counted from the experiment catalog)", fmt(mod$studies[i])))))
     })
-    output$growth <- plotly::renderPlotly(census_growth_plot(tabs$year))
-    output$species_map <- plotly::renderPlotly(census_species_plot(tabs$species, ns("species_map")))
+    output$growth <- rc_render_plotly(census_growth_plot(tabs$year))
+    output$species_map <- rc_render_plotly(census_species_plot(tabs$species, ns("species_map")))
 
     # species panel
     shiny::observe({
@@ -374,15 +374,15 @@ census_server <- function(id, metadata, experiments = NULL, collections = charac
               if (nrow(a) > top_n) sprintf("; the %d shown hold %.0f %% of the libraries", top_n, 100 * sum(label_tab()$libraries) / sum(a$libraries)) else "")
     })
     output$cross_title <- shiny::renderText(sprintf("%s × inhibitor", by_label()))
-    output$labels <- plotly::renderPlotly({
+    output$labels <- rc_render_plotly({
       shiny::validate(shiny::need(nrow(label_tab()) > 0L, "No libraries for this species."))
       census_bar_plot(label_tab(), ns("labels"), compact = phone)
     })
-    output$inhibitor <- plotly::renderPlotly({
+    output$inhibitor <- rc_render_plotly({
       shiny::validate(shiny::need(nrow(inhibitor_tab()) > 0L, "No libraries for this species."))
       census_bar_plot(inhibitor_tab(), ns("inhibitor"), colour = "#2a78d6", compact = phone)
     })
-    output$cross <- plotly::renderPlotly({
+    output$cross <- rc_render_plotly({
       shiny::validate(shiny::need(nrow(sp_rows()) > 0L, "No libraries for this species."))
       census_cross_plot(cross(), ns("cross"), compact = phone)
     })
@@ -405,7 +405,7 @@ census_server <- function(id, metadata, experiments = NULL, collections = charac
       shiny::tagList(plotly::plotlyOutput(ns("grades"), height = "300px"),
         shiny::p(class = "rc-card-note", "Ribo-seq libraries of the collection. Grade rules: QC page. Hover for the number of libraries per year."))
     })
-    output$grades <- plotly::renderPlotly(census_grade_plot(shiny::req(grades())))
+    output$grades <- rc_render_plotly(census_grade_plot(shiny::req(grades())))
 
     # clicks -> Select
     send <- function(filters) {

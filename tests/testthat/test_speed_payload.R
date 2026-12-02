@@ -157,3 +157,22 @@ test_that("megabrowser_finite_range keeps the values of range() on every kind of
   expect_null(megabrowser_finite_range(numeric()))
   expect_identical(megabrowser_finite_range(matrix(c(1, Inf, 3, 2), 2)), c(1, 3))
 })
+
+test_that("Meta-loci heatmaps send their matrix as float32 with the same cells and a 4-digit hover", {
+  set.seed(5)
+  z <- matrix(runif(60), 6, 10, dimnames = list(paste0("SRR", 1:6), -5:4))
+  p <- plotly::plotly_build(libmatrix_heatmap_plot(z, factor(rep(c("a", "b"), each = 3)), side = 1:6))
+  expect_identical(attr(p$x, "TOJSON_FUNC"), megabrowser_widget_json)
+  expect_match(p$x$data[[1]]$hovertemplate, "%{z:.4g}", fixed = TRUE)
+  json <- jsonlite::fromJSON(htmlwidgets:::toJSON(htmlwidgets:::createPayload(p)), simplifyVector = FALSE)
+  expect_null(json$x$attrs)
+  expr <- json$x$data[[1]]$z
+  expect_match(expr, "^window.rcMegaDecode\\('")                    # outside an app session: inline base64
+  bytes <- jsonlite::base64_dec(sub("^window.rcMegaDecode\\('([^']*)'.*$", "\\1", expr))
+  back <- matrix(readBin(bytes, "numeric", n = 60L, size = 4L, endian = "little"), 6, 10, byrow = TRUE)
+  expect_equal(back, unname(signif(z, 4)), tolerance = 1e-6)
+  expect_equal(unlist(json$x$data[[2]]$x), 1:6)                      # the side bars are untouched
+  js <- paste(readLines(system.file("js", "megabrowser_layout.js", package = "RiboCrypt")), collapse = "\n")
+  expect_match(js, "function loadTraceBlobs", fixed = TRUE)
+  expect_match(js, "_blob_missing", fixed = TRUE)
+})

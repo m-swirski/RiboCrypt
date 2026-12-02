@@ -318,7 +318,7 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
       mode <- input$rows %||% "top"
       rc_strip_rows(group_stats(), selection(), max_rows = if (identical(mode, "top")) 30L else 1000L, only_boxes = !identical(mode, "all"))
     })
-    output$expression <- plotly::renderPlotly({
+    output$expression <- rc_render_plotly({
       scale <- input$scale %||% "log"
       rc_study_strip_plot(studies(), rows(), selection(), scale = scale,
         x_title = paste0(if (is_phone) "CPM" else "CPM in the CDS", if (identical(scale, "log")) " (log scale)"),
@@ -369,7 +369,7 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
       sprintf("log2 of P-site density (per nt) in the %s over the CDS, per study; %s libraries with >= 30 CDS P-sites.",
               if (identical(input$ratio_region, "trailers")) "trailer" else "leader", format(r$n_libraries, big.mark = ","))
     })
-    output$ratio <- plotly::renderPlotly({
+    output$ratio <- rc_render_plotly({
       r <- ratio()
       if (!is.null(r$message)) return(rc_empty_plot(""))
       col <- gene_card_colours()

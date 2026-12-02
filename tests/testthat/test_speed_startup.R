@@ -54,8 +54,37 @@ test_that("the page with Home is cached unless the option is off", {
   expect_match(first$content, "selectize", fixed = TRUE)
 })
 
-test_that("Plotly is preloaded with a deferred script by default", {
+test_that("Plotly by default: downloaded by the page, run by the session through Shiny's message queue", {
   old <- options(ribocrypt.observatory_plotly_preload = NULL); on.exit(options(old), add = TRUE)
+  expect_identical(rc_plotly_preload_mode(), "session")
+  link <- rc_observatory_plotly_preload(TRUE, FALSE)
+  main <- rc_plotly_main_dependency()
+  expect_identical(link$name, "link")
+  expect_identical(link$attribs$rel, "preload")
+  expect_identical(link$attribs$as, "script")
+  # the URL Shiny builds for the dependency, so the session's load is served from the preload
+  expect_identical(link$attribs$href, paste0(main$name, "-", main$version, "/", main$script))
+  app <- shiny::shinyApp(htmltools::tagList(link, plotly::plotlyOutput("p")), function(input, output, session) {})
+  page <- app$httpHandler(list(REQUEST_METHOD = "GET", PATH_INFO = "/", QUERY_STRING = ""))$content
+  expect_false(grepl("<script[^>]*plotly-latest.min.js", page))     # not run by the page
+  expect_false(grepl(paste0("plotly-main[", main$version, "]"), page, fixed = TRUE))  # not registered: the session loads it
+  sent <- list()
+  session <- shiny::MockShinySession$new()
+  session$sendInsertUI <- function(selector, multiple, where, content) sent[[length(sent) + 1L]] <<- list(selector = selector, where = where, content = content)
+  expect_true(rc_plotly_session_load(session))
+  expect_length(sent, 1L)
+  expect_identical(sent[[1]]$selector, "head")
+  expect_identical(vapply(sent[[1]]$content$deps, `[[`, "", "name"), "plotly-main")
+  expect_false(rc_plotly_session_load(session, enabled = FALSE))
+  options(ribocrypt.observatory_plotly_preload = "defer")
+  expect_false(rc_plotly_session_load(session))
+  expect_length(sent, 1L)
+  options(ribocrypt.observatory_plotly_preload = "nonsense")
+  expect_error(rc_plotly_preload_mode(), "Invalid")
+})
+
+test_that("Plotly can be preloaded with a deferred script", {
+  old <- options(ribocrypt.observatory_plotly_preload = "defer"); on.exit(options(old), add = TRUE)
   deps <- rc_observatory_plotly_preload(TRUE, FALSE)
   plain <- plotly::plot_ly()$dependencies
   expect_identical(vapply(deps, `[[`, "", "name"), vapply(plain, `[[`, "", "name"))

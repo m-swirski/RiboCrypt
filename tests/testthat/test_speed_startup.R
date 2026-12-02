@@ -164,11 +164,30 @@ test_that("the page embeds the Home message the session would send, and home.js 
   expect_match(js, "Android|iPhone|iPad|iPod", fixed = TRUE)  # the server's phone rule
 })
 
-test_that("hash tabs are opened by the page script, requests and old names are left to the server", {
+test_that("the page script opens the tab the server would switch to (hash tabs and level requests)", {
   tag <- rc_early_tab_script()
   expect_identical(tag$name, "script")
   js <- as.character(tag$children[[1]])
   expect_match(js, "#navbarID a[data-value]", fixed = TRUE)
-  expect_match(js, "hash.indexOf('?') !== -1", fixed = TRUE)
   expect_match(js, "bootstrap.Tab.getOrCreateInstance", fixed = TRUE)
+  node <- Sys.which("node")
+  skip_if(!nzchar(node), "Node.js is required for JavaScript tests")
+  queries <- c("level=single_locus&target=browser&locus=ENST1", "level=single_locus&target=megabrowser&locus=ENST1&collection=x",
+               "level=single_locus&locus=ENST1", "level=single_locus&target=ortholog&locus=ENSG1",
+               "level=meta_loci&locus_set=stored%3ATIS", "level=global", "level=translons&organism=Homo%20sapiens&translon=pep1",
+               "level=qc&run=SRR1", "level=qc&study=PRJ1", "level=data&run=SRR1", "level=data&study=PRJ1", "level=data",
+               "level=data&run=SRR1&study=PRJ1", "motif=TIS", "level=select", "dff=all_merged-Homo_sapiens&gene=ATF4&go=TRUE", "")
+  expected <- vapply(queries, function(q) {
+    r <- suppressWarnings(rc_view_request_from_url(shiny::parseQueryString(q)))
+    if (is.null(r)) "null" else rc_view_request_tab(r)
+  }, character(1), USE.NAMES = FALSE)
+  script <- sprintf("const t = require(%s); console.log(JSON.stringify(%s.map(q => String(t.tabForQuery('?' + q)))));",
+                    jsonlite::toJSON(system.file("js", "early_tab.js", package = "RiboCrypt"), auto_unbox = TRUE),
+                    jsonlite::toJSON(queries))
+  got <- jsonlite::fromJSON(system2(node, c("-e", shQuote(script)), stdout = TRUE))
+  expect_identical(got, expected)
+  hashes <- sprintf("const t = require(%s); console.log(JSON.stringify(['#home', '#Samples', '#Predicted%%20Translons', '#MegaBrowser?motif=TIS', '', '#'].map(h => String(t.tabForHash(h)))));",
+                    jsonlite::toJSON(system.file("js", "early_tab.js", package = "RiboCrypt"), auto_unbox = TRUE))
+  expect_identical(jsonlite::fromJSON(system2(node, c("-e", shQuote(hashes)), stdout = TRUE)),
+                   c("home", "Samples", "Predicted Translons", "null", "null", "null"))
 })

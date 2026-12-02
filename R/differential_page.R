@@ -100,7 +100,9 @@ differential_summary_tags <- function(rows) {
         shiny::tags$span(style = "color:#a8641a", "no replicates: effect sizes only, no p-values"))
   })
   r <- rows[1]
-  scale <- rows[is.finite(stat_scale) & (stat_scale > 1.6 | stat_scale < 0.7)]
+  # Calibration guard for ratio tests only (few true effects expected, Kornel Labun's check): a
+  # single-assay contrast with widespread real changes has a wide statistic by nature.
+  scale <- rows[kind == "ratio" & is.finite(stat_scale) & (stat_scale > 1.6 | stat_scale < 0.7)]
   shiny::tagList(items, shiny::tags$br(),
     shiny::tags$small(style = "color:#6b6a66",
       sprintf("Model: %s; design %s%s. ", sub(":.*", "", r$fit_type), r$design, if (isTRUE(r$batch)) " (batch term from the metadata)" else ""),

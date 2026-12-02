@@ -110,12 +110,14 @@ differential_top_genes <- function(w, score, direction, n = 15L) {
 }
 
 # One marker trace per class, drawn in the order of `style` reversed (background first).
-differential_class_traces <- function(p, w, x, y, z = NULL, style, hover, type, classes = w$class, scale = 1) {
+# `n` (named by class) gives the legend counts when the drawn points are a thinned subset (phones).
+differential_class_traces <- function(p, w, x, y, z = NULL, style, hover, type, classes = w$class, scale = 1, n = NULL) {
   for (cl in rev(style$class)) {
     i <- which(classes == cl)
     if (!length(i)) next
     st <- style[class == cl]
-    args <- list(p, x = x[i], y = y[i], type = type, mode = "markers", name = sprintf("%s (%s)", cl, format(length(i), big.mark = ",")),
+    shown <- if (is.null(n) || is.na(n[cl])) length(i) else n[[cl]]
+    args <- list(p, x = x[i], y = y[i], type = type, mode = "markers", name = sprintf("%s (%s)", cl, format(shown, big.mark = ",")),
                  text = hover[i], hoverinfo = "text", customdata = w$id[i], legendgroup = cl,
                  marker = list(color = st$color, symbol = st$symbol, size = st$size * scale, opacity = st$opacity,
                                line = list(width = if (grepl("open", st$symbol)) 1.2 else 0, color = st$color)))
@@ -150,21 +152,22 @@ differential_layout <- function(p, title, subtitle, xaxis, yaxis, shapes = NULL,
                                              linecolor = "#b5b4ae", ticks = "outside", tickcolor = "#b5b4ae",
                                              title = list(font = list(size = 13))), a)
   if (is_cellphone) {  # narrow screens: wrapped title and subtitle
-    title <- paste(strwrap(title, 44), collapse = "<br>")
-    subtitle <- paste(strwrap(subtitle, 58), collapse = "<br>")
+    title <- paste(strwrap(title, 36), collapse = "<br>")
+    subtitle <- paste(strwrap(subtitle, 46), collapse = "<br>")
   }
   p <- plotly::layout(
     p, font = differential_font(), plot_bgcolor = "#ffffff", paper_bgcolor = "#ffffff",
     title = list(text = paste0("<b>", title, "</b><br><span style='font-size:12px;color:#52514e'>", subtitle, "</span>"),
-                 x = 0, xanchor = "left", xref = "paper", font = list(size = if (is_cellphone) 12 else 15), pad = list(l = 2),
-                 y = if (is_cellphone) 0.98 else NULL, yanchor = if (is_cellphone) "top" else NULL),
+                 x = 0, xanchor = "left", xref = "paper", font = list(size = if (is_cellphone) 12 else 15), pad = list(l = 2, t = if (is_cellphone) 18 else 8),
+                 y = if (is_cellphone) 1 else NULL, yref = if (is_cellphone) "container" else NULL,
+                 yanchor = if (is_cellphone) "top" else NULL),
     xaxis = axis(xaxis), yaxis = axis(yaxis), shapes = shapes, annotations = annotations,
     legend = if (is_cellphone) list(orientation = "h", y = -0.22, font = list(size = 10)) else
       list(orientation = "v", x = 1.01, y = 1, bgcolor = "rgba(255,255,255,0.6)", font = list(size = 11), traceorder = "reversed"),
-    margin = list(t = if (is_cellphone) 110 else 70, l = 60, r = if (is_cellphone) 10 else 20, b = 55), hoverlabel = list(bgcolor = "#ffffff", bordercolor = "#b5b4ae",
+    margin = list(t = if (is_cellphone) 125 else 70, l = 60, r = if (is_cellphone) 10 else 20, b = 55), hoverlabel = list(bgcolor = "#ffffff", bordercolor = "#b5b4ae",
                                                                                        font = list(size = 12, color = "#0b0b0b"), align = "left"),
     dragmode = if (is_cellphone) FALSE else "zoom")
-  plotly::config(p, displaylogo = FALSE, modeBarButtonsToRemove = c("lasso2d", "select2d", "autoScale2d"),
+  plotly::config(p, displaylogo = FALSE, displayModeBar = !is_cellphone, modeBarButtonsToRemove = c("lasso2d", "select2d", "autoScale2d"),
                  toImageButtonOptions = list(format = "svg", filename = filename))
 }
 
@@ -213,11 +216,12 @@ differential_plot_1d <- function(w, m, view = c("volcano", "ma"), alpha = 0.05, 
     yt <- list(title = list(text = "-log10 p-value (Wald test)"), rangemode = "tozero")
   } else { y <- v; yt <- list(title = list(text = differential_axis_title(m, shrunk))) }
   ok <- is.finite(x) & is.finite(y)
+  n_class <- table(classes[ok])
   if (is_cellphone) ok <- ok & differential_thin(w, classes, c("Not significant", "Effect size only"))
   hover <- differential_hover(w, m)
   type <- if (is_cellphone) "scatter" else "scattergl"
   pl <- plotly::plot_ly(source = source)
-  pl <- differential_class_traces(pl, w[ok], x[ok], y[ok], style = differential_sig_style(), hover = hover[ok], type = type, classes = classes[ok])
+  pl <- differential_class_traces(pl, w[ok], x[ok], y[ok], style = differential_sig_style(), hover = hover[ok], type = type, classes = classes[ok], n = n_class)
   pl <- differential_highlight(pl, w[ok], x[ok], y[ok], label_ids, set_ids, set_name, type)
   shapes <- list()
   if (view == "volcano") {
@@ -267,11 +271,12 @@ differential_plot_2d <- function(w, mx, my, alpha = 0.05, use_shrunk = TRUE, lab
     cl[cl == "X only"] <- paste(lab[[sub("\\..*", "", mx)]], "only"); cl[cl == "Y only"] <- paste(lab[[sub("\\..*", "", my)]], "only")
     if (style$class[4] == style$class[5]) { style$class[4:5] <- c("X only", "Y only"); cl <- sub(".* only$", "X only", cl); cl[sy & !sx] <- "Y only" }
   }
+  n_class <- table(cl[ok]); n_all <- sum(ok); r <- suppressWarnings(stats::cor(x[ok], y[ok]))
   if (is_cellphone) ok <- ok & differential_thin(w, cl, c("No change", "Not significant", "Not tested", "Effect size only"))
   hover <- differential_hover(w, unique(c(mx, my, if (by_class) "te")[c(mx, my, if (by_class) "te") %in% sub("^v_", "", grep("^v_", names(w), value = TRUE))]))
   type <- if (is_cellphone) "scatter" else "scattergl"
   pl <- plotly::plot_ly(source = source)
-  pl <- differential_class_traces(pl, w[ok], x[ok], y[ok], style = style, hover = hover[ok], type = type, classes = cl[ok])
+  pl <- differential_class_traces(pl, w[ok], x[ok], y[ok], style = style, hover = hover[ok], type = type, classes = cl[ok], n = n_class)
   pl <- differential_highlight(pl, w[ok], x[ok], y[ok], label_ids, set_ids, set_name, type,
                                ex = w[[paste0("se_", mx)]][ok], ey = w[[paste0("se_", my)]][ok])
   # range: the bulk of the cloud, widened to hold every coloured gene (up to |log2 FC| 12)
@@ -283,8 +288,7 @@ differential_plot_2d <- function(w, mx, my, alpha = 0.05, use_shrunk = TRUE, lab
   same_scale <- list(range = c(-lim, lim), zeroline = FALSE)
   ann <- list(list(x = lim * 0.8, y = lim * 0.8, text = if (by_class) "TE unchanged" else "y = x", showarrow = FALSE, textangle = -45,
                    font = list(size = 10, color = "#8f8e88"), xanchor = "right", yanchor = "bottom", xshift = -6, yshift = 6))
-  r <- suppressWarnings(stats::cor(x[ok], y[ok]))
-  sub <- sprintf("%s genes; Pearson r = %.2f%s", format(sum(ok), big.mark = ","), r,
+  sub <- sprintf("%s genes; Pearson r = %.2f%s", format(n_all, big.mark = ","), r,
                  if (by_class) sprintf("; classes at FDR %s (RNA, Ribo and TE tests)", format(alpha)) else sprintf("; colour: FDR < %s", format(alpha)))
   differential_layout(pl, title, sub,
                       c(list(title = list(text = differential_axis_title(sub("\\..*", "", mx), differential_uses_shrunk(w, mx, use_shrunk), tags[1]))), same_scale),

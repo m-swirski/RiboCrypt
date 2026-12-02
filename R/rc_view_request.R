@@ -6,7 +6,8 @@
 
 #' Levels a request can target
 #' @keywords internal
-rc_view_levels <- function() c("single_locus", "meta_loci", "global", "translons", "qc", "data", "codon_atlas", "gene_card", "select")
+rc_view_levels <- function() c("single_locus", "meta_loci", "global", "translons", "qc", "data", "codon_atlas", "gene_card", "select",
+                              "stop_atlas", "tis_atlas")
 
 #' Single-value fields of a request that address a page directly (search box, share links)
 #' @keywords internal

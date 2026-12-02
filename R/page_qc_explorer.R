@@ -159,7 +159,8 @@ qc_explorer_ui <- function(id, label = "QC") {
          spin(plotly::plotlyOutput(ns("scatter"), height = "520px"))),
     bslib::accordion(open = FALSE, bslib::accordion_panel("How grades are defined", shiny::uiOutput(ns("grade_help")))))
   bslib::nav_panel(label, value = id, icon = shiny::icon("clipboard-check"),
-                   bslib::navset_card_underline(id = ns("tabs"), library_tab, study_tab, collection_tab))
+                   bslib::navset_card_underline(id = ns("tabs"), library_tab, study_tab, collection_tab,
+                     bslib::nav_panel("Read lengths", value = "readlengths", readlength_explorer_ui(ns("readlengths")))))  # phase 3 F3
 }
 
 #' QC section: server
@@ -402,6 +403,12 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
     })
     shiny::observeEvent(input$study_table_rows_selected, {
       r <- study_table()$Run[input$study_table_rows_selected]
+      shiny::updateSelectizeInput(session, "run", choices = qc_library_choices(tab()), selected = r, server = TRUE)
+      bslib::nav_select("tabs", "library", session = session)
+    })
+
+    # ---- Read lengths (phase 3 F3): click a row -> library card ----
+    readlength_explorer_server("readlengths", data, subset, on_run = function(r) {
       shiny::updateSelectizeInput(session, "run", choices = qc_library_choices(tab()), selected = r, server = TRUE)
       bslib::nav_select("tabs", "library", session = session)
     })

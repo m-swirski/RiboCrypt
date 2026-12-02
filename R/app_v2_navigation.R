@@ -6,7 +6,8 @@
 #' @keywords internal
 rc_level_tabs <- function() c(single_locus = "MegaBrowser", meta_loci = "metalocus", global = "global",
                               translons = "Predicted Translons", qc = "qc", data = "Studies",
-                              codon_atlas = "codon_atlas", gene_card = "gene_card", select = "Observatory")
+                              codon_atlas = "codon_atlas", gene_card = "gene_card", select = "Observatory",
+                              stop_atlas = "stop_atlas", tis_atlas = "tis_atlas")
 
 #' Navbar tab of a view request
 #' @param r rc_view_request
@@ -256,6 +257,8 @@ rc_level_current_views <- function(input, state) {
     }),
     translons = shiny::reactive(state$views$translons %||% rc_view_request("translons")),
     codon_atlas = shiny::reactive(state$views$codon_atlas %||% rc_view_request("codon_atlas", state$subset())),
+    stop_atlas = shiny::reactive(rc_view_request("stop_atlas", state$subset())),
+    tis_atlas = shiny::reactive(rc_view_request("tis_atlas", state$subset())),
     gene_card = shiny::reactive(state$views$gene_card %||% rc_view_request("gene_card", state$subset())),
     qc = shiny::reactive({
       if (identical(input[["qc-tabs"]], "study") && ok(input[["qc-study"]])) return(rc_view_request("qc", study = input[["qc-study"]]))

@@ -3,6 +3,8 @@
 RiboCrypt shows ribosome profiling (Ribo-seq) and RNA-seq of thousands of public libraries. The app works in one
 direction: choose libraries in **Select**, then look at them at one of the levels below. Every example link opens
 the app in that state; the "Copy link" button on each level makes the same kind of link for your own view.
+New here? The [Showcase](#showcase) opens published results as ready-made views, and
+[Atlas in numbers](#census) shows what the atlas contains.
 
 ## Select
 

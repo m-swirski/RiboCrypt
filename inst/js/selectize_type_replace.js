@@ -92,6 +92,34 @@
     }
     if (typesCharacter(e)) begin(inst);
   }, true);
+  // A server update (updateSelectizeInput, e.g. a module that initialises its gene box on the first visit of its tab)
+  // that lands while the user is typing wipes the typed query. Keep it: for up to 4 s after the update, while the box
+  // keeps focus and its text is empty, put the query back and search again (the server's new value becomes the one a
+  // blur restores). Stops as soon as the user changes the text.
+  function keepQuery(inst, q) {
+    var ci = inst.$control_input && inst.$control_input[0];
+    if (!ci) return;
+    var t0 = Date.now();
+    (function tick() {
+      if (Date.now() - t0 > 4000) return;
+      if (document.activeElement !== ci && !inst.isFocused) return;
+      var v = ci.value || '';
+      if (v === '') {
+        begin(inst);
+        if (typeof inst.setTextboxValue === 'function') inst.setTextboxValue(q);
+        if (typeof inst.onSearchChange === 'function') inst.onSearchChange(q);
+        if (typeof inst.refreshOptions === 'function') inst.refreshOptions(true);
+      } else if (v !== q) return;
+      window.setTimeout(tick, 150);
+    })();
+  }
+  if (window.jQuery) window.jQuery(document).on('shiny:updateinput', function (e) {
+    var el = e.target, inst = el && el.selectize;
+    if (!isSingle(inst) || !inst.$control_input) return;
+    if (document.activeElement !== inst.$control_input[0] && !inst.isFocused) return;
+    var q = inst.$control_input.val() || '';
+    if (q.length) keepQuery(inst, q);
+  });
   // phones whose keyboards send no usable keydown: the first inserted text also starts a new search
   document.addEventListener('beforeinput', function (e) {
     if (!e.inputType || e.inputType.indexOf('insert') !== 0) return;

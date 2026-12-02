@@ -133,7 +133,8 @@ test_that("module: selection -> group -> subset; clear, reselect and edits leave
   shiny::testServer(rc_selgroups_server, args = list(known_runs = shiny::reactive(known_rv()),
       organism = shiny::reactive("Homo sapiens"), selection = shiny::reactive(sel()),
       metadata = shiny::reactive(data.frame(Run = runs, BioProject = rep(c("P1", "P2"), 5))),
-      select_runs = function(r) shown$runs <- r), {
+      select_runs = function(r) shown$runs <- r, after_add = function() shown$added <- (shown$added %||% 0L) + 1L,
+      suggest = function() list(name = "Lasso 1", description = "Drawn on the UMAP", source = "umap")), {
     r <- session$getReturned()
     expect_null(r$subset()); expect_identical(r$target_runs(), runs)
     expect_match(output$current, "Nothing highlighted")
@@ -145,6 +146,8 @@ test_that("module: selection -> group -> subset; clear, reselect and edits leave
     expect_null(r$subset())                                        # ... but the shared subset waits for a group
     session$setInputs(new_name = "first", add = 2)
     expect_identical(rc_subset_runs(r$subset()), c("SRR1", "SRR2", "SRR3"))
+    expect_identical(shown$added, 1L)                               # the page clears the highlight after "New group"
+    expect_identical(r$state()$groups[[1]]$description, "Drawn on the UMAP")
     expect_identical(r$subset()$label, "first")
     sel(NULL); session$flushReact()                                 # clearing the selection keeps the group
     expect_identical(rc_subset_runs(r$subset()), c("SRR1", "SRR2", "SRR3"))

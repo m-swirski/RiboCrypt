@@ -320,7 +320,7 @@ differential_ui <- function(id) {
       shiny::tabsetPanel(
         shiny::tabPanel("Genes", shiny::div(style = "margin:8px 0;", shiny::downloadButton(ns("download"), "Download table (csv)", class = "btn-sm"),
                                            shiny::downloadButton(ns("download_all"), "All measures of this contrast (csv)", class = "btn-sm")),
-                        spin(DT::DTOutput(ns("table")))),
+                        spin(rc_table_output(ns("table")))),
         shiny::tabPanel("Samples and model",
           shiny::div(style = "display:flex; gap:10px; align-items:flex-start; justify-content:space-between;",
             shiny::helpText("Sanity checks of the study: the libraries the models used, their normalisation and whether replicates agree."),
@@ -334,7 +334,7 @@ differential_ui <- function(id) {
           shiny::fluidRow(
             shiny::column(3, shiny::selectInput(ns("cor_modality"), "Sample correlation of", choices = NULL)),
             shiny::column(9, spin(plotly::plotlyOutput(ns("cor"), height = "420px")))),
-          shiny::h5("Libraries"), DT::DTOutput(ns("samples"))),
+          shiny::h5("Libraries"), rc_table_output(ns("samples"))),
         shiny::tabPanel("Method", shiny::div(style = "max-width:900px; font-size:13px; margin-top:8px;", differential_method_text())))))
 }
 
@@ -730,12 +730,8 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       ms <- sub("^lfc_", "", grep("^lfc_", names(wide()), value = TRUE))
       differential_table(wide(), ms[order(match(sub("\\..*", "", ms), names(differential_measure_labels())))])
     })
-    output$table <- DT::renderDT({
-      t <- table()
-      small <- grep("_(p|FDR)$", names(t), value = TRUE)
-      dt <- DT::datatable(t, rownames = FALSE, selection = "single", filter = "top",
-                          options = list(pageLength = 15, scrollX = TRUE, dom = "tip"))
-      if (length(small)) DT::formatSignif(dt, small, digits = 2) else dt
+    output$table <- rc_render_table({
+      rc_table(table(), selection = "single", filter = "top", page_length = 15L, digits = 2L)
     })
     shiny::observeEvent(input$table_rows_selected, {
       id <- table()$id[input$table_rows_selected]
@@ -775,11 +771,11 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       shiny::validate(shiny::need(!is.null(p), "No correlation matrix (fewer than 3 or more than 80 libraries)."))
       p
     })
-    output$samples <- DT::renderDT({
+    output$samples <- rc_render_table({
       need_study()
       s <- data.table::as.data.table(qc()$samples)
       s[, `:=`(modality = differential_modalities()[modality], size_factor = signif(size_factor, 3), PC1 = NULL, PC2 = NULL)]
-      DT::datatable(s, rownames = FALSE, options = list(pageLength = 10, scrollX = TRUE, dom = "tip"))
+      rc_table(s, page_length = 10L, digits = NULL)
     })
 
     output$disp_note <- shiny::renderText({

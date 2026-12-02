@@ -74,7 +74,7 @@ library_recommender_ui <- function(id) {
       shiny::actionButton(ns("open_browser"), "Open in Tracks", icon = shiny::icon("chart-line"), class = "btn btn-outline-primary btn-sm",
                           title = "Track browser with the selected row (or #1) at this gene"),
       shiny::downloadButton(ns("download"), "Table (csv)", class = "btn btn-outline-secondary btn-sm")),
-    rc_scroll_x(DT::DTOutput(ns("table"))),
+    rc_scroll_x(rc_table_output(ns("table"))),
     plotly::plotlyOutput(ns("plot"), height = "auto"),
     tags$p(class = "rc-gene-note", "Rank = P-sites of this gene in its CDS (primary isoform, all mappers), after the filters; no hidden score.",
            "Frame-0 share, read length and grade describe the whole library, not this gene. 'Max per study' keeps one deep study from filling the list."))
@@ -113,13 +113,12 @@ library_recommender_server <- function(id, libs, gene, metrics = shiny::reactive
               format(nrow(r), big.mark = ","), format(data.table::uniqueN(r$study), big.mark = ","), gene()$symbol,
               format(nrow(candidates()), big.mark = ","))
     })
-    output$table <- DT::renderDT({
+    output$table <- rc_render_table({
       r <- ranked()
-      show <- r[, .(`#` = rank, Run, `P-sites in CDS` = psites, CPM = round(cpm, 1), `Frame 0 (%)` = round(frame0), Grade = grade,
+      show <- r[, .(`#` = rank, Run, `P-sites in CDS` = round(psites), CPM = round(cpm, 1), `Frame 0 (%)` = round(frame0), Grade = grade,
                     `Tissue | cell line` = group, Inhibitor = inhibitor, Study = study, `Read length` = read_length)]
-      DT::formatRound(DT::datatable(show, rownames = FALSE, selection = "single", class = "compact stripe hover",
-                    options = list(pageLength = if (is_phone) 8L else 12L, lengthChange = FALSE, searching = FALSE, scrollX = TRUE,
-                                   order = list(list(0L, "asc")))), "P-sites in CDS", digits = 0)
+      rc_table(show, selection = "single", digits = NULL, page_length = if (is_phone) 8L else 12L,
+               options = list(searching = FALSE, order = list(list(0L, "asc"))))
     }, server = TRUE)
     output$plot <- plotly::renderPlotly(
       library_recommender_plot(candidates(), utils::head(ranked()$Run, top_n()), gene()$symbol, is_phone))

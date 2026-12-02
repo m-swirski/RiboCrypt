@@ -104,7 +104,7 @@ global_ui <- function(id, label = "Global / differential") {
     shiny::h4("Distribution of the Y metric"),
     spin(plotly::plotlyOutput(ns("box"), height = "380px")),
     shiny::h4("Library metrics table"),
-    spin(DT::DTOutput(ns("table"))))
+    spin(rc_table_output(ns("table"))))
   diff_tab <- shiny::tabPanel(
     "Differential",
     shiny::uiOutput(ns("groups_ui")),
@@ -178,11 +178,9 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
       axes_ready()
       global_group_box_plot(values(), input$y, colour())
     }) |> shiny::bindCache(global_metrics_key(collection(), qc()), extra_key(), subset_hash(), input$y, input$colour)
-    output$table <- DT::renderDT({
+    output$table <- rc_render_table({
       v <- data.table::copy(values())
-      num <- vapply(v, is.double, logical(1))
-      for (j in names(v)[num]) data.table::set(v, j = j, value = signif(v[[j]], 4))
-      DT::datatable(v, rownames = FALSE, options = list(pageLength = 15, scrollX = TRUE))
+      rc_table(v, page_length = 15L, digits = 3L)
     })
 
     lasso_runs <- shiny::reactive({
@@ -253,7 +251,7 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
     output$metric_diff_ui <- shiny::renderUI({
       if (length(group_names()) < 2L) return(NULL)
       shiny::tagList(shiny::h4("Library metrics: comparison minus reference"),
-                     shinycssloaders::withSpinner(DT::DTOutput(ns("metric_diff")), color = "#0dc5c1"),
+                     shinycssloaders::withSpinner(rc_table_output(ns("metric_diff")), color = "#0dc5c1"),
                      shinycssloaders::withSpinner(plotly::plotlyOutput(ns("metric_diff_box"), height = "360px"), color = "#0dc5c1"))
     })
     de <- differential_server("de", subset = subset, collection = collection, metadata = meta,
@@ -266,13 +264,12 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
       pair_ready()
       global_metric_diff(values(), metric_names(), input$ref, input$cmp, isTRUE(input$within))
     }) |> shiny::bindCache(global_metrics_key(collection(), qc()), extra_key(), subset_hash(), input$ref, input$cmp, input$within)
-    output$metric_diff <- DT::renderDT({
+    output$metric_diff <- rc_render_table({
       d <- data.table::copy(metric_diff())
       d[, metric := names(global_metric_labels(metric))]
       for (j in c("median_ref", "median_cmp", "difference")) data.table::set(d, j = j, value = signif(d[[j]], 3))
       for (j in c("p_value", "fdr")) data.table::set(d, j = j, value = signif(d[[j]], 2))
-      DT::datatable(d, rownames = FALSE, selection = list(mode = "single", selected = 1L),
-                    options = list(pageLength = 10, scrollX = TRUE))
+      rc_table(d, selection = list(mode = "single", selected = 1L), page_length = 10L, digits = NULL)
     })
     output$metric_diff_box <- plotly::renderPlotly({
       i <- input$metric_diff_rows_selected

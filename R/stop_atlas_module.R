@@ -294,7 +294,7 @@ stop_atlas_server <- function(id = "stop_atlas", subset = shiny::reactive(NULL),
         shiny::div(class = "ca-row",
           shiny::checkboxInput(ns("candidates_only"), "Candidates only", TRUE),
           shiny::actionButton(ns("open_gene"), "Open in MegaBrowser", icon = shiny::icon("dna"), class = "btn-sm btn-outline-secondary")),
-        DT::DTOutput(ns("gene_table")))
+        rc_table_output(ns("gene_table")))
     })
     gene_shown <- shiny::reactive({
       g <- genes(); shiny::req(g)
@@ -304,10 +304,10 @@ stop_atlas_server <- function(id = "stop_atlas", subset = shiny::reactive(NULL),
             inframe_share = round(inframe_share, 2), window_psites = round(window_psites), rt_codons,
             note = ifelse(leak_median > 50, "above 50 %: longer isoform?", ""), tx_name)]
     })
-    output$gene_table <- DT::renderDT(DT::datatable(gene_shown(), rownames = FALSE, selection = "single", class = "compact stripe hover",
+    output$gene_table <- rc_render_table(rc_table(gene_shown(), selection = "single", page_length = if (is_phone) 10L else 15L,
       colnames = c("Gene", "Stop", "+4", "Studies supporting", "Studies tested", "Leakage % (median)", "25 %", "75 %", "In-frame share",
                    "P-sites in window", "Window (codons)", "Note", "Transcript"),
-      options = list(pageLength = if (is_phone) 10 else 15, scrollX = TRUE, dom = "ftp", order = list(list(3, "desc")))))
+      options = list(order = list(list(3, "desc")))))
     view_request <- shiny::reactiveVal(NULL)
     shiny::observeEvent(input$open_gene, {
       i <- input$gene_table_rows_selected

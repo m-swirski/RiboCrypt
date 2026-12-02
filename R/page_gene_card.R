@@ -39,9 +39,6 @@ gene_card_css <- function() {
   .rc-gene-controls .form-group { margin-bottom: 0; }
   .rc-gene-page .rc-gene-controls label, .rc-gene-page .rc-gene-controls .control-label { font-size: 12px !important; color: var(--g-muted);
     margin-bottom: 2px; font-weight: 500; }
-  .rc-gene-reco table.dataTable { font-size: 13px; }
-  .rc-gene-reco table.dataTable td, .rc-gene-reco table.dataTable th { white-space: nowrap; padding: 6px 10px; }
-  .rc-gene-reco .dataTables_info, .rc-gene-reco .dataTables_paginate { font-size: 13px; }
   .rc-gene-row-head { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; justify-content: space-between; }
   .rc-gene-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
   @media (max-width: 900px) { .rc-gene-two { grid-template-columns: minmax(0, 1fr); } .rc-gene-title { font-size: 24px; }

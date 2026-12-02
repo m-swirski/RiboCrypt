@@ -241,7 +241,7 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
         codon_atlas_plot_output(ns("compare_plot"), if (is_phone) 1250 else 440),
         shiny::tags$h5("Difference at the E, P and A sites", style = "margin-top:14px;font-size:1rem"),
         codon_atlas_plot_output(ns("compare_grid"), if (is_phone) 1860 else 780),
-        DT::DTOutput(ns("compare_table")))
+        rc_table_output(ns("compare_table")))
     })
     comparison <- shiny::reactive({
       g <- groups()
@@ -262,9 +262,8 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
       d[, .(site, codon = label, aa, difference = round(difference, 3), lo = round(lo, 3), hi = round(hi, 3),
             p_value = signif(p_value, 2), fdr = signif(fdr, 2), flag = ifelse(flag, "yes", ""))][order(fdr, -abs(difference))]
     })
-    output$compare_table <- DT::renderDT(DT::datatable(compare_table(), rownames = FALSE,
-      colnames = c("Site", "Codon", "Amino acid", "Difference (log2)", "95 % low", "95 % high", "P", "FDR", "FDR < 5 %"),
-      options = list(pageLength = 10, scrollX = TRUE, dom = "tp")))
+    output$compare_table <- rc_render_table(rc_table(compare_table(), digits = NULL, page_length = 10L,
+      colnames = c("Site", "Codon", "Amino acid", "Difference (log2)", "95 % low", "95 % high", "P", "FDR", "FDR < 5 %")))
 
     # Species
     cons <- shiny::reactive(codon_atlas_consensus(have()$dir))

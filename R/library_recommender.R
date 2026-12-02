@@ -71,7 +71,7 @@ library_recommender_ui <- function(id) {
     tags$p(class = "rc-gene-note", shiny::textOutput(ns("summary"), inline = TRUE)),
     tags$div(class = "rc-gene-actions",
       shiny::actionButton(ns("use_top"), "Use top N as selection", icon = shiny::icon("layer-group"), class = "btn btn-primary btn-sm"),
-      shiny::actionButton(ns("open_browser"), "Open in Browser", icon = shiny::icon("chart-line"), class = "btn btn-outline-primary btn-sm",
+      shiny::actionButton(ns("open_browser"), "Open in Tracks", icon = shiny::icon("chart-line"), class = "btn btn-outline-primary btn-sm",
                           title = "Track browser with the selected row (or #1) at this gene"),
       shiny::downloadButton(ns("download"), "Table (csv)", class = "btn btn-outline-secondary btn-sm")),
     rc_scroll_x(DT::DTOutput(ns("table"))),

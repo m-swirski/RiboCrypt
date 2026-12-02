@@ -1,12 +1,12 @@
-observatory_ui <- function(id, meta_experiment_list, browser_options) {
+observatory_ui <- function(id, meta_experiment_list, browser_options, metadata = NULL) {
   ns <- shiny::NS(id)
 
   shiny::tabPanel(
     "Select", value = "Observatory", icon = shiny::icon("filter"),
     shiny::tabsetPanel(
       id = ns("observatory_view"),
-      observatory_selector_ui(ns("selector"), meta_experiment_list, browser_options),
-      observatory_browser_ui(ns("browser_obs"), browser_options)
+      observatory_selector_ui(ns("selector"), meta_experiment_list, browser_options, metadata = metadata),
+      rc_with_share_link(observatory_browser_ui(ns("browser_obs"), browser_options), "share_tracks")  # phase 3 T5
     )
   )
 }
@@ -20,7 +20,8 @@ observatory_server <- function(
   clusters = shiny::reactive(NULL),
   subset_in = shiny::reactive(NULL),
   request = shiny::reactive(NULL),
-  collection_request = shiny::reactive(NULL)
+  collection_request = shiny::reactive(NULL),
+  gene = shiny::reactive(NULL)
 ) {
   shiny::moduleServer(id, function(input, output, session) {
     observatory_url_state <- shiny::reactiveVal(
@@ -54,7 +55,7 @@ observatory_server <- function(
       templates = templates,
       clusters = clusters,
       subset_in = subset_in,
-      collection_request = collection_request
+      collection_request = collection_request, gene = gene
     )
 
     # App v2: a track-browser request shows its own subset (e.g. one clicked library) until the

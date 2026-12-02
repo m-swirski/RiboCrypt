@@ -33,7 +33,7 @@ metalocus_ui <- function(id, label = "Meta-loci") {
         conditionalPanel(on_demand,
                          numericInput(ns("max_loci"), "Maximum loci", value = 500, min = 1, step = 100),
                          uiOutput(ns("cost")),
-                         actionButton(ns("aggregate"), "Aggregate", icon = icon("play"))),
+                         actionButton(ns("aggregate"), "Update plot", icon = icon("play"))),
         sliderInput(ns("window"), "Window (nt from anchor)", min = -300, max = 299, value = c(-60, 90), step = 3),
         radioButtons(ns("normalise"), "Normalisation per library",
                      choices = c("Share of window P-sites" = "share", "z-score" = "z", "P-sites" = "raw"), selected = "share"),
@@ -124,7 +124,10 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
       if (s$source == "upload") updateTextAreaInput(session, "region_text", value = paste(s$regions, collapse = "\n"))
       if (!is.null(s$anchor)) updateRadioButtons(session, "anchor", selected = s$anchor)
       focus_locus(r$locus$id)
+      pending_set(s)  # phase 3 T2: an on-demand locus set of a request is aggregated on arrival
     })
+    pending_set <- reactiveVal(NULL)
+    rc_metalocus_arrival_server(input, session, pending_set)
 
     all_runs <- reactive(fst::metadata_fst(files()[[1]])$columnNames)
     groups <- reactive({
@@ -185,17 +188,23 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
 
     counts <- reactive({
       if (input$source == "stored") {
-        return(metalocus_read(files()[[req(input$motif)]], groups()$Run, input$window, input$motif))
+        # product contract: the precomputed library-major matrix when it is a hit, else the same live
+        # read (precompute_metaloci.R); identical value either way
+        return(metalocus_counts_get(rc_collection_dir(collection()), files()[[req(input$motif)]], input$motif,
+                                    groups()$Run, input$window))
       }
       agg <- aggregated()
       keep <- agg$positions >= input$window[1] & agg$positions <= input$window[2]
-      validate(need(any(keep), "Press Aggregate for the new window"))
+      validate(need(any(keep), "Press 'Update plot' for the new window"))
       agg$counts[, keep, drop = FALSE]
     })
     anchor_kind <- reactive(if (input$source == "stored") input$motif else if (input$anchor == "stop") "TTS" else "TIS")
     result <- reactive({
       req(nrow(groups()) > 0)
-      metalocus_view(counts(), groups(), input$normalise, input$order_by, anchor_kind(), input$min_psites %||% 0)
+      cnt <- counts()
+      res <- metalocus_view(cnt, groups(), input$normalise, input$order_by, anchor_kind(), input$min_psites %||% 0)
+      res$product <- rc_product_info(cnt)  # provenance badge (NULL for on-demand sources)
+      res
     }) %>% bindCache(collection_key(), input$source, input$motif, input$class, input$codons, region_lines(),
                      input$anchor, input$max_loci, input$aggregate, subset_hash(), input$window, input$normalise,
                      input$order_by, input$min_psites, cache = "session")
@@ -218,7 +227,8 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
                             nrow(res$counts), nlevels(droplevels(res$groups$group)),
                             if (res$n_low) sprintf("; %d below the P-site minimum", res$n_low) else "",
                             if (length(missing)) sprintf("; %d without collection data", length(missing)) else "",
-                            min(res$peak_at), max(res$peak_at)))
+                            min(res$peak_at), max(res$peak_at)),
+                    if (!is.null(res$product)) shiny::tagList(shiny::tags$br(), rc_product_badge(res$product)))
     })
     output$heatmap <- plotly::renderPlotly(metalocus_heatmap_plot(result(), input$heatmap_mode, row_cap))
     output$profile <- plotly::renderPlotly(libmatrix_frame_profile_plot(result()$profile, metalocus_value_label(result()$normalise)))
@@ -244,14 +254,15 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
     stored_loci <- reactive({
       dir <- motif_dir()
       n <- max(1L, floor(getOption("RiboCrypt.metaloci_cap", 5e4) / max(nrow(groups()), 1L)))
-      w <- metalocus_stored_loci(dir, input$motif, min(n, 2000L))
-      validate(need(!is.null(w), "No stored loci for this motif table"))
-      metalocus_aggregate(w, index(), groups())
+      agg <- metalocus_stored_loci_get(rc_collection_dir(collection()), dir, input$motif, min(n, 2000L), index(), groups())
+      validate(need(!is.null(agg), "No stored loci for this motif table"))
+      agg
     }) %>% bindCache(collection_key(), input$motif, subset_hash(), cache = "session") %>% bindEvent(input$load_loci)
     output$loci_cost <- renderUI({
       req(input$source == "stored")
       n <- max(1L, floor(getOption("RiboCrypt.metaloci_cap", 5e4) / max(nrow(groups()), 1L)))
-      tags$small(metalocus_cost(min(n, 2000L), nrow(groups()))$message)
+      tagList(tags$small(metalocus_cost(min(n, 2000L), nrow(groups()))$message),
+              rc_product_badge(tryCatch(rc_product_info(stored_loci()), error = function(e) NULL)))
     })
     loci_rows <- reactive({
       agg <- if (input$source == "stored") stored_loci() else aggregated()

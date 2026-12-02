@@ -22,6 +22,19 @@ load_collection <- function(path, grl = attr(path, "range"), columns = NULL) {
     }
   }
 
+  # Public sessions share the read (speed_collection_cache.R): the same locus and libraries are read once per
+  # process; authenticated sessions always read with their own column checks.
+  table <- if (is.null(context)) collection_read_cached(path, grl, columns) else load_collection_read(path, grl, columns)
+  if ("position" %in% colnames(table)) warning("Old megafst format not supported downstream anymore!")
+
+  return(rc_access_collection_columns(table, context))
+}
+
+#' Read collection coverage from disk (the uncached part of load_collection())
+#' @inheritParams load_collection
+#' @return data.table positions x libraries
+#' @keywords internal
+load_collection_read <- function(path, grl = attr(path, "range"), columns = NULL) {
   subset_defined <- !is.null(grl)
   index_provided <- basename(path) == "coverage_index.fst"
   if (index_provided) {
@@ -31,9 +44,7 @@ load_collection <- function(path, grl = attr(path, "range"), columns = NULL) {
       table <- coverageByTranscriptFST(grl, path, NULL)[[1]][, ..columns]
     } else table <- coverageByTranscriptFST(grl, path, columns)[[1]]
   } else table <- fst::read_fst(path, as.data.table = TRUE)
-  if ("position" %in% colnames(table)) warning("Old megafst format not supported downstream anymore!")
-
-  return(rc_access_collection_columns(table, context))
+  table
 }
 
 #' Load the collection coverage of several ranges at once (meta-loci aggregation)

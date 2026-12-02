@@ -2,6 +2,7 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
                               all_exp = NULL, libs = NULL,
                               label = "browser",
                               title = "browser",
+                              value = title,
                               icon_name = "chart-line",
                               include_global_init = TRUE,
                               include_browser_sources = TRUE,
@@ -138,7 +139,7 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
       )
     )
   )
-  do.call(tabPanel, c(list(title = title, icon = icon(icon_name)), browser_tab_children))
+  do.call(tabPanel, c(list(title = title, value = value, icon = icon(icon_name)), browser_tab_children))
 }
 
 browser_ui <- function(id, all_exp, browser_options, gene_names_init,
@@ -150,7 +151,8 @@ browser_ui <- function(id, all_exp, browser_options, gene_names_init,
     all_exp = all_exp,
     libs = libs,
     label = label,
-    title = "browser",
+    title = "Tracks",   # user-facing name (naming contract 2.4); the tab value and #browser links stay "browser"
+    value = "browser",
     icon_name = "chart-line",
     include_global_init = TRUE,
     include_browser_sources = TRUE,

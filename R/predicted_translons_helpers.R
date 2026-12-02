@@ -164,21 +164,32 @@ translon_simplified_callback <- function(columns, ns) {
           jsonlite::toJSON(ns("simplified"), auto_unbox = TRUE), jsonlite::toJSON(hidden))
 }
 
+#' Translon table with the browser link column first and the ID column second
+#'
+#' The link and column order of render_translon_datatable(add_links = TRUE); a separate step so the
+#' page can compute it once per table and filter set for all sessions (60,000 URLs and two copies of
+#' a ~40 MB table per render otherwise).
+#' @param data data.table of display columns (attribute "exp": experiment of the links)
+#' @param host character(1), app URL (getHostFromURL(session))
+#' @return data.table link, ID, other columns
+#' @keywords internal
+translon_table_with_links <- function(data, host) {
+  urls <- translon_rc_urls(data, host)
+  data <- cbind(link = paste0('<a href=', urls, ' target=\"_blank\">',
+                              "Translon_", seq(length(urls)), '</a>'),
+                data)
+  if ("ID" %in% colnames(data)) {
+    cbind(data[, .(link, ID)], data[, !(colnames(data) %in% c("link", "ID")), with = FALSE])
+  } else {
+    cbind(data[, .(link)], ID = "", data[, !(colnames(data) %in% c("link", "ID")), with = FALSE])
+  }
+}
+
 # Generalized function to render the DT table.
 render_translon_datatable <- function(data, session, add_links = TRUE, selection = "none") {
   ns <- session$ns
   # Add URL
-  if (add_links) {
-    urls <- translon_rc_urls(data, getHostFromURL(session))
-    data <- cbind(link = paste0('<a href=', urls, ' target=\"_blank\">',
-                                "Translon_", seq(length(urls)), '</a>'),
-                  data)
-    if ("ID" %in% colnames(data)) {
-      data <- cbind(data[, .(link, ID)], data[, !(colnames(data) %in% c("link", "ID")), with = FALSE])
-    } else {
-      data <- cbind(data[, .(link)], ID = "", data[, !(colnames(data) %in% c("link", "ID")), with = FALSE])
-    }
-  }
+  if (add_links) data <- translon_table_with_links(data, getHostFromURL(session))
 
   # Which column is ID?
   id_target <- which(names(data) == "ID")

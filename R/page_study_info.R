@@ -2,6 +2,9 @@ study_info_ui <- function(id, label = "study_info") {
   ns <- NS(id)
   tabPanel(title = "Studies", icon = icon("rectangle-list"),
            h2("Supported studies overview"),
+           # phase 3: study card of the clicked / requested study (R/study_card.R)
+           study_card_ui(ns("card")),
+           rc_row_actions_hint("study"),  # phase 3 T4: row click -> "Open in ..." (rc_open_in.R)
            mainPanel(
              DT::DTOutput(ns("metadata")) %>% shinycssloaders::withSpinner(color="#0dc5c1")
            )
@@ -11,7 +14,8 @@ study_info_ui <- function(id, label = "study_info") {
 #' @param metadata sample metadata or NULL (maps a GEO / SRA study id to its BioProject)
 #' @param request reactive rc_view_request or NULL (level "data" with `study`: the table is searched for it)
 #' @noRd
-study_info_server <- function(id, all_exp, metadata = NULL, request = shiny::reactive(NULL)) {
+study_info_server <- function(id, all_exp, metadata = NULL, request = shiny::reactive(NULL),
+                              collections = character()) {
   moduleServer(
     id,
     function(input, output, session) {
@@ -21,7 +25,7 @@ study_info_server <- function(id, all_exp, metadata = NULL, request = shiny::rea
         rc_study_search_key(r0$study, metadata, all_exp$name) else ""
       output$metadata <- DT::renderDT(all_exp,
                                       extensions = 'Buttons',
-                                      filter = "top",
+                                      filter = "top", selection = "single",
                                       options = list(dom = 'Bfrtip', scrollX = TRUE, search = list(search = init),
                                                      buttons = rc_access_export_buttons(c('csv', 'excel'))))
       shiny::observeEvent(request(), {
@@ -30,6 +34,19 @@ study_info_server <- function(id, all_exp, metadata = NULL, request = shiny::rea
         DT::updateSearch(DT::dataTableProxy("metadata"),
                          keywords = list(global = rc_study_search_key(r$study, metadata, all_exp$name)))
       })
+      # phase 3: study card above the table, opened by a row click or a Data request with `study`
+      picked <- shiny::reactiveVal(if (nzchar(init)) list(id = r0$study, organism = r0$organism))
+      shiny::observeEvent(request(), {
+        r <- request()
+        if (is_rc_view_request(r) && identical(r$level, "data") && !is.null(r$study)) picked(list(id = r$study, organism = r$organism))
+      })
+      shiny::observeEvent(input$metadata_rows_selected, {
+        row <- all_exp[input$metadata_rows_selected[1]]
+        picked(list(id = row$name, organism = row$organism))
+      })
+      card <- study_card_server("card", picked, metadata, experiments = all_exp, collections = collections)
+      shiny::observeEvent(card$closed(), picked(NULL), ignoreInit = TRUE)
+      card
     }
   )
 }

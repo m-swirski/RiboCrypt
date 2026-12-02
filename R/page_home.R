@@ -109,6 +109,10 @@ rc_home_ui <- function(home_html, all_exp, metadata = NULL) {
     shiny::tags$head(shiny::tags$link(rel = "stylesheet", href = "rc-home/home.css"),
                      shiny::tags$script(src = "rc-home/home.js")),
     shiny::div(class = "rc-home", shiny::includeHTML(home_html),
+      # the app search (same module as the context bar's box, hidden on Home): the entry point for a gene / translon / Run / study
+      shiny::div(class = "rc-home-search",
+        app_search_ui("app_search", placeholder = "Search a gene, translon, study or Run: ATF4, pep1, SRR14421803",
+                      instance = "home", class = "rc-home-search-box")),
       shiny::fluidRow(
         shiny::column(9, shiny::div(class = "rc-home-card",
           shiny::div(id = "rc-home-root", `data-base` = "rc-home/",
@@ -132,7 +136,7 @@ rc_home_ui <- function(home_html, all_exp, metadata = NULL) {
           shiny::h3("Open an experiment directly"),
           shiny::selectizeInput("home_experiment", NULL, choices = NULL, width = "100%",
             options = list(placeholder = "Study, merged track or collection", maxOptions = 200)),
-          shiny::actionButton("home_open", "Open in Browser", class = "btn-primary btn-sm")))),
+          shiny::actionButton("home_open", "Open in Tracks", class = "btn-primary btn-sm")))),
       shiny::div(class = "rc-home-foot", experimental_unlock_ui(shiny::NS(NULL), variant = "home"))))
 }
 
@@ -149,11 +153,9 @@ rc_home_ui <- function(home_html, all_exp, metadata = NULL) {
 #'  click on the same species still fires. Use `collection` for the Select level, else `experiment` in the Browser.
 #' @keywords internal
 rc_home_server <- function(input, output, session, all_exp, metadata, rv, collections = all_exp$name) {
-  catalog <- rc_home_catalog(all_exp, metadata, collections)
-  totals <- rc_home_counts(metadata, total = TRUE, species = catalog$name)
-  msg <- list(catalog = catalog, phone = rc_session_is_cellphone(session),
-              totals = list(libraries = sum(catalog$libraries), studies = if (nrow(totals)) totals$studies[1] else 0L,
-                            species = sum(catalog$libraries > 0)))
+  home_data <- rc_home_data_cached(all_exp, metadata, collections)  # app-level: 0.5 s per session otherwise
+  catalog <- home_data$catalog; totals <- home_data$totals
+  msg <- rc_home_message(home_data, phone = rc_session_is_cellphone(session))
   session$sendCustomMessage("rc-home-atlas", msg)
 
   selected <- shiny::reactiveVal(NULL)

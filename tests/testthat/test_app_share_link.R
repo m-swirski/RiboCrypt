@@ -80,3 +80,122 @@ test_that("copy button module sends the URL to the clipboard handler", {
     expect_equal(app_share_link_parse(link())$collection, "all_samples-Homo_sapiens")
   })
 })
+
+# Phase 3, T5: one share-link grammar (mode, isoform, region, tab, from, level select); old links keep working
+test_that("new fields round-trip: isoform, region, tab, from; level select", {
+  r <- rc_view_request("single_locus", s, locus = "ENSG00000128272", target = "browser",
+                       isoform = "ENST00000337304", region = "120-237", from = "translons")
+  url <- app_share_link_url(r, collection = "all_samples-Homo_sapiens")
+  expect_match(url, "isoform=ENST00000337304", fixed = TRUE)
+  expect_match(url, "region=120-237", fixed = TRUE)
+  expect_match(url, "from=translons", fixed = TRUE)
+  back <- app_share_link_parse(url)$request
+  expect_equal(back[c("isoform", "region", "from", "target")],
+               list(isoform = "ENST00000337304", region = "120-237", from = "translons", target = "browser"))
+  expect_equal(back$subset$hash, s$hash)
+  g <- app_share_link_parse(app_share_link_url(rc_view_request("global", tab = "Differential")))$request
+  expect_equal(g$tab, "Differential")
+  sel <- rc_view_request("select", s)
+  expect_equal(RiboCrypt:::rc_view_request_tab(sel), "Observatory")
+  b <- app_share_link_parse(app_share_link_url(sel, collection = "all_samples-Homo_sapiens"))
+  expect_equal(b$request$level, "select"); expect_equal(b$request$subset$groups, s$groups)
+  expect_equal(b$collection, "all_samples-Homo_sapiens")
+  expect_error(rc_view_request("global", region = "abc"), "region")
+  expect_error(rc_view_request("global", from = "nowhere"), "from")
+  expect_warning(bad <- app_share_link_parse("?level=global&region=1-x")$request, "invalid view request")
+  expect_null(bad)
+})
+
+test_that("mode= is read as alias of target=; org= as alias of collection=", {
+  expect_equal(app_share_link_parse("?level=single_locus&mode=tracks&locus=ENST00000337304")$request$target, "browser")
+  expect_equal(app_share_link_parse("?level=single_locus&mode=heatmap&locus=ENST00000337304")$request$target, "megabrowser")
+  expect_equal(app_share_link_parse("?level=single_locus&mode=ortholog&locus=ENSG00000100219")$request$target, "ortholog")
+  expect_equal(app_share_link_parse("?level=single_locus&locus=ENST00000337304")$request$target, "megabrowser")
+  expect_equal(RiboCrypt:::rc_view_target_mode("browser"), "tracks")
+  cols <- c("all_samples-Homo_sapiens", "all_samples-Mus_musculus")
+  expect_equal(RiboCrypt:::rc_url_collection(list(org = "Homo sapiens"), cols), "all_samples-Homo_sapiens")
+  expect_equal(RiboCrypt:::rc_url_collection(list(org = "mus musculus"), cols), "all_samples-Mus_musculus")
+  expect_null(RiboCrypt:::rc_url_collection(list(org = "Danio rerio"), cols))
+  expect_equal(RiboCrypt:::rc_url_collection(list(collection = "all_samples-Mus_musculus", org = "Homo sapiens"), cols),
+               "all_samples-Mus_musculus")
+})
+
+test_that("isoform= names the transcript the page opens (gene kept)", {
+  r <- app_share_link_parse("?level=single_locus&mode=tracks&locus=ENSG00000128272&isoform=ENST00000337304")$request
+  rr <- RiboCrypt:::rc_view_request_resolve_isoform(r)
+  expect_equal(rr$locus, list(id = "ENST00000337304", gene = "ENSG00000128272"))
+  genes <- data.table::data.table(value = c("ENST00000674920", "ENST00000337304"), label = "ATF4-ENSG00000128272")
+  expect_equal(RiboCrypt:::megabrowser_request_locus(rr, genes), list(gene = "ATF4-ENSG00000128272", tx = "ENST00000337304"))
+  plain <- rc_view_request("single_locus", locus = "ENST00000337304")
+  expect_identical(RiboCrypt:::rc_view_request_resolve_isoform(plain), plain)
+})
+
+test_that("tab= selects the sub-tab of the level's page", {
+  ids <- RiboCrypt:::rc_view_subtab_inputs()
+  expect_equal(unname(ids[c("global", "qc")]), c("global-tabs", "qc-tabs"))
+  sent <- list()
+  session <- list(sendInputMessage = function(id, message) sent[[id]] <<- message, ns = identity, input = list())
+  class(session) <- "ShinySession"
+  testthat::local_mocked_bindings(updateTabsetPanel = function(session, inputId, selected = NULL) sent[[inputId]] <<- selected,
+                                  .package = "shiny")
+  expect_equal(RiboCrypt:::rc_view_request_apply_tab(rc_view_request("global", tab = "Differential"), session), "global-tabs")
+  expect_equal(sent[["global-tabs"]], "Differential")
+  expect_null(RiboCrypt:::rc_view_request_apply_tab(rc_view_request("global"), session))
+  expect_null(RiboCrypt:::rc_view_request_apply_tab(rc_view_request("data", study = "GSE1", tab = "x"), session))
+})
+
+test_that("every old link form of READY.md still works", {
+  # 1. phase 2 share links: ?level=...&target=...&collection=...
+  old <- app_share_link_parse("?level=single_locus&target=megabrowser&locus=ENST00000337304&collection=all_samples-Homo_sapiens")
+  expect_equal(old$request$target, "megabrowser"); expect_equal(old$collection, "all_samples-Homo_sapiens")
+  expect_equal(app_share_link_parse("?level=single_locus&target=browser&locus=ENST00000337304")$request$target, "browser")
+  expect_equal(app_share_link_parse("?level=single_locus&target=ortholog&locus=ENSG00000100219")$request$target, "ortholog")
+  expect_equal(app_share_link_parse("?level=translons&organism=Homo%20sapiens&translon=pep1")$request$translon, "pep1")
+  expect_equal(app_share_link_parse("?level=qc&run=SRR14421803")$request$run, "SRR14421803")
+  expect_equal(app_share_link_parse("?level=meta_loci&locus_set=annotation:uORF&anchor=start")$request$locus_set$id, "uORF")
+  # new links still carry target= (read by apps of phase 2)
+  expect_match(app_share_link_url(rc_view_request("single_locus", locus = "ENST1")), "target=megabrowser", fixed = TRUE)
+  # 2. old megabrowser motif hash -> Meta-loci
+  m <- app_share_link_parse("https://ribocrypt.org/#MegaBrowser?motif=TIS")$request
+  expect_equal(m$level, "meta_loci"); expect_equal(RiboCrypt:::rc_view_request_tab(m), "metalocus")
+  # 3. removed pages: old hashes redirect
+  red <- RiboCrypt:::rc_legacy_tab
+  expect_equal(red("SRA search"), "Studies"); expect_equal(red("UMAP"), "Observatory")
+  expect_equal(red("FastQ report"), "qc"); expect_equal(red("Frame bias"), "qc")
+  expect_equal(red("MegaBrowser"), "MegaBrowser"); expect_equal(red("browser"), "browser")
+  expect_equal(RiboCrypt:::rc_history_action("FastQ report", "qc", "browser")$mode, "none")
+  # 4. Select recipe links (#Observatory?explorer_recipe=...) are still read by the Select page
+  recipe <- list(exp = "all_samples-Homo_sapiens", filters = list(TISSUE = "liver"), split = "none")
+  h <- RiboCrypt:::explorer_recipe_hash(recipe)
+  expect_match(h, "^#Observatory\\?explorer_recipe=")
+  expect_equal(RiboCrypt:::explorer_recipe_from_hash(h)$filters$TISSUE, "liver")
+  expect_null(app_share_link_parse(paste0("https://ribocrypt.org/", h))$request)  # not a view request: the page reads it
+  expect_equal(RiboCrypt:::getPageFromURL(url = h), "Observatory")
+  # 5. classic browser API ?dff=&gene=&tx=&go= is not a view request; reactive_url still hands it to the classic reader
+  expect_null(app_share_link_parse("?dff=all_merged-Homo_sapiens&gene=ATF4-ENSG00000128272&go=TRUE")$request)
+  expect_true(grepl("check_url_for_basic_parameters", paste(deparse(RiboCrypt:::reactive_url), collapse = " "), fixed = TRUE))
+  src <- paste(deparse(RiboCrypt:::check_url_for_basic_parameters), collapse = " ")
+  for (tag in c("dff", "gene", "tx")) expect_true(grepl(paste0('"', tag, '"'), src, fixed = TRUE))
+  # 6. Observatory state links (#Observatory?obs_state=...)
+  expect_equal(RiboCrypt:::getPageFromURL(url = "#Observatory?obs_state=abc"), "Observatory")
+})
+
+test_that("Select and the track view have Copy link servers; Select UI holds the button", {
+  expect_true(grepl('app_share_link_ui("share_select")', paste(deparse(RiboCrypt:::rc_subset_builder_ui), collapse = " "), fixed = TRUE))
+  expect_true(grepl('"share_tracks"', paste(deparse(RiboCrypt:::observatory_ui), collapse = " "), fixed = TRUE))
+  st <- RiboCrypt:::rc_app_v2_state()
+  shiny::isolate({
+    views <- RiboCrypt:::rc_level_current_views(list(`observatory-browser_obs-tx` = "ENST00000337304", `global-tabs` = "Differential"), st)
+    expect_true(all(c("select", "tracks") %in% names(views)))
+    expect_equal(views$select()$level, "select")
+    expect_null(views$select()$subset)
+    st$subset(s)
+    expect_equal(views$select()$subset$hash, s$hash)
+    tr <- views$tracks()
+    expect_equal(tr$target, "browser"); expect_equal(tr$locus$id, "ENST00000337304")
+    expect_equal(views$global()$tab, "Differential")
+    one <- rc_subset(list(Library = "SRR1"), "Homo sapiens")
+    st$request(rc_view_request("single_locus", one, locus = "ENST00000337304", target = "browser"))
+    expect_equal(views$tracks()$subset$hash, one$hash)  # the library the track view shows
+  })
+})

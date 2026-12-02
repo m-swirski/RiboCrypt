@@ -56,7 +56,7 @@ megabrowser_translon_density <- function(raw, regions) {
 #' Canonical pair orientation keeps CDS references in the denominator.
 #' @noRd
 megabrowser_translon_pairs <- function(regions) {
-  validate(need(length(regions) >= 2L, "At least two distinct coding regions are needed. Enable predicted translons and Generate Plot."))
+  validate(need(length(regions) >= 2L, "At least two distinct coding regions are needed. Enable predicted translons and press Update plot."))
   pairs <- t(utils::combn(names(regions), 2L))
   priority <- vapply(regions, function(region) match(region$kind, c("Translon", "User defined", "CDS", "clean_cds")), integer(1))
   swap <- priority[pairs[, 1]] > priority[pairs[, 2]]

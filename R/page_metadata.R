@@ -12,9 +12,10 @@ metadata_ui <- function(id, all_exp, all_exp_meta, label = "metadata", extra_tab
 #' @param request reactive rc_view_request or NULL: level "data" with study / run filters the table
 #' @noRd
 metadata_server <- function(id, all_experiments, metadata, all_exp_meta,
-                            browser_options, request = shiny::reactive(NULL)) {
+                            browser_options, request = shiny::reactive(NULL), collections = all_exp_meta$name) {
   if (!is.null(metadata)) {
     sample_info_server("sample_info", metadata, browser_options["search_on_init"], request = request)
   } else print("No metadata given, ignoring Sample_info server.")
-  study_info_server("study_info", all_experiments, metadata, request = request)
+  # returns the study card's list(select_request, view_request) (rc_connect_feature())
+  study_info_server("study_info", all_experiments, metadata, request = request, collections = collections)
 }

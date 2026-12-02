@@ -12,6 +12,16 @@
     }
     return z;
   };
+  // Float32Array (row-major) -> array of rows; NaN -> null (missing cell)
+  window.rcMegaRows = function (values, rows, cols) {
+    const z = new Array(rows);
+    for (let r = 0; r < rows; r++) {
+      const row = new Array(cols);
+      for (let c = 0; c < cols; c++) { const v = values[r * cols + c]; row[c] = v === v ? v : null; }
+      z[r] = row;
+    }
+    return z;
+  };
   if (window.rcMegaLayoutBound) return;
   window.rcMegaLayoutBound = true;
   const pending = new WeakMap();
@@ -42,9 +52,46 @@
       if (window.Shiny) window.Shiny.setInputValue(prefix + 'mb_zoom_rows', {y0: y0, y1: y1}, {priority: 'event'});
     }, 150);
   }
+  // Large matrices arrive by reference (trace.meta.rc_blob.<field> = {url, rows, cols}; R: rc_matrix_ref):
+  // fetch the float32 bytes (gzip over HTTP), restyle the trace, then bind the zoom on the real rows.
+  // A reference that is gone (evicted server store) falls back to the websocket path: the session sends
+  // the overview rows as message "rc-mega-rows" (input <ns>mb_zoom_rows with overview = true).
+  function loadBlobs(plot, trace) {
+    const refs = trace.meta.rc_blob, fields = Object.keys(refs), stamp = (plot.rcMegaBlobStamp || 0) + 1;
+    plot.rcMegaBlobStamp = stamp;
+    plot.rcMegaBlobLoading = true;
+    Promise.all(fields.map(function (field) {
+      const ref = refs[field];
+      return fetch(ref.url, {credentials: 'same-origin'}).then(function (response) {
+        if (!response.ok) throw new Error('blob ' + response.status);
+        return response.arrayBuffer();
+      }).then(function (buffer) {
+        if (buffer.byteLength !== ref.rows * ref.cols * 4) throw new Error('blob size');
+        return window.rcMegaRows(new Float32Array(buffer), ref.rows, ref.cols);
+      });
+    })).then(function (values) {
+      if (plot.rcMegaBlobStamp !== stamp || !plot.data || !plot.data[0] || !plot.data[0].meta || plot.data[0].meta.rc_blob !== refs) return;
+      const update = {};
+      fields.forEach(function (field, i) { update[field] = [values[i]]; });
+      plot.rcMegaBlobLoading = false;
+      plot.rcMegaBlobLoaded = trace.meta.rc_blob;
+      return window.Plotly.restyle(plot, update, [0]).then(function () { bindZoom(plot, 0); });
+    }).catch(function () {
+      if (plot.rcMegaBlobStamp !== stamp) return;
+      plot.rcMegaBlobLoading = false;
+      plot.rcMegaBlobLoaded = trace.meta.rc_blob;
+      const prefix = plot.id.replace(/myPlotlyPlot$/, '');
+      if (window.Shiny) window.Shiny.setInputValue(prefix + 'mb_zoom_rows',
+        {y0: 0.5, y1: trace.meta.rc_mega_rows + 0.5, overview: true}, {priority: 'event'});
+    });
+  }
   function bindZoom(plot, tries) {
     const trace = plot && plot.data && plot.data[0];
     if (!trace) { if (tries > 0) setTimeout(function () { bindZoom(plot, tries - 1); }, 200); return; }
+    if (trace.meta && trace.meta.rc_blob && plot.rcMegaBlobLoaded !== trace.meta.rc_blob) {
+      if (!plot.rcMegaBlobLoading || plot.rcMegaBlobFor !== trace.meta.rc_blob) { plot.rcMegaBlobFor = trace.meta.rc_blob; loadBlobs(plot, trace); }
+      return;
+    }
     if (typeof plot.on !== 'function' || !trace.meta || !trace.meta.rc_mega_binned) return;
     plot.rcMegaOverview = {z: [trace.z], y: [trace.y], customdata: [trace.customdata], text: [trace.text]};
     plot.rcMegaZoomed = false;
@@ -59,6 +106,10 @@
       const update = {z: [window.rcMegaDecode(msg.z, msg.rows, msg.cols)], y: [msg.y]};
       if (msg.customdata) update.customdata = [window.rcMegaDecode(msg.customdata, msg.rows, msg.cols)];
       if (msg.text) update.text = [msg.text];
+      if (msg.overview) {   // rows of the whole view (blob fallback): they are the overview, not a zoom
+        window.Plotly.restyle(plot, update, [0]).then(function () { bindZoom(plot, 0); });
+        return;
+      }
       plot.rcMegaZoomed = true;
       window.Plotly.restyle(plot, update, [0]);
     });

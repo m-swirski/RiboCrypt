@@ -174,50 +174,154 @@ app_search_request <- function(query, gene_index = NULL, metadata = NULL, organi
     })
 }
 
-#' Search box UI (for the navbar)
+#' Example queries shown in the placeholder of the Home search and after a miss
+#' @keywords internal
+app_search_examples <- function() c("ATF4", "ENSG00000128272", "pep1", "PRJNA727298", "SRR14421803")
+
+#' Badge text and target page of a result type
+#' @param type character, "gene" / "translon" / "study" / "run"
+#' @return data.frame(type, badge, target)
+#' @keywords internal
+app_search_type_info <- function(type = c("gene", "translon", "study", "run")) {
+  info <- data.frame(type = c("gene", "translon", "study", "run"),
+                     badge = c("Gene", "Translon", "Study", "Run"),
+                     target = c("Single locus", "Translons", "Data", "QC"), stringsAsFactors = FALSE)
+  info[match(type, info$type), , drop = FALSE]
+}
+
+#' Suggestions as a list for the client (type badge + target page per item)
+#' @param s data.table(type, value, label) from app_search_suggestions()
+#' @return list of list(type, badge, target, value, label)
+#' @keywords internal
+app_search_suggestion_items <- function(s) {
+  if (is.null(s) || !nrow(s)) return(list())
+  info <- app_search_type_info(s$type)
+  label <- sub("^(Run|Study|Translon) ", "", s$label)
+  lapply(seq_len(nrow(s)), function(i) list(type = s$type[i], badge = info$badge[i], target = info$target[i],
+                                            value = s$value[i], label = label[i]))
+}
+
+#' Text shown under the box when a query finds nothing
+#' @param query character, the query as typed
+#' @param reason character or NULL, the specific message of app_search_request()
+#' @return list(text, reason, examples)
+#' @keywords internal
+app_search_miss <- function(query, reason = NULL) {
+  q <- substr(trimws(as.character(query %||% "")[1]), 1L, 40L)
+  list(text = paste0("Nothing found for '", q, "'."), reason = reason, examples = app_search_examples())
+}
+
+#' Search box UI
+#'
+#' One search module, several placements: the context bar (default instance) and the Home hero
+#' (`instance = "home"`). Every placement sends to the same Shiny inputs of the module (`submit`,
+#' `typed`), so there is one server and one result path.
 #' @param id module id
 #' @param placeholder character
+#' @param instance NULL (the bar) or a short name of another placement ("home")
+#' @param class extra CSS class of the wrapper
 #' @keywords internal
-app_search_ui <- function(id, placeholder = "Gene, translon, study or Run") {
+app_search_ui <- function(id, placeholder = "Gene, translon, study or Run", instance = NULL, class = NULL) {
   ns <- shiny::NS(id)
+  sfx <- if (is.null(instance)) "" else paste0("_", instance)
+  inst <- instance %||% "bar"
+  cfg <- list(inst = inst, query = ns(paste0("query", sfx)), go = ns(paste0("go", sfx)),
+              box = ns(paste0("suggest_box", sfx)), submit = ns("submit"), typed = ns("typed"))
   tags$div(
-    class = "rc-app-search", role = "search", style = "position:relative; width:190px; margin-left:auto;",
-    tags$div(class = "input-group input-group-sm",
-             tags$input(id = ns("query"), type = "search", class = "form-control", placeholder = placeholder,
+    class = paste(c("rc-app-search", class), collapse = " "), role = "search", `data-rc-search` = inst,
+    style = if (is.null(instance)) "position:relative; width:190px; margin-left:auto;" else "position:relative;",
+    tags$div(class = if (is.null(instance)) "input-group input-group-sm" else "input-group",
+             tags$input(id = cfg$query, type = "search", class = "form-control rc-app-search-input",
+                        placeholder = placeholder, title = "Search a gene, translon, study or Run (press / to focus, Esc to clear)",
                         autocomplete = "off", `aria-label` = "Search the app", spellcheck = "false"),
-             tags$button(id = ns("go"), type = "button", class = "btn btn-primary", title = "Search",
+             tags$button(id = cfg$go, type = "button", class = "btn btn-primary", title = "Search",
                          `aria-label` = "Search", shiny::icon("magnifying-glass"))),
-    tags$div(id = ns("suggest_box"), class = "dropdown-menu rc-app-search-suggest",
-             style = "width:100%; max-height:300px; overflow-y:auto;",
-             shiny::uiOutput(ns("suggest"), inline = FALSE)),
-    tags$script(shiny::HTML(sprintf(app_search_js(), ns("query"), ns("go"), ns("suggest_box"),
-                                    ns("submit"), ns("pick"))))
+    tags$div(id = cfg$box, class = "dropdown-menu rc-app-search-suggest", `aria-live` = "polite",
+             style = "width:100%; min-width:260px; max-height:320px; overflow-y:auto; right:0; left:auto;"),
+    tags$script(shiny::HTML(paste0(app_search_js(), "\nwindow.rcAppSearch.init(",
+                                   jsonlite::toJSON(cfg, auto_unbox = TRUE), ");")))
   )
 }
 
-#' Client glue: Enter / button submit, suggestion list open / close / pick (no dependency)
+#' Client glue (no dependency): Enter / button submit, suggestions with type badges, inline miss
+#' message with examples, text selected on focus (typing replaces the old query), cleared after a
+#' jump, "/" focuses the visible box, Esc clears it. Shared by all placements (window.rcAppSearch).
 #' @keywords internal
 app_search_js <- function() {
   "(function(){
-  var q = document.getElementById('%1$s'), go = document.getElementById('%2$s'),
-      box = document.getElementById('%3$s');
-  if (!q) return;
-  function send(v){ if (window.Shiny && v && v.trim().length) Shiny.setInputValue('%4$s', v.trim(), {priority:'event'});
-                    box.classList.remove('show'); }
-  q.addEventListener('keydown', function(e){
-    if (e.key === 'Enter') { e.preventDefault(); send(q.value); }
-    if (e.key === 'Escape') box.classList.remove('show');
-    if (e.key === 'ArrowDown') { var f = box.querySelector('.dropdown-item'); if (f) { e.preventDefault(); f.focus(); } }
+  if (window.rcAppSearch) return;
+  var S = window.rcAppSearch = {inst: {}};
+  function esc(s){ var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+  function closeAll(){ for (var k in S.inst) S.inst[k].box.classList.remove('show'); }
+  S.init = function(c){
+    var q = document.getElementById(c.query), go = document.getElementById(c.go), box = document.getElementById(c.box);
+    if (!q || S.inst[c.inst]) return;
+    var I = S.inst[c.inst] = {c: c, q: q, box: box}, timer = null, justFocused = false;
+    I.send = function(v){ v = (v || '').trim(); if (!v || !window.Shiny) return;
+      box.classList.remove('show'); clearTimeout(timer); I.submitted = v;
+      Shiny.setInputValue(c.submit, {q: v, inst: c.inst, n: Date.now()}, {priority: 'event'}); };
+    q.addEventListener('focus', function(){ justFocused = true; q.select(); });
+    q.addEventListener('mouseup', function(e){ if (justFocused) { e.preventDefault(); justFocused = false; } });
+    q.addEventListener('keydown', function(e){
+      if (e.key === 'Enter') { e.preventDefault(); I.send(q.value); }
+      if (e.key === 'Escape') { q.value = ''; box.classList.remove('show'); }
+      if (e.key === 'ArrowDown') { var f = box.querySelector('.dropdown-item'); if (f) { e.preventDefault(); f.focus(); } }
+    });
+    q.addEventListener('input', function(){
+      justFocused = false; clearTimeout(timer); I.submitted = null;
+      var v = q.value.trim();
+      if (v.length < 2) { box.classList.remove('show'); return; }
+      timer = setTimeout(function(){ if (window.Shiny) Shiny.setInputValue(c.typed, {q: v, inst: c.inst, n: Date.now()}, {priority: 'event'}); }, 200);
+    });
+    go.addEventListener('click', function(){ I.send(q.value); });
+    box.addEventListener('click', function(e){
+      var it = e.target.closest('[data-value]'); if (!it) return;
+      q.value = it.getAttribute('data-label') || it.getAttribute('data-value');
+      I.send(it.getAttribute('data-value'));
+    });
+    box.addEventListener('keydown', function(e){
+      var items = Array.prototype.slice.call(box.querySelectorAll('.dropdown-item')), i = items.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown' && i < items.length - 1) { e.preventDefault(); items[i + 1].focus(); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); if (i > 0) items[i - 1].focus(); else q.focus(); }
+      if (e.key === 'Escape') { box.classList.remove('show'); q.focus(); }
+    });
+  };
+  S.handle = function(m){
+    var I = S.inst[m.inst]; if (!I && m.kind !== 'done') return;
+    if (m.kind === 'done') { for (var k in S.inst) { S.inst[k].q.value = ''; S.inst[k].q.blur(); } closeAll(); return; }
+    if (m.kind === 'suggest') {
+      if (I.q.value.trim() !== m.q || I.submitted === m.q) return;  // an answer to an older text, or the text was submitted meanwhile
+      var items = m.items || [];
+      I.box.innerHTML = items.length ? items.map(function(it){
+        return '<button type=\"button\" class=\"dropdown-item small rc-search-item\" data-value=\"' + esc(it.value) + '\" data-label=\"' + esc(it.label) + '\">' +
+          '<span class=\"badge rc-search-badge rc-search-' + esc(it.type) + ' me-1\">' + esc(it.badge) + '</span>' + esc(it.label) +
+          '<span class=\"rc-search-target text-muted ms-2\">\\u2192 ' + esc(it.target) + '</span></button>'; }).join('')
+        : '<span class=\"dropdown-item-text text-muted small\">No suggestions; press Enter</span>';
+      I.box.classList.add('show');
+    }
+    if (m.kind === 'miss') {
+      I.box.innerHTML = '<div class=\"rc-search-miss dropdown-item-text small\" role=\"status\"><strong>' + esc(m.text) + '</strong>' +
+        (m.reason ? ' <span class=\"text-muted\">' + esc(m.reason) + '</span>' : '') + '<div class=\"mt-1\">Try ' +
+        (m.examples || []).map(function(x){ return '<button type=\"button\" class=\"btn btn-link btn-sm p-0 me-1 rc-search-example\" data-value=\"' + esc(x) + '\">' + esc(x) + '</button>'; }).join(' ') +
+        '</div></div>';
+      I.box.classList.add('show'); I.q.select();
+    }
+  };
+  document.addEventListener('click', function(e){ if (!e.target.closest('.rc-app-search')) closeAll(); });
+  document.addEventListener('keydown', function(e){
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target, tag = t && t.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
+    for (var k in S.inst) { var q = S.inst[k].q; if (q.offsetParent !== null) { e.preventDefault(); q.focus(); return; } }
   });
-  q.addEventListener('input', function(){ if (q.value.trim().length >= 2) box.classList.add('show'); else box.classList.remove('show'); });
-  go.addEventListener('click', function(){ send(q.value); });
-  box.addEventListener('click', function(e){
-    var it = e.target.closest('.dropdown-item'); if (!it) return;
-    q.value = it.getAttribute('data-label');
-    if (window.Shiny) Shiny.setInputValue('%5$s', it.getAttribute('data-value'), {priority:'event'});
-    box.classList.remove('show');
-  });
-  document.addEventListener('click', function(e){ if (!e.target.closest('.rc-app-search')) box.classList.remove('show'); });
+  function register(){ if (S.registered || !window.Shiny || !Shiny.addCustomMessageHandler) return;
+    S.registered = true; Shiny.addCustomMessageHandler('rc-app-search', S.handle); }
+  register(); if (window.jQuery) jQuery(document).on('shiny:connected', register);
+  var css = document.createElement('style');
+  css.textContent = '.rc-search-badge{background:var(--rc-surface,#f1f5f4);color:var(--rc-ink,#1f2d2b);border:1px solid var(--rc-border,#d8e0de);font-weight:600;min-width:4.6em}' +
+    '.rc-search-gene{color:var(--rc-accent,#218477)}.rc-search-item{white-space:normal}.rc-search-target{font-size:.85em}' +
+    '.rc-search-miss{white-space:normal;color:var(--rc-ink,#1f2d2b)}';
+  document.head.appendChild(css);
 })();"
 }
 
@@ -230,7 +334,8 @@ app_search_js <- function() {
 #' @param gene_index reactive returning data.table(value, label) of the active collection (the app's
 #'  gene_name_list), or NULL
 #' @param collection reactive returning the active collection (ORFik experiment) or NULL
-#' @return list(view_request = reactive(rc_view_request or NULL))
+#' @return list(view_request = reactive(rc_view_request or NULL), suggestions = reactive(last
+#'  suggestion items), miss = reactive(last miss, NULL after a hit))
 #' @keywords internal
 app_search_server <- function(id, all_exp, metadata, gene_index = NULL, collection = shiny::reactive(NULL)) {
   shiny::moduleServer(id, function(input, output, session) {
@@ -239,29 +344,39 @@ app_search_server <- function(id, all_exp, metadata, gene_index = NULL, collecti
       df <- collection()
       if (is.null(df)) NULL else as.character(BiocGenerics::organism(df))
     }
-    query <- shiny::debounce(shiny::reactive(input$query), 250)
-    output$suggest <- shiny::renderUI({
-      q <- query()
-      shiny::req(is.character(q), nchar(trimws(q)) >= 2L)
+    # inputs arrive as list(q, inst, n) from any placement (a plain string is accepted too)
+    field <- function(x, f, default = NULL) if (is.list(x)) x[[f]] %||% default else if (f == "q") x else default
+    reply <- function(inst, kind, ...) session$sendCustomMessage("rc-app-search", list(inst = inst, kind = kind, ...))
+    suggestions <- shiny::reactiveVal(list())
+    miss <- shiny::reactiveVal(NULL)
+    shiny::observeEvent(input$typed, {
+      q <- as.character(field(input$typed, "q", ""))[1]
+      if (is.na(q) || nchar(trimws(q)) < 2L) return()
       # gene list only for gene-like queries (it is the app's already loaded reactive)
       hit <- app_search_classify(q)
-      s <- app_search_suggestions(q, if (hit$type %in% c("gene", "ensembl")) genes(), metadata)
-      if (!nrow(s)) return(tags$span(class = "dropdown-item-text text-muted small", "No suggestions; press Enter"))
-      lapply(seq_len(nrow(s)), function(i) tags$button(
-        type = "button", class = "dropdown-item small", `data-value` = s$value[i], `data-label` = s$label[i],
-        tags$span(class = "badge bg-light text-dark me-1", s$type[i]), s$label[i]))
+      items <- app_search_suggestion_items(
+        app_search_suggestions(q, if (hit$type %in% c("gene", "ensembl")) genes(), metadata))
+      suggestions(items)
+      reply(field(input$typed, "inst", "bar"), "suggest", q = trimws(q), items = items)
     })
     view_request <- shiny::reactiveVal(NULL)
-    run_query <- function(q) {
+    shiny::observeEvent(input$submit, {
+      q <- as.character(field(input$submit, "q", ""))[1]
+      inst <- field(input$submit, "inst", "bar")
       hit <- app_search_classify(q)
       res <- app_search_request(q, if (hit$type %in% c("gene", "ensembl")) genes(), metadata, organism(),
                                 experiments = all_exp$name)
       if (is.null(res$request)) {
-        shiny::showNotification(res$message, type = "warning", duration = 4)
-      } else view_request(res$request)
-    }
-    shiny::observeEvent(input$submit, run_query(input$submit))
-    shiny::observeEvent(input$pick, run_query(input$pick))
-    list(view_request = shiny::reactive(view_request()))
+        m <- app_search_miss(q, res$message)
+        miss(m)
+        reply(inst, "miss", text = m$text, reason = m$reason, examples = as.list(m$examples))
+      } else {
+        miss(NULL)
+        reply(inst, "done")  # every placement is cleared: the page (and the bar's gene chip) shows the result
+        view_request(res$request)
+      }
+    })
+    list(view_request = shiny::reactive(view_request()), suggestions = shiny::reactive(suggestions()),
+         miss = shiny::reactive(miss()))
   })
 }

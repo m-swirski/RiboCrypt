@@ -41,9 +41,23 @@ rc_header_styling <- function() {
   .navbar .dropdown-menu { border: 1px solid #e2ebe8; border-radius: 12px; box-shadow: 0 10px 30px rgba(30,71,67,.12);
     padding: 6px; }
   .navbar .dropdown-item { border-radius: 8px; }
+  /* the navbar's menus open over row 2 (the sticky context bar, z-index 1010, would cover their first items) */
+  .navbar { position: relative; z-index: 1030; }
+  .navbar .dropdown-menu { z-index: 1031; }
   .navbar .dropdown-item.active, .navbar .dropdown-item:active { background: #e3f1ed; color: #1b6f64; }
   body { background: #fff; color: #253f47; }
   .btn { border-radius: 10px; }
+  /* Secondary actions (jumps, downloads, table buttons): outline, one look on every page. Shiny's plain actionButton
+     (btn-default) and the DataTables buttons were filled slate with dark text; primary / outline / coloured buttons keep
+     their own classes. Red is for destructive actions only (naming contract 2.4). */
+  .btn-default:not(.btn-primary):not(.btn-secondary):not(.btn-success):not(.btn-danger):not(.btn-warning):not(.btn-info):not(.btn-light):not(.btn-dark):not(.btn-link):not([class*='btn-outline-']),
+  .dt-buttons .btn.btn-secondary {
+    background: #fff; color: var(--rc-ink, #253f47); border: 1px solid #c3d2ce; box-shadow: none; }
+  .btn-default:not(.btn-primary):not(.btn-secondary):not(.btn-success):not(.btn-danger):not(.btn-warning):not(.btn-info):not(.btn-light):not(.btn-dark):not(.btn-link):not([class*='btn-outline-']):hover,
+  .dt-buttons .btn.btn-secondary:hover {
+    background: #f2f8f6; color: #1b6f64; border-color: var(--rc-accent, #218477); }
+  .btn-default:not(.btn-primary):not([class*='btn-outline-']):disabled, .btn-default:not(.btn-primary):not([class*='btn-outline-']).disabled {
+    opacity: .55; }
   .nav-tabs .nav-link.active { color: #1b6f64; border-bottom-color: #218477; }
 
   /* app v2: keep the search box on the menu row (right) */
@@ -79,7 +93,15 @@ rc_header_styling <- function() {
   body.rc-tab-gene .rc-ctx-gene { display: inline-flex; }
   .rc-context-bar .rc-app-search { margin: 0 !important; width: 240px !important; }
   @media (max-width: 768px) {
-    .rc-context-bar { position: static; }
+    /* phones: folded menu (toggle) + compact bar, so a page starts within ~150 px of the top */
+    .navbar { min-height: 0 !important; padding-top: 3px !important; padding-bottom: 3px !important; }
+    .navbar .navbar-brand img { height: 40px; }
+    .navbar .navbar-toggle, .navbar .navbar-toggler { padding: 4px 10px; }
+    .navbar .navbar-collapse { max-height: calc(100vh - 60px); overflow-y: auto; }
+    .navbar .navbar-collapse .navbar-nav > li > a { padding-top: 7px !important; padding-bottom: 7px !important; }
+    .navbar .navbar-collapse .navbar-nav { margin: 4px 0 6px; gap: 0; }
+    .rc-context-bar { position: static; padding: 4px 12px; gap: 4px 8px; min-height: 0; margin-bottom: 4px; }
+    .rc-ctx-chip { padding: 1px 8px; }
     .rc-ctx-desc { display: none; }
     .rc-ctx-right { flex: 1 1 100%; }
     .rc-context-bar .rc-app-search { width: 100% !important; }

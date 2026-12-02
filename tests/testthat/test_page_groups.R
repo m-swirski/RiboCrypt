@@ -94,3 +94,13 @@ test_that("Showcase is a section of the Tutorial; the tutorial's Showcase link s
   expect_false(grepl('href="#showcase"', t, fixed = TRUE))
   expect_match(t, 'data-rc-scroll="showcase"', fixed = TRUE)
 })
+
+test_that("the page's Copy link row joins the switch row; phone labels are short", {
+  tab <- rc_with_share_link(shiny::tabPanel("Meta-loci", value = "metalocus", shiny::div("body")), "share_meta_loci")
+  m <- rc_page_group_member(tab, "metaloci")
+  expect_length(m$children, 2L)  # bar (with the share row) + body
+  html <- as.character(m$children[[1]])
+  expect_match(html, "rc-pg-bar", fixed = TRUE)
+  expect_match(html, "rc-share-row", fixed = TRUE)
+  expect_match(html, '<span class="rc-pg-short">Stop codons</span>', fixed = TRUE)
+})

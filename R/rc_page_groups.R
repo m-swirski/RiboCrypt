@@ -31,6 +31,7 @@ rc_page_groups <- function() {
                     views = c(`Coverage around landmarks` = "metalocus", `Stop codons and readthrough` = "stop_atlas",
                               `Start codons` = "tis_atlas"),
                     icons = c("align-center", "hand", "play"),
+                    short = c("Landmarks", "Stop codons", "Start codons"),  # phone labels
                     help = c(metalocus = "Many loci aligned on one anchor (TIS, TTS, motifs, uORFs, your regions), averaged per library",
                              stop_atlas = "Stop codon x +4 context: termination, readthrough and the 3' UTR signal per library",
                              tis_atlas = "AUG and near-cognate start codons; initiation-inhibitor libraries kept apart")))
@@ -58,7 +59,9 @@ rc_page_group_switch_ui <- function(group, current) {
     active <- identical(tab, current)
     tags$a(href = "#", class = paste("rc-pg-item", if (active) "active"), role = "tab",
            `aria-selected` = if (active) "true" else "false", `data-rc-tab` = tab, title = g$help[[tab]],
-           if (!is.null(g$icons)) shiny::icon(g$icons[i]), tags$span(names(views)[i]))
+           if (!is.null(g$icons)) shiny::icon(g$icons[i]),
+           tags$span(class = if (!is.null(g$short)) "rc-pg-long", names(views)[i]),
+           if (!is.null(g$short)) tags$span(class = "rc-pg-short", g$short[i]))
   })
   tags$div(class = "rc-pg-bar", `data-rc-group` = group,
     tags$span(class = "rc-pg-label", g$switch_label),
@@ -76,7 +79,15 @@ rc_page_group_member <- function(tab, group) {
   if (!rc_page_groups_enabled()) return(tab)
   value <- tab$attribs[["data-value"]]
   g <- rc_page_groups()[[group]]
-  tab$children <- c(list(rc_page_group_switch_ui(group, value)), tab$children)
+  bar <- rc_page_group_switch_ui(group, value)
+  # the page's "Copy link" / "?" row (rc_with_share_link()) joins the switch row, right-aligned
+  first <- if (length(tab$children)) tab$children[[1]] else NULL
+  if (inherits(first, "shiny.tag") && grepl("rc-share-row", first$attribs$class %||% "", fixed = TRUE)) {
+    first$attribs$style <- "display:flex; align-items:center; gap:6px; margin-left:auto;"
+    bar$children <- c(bar$children, list(first))
+    tab$children <- tab$children[-1]
+  }
+  tab$children <- c(list(bar), tab$children)
   if (identical(value, unname(g$views[1]))) tab$attribs$title <- g$label  # the navbar entry names the page
   tab
 }
@@ -99,11 +110,14 @@ rc_page_group_assets <- function() {
   .rc-pg-item:hover { background:rgba(33,132,119,.10); color:var(--rc-ink,#253f47); }
   .rc-pg-item.active { background:var(--rc-accent,#218477); color:#fff; box-shadow:0 1px 3px rgba(0,0,0,.18); }
   .rc-pg-item:focus-visible { outline:2px solid var(--rc-accent,#218477); outline-offset:2px; }
-  .rc-pg-help { color:var(--rc-muted,#5d6f75); font-size:.86rem; min-width:0; }
+  .rc-pg-help { color:var(--rc-muted,#5d6f75); font-size:.86rem; min-width:0; flex:1 1 260px; }
+  .rc-pg-short { display:none; }
   @media (max-width: 640px) {
     .rc-pg { display:flex; width:100%; }
     .rc-pg-item { flex:1 1 0; justify-content:center; padding:8px 6px; min-height:42px; white-space:normal; text-align:center; font-size:.86rem; }
     .rc-pg-help { display:none; }
+    .rc-pg-long { display:none; } .rc-pg-short { display:inline; }
+    .rc-pg-bar .rc-share-row { margin-left:auto; }
   }")
   js <- sprintf("(function(){
   var lead = %s;

@@ -234,20 +234,20 @@ allsamples_sidebar_ggproto <- function(meta) {
 #' @keywords internal
 allsamples_meta_stats_shiny <- function(dt) {
   cells <- attr(dt, "cells")
-  if (is.null(cells)) return(datatable(round(dt, 2)))
+  if (is.null(cells)) return(rc_table(dt))
   show <- data.table::copy(cells)
   show[, Supported := ifelse(Supported, "yes", "no")]
   data.table::setnames(show, c("Libraries_term", "Studies_term", "Largest_study_pct", "Share_term_pct", "Share_other_pct", "Difference_pp"),
                        c("Libraries of term", "Studies of term", "Largest study (% of cell)", "Share, term (%)", "Share, other terms (%)", "Difference (pp)"))
   group <- attr(dt, "group_label") %||% "Cluster"
   data.table::setnames(show, "Cluster", group)
-  datatable(show, rownames = FALSE, filter = "top",
-            caption = megabrowser_enrichment_caption(group),
-            options = list(pageLength = 25, scrollX = TRUE, order = list(list(10, "asc")))) %>%
-    DT::formatRound(c("Largest study (% of cell)", "Share, term (%)", "Share, other terms (%)", "Difference (pp)"), 1) %>%
-    DT::formatSignif(c("P", "BH"), 2) %>%
-    formatStyle("BH", target = "row", backgroundColor = styleInterval(0.05, c("#fff3b0", "white"))) %>%
-    formatStyle("Supported", target = "row", color = DT::styleEqual("no", "#9a9a9a"))
+  pct <- c("Largest study (% of cell)", "Share, term (%)", "Share, other terms (%)", "Difference (pp)")
+  for (col in intersect(pct, names(show))) data.table::set(show, j = col, value = round(show[[col]], 1))
+  rc_table(show, filter = "top", page_length = 25L, digits = 2L,
+           caption = megabrowser_enrichment_caption(group),
+           options = list(order = list(list(10, "asc")))) %>%
+    DT::formatStyle("BH", target = "row", backgroundColor = DT::styleInterval(0.05, c("#fff7d6", "white"))) %>%
+    DT::formatStyle("Supported", target = "row", color = DT::styleEqual("no", "#9aa7a5"))
 }
 
 #' One-sentence method of the enrichment statistic (plot subtitle, table caption)

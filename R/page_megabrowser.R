@@ -113,7 +113,7 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
                            div(class = "mega-layout-controls",
                                downloadButton(ns("download_groups"), "Group summary CSV"),
                                downloadButton(ns("download_membership"), "Library membership CSV")),
-                           DTOutput(ns("group_summary"))),
+                           rc_table_output(ns("group_summary"))),
                   tabPanel("Subset groups",
                            tags$p("CDS share = CDS / (leader + CDS) signal per library of the active subset; ",
                                   "difference of medians to the reference group (descriptive). P: per-study differences (studies with libraries in both groups), Wilcoxon signed-rank over studies, BH over groups; given only from 6 such studies."),
@@ -122,10 +122,10 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
                            tags$p("Frame share inside the CDS per group (frame 0 = CDS frame; mean over libraries)."),
                            plotlyOutput(ns("group_frame_share"), height = "260px")),
                   tabPanel("Statistics",
-                           DTOutput(outputId = ns("stats")) %>% shinycssloaders::withSpinner(color="#0dc5c1")),
+                           rc_table_output(ns("stats")) %>% shinycssloaders::withSpinner(color="#0dc5c1")),
                   tabPanel("Result table",
                            uiOutput(outputId = ns("result_table_controls")),
-                           DTOutput(outputId = ns("result_table")) %>%
+                           rc_table_output(ns("result_table")) %>%
                              shinycssloaders::withSpinner(color="#0dc5c1")))),
                   megabrowser_translon_ui(ns)
       )
@@ -437,7 +437,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
                   ignoreInit = FALSE,
                   ignoreNULL = TRUE)
 
-      output$stats <- renderDT(allsamples_meta_stats_shiny(meta_and_clusters()$enrich_dt)) %>%
+      output$stats <- rc_render_table(allsamples_meta_stats_shiny(meta_and_clusters()$enrich_dt)) %>%
         bindEvent(meta_and_clusters(),
                   ignoreInit = FALSE,
                   ignoreNULL = TRUE)

@@ -10,11 +10,11 @@ megabrowser_translon_ui <- function(ns) {
       downloadButton(ns("translon_stats_csv"), "Statistics CSV"),
       downloadButton(ns("translon_regions_csv"), "Regions CSV")),
     tabsetPanel(tabPanel("Ratios", plotlyOutput(ns("translon_ratios_plot"))),
-      tabPanel("Cluster statistics", DT::DTOutput(ns("translon_statistics"))),
+      tabPanel("Cluster statistics", rc_table_output(ns("translon_statistics"))),
       tabPanel("Regions",
         actionButton(ns("translon_add_region"), label = NULL, icon = icon("plus"),
           title = "Add transcript region", `aria-label` = "Add transcript region"),
-        DT::DTOutput(ns("translon_regions")))))
+        rc_table_output(ns("translon_regions")))))
 }
 
 #' Log ratios omit zeros/undefined values; the statistics table retains their counts.
@@ -50,10 +50,8 @@ megabrowser_translon_outputs <- function(input, output, session, controller, tab
   selected_ratios <- reactive({result <- analysis(); req(input$translon_pair); result$ratios[Pair == input$translon_pair]})
   selected_stats <- reactive({result <- analysis(); req(input$translon_pair); result$statistics[Pair == input$translon_pair]})
   output$translon_ratios_plot <- renderPlotly(megabrowser_translon_ratio_plot(selected_ratios()))
-  output$translon_statistics <- DT::renderDT(DT::datatable(selected_stats(), rownames = FALSE,
-    options = list(scrollX = TRUE)) %>% DT::formatRound(c("Q25", "Median", "Q75", "Ratio > 1 (%)", "Rank_biserial", "Study_log2_difference"), 3) %>% DT::formatSignif(c("P", "BH"), 2), server = TRUE)
-  output$translon_regions <- DT::renderDT(analysis()$regions, rownames = FALSE, server = TRUE,
-    options = list(scrollX = TRUE))
+  output$translon_statistics <- rc_render_table(rc_table(selected_stats(), page_length = 10L, digits = 3L))
+  output$translon_regions <- rc_render_table(rc_table(analysis()$regions, page_length = 10L))
   output$translon_ratios_csv <- megabrowser_csv_download(reactive(analysis()$ratios), "translon-ratios")
   output$translon_stats_csv <- megabrowser_csv_download(reactive(analysis()$statistics), "translon-statistics")
   output$translon_regions_csv <- megabrowser_csv_download(reactive(analysis()$regions), "translon-regions")

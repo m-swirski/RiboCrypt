@@ -103,8 +103,8 @@ megabrowser_cell_modal <- function(ns, selection, regions, fields, field) {
       selectizeInput(ns("cell_metadata"), "Metadata field", fields, selected = field),
       tags$span(icon("info-circle"), title = "Scores are log2(region/reference density), without a pseudocount. Zero ratios have score -Inf and are counted but omitted from the finite distribution. Metadata quartiles are log2-transformed raw-ratio quartiles, including zeros. Support requires adequate numerator and reference coverage but does not filter rank tests. Coverage sums are not independent read counts. Quartiles and Rank_biserial describe libraries (no test). P compares each term with the other terms inside the same study (difference of log2 median ratios per study, Wilcoxon signed-rank over studies, BH within the field) and is given only when at least 6 studies contain both; otherwise effect sizes only.")),
     tabsetPanel(id = ns("cell_tabs"), tabPanel("Distribution", plotlyOutput(ns("cell_distribution"), height = "260px")),
-      tabPanel("Libraries", DT::DTOutput(ns("cell_libraries"))),
-      tabPanel("Ratio by metadata", DT::DTOutput(ns("cell_ratio_metadata")))),
+      tabPanel("Libraries", rc_table_output(ns("cell_libraries"))),
+      tabPanel("Ratio by metadata", rc_table_output(ns("cell_ratio_metadata")))),
     footer = tagList(downloadButton(ns("cell_download"), "Libraries CSV"), modalButton("Close")))
 }
 
@@ -153,16 +153,15 @@ megabrowser_cell_outputs <- function(input, output, session, view, display, grou
     req(input$cell_metric)
     megabrowser_cell_distribution(if (input$cell_metric == "Ratio") ratios() else libraries(), input$cell_metric)
   })
-  output$cell_libraries <- DT::renderDT({
+  output$cell_libraries <- rc_render_table({
     data <- if (isTruthy(input$cell_reference)) ratios() else libraries()
     fields <- intersect(c("Run", "Density", "Coverage_sum", "Reference_density", "Reference_coverage_sum", "Log2FC", "Ratio", "Supported", "grouping", "TISSUE", "CELL_LINE", "CONDITION", "BioProject", "study"), names(data))
-    DT::datatable(data[Selected == TRUE, ..fields], rownames = FALSE, options = list(scrollX = TRUE, pageLength = 10))
-  }, server = TRUE)
-  output$cell_ratio_metadata <- DT::renderDT({
+    rc_table(data[Selected == TRUE, ..fields], page_length = 10L)
+  })
+  output$cell_ratio_metadata <- rc_render_table({
     req(identical(input$cell_tabs, "Ratio by metadata"))
-    DT::datatable(megabrowser_ratio_metadata(ratios(), input$cell_metadata), rownames = FALSE,
-      options = list(scrollX = TRUE, pageLength = 10)) %>% DT::formatRound(c("Q25_log2FC", "Median_log2FC", "Q75_log2FC", "Largest study (%)", "Rank_biserial", "Study_log2_difference"), 3)
-  }, server = TRUE)
+    rc_table(megabrowser_ratio_metadata(ratios(), input$cell_metadata), page_length = 10L)
+  })
   output$cell_download <- megabrowser_csv_download(reactive({data <- if (isTruthy(input$cell_reference)) ratios() else libraries(); data[Selected == TRUE]}), "region-cell-libraries")
   invisible(selected)
 }

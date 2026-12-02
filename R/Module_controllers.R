@@ -437,11 +437,7 @@ module_additional_megabrowser <- function(input, output, session) {
       tbl
     })
 
-    output$result_table <- renderDT(filtered_meta_table(),
-                                    extensions = 'Buttons', filter = "top",
-                                    options = list(dom = 'Bfrtip',
-                                                   buttons = NULL,
-                                                   pageLength = 130)) %>%
+    output$result_table <- rc_render_table(rc_table(filtered_meta_table(), filter = "top", page_length = 25L)) %>%
       bindEvent(meta_and_clusters(), selected_enrich_filters(),
                 ignoreInit = FALSE,
                 ignoreNULL = TRUE)

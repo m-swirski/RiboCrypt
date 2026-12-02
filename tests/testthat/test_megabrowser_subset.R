@@ -106,3 +106,40 @@ test_that("k-means clusters become an rc_subset for the selector", {
   expect_identical(s$source, "cluster")
   expect_identical(s$groups$`Cluster 1`, c("r1", "r3"))
 })
+
+test_that("a subset reads only its libraries and gives the same values as a full read (ATF4 showcase, 2026-12-02)", {
+  df <- ORFik::ORFik.template.experiment()[7:10, ]
+  df$Run <- paste0("r", 1:4)
+  path <- tempfile(fileext = ".fst")
+  on.exit(unlink(path))
+  fst::write_fst(data.table::data.table(r1 = c(1, 2, 3, 4), r2 = c(3, 5, 7, 9), r3 = c(0, 1, 0, 1), r4 = c(9, 1, 1, 9)), path)
+  metadata <- data.table::data.table(Run = paste0("r", 1:4), TISSUE = c("A", "B", "A", "B"), BioProject = "study")
+  read_columns <- list()
+  real <- load_collection
+  local_mocked_bindings(load_collection = function(path, grl = NULL, columns = NULL, copy = TRUE) {
+    read_columns <<- c(read_columns, list(columns))
+    real(path, grl, columns, copy)
+  })
+  args <- list(path, lib_sizes = NULL, df = df, metadata_field = "TISSUE", normalization = "region_share",
+               kmer = 1, metadata = metadata, min_count = 3, as_list = TRUE, clusters = 3)
+  full <- do.call(compute_collection_table, args)
+  sub <- do.call(compute_collection_table, c(args, list(runs = c("r4", "r2", "r3", "not_in_collection"))))
+  expect_null(read_columns[[1]])
+  expect_setequal(read_columns[[2]], c("r2", "r3", "r4"))
+  # r3 is below min_count in both reads; the subset's values equal the full read's
+  expect_setequal(colnames(sub$table), c("r2", "r4"))
+  expect_equal(unclass(sub$table)[, "r2"], unclass(full$table)[, "r2"], ignore_attr = TRUE)
+  expect_equal(unclass(sub$table)[, "r4"], unclass(full$table)[, "r4"], ignore_attr = TRUE)
+  # k-means with fewer libraries than clusters does not fail
+  expect_true(attr(sub$table, "clusters") <= 1)  # 2 libraries left: one cluster
+  expect_identical(attr(full$table, "clusters"), 2L)  # 3 libraries, 3 asked: 2 clusters
+  expect_error(do.call(compute_collection_table, c(args, list(runs = "elsewhere"))), "None of the selected libraries")
+})
+
+test_that("megabrowser_read_runs: subset runs of the collection, NULL means all", {
+  s <- rc_subset(list(control = c("r2", "r1"), stress = c("r9", "r2b")), "Homo sapiens")
+  expect_null(megabrowser_read_runs(NULL, c("r1", "r2")))
+  expect_identical(megabrowser_read_runs(s, c("r1", "r2", "r3")), c("r1", "r2"))
+  expect_identical(megabrowser_read_runs(s, NULL), c("r1", "r2", "r2b", "r9"))
+  expect_null(megabrowser_read_runs(s, c("x")))
+})

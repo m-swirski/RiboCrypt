@@ -200,10 +200,14 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       controller <- reactive(mb_controller_shiny(input, df, gene_name_list, cds, tx)) %>%
         bindCache(browser_controller_cache_version(), input_to_list(input)) %>%
         bindEvent(input$go, ignoreInit = TRUE, ignoreNULL = FALSE)
+      # Libraries to read: with a subset only its libraries of this collection (the ATF4 showcase reads
+      # 14 columns instead of all ~5,400 and skips k-means over the whole collection); NULL = all.
+      read_runs <- reactive(megabrowser_read_runs(subset(), tryCatch(runIDs(df()), error = function(e) NULL)))
+      read_runs_key <- reactive(if (is.null(read_runs())) "all" else rc_product_runs_digest(read_runs()))
       # Table
-      table_all <- reactive(compute_collection_table_shiny(controller, metadata = metadata)) %>%
-        bindCache(controller()$table_hash) %>%
-        bindEvent(controller()$table_hash, ignoreInit = FALSE, ignoreNULL = TRUE)
+      table_all <- reactive(compute_collection_table_shiny(controller, metadata = metadata, runs = read_runs())) %>%
+        bindCache(controller()$table_hash, read_runs_key()) %>%
+        bindEvent(controller()$table_hash, read_runs_key(), ignoreInit = FALSE, ignoreNULL = TRUE)
       # phase 3 T2 (rc_defaults.R): draw on arrival when cheap, else ask; state / loading / dropped lines
       rc_megabrowser_arrival_server(input, output, session, df, subset, request, table_all, function() table())
       # User-defined subset (app v2): restrict + group rows; NULL keeps the full table.

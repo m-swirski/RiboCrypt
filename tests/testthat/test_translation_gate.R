@@ -108,3 +108,15 @@ test_that("Home unlock (root session) reveals the Translation page without reloa
   })
   assign("wrong", numeric(), envir = .rc_experimental_env)
 })
+
+test_that("the Translation body renders while its tab is hidden (unlock on Home, species update not lost)", {
+  calls <- list()
+  local_mocked_bindings(outputOptions = function(x, name, ...) { calls[[length(calls) + 1L]] <<- c(list(name = name), list(...)); invisible() },
+                        .package = "shiny")
+  shiny::testServer(function(input, output, session) translation_server("translation", c(translation_data_dir = tempdir())), {
+    session$flushReact()
+  })
+  gate <- Filter(function(x) identical(x$name, "gate"), calls)
+  expect_length(gate, 1L)
+  expect_false(gate[[1]]$suspendWhenHidden)
+})

@@ -63,16 +63,8 @@ observatory_server <- function(
     request_dataset <- shiny::reactiveVal(NULL)
     shiny::observeEvent(selections$dataset(), request_dataset(NULL), ignoreNULL = FALSE, ignoreInit = TRUE)
     browser_request <- shiny::reactiveVal(NULL)
-    shiny::observeEvent(request(), {
-      r <- request()
-      shiny::req(is_rc_view_request(r), r$level == "single_locus", identical(r$target, "browser"))
-      request_dataset(r$subset)
-      browser_request(r)
-      shiny::updateTabsetPanel(session, "observatory_view", selected = "Browse")
-    })
+    observatory_view_routing(session, request, collection_request, request_dataset, browser_request)
     browser_dataset <- shiny::reactive(request_dataset() %||% selections$dataset())
-    shiny::observeEvent(collection_request(),
-      shiny::updateTabsetPanel(session, "observatory_view", selected = "Select libraries"))
 
     # The browser loads gene and transcript state; postpone it until its tab
     # is first opened so it cannot block the selector's initial plot.
@@ -102,4 +94,28 @@ observatory_server <- function(
     list(rv = rv, subset = selections$dataset, level = selections$level,
          collection = selections$meta_experiment_df)
   })
+}
+
+#' Which Observatory view (Select libraries / Browse) a request opens
+#'
+#' A track-browser request (single_locus, target browser) opens "Browse" with its own subset; a NEW
+#' collection request opens "Select libraries". The collection request that is already there when the
+#' module starts (e.g. the collection of the page's link) is ignored: it would override a track-browser
+#' request made in the same flush (MegaBrowser "Open in track browser" opened Select libraries and never
+#' drew; full test 2026-12-02).
+#' @param session module session
+#' @param request,collection_request reactives
+#' @param request_dataset,browser_request reactiveVals set from a track-browser request
+#' @keywords internal
+observatory_view_routing <- function(session, request, collection_request, request_dataset, browser_request) {
+  shiny::observeEvent(request(), {
+    r <- request()
+    shiny::req(is_rc_view_request(r), r$level == "single_locus", identical(r$target, "browser"))
+    request_dataset(r$subset)
+    browser_request(r)
+    shiny::updateTabsetPanel(session, "observatory_view", selected = "Browse")
+  })
+  shiny::observeEvent(collection_request(),
+    shiny::updateTabsetPanel(session, "observatory_view", selected = "Select libraries"), ignoreInit = TRUE)
+  invisible(NULL)
 }

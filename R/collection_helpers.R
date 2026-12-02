@@ -367,7 +367,11 @@ compute_collection_table_grouping <- function(metadata, df, metadata_field, tabl
 #' @keywords internal
 clustering_megabrowser <- function(table, clusters = 1,
                                    seed = getOption("RiboCrypt.megabrowser_kmeans_seed", 1L)) {
-  km <- rc_with_seed(seed, kmeans(t(if (is.matrix(table)) table else as.matrix(table)), centers = clusters))
+  # k-means needs fewer centers than libraries (a small selection, or few libraries above the minimum count)
+  n_libs <- ncol(table)
+  clusters <- if (n_libs <= 2L) 1L else min(as.integer(clusters), n_libs - 1L)
+  km <- if (clusters <= 1L) list(cluster = stats::setNames(rep(1L, n_libs), colnames(table))) else
+    rc_with_seed(seed, kmeans(t(if (is.matrix(table)) table else as.matrix(table)), centers = clusters))
   row_clusters <- split(seq_along(km$cluster), km$cluster)
   setattr(table, "km", km)
   setattr(table, "row_order_list", row_clusters)
@@ -421,6 +425,9 @@ collection_to_wide <- function(table, value.var = "logscore") {
 #' metadata rather than signal.
 #' @param clusters integer, default 1. Number of k-means clusters for sample
 #' ordering metadata stored on the returned table.
+#' @param runs character, default NULL (all libraries of df). Libraries (Run ids) to read: only these
+#' columns are read from the collection (a selection of 14 libraries reads 14 columns, not the whole
+#' collection). Every normalisation works per library, so their values equal those of a full read.
 #' @return a data.table in long or wide (default) format, if as list, it is a
 #' list of size 2 (see argument as_list)
 compute_collection_table <- function(path, lib_sizes, df,
@@ -433,9 +440,14 @@ compute_collection_table <- function(path, lib_sizes, df,
                                      ratio_interval = NULL,
                                      decreasing_order = FALSE,
                                      enrichment_term = metadata_field[1],
-                                     clusters = 1) {
-
-  table <- as.matrix(load_collection(path, copy = FALSE))  # as.matrix() copies: no data.table copy of the cached read
+                                     clusters = 1, runs = NULL) {
+  columns <- NULL
+  if (!is.null(runs)) {
+    df <- df[runIDs(df) %in% as.character(runs), ]
+    if (nrow(df) == 0) stop("None of the selected libraries are in this collection")
+    columns <- runIDs(df)
+  }
+  table <- as.matrix(load_collection(path, columns = columns, copy = FALSE))  # as.matrix() copies: no data.table copy of the cached read
   intersect <- intersect(colnames(table), runIDs(df))
   if (length(intersect) == 0) stop("Malformed experiment to megafst format intersect, no matching runs!")
   table <- subset_collection_columns(table, intersect)

@@ -13,7 +13,7 @@ compute_collection_table_shiny <- function(mainPlotControls,
                                            ratio_interval = mainPlotControls()$ratio_interval,
                                            enrichment_term = mainPlotControls()$enrichment_term,
                                            clusters = mainPlotControls()$clusters,
-                                           metadata) {
+                                           metadata, runs = NULL) {
   if (is.null(metadata)) stop("Metadata not defined, no metabrowser allowed for now!")
   time_before <- Sys.time()
   cat("Starting loading + Profile + plot calc\n")
@@ -25,8 +25,9 @@ compute_collection_table_shiny <- function(mainPlotControls,
                                      frame_phase = frame_phase,
                                      ratio_interval = ratio_interval,
                                      enrichment_term = enrichment_term,
-                                     clusters = clusters)
-  timer_done_nice_print("Done: lib loading + Coverage calc: ", time_before)
+                                     clusters = clusters, runs = runs)
+  timer_done_nice_print(sprintf("Done: lib loading + Coverage calc (%s libraries): ",
+                                if (is.null(runs)) "all" else length(runs)), time_before)
   return(dtable)
 }
 

@@ -441,7 +441,7 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
     shiny::observe({
       ch <- differential_study_choices(study_names(), catalog())
       sel <- shiny::isolate(pending$study %||% input$study)
-      shiny::updateSelectizeInput(session, "study", choices = ch, selected = if (isTRUE(sel %in% ch)) sel else if (length(ch)) ch[[1]], server = TRUE)
+      shiny::updateSelectizeInput(session, "study", choices = ch, selected = differential_selected_one(sel, ch), server = TRUE)
       pending$study <- NULL
     })
 
@@ -830,4 +830,19 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
 #' @keywords internal
 differential_fdr_modes <- function() {
   stats::setNames(c(differential_default_method(), "limma"), c("Standard (edgeR QL)", "Conservative (limma-voom)"))
+}
+
+#' Value for a single server-side selectize update: the kept value, else the first choice, else ""
+#'
+#' Never NULL: a server-side update without a value and without choices makes Shiny's client read the first
+#' option of an empty list ("Cannot read properties of undefined (reading 'value')" on the Differential page
+#' when the selection's studies have no design contrasts).
+#' @param sel current value (may be NULL)
+#' @param choices character choices (may be named)
+#' @return character(1)
+#' @keywords internal
+differential_selected_one <- function(sel, choices) {
+  ch <- unname(as.character(unlist(choices)))
+  if (isTRUE(length(sel) == 1L && sel %in% ch)) return(as.character(sel))
+  if (length(ch)) ch[[1]] else ""
 }

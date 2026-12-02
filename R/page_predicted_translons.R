@@ -155,11 +155,10 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
         p <- translon_ti_product_path(refFolder(md()$df), organism())
         if (is.null(p)) NULL else list(path = p, mtime = as.numeric(file.mtime(p)))
       })
-      tab <- reactive({
+      tab <- reactive({  # prepared once per process and table version (translon_page_table())
         req(md()$translon_table)
-        x <- translon_prepare_table(md()$translon_table, translon_genome_start_codons(md()$df, md()$translon_table))
-        if (is.null(ti_product())) x else translon_add_ti_columns(x, translon_ti_read_product(ti_product()$path))
-      }) %>% bindCache(table_key(), ti_product())
+        translon_page_table(md()$df, md()$translon_table, ti_product()$path)
+      })
       spec <- reactive(translon_filter_spec(tab())) %>% bindCache(table_key())
       output$filters <- renderUI(predicted_translons_filter_ui(spec(), ns))
       search <- debounce(reactive(input$search), 400)
@@ -167,17 +166,22 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
         req(isTRUE(input$structures))
         translon_structure_ids(file.path(refFolder(md()$df), "protein_structure_predictions"))
       })
-      filters <- reactive({
-        s <- spec()
-        list(class = input$class %||% s$classes, start_class = input$start_class %||% s$start_classes,
-             length = if (!is.null(input$length)) input$length * 3 else NULL,
-             score_column = input$score_column, score_min = input$score_min,
-             biotype = input$biotype, method = input$method, localisation = input$localisation, ti = input$ti,
-             structures = if (isTRUE(input$structures)) structure_ids() else NULL, search = search() %||% "")
+      filters_now <- reactive({
+        translon_filter_values(list(class = input$class, start_class = input$start_class, length = input$length,
+                                    score_column = input$score_column, score_min = input$score_min,
+                                    biotype = input$biotype, method = input$method, localisation = input$localisation,
+                                    ti = input$ti, structures = if (isTRUE(input$structures)) structure_ids() else NULL,
+                                    search = search()), spec())
       })
+      # Filter values change only when the user changes a filter: a reactiveVal ignores identical values, so the
+      # filter inputs arriving with their defaults (after the sidebar is drawn) no longer re-render the table and
+      # plots twice (translon_filter_values() fills absent inputs with the sidebar's defaults).
+      filters_set <- reactiveVal(NULL)
+      observe(filters_set(filters_now()), priority = 10)
+      filters <- reactive(req(filters_set()))
       filtered <- reactive(translon_apply_filters(tab(), filters()))
       plot_key <- reactive(list(table_key(), filters()))
-      output$table_kpis <- renderUI(predicted_translons_kpis(filtered(), nrow(tab())))
+      output$table_kpis <- renderUI(predicted_translons_kpis(filtered(), nrow(tab()))) %>% bindCache(plot_key(), "kpis")
       output$plot_classes <- rc_render_plotly(translon_plot_classes(filtered())) %>% bindCache(plot_key(), "classes")
       output$plot_lengths <- rc_render_plotly(translon_plot_lengths(filtered())) %>% bindCache(plot_key(), "lengths")
       output$plot_starts <- rc_render_plotly(translon_plot_starts(filtered())) %>% bindCache(plot_key(), "starts")
@@ -202,13 +206,12 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
 
       output$translon_table <- rc_render_table({
         req(plot_triggered())
-        # table with links: once per table, filter set and app URL for all sessions (speed_app_memo.R)
-        host <- getHostFromURL(session)
-        shown <- rc_app_memo(rlang::hash(list(plot_key(), host, attr(tab(), "exp"), rc_access_memo_scope())),
-                             translon_table_with_links(translon_display_columns(filtered()), host),
-                             store = "translon_display", max_n = 4L)
-        render_translon_datatable(shown, session, add_links = FALSE, selection = "single")
+        # table widget with links: once per table, filter set and app URL for all sessions (translon_table_widget())
+        translon_table_widget(filtered(), plot_key(), getHostFromURL(session), session)
       }, server = TRUE)
+      # rendered in the flush that loads the species / switches to Table, not one browser round trip later
+      # (it only renders after a species is loaded, and every load shows the Table tab)
+      outputOptions(output, "translon_table", suspendWhenHidden = FALSE)
       observeEvent(input$translon_table_rows_selected, {
         i <- input$translon_table_rows_selected
         req(length(i) == 1L)
@@ -230,6 +233,8 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
           return()
         }
         updateSelectizeInput(session, "dff", choices = predicted_translons_experiments(all_exp)$name, selected = exp)
+        # the page opens on Atlas: do not build and draw the atlas the browser leaves at once (~0.5 s of a link)
+        if (identical(isolate(input$view), "atlas")) atlas_hold(TRUE)
         loaded <- tryCatch(name(isolate(md())$df), error = function(e) NULL)
         if (!identical(loaded, exp)) load_species(exp)
         pending_translon(r$translon)
@@ -256,7 +261,7 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
         row <- req(selected())
         x <- tab()
         i <- match(row$rc_row, x$rc_row)
-        cand <- translon_ti_candidates(x, i, translon_stop_keys(x$coordinates))
+        cand <- translon_ti_candidates(x, i)
         if (length(cand) > 25L) cand <- c(i, setdiff(cand, i)[seq_len(24L)])
         rows <- x[cand]
         res <- if (!is.null(ti_product())) {
@@ -291,6 +296,7 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
           translon_card_body(row, translon_evidence_items(row), ti(), conservation(), ns, url, has_structure),
           translon_usage_ui(ns("usage")))  # phase 3 F1: usage across libraries (translon_usage.R)
       })
+      outputOptions(output, "card", suspendWhenHidden = FALSE)  # same flush as the row click (a selection always shows Card)
       usage <- translon_usage_server("usage", row = selected, ranges = ranges, collection = collection,
                                      organism = organism, subset = subset, metadata = metadata)
       jump <- function(kind) {
@@ -332,25 +338,18 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
       module_protein(input, output, gene_name_list, session)
 
       # ---- Atlas (lazy: computed when the Atlas tab is shown) ----
-      atlas_root <- reactive({
-        name <- browser_options["default_experiment_translon"] %|NA|% all_exp$name[grep("all_merged", all_exp$name)[1]]
-        dirname(refFolder(rc_read_experiment(name, validate = FALSE)))
-      })
+      atlas_root <- reactive(translon_atlas_root(all_exp, browser_options))
+      # TRUE while a table / card request moves the page away from Atlas (until the browser reports another subtab)
+      atlas_hold <- reactiveVal(FALSE)
+      observeEvent(input$view, if (!identical(input$view, "atlas")) atlas_hold(FALSE), ignoreInit = TRUE)
       atlas <- reactive({
-        root <- atlas_root()
-        # One species table per process and 10 minutes (new / rebuilt translon tables appear after that):
-        # every session used to list the species directories, read the product and reshape it (~1 s).
-        rc_app_memo(paste(root, rc_access_memo_scope(), floor(as.numeric(Sys.time()) / 600)), {
-          tables <- translon_atlas_tables(root)
-          withProgress(message = "Summarising translon tables", value = 0, {
-            s <- translon_atlas_summary(tables, translon_atlas_product_path(root),
-                                        progress = function(i, n, sp) incProgress(1 / n, detail = sp))
-          })
-          translon_atlas_species(s)
-        }, store = "translon_atlas", max_n = 4L)
+        req(!atlas_hold())
+        translon_atlas_cached(atlas_root(), progress = TRUE)
       })
       output$atlas_kpis <- renderUI(predicted_translons_atlas_kpis(atlas()))
-      output$atlas_plot <- rc_render_plotly(translon_atlas_plot(atlas(), input$atlas_mode, is_phone, source = ns("atlas")))
+      # the figure (112 species x 8 classes, 3 panels) is built once per atlas, mode and device for all sessions
+      output$atlas_plot <- rc_render_plotly(translon_atlas_plot_cached(atlas(), input$atlas_mode, is_phone, source = ns("atlas"))) %>%
+        bindCache(atlas(), input$atlas_mode, is_phone, ns("atlas"))
       output$atlas_table <- rc_render_table(rc_table(atlas(), filter = "top", page_length = 10L))
       observeEvent(suppressWarnings(plotly::event_data("plotly_click", source = ns("atlas"))), ignoreInit = TRUE, {
         e <- plotly::event_data("plotly_click", source = ns("atlas"))

@@ -200,6 +200,9 @@ RiboCrypt_app <- function(
     # App v2 shared state: one rc_subset for every level, view requests between tabs.
     v2 <- rc_app_v2_state()
     rc_context_bar_server(input, output, session, v2, gene_index = gene_name_list)
+    # phase 3 workflow (builder W, rc_flow.R): back-link, table row actions, onboarding, link notices
+    rc_flow_server(input, output, session, v2, metadata = metadata, all_exp = all_exp,
+                   gene_index = gene_name_list, browser_options = browser_options, home_enabled = home_enabled)
     url_query <- shiny::isolate(shiny::getQueryString())
     session$userData$rc_url_query <- url_query  # start query for modules that open later (the URL is rewritten by then)
     url_request <- rc_view_request_from_url(url_query, shiny::isolate(session$clientData$url_hash))

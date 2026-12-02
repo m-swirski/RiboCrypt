@@ -41,3 +41,9 @@
 .rc-unlock-row .shiny-input-container{margin:0!important;width:220px!important}
 .rc-unlock-status{min-height:16px;margin-top:6px;color:#2c5952;font-weight:600}
 .rc-unlock-note{color:#9aaba8;font-size:11px}
+
+/* Home search (phase 3, W.T0): the app search box as the entry point (app_search_ui(instance = "home")) */
+.rc-home-search { max-width: 640px; margin: 0 0 18px 0; }
+.rc-home-search .form-control { font-size: 1.05rem; padding: .6rem .9rem; border-radius: var(--rc-radius, 14px) 0 0 var(--rc-radius, 14px); }
+.rc-home-search .btn { border-radius: 0 var(--rc-radius, 14px) var(--rc-radius, 14px) 0; padding: .6rem 1rem; }
+.rc-home-search .rc-app-search-suggest { left: 0 !important; right: auto !important; }

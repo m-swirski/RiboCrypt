@@ -4,6 +4,7 @@ study_info_ui <- function(id, label = "study_info") {
            h2("Supported studies overview"),
            # phase 3: study card of the clicked / requested study (R/study_card.R)
            study_card_ui(ns("card")),
+           rc_row_actions_hint("study"),  # phase 3 T4: row click -> "Open in ..." (rc_open_in.R)
            mainPanel(
              DT::DTOutput(ns("metadata")) %>% shinycssloaders::withSpinner(color="#0dc5c1")
            )

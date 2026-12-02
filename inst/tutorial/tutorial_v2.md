@@ -6,6 +6,24 @@ the app in that state; the "Copy link" button on each level makes the same kind 
 New here? The [Showcase](#showcase) opens published results as ready-made views, and
 [Atlas in numbers](#census) shows what the atlas contains.
 
+## Start with a question
+
+Five short recipes. Each link opens the app in the state of its last step.
+
+1. **Is my gene translated in a tissue, and does it have a uORF?** Search the gene in the box of the bar (or on
+   Home). In Select, filter Tissue = liver and press "Use as subset". Read the Heatmap: one row per library; then
+   look for its uORFs in Translons. [ATF4 heatmap, all human libraries](?level=single_locus&mode=heatmap&locus=ENST00000337304&collection=all_samples-Homo_sapiens)
+2. **Do two conditions or inhibitors differ?** In Select, filter Inhibitor and split into groups by it. Open
+   Meta-loci (start codons) to compare the groups. Open Global, tab Differential, and keep "within study" on.
+   [Start codons per library](?level=meta_loci&locus_set=stored%3ATIS)
+3. **What supports this translon?** Search its pep ID. Read the card: in-frame share, start-site support,
+   conservation. Open it in Tracks with the card button; "Back to Translon card" returns.
+   [Card of pep1](?level=translons&organism=Homo%20sapiens&translon=pep1)
+4. **Is this library good?** Search the Run. Read the grade and its reasons. Press "Open study" to compare it
+   with the other libraries of its study. [QC of SRR14421803](?level=qc&run=SRR14421803)
+5. **I got a link on my phone.** The bar under the menu shows species : selection and the gene. Change the gene
+   in the search box. "Copy link" sends your own view on. [A shared track view](?level=single_locus&mode=tracks&locus=ENST00000337304)
+
 ## Select
 
 Select is the start of every analysis. Pick an organism: its libraries are drawn as a UMAP (one dot per library,
@@ -20,14 +38,15 @@ On the Home page, clicking a species in the tree opens it here.
 
 ## Single locus
 
-One gene, transcript or region. The **MegaBrowser** draws every library of the subset as a heatmap row (read
-position on x), clustered or grouped by your subset, with the mean profile per group on top and the gene model
+One gene, transcript or region. The **Heatmap** (MegaBrowser) draws every library of the selection as a row (read
+position on x), clustered or grouped by your selection, with the mean profile per group on top and the gene model
 below. Settings: normalisation (max per library, share of region, CPM, z-score), bin width, frame colours. Click a
-row to open that library in the track **Browser**, which shows P-site coverage in three frame colours with the
-sequence, ORFs and predicted translons. **Ortholog** lines up the same gene in other species on one codon axis.
+row to open that library in **Tracks** (the track browser), which shows P-site coverage in three frame colours
+with the sequence, ORFs and predicted translons. **Ortholog** lines up the same gene in other species on one
+codon axis. A small heatmap draws by itself; a large one asks first and says how long it takes.
 
-- [ATF4 in the MegaBrowser](?level=single_locus&target=megabrowser&locus=ENST00000337304&collection=all_samples-Homo_sapiens)
-- [ATF4 in the track browser](?level=single_locus&target=browser&locus=ENST00000337304)
+- [ATF4 in the Heatmap](?level=single_locus&target=megabrowser&locus=ENST00000337304&collection=all_samples-Homo_sapiens)
+- [ATF4 in Tracks](?level=single_locus&target=browser&locus=ENST00000337304)
 - [XBP1 across species](?level=single_locus&target=ortholog&locus=ENSG00000100219)
 
 ## Meta-loci
@@ -63,7 +82,7 @@ Translons are translated open reading frames found in the merged Ribo-seq of eac
 species by class (uORF, dORF, NTE, lncRNA ORF, ...), length and start codon. The **Table** filters one species by
 class, start codon, length, biotype and scores, with plots that follow the filter. Click a row for its **card**:
 coordinates, sequence, evidence, start-site support from initiation-inhibitor libraries, conservation and buttons
-that open the translon in the Browser, MegaBrowser, Meta-loci or Ortholog view. **Downloads** gives CSV and Excel.
+that open the translon in Tracks, Heatmap, Meta-loci or Ortholog. **Downloads** gives CSV and Excel.
 
 - [Translon atlas, all species](?level=translons)
 - [Human translon table](?level=translons&organism=Homo%20sapiens)
@@ -75,7 +94,8 @@ Quality of every library from stored products, nothing recomputed. **Library**: 
 frame share per read length, read-length distribution with P-site offsets, start and stop codon profiles, mapping
 funnel and flags; every panel shows the study and collection range for comparison. **Study**: all libraries of a
 study, with outliers. **Collection**: distributions per organism and a scatter of two metrics whose lasso
-selection can be sent to Select. RNA-seq libraries are not graded.
+selection can be sent to Select. Without a chosen Run the page shows an example library. RNA-seq libraries are
+not graded.
 
 - [One human library](?level=qc&run=SRR14421803)
 - [All libraries of one study](?level=qc&study=PRJNA727298-homo_sapiens)
@@ -83,10 +103,25 @@ selection can be sent to Select. RNA-seq libraries are not graded.
 
 ## Share a view
 
-Each level has a "Copy link" button (top right). The link stores the level, the locus or locus set, the
-collection and the subset (large subsets are stored by name for the current session only). Links are relative to
-the site, so they work on any RiboCrypt server. The search box in the menu bar takes a gene, a translon (pep ID),
-a study (GSE, PRJNA) or a Run and opens the matching page. Data lists all samples and studies.
+"Copy link" (top right of each level, in Select and in the track view) copies a link that reopens the view:
+level, gene or locus set, collection and selection (large selections are stored for the current session only).
+Links are relative to the site, so they work on any RiboCrypt server; the address bar always holds the link of the
+current view, and the browser's Back button returns to the previous page. The search box (in the bar, and on Home)
+takes a gene, a translon (pep ID), a study (GSE, PRJNA) or a Run and opens the matching page. In Data, click a
+table row for "Open in ..." actions.
 
 - [A study in Data](?level=data&study=PRJNA231536)
 - [A Run in Data](?level=data&run=SRR1049093)
+- [Select with the human libraries](?level=select&collection=all_samples-Homo_sapiens)
+
+## Glossary
+
+- **Library**: one sequencing run (Run id SRR / ERR / DRR) of one sample.
+- **Selection**: the libraries you chose in Select; every page uses it. Without one, all libraries of the species.
+- **Group**: a named part of the selection (for example control and stress); groups are compared.
+- **P-site**: the codon position of the ribosome assigned to a read after shifting by the offset of its length.
+- **Frame**: position of a P-site within the codon (0, 1, 2); translated regions have most P-sites in frame 0.
+- **CPM**: counts per million reads mapped to mRNA genes of that library.
+- **Translon**: a translated open reading frame predicted from Ribo-seq (uORF, dORF, lncRNA ORF, ...).
+- **TI library**: Ribo-seq with an initiation inhibitor (harringtonine, lactimidomycin); reads pile up on start codons.
+- **Grade**: QC class A to D of a Ribo-seq library from periodicity, depth and start-codon peak, with the reasons.

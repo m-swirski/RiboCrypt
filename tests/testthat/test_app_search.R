@@ -82,19 +82,67 @@ test_that("suggestions: genes by prefix, Runs and studies from metadata", {
   expect_equal(nrow(app_search_suggestions("<<", genes, meta)), 0L)
 })
 
-test_that("UI and server: submit emits the request, misses notify", {
+test_that("UI and server: submit emits the request; suggestions carry type badges and target pages", {
   html <- as.character(app_search_ui("search"))
   expect_match(html, "search-query", fixed = TRUE)
   expect_match(html, "search-submit", fixed = TRUE)
+  expect_match(html, 'placeholder="Gene, translon, study or Run"', fixed = TRUE)
   shiny::testServer(app_search_server, args = list(all_exp = data.table::data.table(name = "x"), metadata = meta,
                                                   gene_index = shiny::reactive(genes)), {
     session$setInputs(submit = "XBP1")
     r <- session$returned$view_request()
     expect_equal(r$locus$id, "ENST00000216037")
-    session$setInputs(pick = "ENST00000337304")
+    session$setInputs(submit = list(q = "ENST00000337304", inst = "home", n = 1))
     expect_equal(session$returned$view_request()$locus$id, "ENST00000337304")
-    session$setInputs(query = "AT")
-    session$elapse(300)
-    expect_match(as.character(output$suggest$html), "ATF4 (ENSG00000128272)", fixed = TRUE)
+    expect_null(session$returned$miss())
+    session$setInputs(typed = list(q = "AT", inst = "bar", n = 2))
+    it <- session$returned$suggestions()
+    expect_length(it, 1L)
+    expect_equal(it[[1]][c("type", "badge", "target", "label")],
+                 list(type = "gene", badge = "Gene", target = "Single locus", label = "ATF4 (ENSG00000128272)"))
   })
+})
+
+test_that("a miss gives inline help with examples and no request (phase 3, T7)", {
+  m <- app_search_miss("nonsense123", "Gene 'nonsense123' not found in Homo sapiens.")
+  expect_equal(m$text, "Nothing found for 'nonsense123'.")
+  expect_true(all(c("ATF4", "pep1", "PRJNA727298", "SRR14421803") %in% m$examples))
+  shiny::testServer(app_search_server, args = list(all_exp = data.table::data.table(name = "x"), metadata = meta,
+                                                  gene_index = shiny::reactive(genes)), {
+    session$setInputs(submit = list(q = "nonsense123", inst = "bar", n = 1))
+    expect_null(session$returned$view_request())
+    expect_match(session$returned$miss()$text, "Nothing found for 'nonsense123'")
+    expect_match(session$returned$miss()$reason, "not found")
+    # a Run miss is reported as a Run miss, not as a gene miss
+    session$setInputs(submit = list(q = "SRR0000001", inst = "bar", n = 2))
+    expect_match(session$returned$miss()$reason, "Run SRR0000001 is not in this app")
+    session$setInputs(submit = list(q = "XBP1", inst = "bar", n = 3))
+    expect_null(session$returned$miss())
+  })
+})
+
+test_that("type badges and targets for every result type", {
+  info <- app_search_type_info()
+  expect_equal(info$badge, c("Gene", "Translon", "Study", "Run"))
+  expect_equal(info$target, c("Single locus", "Translons", "Data", "QC"))
+  it <- app_search_suggestion_items(app_search_suggestions("SRR50", genes, meta))
+  expect_equal(it[[1]]$badge, "Run"); expect_equal(it[[1]]$label, "SRR5090936"); expect_equal(it[[1]]$target, "QC")
+  expect_equal(app_search_suggestion_items(app_search_suggestions("PRJNA", genes, meta))[[1]]$badge, "Study")
+  expect_equal(app_search_suggestion_items(app_search_suggestions("pep1", genes, meta))[[1]]$badge, "Translon")
+  expect_length(app_search_suggestion_items(NULL), 0L)
+})
+
+test_that("client: select on focus, clear after a jump, '/' focus, Esc clear, one shared implementation", {
+  js <- app_search_js()
+  expect_match(js, "q.select()", fixed = TRUE)
+  expect_match(js, "m.kind === 'done'", fixed = TRUE)
+  expect_match(js, "e.key !== '/'", fixed = TRUE)
+  expect_match(js, "e.key === 'Escape') { q.value = ''", fixed = TRUE)
+  expect_match(js, "if (window.rcAppSearch) return;", fixed = TRUE)
+  # two placements, one module: different DOM ids, same Shiny inputs
+  bar <- as.character(app_search_ui("app_search")); home <- as.character(app_search_ui("app_search", instance = "home"))
+  expect_match(bar, 'id="app_search-query"', fixed = TRUE)
+  expect_match(home, 'id="app_search-query_home"', fixed = TRUE)
+  expect_false(grepl('id="app_search-query"', home, fixed = TRUE))
+  for (h in c(bar, home)) expect_match(h, '"submit":"app_search-submit"', fixed = TRUE)
 })

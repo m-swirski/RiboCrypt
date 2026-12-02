@@ -204,6 +204,8 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       table_all <- reactive(compute_collection_table_shiny(controller, metadata = metadata)) %>%
         bindCache(controller()$table_hash) %>%
         bindEvent(controller()$table_hash, ignoreInit = FALSE, ignoreNULL = TRUE)
+      # phase 3 T2 (rc_defaults.R): draw on arrival when cheap, else ask; state / loading / dropped lines
+      rc_megabrowser_arrival_server(input, output, session, df, subset, request, table_all, function() table())
       # User-defined subset (app v2): restrict + group rows; NULL keeps the full table.
       active_subset <- reactive({
         s <- subset()
@@ -492,16 +494,21 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       observeEvent(request(), {
         r <- request()
         req(is_rc_view_request(r), r$level == "single_locus", identical(r$target, "megabrowser"))
-        locus <- megabrowser_request_locus(r, gene_name_list())
+        # phase 3 T2: an unknown gene in a link shows the default gene with a notice (was: blank page)
+        locus <- rc_request_locus_or_default(r, gene_name_list(), browser_options,
+                                             tryCatch(as.character(BiocGenerics::organism(df())), error = function(e) NULL))
         if (is.null(locus)) {
           showNotification(paste("Locus not found in this collection:", r$locus$id), type = "warning")
           req(FALSE)
         }
+        if (isTRUE(locus$fallback)) showNotification(locus$notice, type = "warning", duration = 8)
         gene_update_select(gene_name_list, selected = locus$gene)
         # the gene observer resets the isoform after the gene round trip: set it (and plot) afterwards
         genes <- gene_name_list()
         shinyjs::delay(400, tx_update_select_isolated(locus$gene, genes, selected = locus$tx, page = id))
-        shinyjs::delay(900, shinyjs::click("go"))
+        # phase 3 T2: plot once the requested isoform is selected on the client and the app is idle (rc_flow_js();
+        # a fixed 900 ms delay drew with an empty isoform on a busy server: "Empty transcript isoform given")
+        session$sendCustomMessage("rc-click-when-ready", list(button = ns("go"), select = ns("tx"), value = locus$tx))
       })
       # K-means clusters as an rc_subset, offered to the Observatory subset builder (round trip).
       subset_out <- reactive({

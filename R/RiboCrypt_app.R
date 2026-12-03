@@ -47,10 +47,13 @@
 #' @param columns_to_show character vector of metadata columns shown in the
 #' metadata table tab.
 #' @details For faster first Observatory display, the Plotly library is loaded
-#'   when collections are available (`session`: downloaded with the page, run by each
+#'   when collections are available (`session_cached`: downloaded with the page, run by each
 #'   session right after it connects, so neither the first paint nor the Shiny connection
-#'   wait for it). Set `options(ribocrypt.observatory_plotly_preload = "defer")` for a
-#'   deferred script in the page, `"eager"` for a blocking one, `"prefetch"` for a
+#'   wait for it; served from a content-versioned URL with a one-year immutable Cache-Control,
+#'   so returning visitors load it from the browser cache without a request). Set
+#'   `options(ribocrypt.observatory_plotly_preload = "session")` for the same from Plotly's
+#'   plain dependency URL, `"cached"` for the cached URL as a deferred script in the page,
+#'   `"defer"` for a deferred script in the page, `"eager"` for a blocking one, `"prefetch"` for a
 #'   download only, or `"none"` to disable this preload. Set
 #'   `options(ribocrypt.umap_webgl = FALSE)` to use the SVG compatibility path.
 #'   The app-level Shiny cache (bindCache, shared by sessions) holds
@@ -414,6 +417,7 @@ RiboCrypt_app <- function(
   attr(app, "ribocrypt_ui") <- ui
   # The UI is a static tag list (Home included: its selectize inputs get their choices from the server),
   # so the rendered page is cached: rendering takes ~1.4 s of the single R process per page load.
+  app <- rc_static_asset_route(app)  # Plotly under a content-versioned URL with a 1-year Cache-Control ("cached" preload mode)
   if (is.null(rc_access_context())) app <- rc_blob_route(app)  # binary heatmap matrices over HTTP (speed_blob_route.R)
   if (is.null(rc_access_context()) && rc_static_ui_cache_enabled()) cache_static_app_ui(app) else app
 }

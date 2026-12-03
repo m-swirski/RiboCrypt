@@ -100,10 +100,13 @@ Create RiboCrypt app
 }
 \details{
 For faster first Observatory display, the Plotly library is loaded
-  when collections are available (`session`: downloaded with the page, run by each
+  when collections are available (`session_cached`: downloaded with the page, run by each
   session right after it connects, so neither the first paint nor the Shiny connection
-  wait for it). Set `options(ribocrypt.observatory_plotly_preload = "defer")` for a
-  deferred script in the page, `"eager"` for a blocking one, `"prefetch"` for a
+  wait for it; served from a content-versioned URL with a one-year immutable Cache-Control,
+  so returning visitors load it from the browser cache without a request). Set
+  `options(ribocrypt.observatory_plotly_preload = "session")` for the same from Plotly's
+  plain dependency URL, `"cached"` for the cached URL as a deferred script in the page,
+  `"defer"` for a deferred script in the page, `"eager"` for a blocking one, `"prefetch"` for a
   download only, or `"none"` to disable this preload. Set
   `options(ribocrypt.umap_webgl = FALSE)` to use the SVG compatibility path.
   The app-level Shiny cache (bindCache, shared by sessions) holds

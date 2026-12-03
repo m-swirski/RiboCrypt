@@ -38,66 +38,13 @@ mb_controller_shiny <- function(input, df, gene_name_list, cds, tx) {
 mb_plot_object_shiny <- function(table_obj, input, templates = NULL) {
   get_meta_browser_plot(table_obj, isolate(input$heatmap_color),
                         isolate(input$color_mult),
-                        isolate(input$plotType),
                         template = templates$megabrowser_heatmap_plotly)
 }
 
-mb_mid_plot_shiny <- function(plot_object, plotType) {
-  req(plotType == "plotly")
+mb_mid_plot_shiny <- function(plot_object) {
   plot_object$x$source <- "mb_mid"
   plot_object <- plotly::event_register(plot_object, "plotly_click")
   plotly::event_register(plot_object, "plotly_relayout")
-}
-
-mb_mid_image_shiny <- function(plot_object, session, ns, rel_heights = c(0.15, 0.75, 0.10)) {
-  w <- session$clientData[[paste0("output_", ns("mb_subplot_static"), "_width")]]
-  h <- session$clientData[[paste0("output_", ns("mb_subplot_static"), "_height")]]
-  if (is.null(w) || is.na(w)) w <- 900
-  if (is.null(h) || is.na(h)) h <- 700
-  rel_heights <- rel_heights / sum(rel_heights)
-  mid_h <- h * rel_heights[2]
-  mid_w <- w
-  plotly_image_from_plot(function() {
-    if (is(plot_object, "Heatmap")) {
-      pad_px <- c(t = 0, r = 0, b = 0, l = 0)
-      pad <- grid::unit(pad_px, "mm")
-      ComplexHeatmap::draw(plot_object, padding = pad)
-    } else {
-      print(plot_object)
-    }
-  }, width = mid_w, height = mid_h, res = 96)
-}
-
-mb_static_subplot_shiny <- function(top_plot, mid_image, bottom_plot, rel_heights = c(0.15, 0.75, 0.10)) {
-  rel_heights <- rel_heights / sum(rel_heights)
-  p <- suppressWarnings(plotly::subplot(
-    top_plot,
-    mid_image,
-    bottom_plot,
-    nrows = 3,
-    shareX = TRUE,
-    heights = rel_heights,
-    margin = 0.01,
-    titleX = FALSE,
-    titleY = FALSE
-  ))
-  p %>%
-    plotly::layout(
-      dragmode = FALSE,
-      xaxis = list(fixedrange = TRUE),
-      xaxis2 = list(fixedrange = TRUE),
-      xaxis3 = list(fixedrange = TRUE),
-      yaxis = list(fixedrange = TRUE),
-      yaxis2 = list(fixedrange = TRUE),
-      yaxis3 = list(fixedrange = TRUE)
-    ) %>%
-    plotly::config(
-      scrollZoom = FALSE,
-      modeBarButtonsToRemove = c(
-        "zoom2d", "pan2d", "select2d", "lasso2d",
-        "zoomIn2d", "zoomOut2d", "autoScale2d", "resetScale2d"
-      )
-    )
 }
 
 mb_read_axis_event <- function(ed, axes) {
@@ -261,17 +208,17 @@ megabrowser_full_x_range <- function(display_range = NULL, table = NULL) {
   c(1, 1)
 }
 
-get_meta_browser_plot <- function(table, color_theme, color_mult = 3,
-                                  plotType = "plotly", template = NULL) {
+#' The interactive (plotly) megabrowser heatmap
+#'
+#' The static ComplexHeatmap renderer was retired on 2026-12-03 (the interactive heatmap is the
+#' only view; export through plotly's image download).
+#' @noRd
+get_meta_browser_plot <- function(table, color_theme, color_mult = 3, template = NULL) {
   time_before <- Sys.time()
   cat("Creating metabrowser heatmap\n")
 
   colors <- megabrowser_heatmap_colors(color_theme, color_mult)
-  if (plotType == "plotly") {
-    plot <- megabrowser_plotly_heatmap(table, colors, template, color_mult)
-  } else {
-    plot <- megabrowser_complex_heatmap(table, colors, color_mult)
-  }
+  plot <- megabrowser_plotly_heatmap(table, colors, template, color_mult)
   timer_done_nice_print("-- metabrowser heatmap done: ", time_before)
   return(plot)
 }
@@ -295,14 +242,6 @@ megabrowser_row_clusters <- function(table) {
   row_clusters <- attr(table, "row_order_list")
   stopifnot(!is.null(km), !is.null(row_clusters))
   list(km = km, row_clusters = row_clusters)
-}
-
-#' Matrix ordered to match the megabrowser sidebar ordering.
-#' @noRd
-megabrowser_ordered_matrix <- function(table) {
-  clusters <- megabrowser_row_clusters(table)
-  mat <- t(table)
-  mat[rev(unlist(clusters$row_clusters, use.names = FALSE)), , drop = FALSE]
 }
 
 #' Binning ratio for a megabrowser heatmap table.
@@ -660,31 +599,6 @@ megabrowser_plotly_heatmap <- function(table, colors, template = NULL, color_mul
   megabrowser_configure_plotly_heatmap(plot, heatmap_data)
 }
 
-#' ComplexHeatmap fallback for static megabrowser rendering.
-#' @noRd
-megabrowser_complex_heatmap <- function(table, colors, color_mult = 3) {
-  clusters <- megabrowser_row_clusters(table)
-  mat <- megabrowser_ordered_matrix(table)
-  frame_view <- isTRUE(attr(table, "split_by_frame"))
-  if (frame_view) {
-    mat <- megabrowser_frame_encode(mat, color_mult, if (isTRUE(attr(table, "translon_score"))) c(-1, 1) else NULL,
-      if (isTRUE(attr(table, "collapsed_translons"))) NULL else attr(table, "frame_phase"))
-    palette <- megabrowser_frame_colorscale()
-    colors <- circlize::colorRamp2(as.numeric(palette[, 1]) * 3, palette[, 2], space = "RGB")
-  }
-  cluster <- clusters$km$cluster[rev(unlist(clusters$row_clusters, use.names = FALSE))]
-  cluster <- factor(cluster, levels = rev(sort(unique(cluster))))
-  ComplexHeatmap::Heatmap(
-    mat, show_row_dend = FALSE, cluster_columns = FALSE,
-    cluster_rows = FALSE, use_raster = TRUE, raster_quality = 5,
-    split = cluster, gap = unit(0.2, "mm"), col = if (!is.null(attr(table, "relative_log2")) && !frame_view)
-      circlize::colorRamp2(attr(table, "relative_log2") * c(-1, 0, 1), megabrowser_relative_colorscale()[, 2], space = "RGB") else
-      if (isTRUE(attr(table, "translon_score")) && !frame_view)
-      circlize::colorRamp2(seq(-1, 1, length.out = length(colors)), colors, space = "RGB") else colors,
-    show_row_names = FALSE, show_heatmap_legend = FALSE, row_title = NULL
-  )
-}
-
 megabrowser_heatmap_colorscale <- function(colors) {
   rgb <- grDevices::col2rgb(colors)
   rgba <- grDevices::rgb(rgb[1, ], rgb[2, ], rgb[3, ], maxColorValue = 255)
@@ -715,22 +629,7 @@ megabrowserHeatmapPlotlyTemplate <- function() {
   )
 }
 
-get_meta_browser_plot_full_shiny <- function(table, plot_object, controller, theme_template) {
-  get_meta_browser_plot_full(table()$table,
-                             plot_object(), controller()$id,
-                             controller()$dff, controller()$summary_track,
-                             controller()$display_annot,
-                             region_type = controller()$region_type,
-                             controller()$plotType, controller()$tx_annotation,
-                             controller()$display_region,
-                             controller()$annotation,
-                             controller()$viewMode,
-                             controller()$collapsed_introns_width,
-                             theme_template
-  )
-}
-
-renderMegabrowser <- function(plotType, ns,
+renderMegabrowser <- function(ns,
                               height = "700px", width = "100%",
                               rel_heights = c(0.15, 0.75, 0.10)) {
   time_before <- Sys.time()
@@ -740,61 +639,15 @@ renderMegabrowser <- function(plotType, ns,
   h2 <- sprintf("calc(%s * %.6f)", height, rel_heights[2])
   h3 <- sprintf("calc(%s * %.6f)", height, rel_heights[3])
 
-  if (plotType == "ggplot2") {
-    tagList <- plotly::plotlyOutput(ns("mb_subplot_static"), height = sprintf("calc(%s * 1)", height), width = width) %>%
-      shinycssloaders::withSpinner(color = "#0dc5c1")
-  } else {
-    top <- plotly::plotlyOutput(ns("mb_top_summary"), height = h1, width = width)
-    middle <- plotly::plotlyOutput(ns("myPlotlyPlot"), height = h2, width = width)
-    middle <- middle %>% shinycssloaders::withSpinner(color = "#0dc5c1")
-    bottom <- plotly::plotlyOutput(ns("mb_bottom_gene"), height = h3, width = width)
-    tagList <- tagList(div(class = "mega-summary-track", top),
-                       div(class = "mega-heatmap-track", middle),
-                       div(class = "mega-gene-track", bottom))
-  }
+  top <- plotly::plotlyOutput(ns("mb_top_summary"), height = h1, width = width)
+  middle <- plotly::plotlyOutput(ns("myPlotlyPlot"), height = h2, width = width)
+  middle <- middle %>% shinycssloaders::withSpinner(color = "#0dc5c1")
+  bottom <- plotly::plotlyOutput(ns("mb_bottom_gene"), height = h3, width = width)
+  tagList <- tagList(div(class = "mega-summary-track", top),
+                     div(class = "mega-heatmap-track", middle),
+                     div(class = "mega-gene-track", bottom))
   timer_done_nice_print("-- Mega browser 3 row plot done: ", time_before)
   return(tagList)
-}
-
-plotly_image_from_plot <- function(plot_fn, width, height, res = 96,
-                                   bg = "transparent") {
-  if (!requireNamespace("ragg", quietly = TRUE)) {
-    stop("Package 'ragg' is required for plotly image rendering.")
-  }
-  if (!requireNamespace("base64enc", quietly = TRUE)) {
-    stop("Package 'base64enc' is required for plotly image rendering.")
-  }
-  tmp <- tempfile(fileext = ".png")
-  ragg::agg_png(filename = tmp, width = width, height = height,
-                units = "px", res = res, background = bg)
-  on.exit({
-    if (file.exists(tmp)) unlink(tmp)
-  }, add = TRUE)
-  plot_fn()
-  grDevices::dev.off()
-  data_uri <- base64enc::dataURI(file = tmp, mime = "image/png")
-  plotly::plot_ly(
-    x = c(0, 1),
-    y = c(0, 1),
-    type = "scatter",
-    mode = "markers",
-    marker = list(opacity = 0),
-    hoverinfo = "skip",
-    showlegend = FALSE
-  ) %>%
-    plotly::layout(
-      images = list(list(
-        source = data_uri,
-        xref = "paper", yref = "paper",
-        x = 0, y = 1, sizex = 1, sizey = 1,
-        sizing = "stretch", layer = "below"
-      )),
-      xaxis = list(visible = FALSE, range = c(0, 1), fixedrange = TRUE),
-      yaxis = list(visible = FALSE, range = c(0, 1), fixedrange = TRUE),
-      margin = list(l = 0, r = 0, t = 0, b = 0),
-      paper_bgcolor = "rgba(0,0,0,0)",
-      plot_bgcolor  = "rgba(0,0,0,0)"
-    )
 }
 
 get_megabrowser_annotation_plot_shiny <- function(controller, templates = NULL, custom = list()) {
@@ -802,7 +655,7 @@ get_megabrowser_annotation_plot_shiny <- function(controller, templates = NULL, 
                              controller()$dff, controller()$summary_track,
                              controller()$display_annot,
                              region_type = controller()$region_type,
-                             controller()$plotType, controller()$tx_annotation,
+                             controller()$tx_annotation,
                              controller()$display_region,
                              controller()$annotation,
                              megabrowser_annotation_regions(controller(), custom),
@@ -833,7 +686,6 @@ megabrowser_annotation_regions <- function(controller, custom) {
 #' @param annotation logical, default TRUE (add bottom annotation track)
 #' @param region_type character, "what is the coverage region?" Usually full mrna:
 #' "mrna" or "leader+cds".
-#' @param plotType = "plotly",
 #' @param tx_annotation a GRangesList of tx annotation
 #' @param display_region a GRangesList of display region
 #' @param cds_annotation a GRangesList of cds annotation
@@ -842,12 +694,11 @@ megabrowser_annotation_regions <- function(controller, custom) {
 #' @param collapse_intron_flank integer, if TRUE and viewMode genomic, collapse
 #' introns to this max size.
 #' @param templates optional plotly template bundle.
-#' @return a cowplot grub
+#' @return a plotly annotation track
 #' @importFrom cowplot plot_grid
 get_megabrowser_annotation_plot <- function(id, df,
                                        summary = TRUE, annotation = TRUE,
                                        region_type,
-                                       plotType = "plotly",
                                        tx_annotation, display_region,
                                        cds_annotation, custom_regions = NULL,
                                        viewMode,

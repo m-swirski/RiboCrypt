@@ -26,7 +26,6 @@ Imports:
   Biostrings,
   cachem,
   circlize,
-  ComplexHeatmap,
   cowplot,
   crosstalk,
   data.table,
@@ -65,7 +64,6 @@ Imports:
   stringr,
   writexl
 Suggests:
-  base64enc,
   DESeq2,
   future,
   promises,
@@ -75,7 +73,6 @@ Suggests:
   profvis,
   pwalign,
   rmarkdown,
-  ragg,
   testthat,
   BiocStyle, 
   BSgenome,

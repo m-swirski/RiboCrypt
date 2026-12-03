@@ -11,7 +11,8 @@ libmatrix(
   normalise = "share",
   order_by = "anchor",
   min_counts = 0,
-  key = ""
+  key = "",
+  peak_at = 0:2
 )
 }
 \arguments{
@@ -28,6 +29,9 @@ libmatrix(
 \item{min_counts}{numeric, minimum P-sites per library in the matrix}
 
 \item{key}{character, cache key of the source (libmatrix_cache_key())}
+
+\item{peak_at}{integer, positions of the expected P-site peak (order_by = "anchor"), see
+metalocus_peak_positions()}
 }
 \value{
 list of class "rc_libmatrix": counts, values, groups (row order), positions, normalise,

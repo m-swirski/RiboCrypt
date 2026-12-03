@@ -2,11 +2,15 @@
 % Please edit documentation in R/app_search.R
 \name{app_search_js}
 \alias{app_search_js}
-\title{Client glue: Enter / button submit, suggestion list open / close / pick (no dependency)}
+\title{Client glue (no dependency): Enter / button submit, suggestions with type badges, inline miss
+message with examples, text selected on focus (typing replaces the old query), cleared after a
+jump, "/" focuses the visible box, Esc clears it. Shared by all placements (window.rcAppSearch).}
 \usage{
 app_search_js()
 }
 \description{
-Client glue: Enter / button submit, suggestion list open / close / pick (no dependency)
+Client glue (no dependency): Enter / button submit, suggestions with type badges, inline miss
+message with examples, text selected on focus (typing replaces the old query), cleared after a
+jump, "/" focuses the visible box, Esc clears it. Shared by all placements (window.rcAppSearch).
 }
 \keyword{internal}

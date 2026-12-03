@@ -4,7 +4,12 @@
 \alias{app_share_link_server}
 \title{"Copy link" server}
 \usage{
-app_share_link_server(id, request, collection = shiny::reactive(NULL))
+app_share_link_server(
+  id,
+  request = shiny::reactive(NULL),
+  collection = shiny::reactive(NULL),
+  url = NULL
+)
 }
 \arguments{
 \item{id}{module id}
@@ -12,6 +17,9 @@ app_share_link_server(id, request, collection = shiny::reactive(NULL))
 \item{request}{reactive returning the view to share (rc_view_request) or NULL}
 
 \item{collection}{reactive returning the active collection (ORFik experiment or its name) or NULL}
+
+\item{url}{NULL, or a reactive returning the finished link (pages whose state is not an
+rc_view_request, e.g. the classic track browser: "?dff=&gene=&tx=&library=&go=TRUE#browser")}
 }
 \value{
 reactive with the last copied URL (NULL before the first click)

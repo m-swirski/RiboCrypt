@@ -10,7 +10,8 @@ rc_subset(
   source = "manual",
   label = "Subset",
   recipe = list(),
-  modality = "RFP"
+  modality = "RFP",
+  colours = NULL
 )
 }
 \arguments{
@@ -26,10 +27,15 @@ character vector of Run ids (becomes one group named by `label`)}
 \item{recipe}{list describing how the subset was made (filters, split column, ...)}
 
 \item{modality}{character, default "RFP"}
+
+\item{colours}{NULL or a character vector of hex colours ("#rrggbb"): named by group (the Select
+page's group colours) or, unnamed, in display order. Invalid entries and unknown groups are dropped;
+groups without a colour get the default palette by display order (rc_subset_group_colours()).}
 }
 \value{
 an object of class c("rc_subset", "explorer_dataset"). `groups` is sorted by
-name (the hash is order free); `order` keeps the display order given by the caller.
+name (the hash is order free); `order` keeps the display order given by the caller;
+`colours` (optional, named by group) the display colours. Neither changes the hash.
 }
 \description{
 Create a library subset

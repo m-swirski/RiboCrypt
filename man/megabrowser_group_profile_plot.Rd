@@ -4,7 +4,10 @@
 \alias{megabrowser_group_profile_plot}
 \title{Plotly top track with one mean line per subset group (SVG scatter: few points, phone safe)}
 \usage{
-megabrowser_group_profile_plot(profiles, x_range)
+megabrowser_group_profile_plot(profiles, x_range, colours = NULL)
+}
+\arguments{
+\item{colours}{named group colours of the selection (rc_subset_group_colours()) or NULL}
 }
 \description{
 Plotly top track with one mean line per subset group (SVG scatter: few points, phone safe)

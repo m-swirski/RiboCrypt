@@ -2,11 +2,13 @@
 % Please edit documentation in R/ortholog_helpers.R
 \name{ortholog_cached}
 \alias{ortholog_cached}
-\title{Bounded in-memory cache (FIFO, at most max_items entries) shared by all sessions}
+\title{Bounded in-memory cache shared by all sessions: the app's shared memory cache (store "ortholog",
+at most max_items entries, size budget and LRU eviction of rc_mem_set())}
 \usage{
 ortholog_cached(key, compute, max_items = 400L)
 }
 \description{
-Bounded in-memory cache (FIFO, at most max_items entries) shared by all sessions
+Bounded in-memory cache shared by all sessions: the app's shared memory cache (store "ortholog",
+at most max_items entries, size budget and LRU eviction of rc_mem_set())
 }
 \keyword{internal}

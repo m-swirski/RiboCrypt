@@ -10,7 +10,8 @@ predicted_translons_server(
   browser_options,
   subset = reactive(NULL),
   collection = reactive(NULL),
-  request = reactive(NULL)
+  request = reactive(NULL),
+  metadata = NULL
 )
 }
 \arguments{
@@ -20,9 +21,12 @@ predicted_translons_server(
 
 \item{request}{reactive rc_view_request or NULL: level "translons" opens the species of
 `organism` (else the selected one) and the card of `translon` (pep ID of the table)}
+
+\item{metadata}{sample metadata of the app (Run, BioProject, TISSUE, ...) for the card's "Usage across
+libraries" block (translon_usage.R); NULL = the QC library table}
 }
 \value{
-list(subset_out = reactive(NULL), view_request = reactive, current_view = reactive
+list(subset_out = reactive (libraries where a translon is seen, from the usage block), view_request = reactive, current_view = reactive
  rc_view_request of the shown species / card, for share links)
 }
 \description{

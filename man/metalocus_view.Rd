@@ -31,8 +31,8 @@ position from the anchor codon)}
 \item{key}{character, cache key of the source}
 }
 \value{
-rc_libmatrix (libmatrix()) plus intensity, profile, frame_share, region and peak
-(named peak score per library)
+rc_libmatrix (libmatrix()) plus intensity, profile, frame_share, region, peak (named
+peak score per library) and peak_at (positions scored, metalocus_peak_positions())
 }
 \description{
 Everything one meta-loci view needs, from a raw library x position count matrix (any source)

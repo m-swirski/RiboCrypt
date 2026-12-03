@@ -4,7 +4,7 @@
 \alias{load_collection}
 \title{Load a ORFik collection table}
 \usage{
-load_collection(path, grl = attr(path, "range"), columns = NULL)
+load_collection(path, grl = attr(path, "range"), columns = NULL, copy = TRUE)
 }
 \arguments{
 \item{path}{the path to megafst index file}
@@ -13,6 +13,9 @@ load_collection(path, grl = attr(path, "range"), columns = NULL)
 for new fst format, which range to get.}
 
 \item{columns}{character vector of columns to read from the collection file.}
+
+\item{copy}{logical, default TRUE: return a copy of a cached read (FALSE only for callers that never
+change the table by reference, e.g. as.matrix() right away)}
 }
 \value{
 a data.table in wide format

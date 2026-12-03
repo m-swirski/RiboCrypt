@@ -2,16 +2,27 @@
 % Please edit documentation in R/app_search.R
 \name{app_search_ui}
 \alias{app_search_ui}
-\title{Search box UI (for the navbar)}
+\title{Search box UI}
 \usage{
-app_search_ui(id, placeholder = "Gene, translon, study or Run")
+app_search_ui(
+  id,
+  placeholder = "Gene, translon, study or Run",
+  instance = NULL,
+  class = NULL
+)
 }
 \arguments{
 \item{id}{module id}
 
 \item{placeholder}{character}
+
+\item{instance}{NULL (the bar) or a short name of another placement ("home")}
+
+\item{class}{extra CSS class of the wrapper}
 }
 \description{
-Search box UI (for the navbar)
+One search module, several placements: the context bar (default instance) and the Home hero
+(`instance = "home"`). Every placement sends to the same Shiny inputs of the module (`submit`,
+`typed`), so there is one server and one result path.
 }
 \keyword{internal}

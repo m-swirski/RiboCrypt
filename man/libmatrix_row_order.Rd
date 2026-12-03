@@ -4,7 +4,7 @@
 \alias{libmatrix_row_order}
 \title{Order libraries within groups}
 \usage{
-libmatrix_row_order(m, groups, by = c("anchor", "depth"))
+libmatrix_row_order(m, groups, by = c("anchor", "depth"), at = 0:2)
 }
 \arguments{
 \item{m}{numeric matrix, libraries x positions (raw P-sites)}
@@ -13,6 +13,8 @@ libmatrix_row_order(m, groups, by = c("anchor", "depth"))
 
 \item{by}{"anchor" (peak score, strongest first; falls back to depth when the window does not
 cover the anchor) or "depth" (window total)}
+
+\item{at}{integer, peak positions of the peak score}
 }
 \value{
 integer row order (groups in level order)

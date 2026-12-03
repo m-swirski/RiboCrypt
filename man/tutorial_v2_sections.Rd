@@ -10,7 +10,7 @@ tutorial_v2_sections(path = tutorial_v2_file())
 \item{path}{markdown file}
 }
 \value{
-data.table(section, id, words (body without link targets), links (list of URLs))
+data.table(section, id, words (body without link targets), links (list of URLs), intro (text of the "?" popover))
 }
 \description{
 Tutorial sections of the markdown: heading, body text and links

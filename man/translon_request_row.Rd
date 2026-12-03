@@ -2,7 +2,7 @@
 % Please edit documentation in R/page_predicted_translons.R
 \name{translon_request_row}
 \alias{translon_request_row}
-\title{Row of a translon id (pep ID, case-insensitive) in a prepared table, or NULL}
+\title{Row of a translon id (pep ID, case-insensitive; else exact coordinates) in a prepared table, or NULL}
 \usage{
 translon_request_row(x, id)
 }
@@ -12,6 +12,6 @@ translon_request_row(x, id)
 \item{id}{character(1)}
 }
 \description{
-Row of a translon id (pep ID, case-insensitive) in a prepared table, or NULL
+Row of a translon id (pep ID, case-insensitive; else exact coordinates) in a prepared table, or NULL
 }
 \keyword{internal}

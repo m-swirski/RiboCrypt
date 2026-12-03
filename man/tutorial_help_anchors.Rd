@@ -2,14 +2,16 @@
 % Please edit documentation in R/page_tutorial.R
 \name{tutorial_help_anchors}
 \alias{tutorial_help_anchors}
-\title{Section of the tutorial for the old in-app help buttons (fakeClick anchors of the v1 tutorial)}
+\title{Section of the tutorial for the in-app help buttons ("?")}
 \usage{
 tutorial_help_anchors()
 }
 \value{
-named character, old anchor -> section id
+named character, anchor -> section id
 }
 \description{
-Section of the tutorial for the old in-app help buttons (fakeClick anchors of the v1 tutorial)
+Old anchors of the v1 tutorial (fakeClick) and one key per page (phase 3): select, single-locus,
+meta-loci, global, translons, qc, data, share. A "?" opens a popover with the section's first
+sentences (tutorial_v2_intro()) and "Read more in the tutorial"; it does not leave the page.
 }
 \keyword{internal}

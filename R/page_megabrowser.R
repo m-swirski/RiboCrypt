@@ -47,8 +47,6 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
             metadata_input_select(ns, metadata, FALSE, label = "Enrichment test on", id = "enrichment_term",
                                   selected = enrichment_test_types[1], add = enrichment_test_types)),
           rc_settings_section("Heatmap", icon_name = "table-cells",
-            radioButtons(ns("plotType"), "Renderer", choices = c("Interactive (plotly)" = "plotly",
-                         "Static (ComplexHeatmap)" = "ggplot2"), selected = "plotly", inline = TRUE),
             rc_settings_pair(heatmap_color_select(ns, label = "Colours"),
                              sliderInput(ns("color_mult"), "Colour contrast", min = 1, max = 10, value = 3)),
             sliderInput(ns("kmer"), "Smoothing window (k-mer, nt)", min = 1, max = 20,
@@ -197,7 +195,6 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
     function(input, output, session) {
       ns <- NS(id)
       allsamples_observer_controller(input, output, session)
-      plot_type <- "plotly"
       # Main plot controller, this code is only run if 'plot' is pressed
       controller <- reactive(mb_controller_shiny(input, df, gene_name_list, cds, tx)) %>%
         bindCache(browser_controller_cache_version(), input_to_list(input)) %>%
@@ -351,7 +348,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom(), subset_order_key(),
                   subset_colour_key())
 
-      mb_mid_plot <- reactive(mb_mid_plot_shiny(plot_object(), input$plotType)) %>%
+      mb_mid_plot <- reactive(mb_mid_plot_shiny(plot_object())) %>%
         bindEvent(plot_object(), ignoreInit = FALSE, ignoreNULL = TRUE)
 
       # Oligo-A flag lane (sequence_flags.R): shapes on the gene track, nt display coordinates
@@ -368,7 +365,6 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
                        flags_key())
 
       output$myPlotlyPlot <- renderPlotly({
-        req(input$plotType == "plotly")
         p <- megabrowser_mid_reset_plot(mb_mid_plot(), controller, display_table, ns)
         megabrowser_support_plot(p, view_table(), display_table(), grouped_metadata()$meta, input)
       }) %>%
@@ -378,15 +374,6 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
                   input$region_min_coverage, input$region_min_libraries, ns("myPlotlyPlot")) %>%
         bindEvent(plot_object(), input$region_support, input$region_min_coverage, input$region_min_libraries,
                   ignoreInit = FALSE, ignoreNULL = TRUE)
-
-      mb_mid_image <- reactive(mb_mid_image_shiny(plot_object(), session, ns)) %>%
-        bindEvent(plot_object(), ignoreInit = FALSE, ignoreNULL = TRUE)
-
-      output$mb_subplot_static <- renderPlotly({
-        req(input$plotType == "ggplot2")
-        mb_static_subplot_shiny(mb_top_plot(), mb_mid_image(), mb_bottom_plot())
-      }) %>%
-        bindEvent(plot_object(), ignoreInit = FALSE, ignoreNULL = TRUE)
 
       output$mb_top_summary <- renderPlotly({
         megabrowser_peer_reset_plot(
@@ -408,27 +395,19 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
                   flags_key()) %>%
         bindEvent(mb_bottom_plot(), ignoreInit = FALSE, ignoreNULL = TRUE)
 
-      rendered_plot_type <- reactiveVal(NULL)
-      observeEvent(plot_object(), {
-        type <- controller()$plotType
-        if (!identical(isolate(rendered_plot_type()), type)) rendered_plot_type(type)
-      })
-      observeEvent(rendered_plot_type(), {
-        shinyjs::toggleState("reset_view", condition = rendered_plot_type() == "plotly")
-        shinyjs::toggleState("heatmap_only", condition = rendered_plot_type() == "plotly")
-        shinyjs::toggleClass("workspace", "mega-static-view", condition = rendered_plot_type() != "plotly")
-      })
       # The plot containers are sent as soon as a plot is coming (Plot pressed, or a megabrowser request
       # arrived), not after the first heatmap was computed: the client then binds the outputs while the
       # table is built, and the heatmap is sent in the same flush (was: one more round trip + flush after
       # the table, ~0.3-0.5 s on the first plot of a session).
-      ui_plot_type <- reactiveVal(NULL)
-      plot_coming <- function() ui_plot_type(isolate(input$plotType) %||% isolate(rendered_plot_type()) %||% "plotly")
-      observeEvent(rendered_plot_type(), ui_plot_type(rendered_plot_type()))
+      # (The static ComplexHeatmap view was retired 2026-12-03: the interactive heatmap is the only
+      # renderer, and an old input or URL value plotType=ggplot2 is ignored.)
+      plot_ui_ready <- reactiveVal(FALSE)
+      plot_coming <- function() plot_ui_ready(TRUE)
+      observeEvent(plot_object(), plot_coming())
       observeEvent(input$go, plot_coming(), ignoreInit = TRUE)
       output$c <- renderUI({
-        req(ui_plot_type())
-        renderMegabrowser(ui_plot_type(), ns, height = "var(--mega-height, 700px)")
+        req(plot_ui_ready())
+        renderMegabrowser(ns, height = "var(--mega-height, 700px)")
       })
 
       # Additional plots and tables

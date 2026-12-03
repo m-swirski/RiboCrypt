@@ -137,6 +137,13 @@ ggplotlyHover <- function(x, ...) {
   return(gg)
 }
 
+#' Icon of the RiboCrypt modebar button (plotly createIcon() format; width / height make its viewBox)
+#' @param path character, SVG path in a 30 x 30 box
+#' @noRd
+ribocrypt_modebar_icon <- function(path) {
+  list(width = 30, height = 30, path = path, transform = "matrix(1 0 0 1 0 0)")
+}
+
 addToImageButtonOptions <- function(multiomics_plot, filename, width, height,
                                     format = "svg", modeBarButtonsToRemove = c("lasso2d", "select2d", "zoomIn2d", "zoomOut2d",
                                                                                "hoverCompareCartesian", "hoverClosestCartesian")) {
@@ -145,10 +152,10 @@ addToImageButtonOptions <- function(multiomics_plot, filename, width, height,
 
   ribocrypt <- list(
     name = "RiboCrypt",
-    icon = list(
-      path = ribocrypt_svg_path,  # Using absolute URL format for Plotly
-      transform = 'matrix(1 0 0 1 -2 -2) scale(0.7)'  # Optional scaling and positioning
-    ),
+    # plotly's createIcon() writes viewBox "0 0 <width> <height>": without width / height it was
+    # "0 0 NaN" (console error on every page with this button). The path lives in a 30 x 30 box
+    # (x 4.6-24.9, y 4.6-24.6), drawn upright (identity transform; plotly's default flips glyph icons).
+    icon = ribocrypt_modebar_icon(ribocrypt_svg_path),
     click = htmlwidgets::JS(
       "function(gd) {
        var txt = {x: [1], y: [1], text: 'RiboCrypt', mode: 'text'};

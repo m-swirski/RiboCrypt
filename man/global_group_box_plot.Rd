@@ -8,7 +8,8 @@ global_group_box_plot(
   values,
   metric,
   colour,
-  ytitle = names(global_metric_labels(metric))
+  ytitle = names(global_metric_labels(metric)),
+  group_colours = NULL
 )
 }
 \description{

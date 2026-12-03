@@ -417,8 +417,8 @@ Extensions, full annotation and intron collapsing determine which intervals are
 shown. Generate the plot after changing these settings; the Translon enrichment
 page uses the resulting annotation track's coding intervals.
 
-Choose **Plotly** for interactive heatmaps or **ComplexHeatmap** for the static
-alternative. The interactive renderer uses a standard Plotly heatmap for moderate
+The heatmap is interactive (Plotly; the static ComplexHeatmap view was retired in
+December 2026: save a picture with the camera button of the plot toolbar). It uses a standard Plotly heatmap for moderate
 matrices (up to two million cells) and WebGL for larger full views. Collapsed
 views use the standard renderer. This does not round or downsample coverage.
 Rendering time depends on region length, library count, clustering and hardware.
@@ -466,11 +466,11 @@ enrichment selector. These controls apply without another **Generate Plot**:
     heatmap more horizontal space.
 -   **Heatmap only**: hide the summary and gene annotation tracks and use the
     available height for the interactive heatmap. This is a browser-only layout
-    change; it is disabled for the combined static ComplexHeatmap view.
+    change.
 -   **Plot height**: adjust the plot between 400 and 1,200 pixels. Height and
     sidebar changes are handled in the browser without requesting new coverage.
 -   **Reset zoom** (expand icon): restore the interactive heatmap's full plot
-    ranges. Disabled in the fixed-axis ComplexHeatmap view.
+    ranges.
 -   **Enrichment metadata**: choose the field used by **Enrichment** and
     **Statistics**. This is metadata enrichment, not Translon enrichment.
 

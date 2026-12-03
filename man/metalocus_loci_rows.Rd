@@ -4,7 +4,7 @@
 \alias{metalocus_loci_rows}
 \title{Loci-as-rows matrix for one group (or all), sorted by peak score}
 \usage{
-metalocus_loci_rows(agg, group = NULL, normalise = "share")
+metalocus_loci_rows(agg, group = NULL, normalise = "share", at = 0:2)
 }
 \arguments{
 \item{agg}{list from metalocus_aggregate()}
@@ -12,6 +12,8 @@ metalocus_loci_rows(agg, group = NULL, normalise = "share")
 \item{group}{character group name or NULL (sum of all groups)}
 
 \item{normalise}{see libmatrix_normalise()}
+
+\item{at}{integer, peak positions of the peak score (metalocus_peak_positions())}
 }
 \value{
 list(values = loci x positions (sorted), score = named peak score, counts = raw)

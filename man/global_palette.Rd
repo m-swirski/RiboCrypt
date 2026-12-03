@@ -4,7 +4,11 @@
 \alias{global_palette}
 \title{Qualitative palette (Okabe-Ito first; "Other" / "NA" grey)}
 \usage{
-global_palette(levels)
+global_palette(levels, colours = NULL)
+}
+\arguments{
+\item{colours}{named colours of the selection groups (rc_subset_group_colours()) or NULL: levels that
+are selection groups take the Select page's colour}
 }
 \description{
 Qualitative palette (Okabe-Ito first; "Other" / "NA" grey)

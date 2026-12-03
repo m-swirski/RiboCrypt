@@ -252,9 +252,9 @@ rc_selgroups_from_subset <- function(x, state = rc_selgroups_empty(), append = F
   if (!append) state <- rc_selgroups_clear(state)
   described <- x$recipe$group_descriptions
   whole <- tryCatch(rc_subset_describe(x), error = function(e) NULL)
-  own <- if (length(x$colours)) rc_subset_clean_colours(x$colours, names(x$groups))
+  own <- rc_subset_group_colours(x)  # its colours, else the shared default (as Tracks and the levels show it)
   for (g in rc_subset_group_names(x)) state <- rc_selgroups_add(state, x$groups[[g]], g, source = x$source %||% "manual",
-    colour = if (!is.null(own) && !is.na(own[g])) own[[g]] else NULL,
+    colour = own[[g]],
     description = if (is.list(described) && !is.null(described[[g]])) described[[g]] else whole)
   if (!append) { state$origin <- x; state$origin_signature <- rc_selgroups_signature(state) }
   state

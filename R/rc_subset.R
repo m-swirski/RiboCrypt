@@ -18,9 +18,9 @@
 #' @param label character, display name of the subset
 #' @param recipe list describing how the subset was made (filters, split column, ...)
 #' @param modality character, default "RFP"
-#' @param colours NULL or a named character vector of hex colours ("#rrggbb"), names = group names
-#' (the Select page's group colours). Invalid entries and unknown groups are dropped; groups without
-#' a colour get the default palette by display order (rc_subset_group_colours()).
+#' @param colours NULL or a character vector of hex colours ("#rrggbb"): named by group (the Select
+#' page's group colours) or, unnamed, in display order. Invalid entries and unknown groups are dropped;
+#' groups without a colour get the default palette by display order (rc_subset_group_colours()).
 #' @return an object of class c("rc_subset", "explorer_dataset"). `groups` is sorted by
 #' name (the hash is order free); `order` keeps the display order given by the caller;
 #' `colours` (optional, named by group) the display colours. Neither changes the hash.
@@ -49,10 +49,16 @@ rc_subset_palette <- function() {
 }
 
 #' Valid (#rrggbb, lower case) colours of known groups, or NULL
+#'
+#' Named by group, or unnamed in display order (as selection_tracks_colours() reads them).
 #' @keywords internal
 rc_subset_clean_colours <- function(colours, groups) {
-  if (is.null(colours) || !length(colours) || is.null(names(colours))) return(NULL)
+  if (is.null(colours) || !length(colours)) return(NULL)
   colours <- unlist(colours)
+  if (is.null(names(colours))) {
+    if (length(colours) < length(groups)) return(NULL)
+    colours <- stats::setNames(colours[seq_along(groups)], groups)
+  }
   colours <- colours[!is.na(names(colours)) & names(colours) %in% groups & !duplicated(names(colours))]
   ok <- vapply(colours, function(v) is.character(v) && !is.na(v) && grepl("^#[0-9A-Fa-f]{6}$", v), logical(1))
   colours <- colours[ok]
@@ -72,19 +78,18 @@ rc_subset_group_names <- function(x) {
 
 #' Display colour of every group, named and in display order
 #'
-#' The subset's own colours (`x$colours`, set by the Select page) where present, else the default
-#' palette by display position (rc_subset_palette()), so the n-th group of a subset without colours
-#' gets the colour the Select page gives its n-th new group. Old objects without the field work.
-#' NULL for a NULL subset.
+#' The subset's own colours (`x$colours`, or `x$colors`; set by the Select page) where present, else
+#' the default palette by display position: global_palette(), the same default as Single locus Tracks
+#' (selection_tracks_palette()), so a group has one colour on every page. Old objects without the
+#' field work. NULL for a NULL subset.
 #' @param x rc_subset or NULL
 #' @return named character (hex colours) or NULL
 #' @keywords internal
 rc_subset_group_colours <- function(x) {
   if (is.null(x)) return(NULL)
   g <- rc_subset_group_names(x)
-  pal <- rc_subset_palette()
-  out <- stats::setNames(rep_len(pal, length(g)), g)
-  own <- rc_subset_clean_colours(x$colours, g)
+  out <- global_palette(g)
+  own <- rc_subset_clean_colours(x$colours %||% x$colors, g)
   if (length(own)) out[names(own)] <- own
   out
 }

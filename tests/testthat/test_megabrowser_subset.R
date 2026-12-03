@@ -38,7 +38,7 @@ test_that("subset table keeps subset runs, groups rows and orders by CDS share",
   expect_identical(attr(out$table, "row_order_list"), list(stress = 3:5, control = c(2L, 1L)))
   expect_identical(attr(out$table, "km")$cluster, c(2L, 2L, 1L, 1L, 1L))
   expect_identical(attr(out$table, "subset_groups"), c("control", "stress"))
-  expect_identical(attr(out$table, "subset_colours"), c(control = "#2a78d6", stress = "#eb6834"))
+  expect_identical(attr(out$table, "subset_colours"), c(control = "#0072B2", stress = "#E69F00"))
   expect_identical(attr(out$table, "subset_missing"), 1L)
   expect_identical(names(out$metadata_field), colnames(out$table))
   expect_identical(attr(out$metadata_field, "other_columns")$CDS_share, round(unname(share[colnames(out$table)]), 3))

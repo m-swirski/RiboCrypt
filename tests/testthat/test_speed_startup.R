@@ -205,7 +205,10 @@ test_that("the page script opens the tab the server would switch to (hash tabs a
                "level=single_locus&locus=ENST1", "level=single_locus&target=ortholog&locus=ENSG1",
                "level=meta_loci&locus_set=stored%3ATIS", "level=global", "level=translons&organism=Homo%20sapiens&translon=pep1",
                "level=qc&run=SRR1", "level=qc&study=PRJ1", "level=data&run=SRR1", "level=data&study=PRJ1", "level=data",
-               "level=data&run=SRR1&study=PRJ1", "motif=TIS", "level=select", "dff=all_merged-Homo_sapiens&gene=ATF4&go=TRUE", "")
+               "level=data&run=SRR1&study=PRJ1", "motif=TIS", "level=select",
+               # old Select > Browse links and the mode alias open Single locus > Tracks
+               "level=select&tab=Browse", "level=select&tab=Browse&locus=ENST1", "level=select&view=browser&locus=ENST1",
+               "level=single_locus&mode=tracks&locus=ENST1", "level=single_locus&mode=heatmap&target=browser&locus=ENST1", "dff=all_merged-Homo_sapiens&gene=ATF4&go=TRUE", "")
   expected <- vapply(queries, function(q) {
     r <- suppressWarnings(rc_view_request_from_url(shiny::parseQueryString(q)))
     if (is.null(r)) "null" else rc_view_request_tab(r)

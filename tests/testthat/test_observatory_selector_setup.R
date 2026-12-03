@@ -110,7 +110,7 @@ test_that("URL groups survive delayed selector input acknowledgements", {
   test_observatory_url_startup("2", "2")
 })
 
-test_that("observatory_ui includes selector and browser tabs", {
+test_that("observatory_ui is the selector only (no Browse sub-page)", {
   ui <- RiboCrypt:::observatory_ui(
     "observatory",
     data.frame(name = "exp-a", stringsAsFactors = FALSE),
@@ -123,8 +123,10 @@ test_that("observatory_ui includes selector and browser tabs", {
 
   html <- as.character(ui)
   expect_match(html, "Observatory")
-  expect_match(html, "Select libraries")
-  expect_match(html, "Browse")
+  expect_no_match(html, "observatory_view", fixed = TRUE)
+  expect_no_match(html, "browser_obs", fixed = TRUE)
+  expect_no_match(html, ">Browse<", fixed = TRUE)
+  expect_match(html, 'data-value="Observatory"', fixed = TRUE)
   expect_match(html, "observatory-dt-top")
   expect_match(html, "observatory-dt-actions")
   expect_match(html, "display: flex")
@@ -1237,77 +1239,6 @@ test_that("observatory selector resets active subset label to All merged on NULL
   )
 })
 
-test_that("observatory browser resolves empty active selection to all runs", {
-  selections <- list("1" = NULL, "2" = c("SRR9"))
-
-  resolved <- RiboCrypt:::observatory_resolve_library_selections(
-    library_selections = selections,
-    all_library_runs = c("SRR1", "SRR2", "SRR3"),
-    active_selection_id = "1",
-    library_selection_labels = list("1" = "All merged", "2" = "subset")
-  )
-
-  expect_equal(resolved[["1"]], c("SRR1", "SRR2", "SRR3"))
-  expect_equal(resolved[["2"]], "SRR9")
-})
-
-test_that("observatory browser creates default all-runs selection when none exists", {
-  resolved <- RiboCrypt:::observatory_resolve_library_selections(
-    library_selections = list(),
-    all_library_runs = c("SRR1", "SRR2"),
-    active_selection_id = "5",
-    library_selection_labels = list()
-  )
-
-  expect_equal(names(resolved), "5")
-  expect_equal(resolved[["5"]], c("SRR1", "SRR2"))
-})
-
-test_that("observatory browser selection helpers clean runs and constrain active id", {
-  expect_equal(
-    RiboCrypt:::observatory_clean_run_vector(c("SRR1", NA, "", "SRR1", "SRR2")),
-    c("SRR1", "SRR2")
-  )
-  expect_equal(
-    RiboCrypt:::observatory_browser_selection_ids(list("2" = "SRR2"), c("1", "2")),
-    c("1", "2")
-  )
-  expect_equal(
-    RiboCrypt:::observatory_browser_active_selection_id("9", c("1", "2")),
-    "1"
-  )
-  expect_true(
-    RiboCrypt:::observatory_browser_should_expand_selection(
-      "1", "2", c("1", "2"), "All merged"
-    )
-  )
-})
-
-test_that("observatory browser preserves subset groups alongside All merged", {
-  resolved <- RiboCrypt:::observatory_resolve_library_selections(
-    library_selections = list("1" = NULL, "2" = c("SRR9", "SRR10")),
-    all_library_runs = c("SRR1", "SRR2", "SRR9", "SRR10"),
-    active_selection_id = "2",
-    library_selection_labels = list("1" = "All merged", "2" = "subset")
-  )
-
-  expect_equal(resolved[["1"]], c("SRR1", "SRR2", "SRR9", "SRR10"))
-  expect_equal(resolved[["2"]], c("SRR9", "SRR10"))
-})
-
-test_that("observatory browser restores missing All merged group from selection index", {
-  resolved <- RiboCrypt:::observatory_resolve_library_selections(
-    library_selections = list("2" = c("SRR9", "SRR10")),
-    all_library_runs = c("SRR1", "SRR2", "SRR9", "SRR10"),
-    active_selection_id = "2",
-    library_selection_labels = list("1" = "All merged", "2" = "subset"),
-    selection_index = c("1", "2")
-  )
-
-  expect_equal(resolved[["1"]], c("SRR1", "SRR2", "SRR9", "SRR10"))
-  expect_equal(resolved[["2"]], c("SRR9", "SRR10"))
-})
-
 test_that("browser collection controller keeps All merged alongside subset group", {
   tx <- GenomicRanges::GRangesList(
     tx1 = GenomicRanges::GRanges("chr1", IRanges::IRanges(1, 10), "+")
@@ -1335,12 +1266,7 @@ test_that("browser collection controller keeps All merged alongside subset group
     .package = "RiboCrypt"
   )
 
-  resolved <- RiboCrypt:::observatory_resolve_library_selections(
-    library_selections = list("1" = NULL, "2" = c("SRR9", "SRR10")),
-    all_library_runs = c("SRR1", "SRR2", "SRR9", "SRR10"),
-    active_selection_id = "2",
-    library_selection_labels = list("1" = "All merged", "2" = "subset")
-  )
+  resolved <- list("1" = c("SRR1", "SRR2", "SRR9", "SRR10"), "2" = c("SRR9", "SRR10"))
 
   out <- RiboCrypt:::browser_collection_controller_data(
     input = list(

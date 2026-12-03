@@ -260,8 +260,8 @@ Settings tab contains additional parameters:
     default is svg vector graphics that allows for high customizability)
 -   Y-axis range (default `auto`). Enter a maximum such as `500000` or `500k`
     for a range starting at zero, or a pair such as `100:500000`. Click Generate
-    Plot to apply. The same limits apply to coverage and summary tracks in Browser
-    and Observatory Browse, allowing comparisons across genes. Sequence,
+    Plot to apply. The same limits apply to coverage and summary tracks in Tracks,
+    allowing comparisons across genes. Sequence,
     annotation and heatmap rows are unaffected. With log scaling enabled, limits
     refer to the displayed log2(count + 1) values. Get URL preserves the setting.
     Invalid, negative, non-finite or reversed limits produce an error message.
@@ -271,9 +271,9 @@ Settings tab contains additional parameters:
     that scale while zooming; the checkbox applies immediately without
     generating a new plot. Explicit manual Y-axis limits take precedence.
     Heatmaps, annotation, sequence and auxiliary tracks are unaffected.
-    Get URL preserves this setting in Browser and Observatory Browse.
--   Download coverage (CSV for the last generated plot, available in Browser
-    and Observatory Browse beside Get URL). The first column is the 1-based
+    Get URL preserves this setting in Tracks.
+-   Download coverage (CSV for the last generated plot, available in Tracks
+    beside Get URL). The first column is the 1-based
     position along the full plotted region, in transcript orientation; remaining
     columns are the plotted track names. Values are the same profiles used to
     draw the tracks, including applied smoothing, log scaling and frame filtering,
@@ -702,19 +702,15 @@ example, subsetting a page containing 15 libraries makes the table's
 total 15, rather than leaving the full collection behind the subset.
 Switch groups to inspect or modify each comparison group separately.
 
-## Browse and share
+## Compare the groups in Single locus
 
-Open **Browse**, select a gene and transcript, then click **Generate Plot**.
-Each selection group becomes a merged coverage track. Use the shared
-[Browser settings](#settings) for display type, smoothing, extensions,
-annotations and manual Y-axis limits. Generate the plot again after
-changing groups or settings.
-
-**Download coverage** exports the displayed profiles, one column per
-plotted track or group, not one column per underlying library.
-**Get URL** preserves the collection, selection groups and labels, active
-group, color fields and browser settings. The generated Observatory link
-opens Browse and restores the selected groups before plotting.
+Choose **Single locus** in the level chooser (or open **Single locus >
+Tracks** / **Heatmap**): the selection groups are shown there, one merged
+coverage track per group in Tracks and one row group per selection in the
+Heatmap. Select is for choosing libraries only; the former Select > Browse
+page is removed, and old Browse links open Single locus > Tracks with the
+same gene and groups. **Copy link** on Tracks shares the gene, isoform,
+collection and groups.
 
 # Translons {#translons}
 
@@ -1038,7 +1034,7 @@ it does not realign reads.
 
 ## API for URL access and sharing
 
-Use **Get URL** in Browser or Observatory Browse to copy a reproducible
+Use **Get URL** or **Copy link** in Tracks to copy a reproducible
 view. These links include settings as well as the page to open. The
 following reference describes the page names and common Browser parameters.
 

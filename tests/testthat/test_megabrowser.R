@@ -66,7 +66,7 @@ test_that("validate_enrichment_term uses Shiny validation for invalid inputs", {
   expect_match(conditionMessage(err), "TISSUE")
 })
 
-test_that("module controller helpers parse events and observatory kickoff state", {
+test_that("module controller helpers parse plotly events", {
   session <- list(
     rootScope = function() {
       list(input = list(
@@ -83,16 +83,6 @@ test_that("module controller helpers parse events and observatory kickoff state"
   relayout_event <- RiboCrypt:::get_plotly_session_event(session, "plotly_relayout", "mb_mid")
   expect_equal(relayout_event[["xaxis.range[0]"]], 10)
 
-  input <- list(gene = "GENE1", tx = "TX1")
-  state <- list(view = "browser", browser = list(go = TRUE))
-  expect_true(RiboCrypt:::observatory_browser_ready_to_kickoff(state, input, list(A = "SRR1")))
-  expect_false(RiboCrypt:::observatory_browser_ready_to_kickoff(state, list(gene = "", tx = "TX1"), list(A = "SRR1")))
-  expect_false(RiboCrypt:::observatory_browser_ready_to_kickoff(list(view = "selector", browser = list(go = TRUE)), input, list(A = "SRR1")))
-
-  targeted_state <- list(view = "browser", browser = list(go = TRUE, gene = "GENE1", tx = "TX1"))
-  expect_true(RiboCrypt:::observatory_browser_ready_to_kickoff(targeted_state, input, list(A = "SRR1")))
-  expect_false(RiboCrypt:::observatory_browser_ready_to_kickoff(targeted_state, list(gene = "GENE2", tx = "TX1"), list(A = "SRR1")))
-  expect_false(RiboCrypt:::observatory_browser_ready_to_kickoff(targeted_state, list(gene = "GENE1", tx = "TX2"), list(A = "SRR1")))
 })
 
 test_that("cached mega-browser controller state is session-independent", {

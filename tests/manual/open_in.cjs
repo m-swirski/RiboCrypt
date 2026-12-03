@@ -50,7 +50,7 @@ run(async ctx => {
   check(/Open in QC/.test(await visibleText(page, '.modal.show')), `Global table row modal "${await visibleText(page, '.modal.show .modal-title')}"`);
   await page.waitForTimeout(400); await shot(page, 'open_in_global_modal');
   await page.click('.modal.show #open_in_tracks'); await idle(page, 2500);
-  check(await tab(page) === 'Observatory', `Open in Tracks -> tab ${await tab(page)}`);
-  check(await plotDrawn(page, '#observatory-browser_obs-browser_plot', 90000), 'track plot of the library drawn');
+  check(await tab(page) === 'browser', `Open in Tracks -> tab ${await tab(page)}`);
+  check(await plotDrawn(page, '#browser-c', 90000), 'track plot of the library drawn');
   await shot(page, 'open_in_tracks_arrived');
 });

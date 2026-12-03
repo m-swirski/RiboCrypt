@@ -13,26 +13,6 @@ observatory_url_controls <- function() {
   )
 }
 
-#' @noRd
-observatory_capture_browser_settings <- function(input) {
-  fields <- unlist(observatory_url_controls(), use.names = FALSE)
-  settings <- stats::setNames(lapply(fields, function(field) input[[field]]), fields)
-  settings$frames_subset <- input$frames_subset %||% character()
-  c(settings[!vapply(settings, is.null, logical(1))], list(go = TRUE))
-}
-
-#' Keep restoration and autostart aligned with validated annotation defaults.
-#' @noRd
-observatory_resolve_browser_url_state <- function(state, browser_options) {
-  if (is.null(state) || !identical(state$view, "browser")) return(state)
-  for (field in c("gene", "tx")) {
-    option <- if (field == "gene") "default_gene_meta" else "default_isoform_meta"
-    value <- unname(browser_options[option])
-    if (shiny::isTruthy(value)) state$browser[[field]] <- value
-  }
-  state
-}
-
 #' Load URL collection annotations before resolving gene and transcript defaults.
 #' @noRd
 observatory_url_collection_init <- function(state, experiments, initial, exps_dir) {
@@ -125,25 +105,55 @@ observatory_validate_url_selections <- function(selections) {
   invisible(NULL)
 }
 
-#' Autostart must use restored cohorts, not a nonempty default All merged group.
-#' @noRd
-observatory_url_selections_ready <- function(expected, actual) {
-  if (is.null(expected)) return(TRUE)
-  ids <- expected$index
-  identical(as.character(names(actual)), as.character(ids)) &&
-    all(vapply(ids, function(id) {
-      setequal(actual[[id]], expected$data_table_selections[[id]])
-    }, logical(1)))
+#' Single-locus Tracks request of an old Select > Browse URL
+#'
+#' The Browse sub-page of Select was removed (Selection flow, 2026-12-03); Single locus > Tracks is the
+#' one track browser. Old Browse links (`#Observatory?obs_state=<state with view "browser">`, made by
+#' its "Get URL" button) open Tracks with the same locus (transcript, gene) and the same selection
+#' groups (one group per Browse selection, names = selection labels; a run in several selections goes
+#' to the smallest one, rc_subset_from_selections()). Track display settings of the old state (frame
+#' type, kmer, zoom, ...) are not carried over. Without a gene / transcript the request opens Tracks
+#' with the selection only (level "select", tab "browser").
+#' @param state parsed Observatory URL state (parse_observatory_url()) or NULL
+#' @param organism character(1) or NULL, organism of the state's collection (needed for the subset)
+#' @return rc_view_request or NULL (not a Browse URL)
+#' @keywords internal
+rc_legacy_browse_request <- function(state, organism = NULL) {
+  if (!is.list(state) || !identical(state$view, "browser")) return(NULL)
+  ok <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
+  br <- state$browser %||% list()
+  gene <- if (ok(br$gene)) br$gene else NULL
+  tx <- if (ok(br$tx)) br$tx else NULL
+  subset <- NULL
+  sel <- state$selections
+  if (ok(organism) && is.list(sel) && length(sel$data_table_selections %||% sel$plot_selections)) {
+    runs <- sel$data_table_selections %||% sel$plot_selections
+    ids <- as.character(sel$index %||% names(runs))
+    runs <- runs[ids]
+    labels <- vapply(ids, function(id) {
+      l <- sel$labels[[id]]
+      if (ok(l)) l else paste("Selection", id)
+    }, character(1))
+    names(runs) <- make.unique(unname(labels))
+    subset <- tryCatch(rc_subset_from_selections(runs, organism, label = "Browse selection"),
+                       error = function(e) NULL)
+  }
+  tryCatch({
+    if (is.null(tx %||% gene)) return(rc_view_request("select", subset, tab = "browser"))
+    rc_view_request("single_locus", subset, locus = list(id = tx %||% gene, gene = gene), target = "browser")
+  }, error = function(e) NULL)
 }
 
-#' @noRd
-observatory_browser_settings_ready <- function(settings, input) {
-  fields <- setdiff(names(settings), "go")
-  all(vapply(fields, function(field) {
-    expected <- settings[[field]]
-    if (is.null(expected)) return(TRUE)
-    actual <- input[[field]]
-    if (field == "frames_subset") return(setequal(actual, expected))
-    length(actual) == 1L && identical(as.character(actual), as.character(expected))
-  }, logical(1)))
+#' Organism of a collection by name (all_exp table with columns name, organism)
+#' @keywords internal
+rc_collection_organism <- function(collection, all_exp) {
+  if (!is.character(collection) || length(collection) != 1L || is.null(all_exp) || !"organism" %in% names(all_exp)) return(NULL)
+  hit <- match(collection, all_exp$name)
+  org <- if (is.na(hit)) NULL else as.character(all_exp$organism[hit])
+  if (is.null(org) || is.na(org) || !nzchar(org)) {
+    org <- sub("^all_samples-", "", collection)
+    if (identical(org, collection)) return(NULL)
+    org <- gsub("_", " ", org)
+  }
+  org
 }

@@ -10,8 +10,8 @@ test_that("labels name the page the user came from", {
   expect_equal(lab("qc", list(`qc-study` = "PRJNA727298", `qc-tabs` = "study")), "QC study PRJNA727298")
   expect_equal(lab("qc", list(`qc-tabs` = "collection")), "QC collection")
   expect_equal(lab("MegaBrowser", list(`browser_allsamp-gene` = "ATF4-ENSG00000128272")), "Heatmap ATF4")
-  expect_equal(lab("Observatory", list(`observatory-observatory_view` = "Browse", `observatory-browser_obs-gene` = "ATF4-ENSG00000128272")), "Tracks ATF4")
-  expect_equal(lab("Observatory", list(`observatory-observatory_view` = "Select libraries")), "Select")
+  expect_equal(lab("browser", list(`browser-gene` = "ATF4-ENSG00000128272")), "Tracks ATF4")
+  expect_equal(lab("Observatory"), "Select")  # Select has no Browse sub-page any more (2026-12-03)
   expect_equal(lab("metalocus"), "Meta-loci"); expect_equal(lab("Studies"), "Data"); expect_equal(lab("some_new_tab"), "some_new_tab")
 })
 

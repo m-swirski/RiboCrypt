@@ -1042,10 +1042,15 @@ test_that("observatory browser uses adaptive ticks for every selection track", {
   })
 
   bottom_panel <- RiboCrypt:::bottom_panel_shiny(function() controls)
-  plot <- RiboCrypt:::observatory_browser_plot(
+  # multi-group track plot (formerly the Select > Browse plot, now browser_track_panel_shiny directly)
+  plot <- RiboCrypt:::browser_track_panel_shiny(
     function() controls,
     bottom_panel,
-    fixture$session
+    fixture$session,
+    ylabels = names(controls$library_selections),
+    profiles = controls$profiles,
+    use_fst = TRUE,
+    selected_libraries = controls$library_selections
   )
   coverage_axes <- lapply(seq_along(maxima), function(i) {
     plot$x$layout[[if (i == 1L) "yaxis" else paste0("yaxis", i)]]
@@ -2138,8 +2143,8 @@ test_that("browser column traces use SVG on phones", {
       }
     }
   }
-  expect_true(RiboCrypt:::observatory_browser_cache_user_info("Android")$is_cellphone)
-  expect_false(RiboCrypt:::observatory_browser_cache_user_info("desktop")$is_cellphone)
+  expect_true(RiboCrypt:::rc_is_cellphone_ua("Android"))
+  expect_false(RiboCrypt:::rc_is_cellphone_ua("desktop"))
 })
 
 test_that("input_to_list ignores shinyjs::delay timers (cache key equal across sessions)", {

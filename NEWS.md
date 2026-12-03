@@ -1,5 +1,13 @@
 # RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
 
+## Selection flow: Select > Browse removed (2026-12-03)
+
+* Single locus (Tracks + Heatmap) is the only browser. The Select > Browse sub-page and its server
+  (`observatory_browser_page.R`) are removed; Select is the library selector (UMAP, groups, level chooser).
+* Requests that opened Browse (MegaBrowser "Open in track browser", gene card, app search, table row actions,
+  `?level=single_locus&target=browser` share links) open Single locus > Tracks with the request (`v2$request`).
+* Old links keep working: `#Observatory?obs_state=...` with the Browse view, `?level=select&tab=Browse` and
+  `?level=select&view=browser` open Tracks with the same locus, collection and selection groups.
 ## Speed: Plotly per session, slim plots on the v2 pages, Meta-loci heatmap as float32 (2026-12-03)
 
 * Plotly (3.5 MB) is no longer run by the page before DOMContentLoaded: the page only preloads it and each session

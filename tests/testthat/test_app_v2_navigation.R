@@ -3,7 +3,7 @@
 test_that("view requests map to the existing tab values", {
   s <- rc_subset(list(A = "SRR1", B = "SRR2"), "Homo sapiens", label = "AB")
   expect_identical(rc_view_request_tab(rc_view_request("single_locus", s, locus = "ENST1")), "MegaBrowser")
-  expect_identical(rc_view_request_tab(rc_view_request("single_locus", s, locus = "ENST1", target = "browser")), "Observatory")
+  expect_identical(rc_view_request_tab(rc_view_request("single_locus", s, locus = "ENST1", target = "browser")), "browser")  # Tracks (Select > Browse removed)
   expect_identical(rc_view_request_tab(rc_view_request("meta_loci", s, locus_set = list(source = "stored", id = "TIS"))), "metalocus")
   expect_identical(rc_view_request_tab(rc_view_request("global", s)), "global")
   expect_setequal(names(rc_level_tabs()), rc_view_levels())
@@ -54,7 +54,7 @@ test_that("module outputs and requests update the shared state and switch tab", 
     expect_identical(v2$subset()$hash, s$hash)
     expect_identical(v2$request()$target, "browser")
   })
-  expect_identical(tabs, c("metalocus", "Observatory"))
+  expect_identical(tabs, c("metalocus", "browser"))
 })
 
 test_that("global_metrics_join adds numeric per-library metrics by Run", {

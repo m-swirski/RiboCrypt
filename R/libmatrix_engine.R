@@ -304,7 +304,7 @@ libmatrix_heatmap_plot <- function(z, groups, colorscale = "Viridis", zlim = ran
   heat <- plotly::plot_ly(x = as.integer(colnames(z)), y = seq_len(nrow(z)), z = signif(z, 4), type = "heatmap",
                           colorscale = colorscale, zmin = zlim[1], zmax = zlim[2], reversescale = reversescale,
                           showscale = showscale, source = source,
-                          hovertemplate = "pos %{x} nt<br>row %{y}<br>value %{z}<extra></extra>") |>
+                          hovertemplate = "pos %{x} nt<br>row %{y}<br>value %{z:.4g}<extra></extra>") |>
     plotly::layout(xaxis = list(title = "Position from anchor (nt)", zeroline = FALSE), yaxis = yaxis,
                    shapes = shapes, margin = list(t = 10, b = 40))
   if (!is.null(side)) {
@@ -316,6 +316,9 @@ libmatrix_heatmap_plot <- function(z, groups, colorscale = "Viridis", zlim = ran
       plotly::layout(xaxis2 = list(title = side_title, zeroline = FALSE), yaxis = yaxis)
   }
   out <- plotly::config(heat, displaylogo = FALSE)
+  # The matrix travels as float32 (base64, or by reference over HTTP in app sessions: speed_blob_route.R) instead of
+  # JSON numbers: 3-10x smaller; the hover shows 4 significant digits, the precision of signif(z, 4) above.
+  attr(out$x, "TOJSON_FUNC") <- megabrowser_widget_json
   attr(out, "row_bins") <- bins
   out
 }

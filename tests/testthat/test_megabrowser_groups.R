@@ -338,5 +338,5 @@ test_that("view controls are scoped and layout preferences are client-only", {
   js <- fetchJS("megabrowser_layout.js")
   # (two zoom calls: the y zoom, and the whole view when a matrix reference could not be fetched)
   expect_setequal(unique(regmatches(js, gregexpr("Shiny\\.setInputValue\\([^,]+", js))[[1]]),
-                  c("Shiny.setInputValue(prefix + 'mb_zoom_rows'", "Shiny.setInputValue(prefix + 'mb_click'"))
+                  c("Shiny.setInputValue(prefix + 'mb_zoom_rows'", "Shiny.setInputValue(prefix + 'mb_click'", "Shiny.setInputValue(plot.id + '_blob_missing'"))
 })

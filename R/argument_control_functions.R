@@ -63,7 +63,8 @@ multiOmicsControllerView <- function(
   ylabels_full_name <- ylabels
 
   if (length(ylabels) > 5 && !use_fst) ylabels <- 1:length(reads)
-  if (length(ylabels) > 5 && use_fst) ylabels <- 1:selection_count
+  # selection groups keep their names (short form; the full name is the hover text of the label)
+  if (length(ylabels) > 5 && use_fst) ylabels <- browser_dense_group_label(ylabels)
 
   if (length(lib_proportions) == 0) lib_proportions <- 1
   if (!(length(lib_proportions) %in% c(1, length(reads), selection_count))) stop("length of lib_proportions must be 0, 1 or the same as reads list")
@@ -154,3 +155,18 @@ annotation_controller <- function(df, display_range, annotation, annotation_name
   }
   return(list(display_range = display_range, annotation = annotation))
 }
+
+#' Short track label of a selection group in the dense (> 5 tracks) layout
+#' @param x character, group names
+#' @param max_chars integer, longest label (longer names end in "...")
+#' @keywords internal
+browser_dense_group_label <- function(x, max_chars = browser_dense_label_chars()) {
+  x <- as.character(x)
+  long <- nchar(x) > max_chars
+  x[long] <- paste0(substr(x[long], 1L, max_chars - 1L), "\u2026")
+  x
+}
+
+#' Longest named track label in the dense layout (characters)
+#' @keywords internal
+browser_dense_label_chars <- function() 14L

@@ -131,6 +131,13 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
         prettySwitch(ns("collapsed_introns"), "Collapse introns", value = FALSE, status = "success", fill = TRUE))
     ),
     if (include_library_controls) uiOutput(ns("selection_status")),
+    # Colour of selection-group tracks (Håkon 2026-12-03): reading frames (default) or the group colour;
+    # shown only while a selection is drawn (browser_selection_server())
+    if (include_library_controls) shinyjs::hidden(div(id = ns("colour_mode_wrap"), class = "rc-colour-mode",
+      style = "display:flex;align-items:center;gap:6px;font-size:0.85em;margin:2px 0 0 4px;",
+      tags$span("Colour:"),
+      shinyWidgets::radioGroupButtons(ns("colour_mode"), NULL, choices = c(Frame = "frame", Group = "group"),
+                                      selected = "frame", size = "xs", individual = FALSE))),
     tags$hr(),
     # ---- Full Width Main Panel ----
     fluidRow(
@@ -239,6 +246,9 @@ browser_server <- function(id, all_experiments, env, df, experiments,
         bindCache(browser_controller_cache_version(), input_to_list(input, user_info()),
                   selection_tracks_hash(sel$active()$routes)) %>%
         bindEvent(list(input$go, kickoff(), input$dynamic_view), ignoreInit = TRUE, ignoreNULL = FALSE)
+      # "Colour: Frame | Group" redraws at once (as pressing Update plot); not an event of the controller itself,
+      # so the default view's first screen gets no extra event when the input arrives
+      observeEvent(input$colour_mode, shinyjs::click("go"), ignoreInit = TRUE)
 
       output$dynamic_display_status <- renderText({
         settings <- mainPlotControls()$dynamic_display

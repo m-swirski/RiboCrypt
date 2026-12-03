@@ -829,7 +829,12 @@ singlePlot_add_theme <- function(profile_plot, ylabels, type,
       # Every dense subplot uses the same pixel anchor. In particular, this is
       # deliberately independent of whether its tick reads "2" or "2.5".
       annotation_shift <- if (dense_index_label) -52 else -10
-      annotation_characters <- if (dense_index_label) {
+      # dense labels are library indices ("1".."N") or selection group names (browser_dense_group_label():
+      # the same width for every subplot, so all panels share one left margin)
+      named_dense <- dense_index_label && !all(grepl("^[0-9]+$", as.character(ylabels)))
+      annotation_characters <- if (named_dense) {
+        browser_dense_label_chars()
+      } else if (dense_index_label) {
         nchar(as.character(total_libs))
       } else {
         nchar(as.character(ylabels))

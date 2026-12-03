@@ -3,6 +3,10 @@
 test_that("view requests map to the existing tab values", {
   s <- rc_subset(list(A = "SRR1", B = "SRR2"), "Homo sapiens", label = "AB")
   expect_identical(rc_view_request_tab(rc_view_request("single_locus", s, locus = "ENST1")), "MegaBrowser")
+  # Select's level chooser: "Single locus" opens Tracks (Håkon 2026-12-03); view requests keep their target
+  expect_identical(RiboCrypt:::rc_level_chooser_tab("single_locus"), "browser")
+  expect_identical(RiboCrypt:::rc_level_chooser_tab("meta_loci"), "metalocus")
+  expect_identical(RiboCrypt:::rc_level_chooser_tab("global"), "global")
   expect_identical(rc_view_request_tab(rc_view_request("single_locus", s, locus = "ENST1", target = "browser")), "browser")  # Tracks (Select > Browse removed)
   expect_identical(rc_view_request_tab(rc_view_request("meta_loci", s, locus_set = list(source = "stored", id = "TIS"))), "metalocus")
   expect_identical(rc_view_request_tab(rc_view_request("global", s)), "global")

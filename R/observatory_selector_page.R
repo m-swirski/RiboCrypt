@@ -90,7 +90,7 @@ observatory_selector_ui <- function(id, meta_experiment_list, browser_options, m
 
 #' Name, description and source of a group made from the highlighted libraries
 #'
-#' Legend click: the category ("kidney", "Tissue = kidney"); lasso / box: "Lasso <k>"; table filter: its terms.
+#' Legend click: the category ("kidney", "Tissue = kidney"); lasso: "Lasso <k>"; box: "Box <k>"; table filter: its terms.
 #' @param event input$<umap>_selection (list(idx, source, label, column)) or NULL
 #' @param plot_selection character, Runs highlighted on the UMAP (NULL = none)
 #' @param filters list(global, columns) of the table
@@ -104,8 +104,10 @@ observatory_selection_hint <- function(event, plot_selection, filters, state) {
   plot_part <- if (from_event && identical(event$source, "legend") && nzchar(event$label %||% "")) {
     list(name = event$label, description = sprintf("%s = %s", event$column %||% "Category", event$label), source = "metadata")
   } else if (n_plot > 0L) {
-    k <- sum(grepl("^Lasso [0-9]+", rc_selgroups_names(state))) + 1L
-    list(name = paste("Lasso", k), description = "Drawn on the UMAP", source = "umap")
+    tool <- if (from_event && identical(event$source, "box")) "Box" else "Lasso"
+    k <- sum(grepl(paste0("^", tool, " [0-9]+"), rc_selgroups_names(state))) + 1L
+    list(name = paste(tool, k), description = if (tool == "Box") "Box drawn on the UMAP" else "Drawn on the UMAP",
+         source = "umap")
   }
   if (!length(terms)) return(plot_part %||% list(name = NULL, description = NULL, source = "umap"))
   table_text <- paste(terms, collapse = " | ")

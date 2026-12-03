@@ -137,7 +137,11 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
       selected_library_groups <- selection_data$library_selections
       selection_routes <- selection_data$routes
       fst_missing <- selection_data$fst_missing
-      withFrames <- rep(isTRUE(isolate(input$withFrames)), length(profiles))
+      reads_all <- selection_data$reads_all  # dual mappers: all-mapper area of merged groups
+      selection_mapper_mode <- selection_data$mapper_mode
+      # "Colour: Frame | Group": Group fills each group track with its group colour (no frame colours)
+      selection_colour_mode <- selection_tracks_colour_mode(input$colour_mode)
+      withFrames <- rep(isTRUE(isolate(input$withFrames)) && selection_colour_mode == "frame", length(profiles))
     } else if (is_observatory) {
       lib_labels <- if (is.null(library_selection_labels)) NULL else library_selection_labels()
       collection_data <- if (!is.null(explorer_dataset)) explorer_browser_controller_data(
@@ -195,7 +199,8 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
                              sep = "|obs|")
     }
     if (is_selection) {
-      hash_strings <- lapply(hash_strings, paste, selection_tracks_hash(selection_routes), sep = "|seltracks|")
+      hash_strings <- lapply(hash_strings, paste, selection_tracks_hash(selection_routes), selection_mapper_mode,
+                             selection_colour_mode, sep = "|seltracks|")
     }
     hash_strings[c("hash_bottom", "hash_browser")] <- lapply(
       hash_strings[c("hash_bottom", "hash_browser")], paste, track_ext_hash(track_ext), sep = "|ext|")

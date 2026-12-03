@@ -203,6 +203,8 @@ module_additional_megabrowser <- function(input, output, session) {
         cluster_val <- as.character(ed[["annotation.text"]][[1]])
       }
       req(!is.null(cluster_val))
+      # a label shared by neighbouring small groups reads "<group> +k" (rc_declutter_axis_labels()): its group
+      cluster_val <- sub(" \\+[0-9]+$", "", cluster_val)
 
       selected_enrich_filters(list(category = NULL, cluster = cluster_val))
       updateTabsetPanel(session, "mb_tabs", selected = "Factor enrichment")

@@ -131,13 +131,25 @@ allsamples_sidebar_plotly <- function(meta, templates = NULL, group_colours = NU
 
     # Selection groups (rc_subset): the group label in its colour and a colour bar beside the rows
     centre_colour <- if (length(group_colours)) unname(group_colours[as.character(centers$cluster)]) else rep(NA_character_, nrow(centers))
-    cluster_ann <- lapply(seq_len(nrow(centers)), function(i) {
+    # Rotated labels: a label's length is its height. Neighbouring small groups would print on top of each
+    # other, so a label that collides with a bigger group's label joins it ("chx +2"; hover lists them).
+    # About 7 px per character in a heatmap of about 500 px (default plot height).
+    n_rows <- max(meta$index)
+    block <- meta[, .(n = .N), by = cluster]
+    weight <- block$n[match(centers$cluster, block$cluster)]
+    placed <- rc_declutter_axis_labels(centers$y_center, as.character(centers$cluster),
+                                       size = (nchar(as.character(centers$cluster)) * 7 + 6) * n_rows / 500,
+                                       weight = weight, style = "count")
+    head_idx <- match(placed$pos, centers$y_center)
+    cluster_ann <- lapply(seq_len(nrow(placed)), function(k) {
+      i <- head_idx[k]
       list(
         xref = "x",
         yref = "y",
         x = 0,
         y = centers$y_center[i],
-        text = as.character(centers$cluster[i]),
+        text = placed$label[k],
+        hovertext = placed$hover[k],
         showarrow = FALSE,
         textangle = -90,
         xanchor = "right",

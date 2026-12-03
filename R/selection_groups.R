@@ -9,9 +9,9 @@
 # The state is a plain list handled by pure functions (tested in test_selection_groups.R); the Shiny
 # module at the end only wires inputs to them.
 
-#' Colours given to new groups, in order (validated categorical order; repeated after eight groups)
+#' Colours given to new groups, in order (the eight validated Select colours, then four more; repeated after twelve)
 #' @keywords internal
-rc_selgroups_palette <- function() rc_subset_palette()
+rc_selgroups_palette <- function() c(rc_subset_palette(), "#8c564b", "#17becf", "#bcbd22", "#9e2a8f")
 
 #' Group colours of the state, named by group name (the subset's `colours`)
 #' @keywords internal
@@ -231,6 +231,11 @@ rc_selgroups_to_subset <- function(state, organism, label = NULL) {
   }
   a <- rc_selgroups_assignment(state)
   groups <- stats::setNames(unname(a), rc_selgroups_names(state))
+  # libraries of each group as made (before the disjoint assignment) and the groups it empties: Tracks and
+  # the other levels report "used / selected" runs and name the groups that are not drawn
+  selected_sizes <- stats::setNames(vapply(state$groups, function(g) length(g$runs), integer(1)), names(groups))
+  emptied <- names(groups)[lengths(groups) == 0L]
+  emptied <- stats::setNames(rep("all its libraries are in smaller groups", length(emptied)), emptied)
   groups <- groups[lengths(groups) > 0L]
   if (!length(groups)) return(NULL)
   sources <- unique(vapply(state$groups, function(g) g$source, character(1)))
@@ -238,7 +243,9 @@ rc_selgroups_to_subset <- function(state, organism, label = NULL) {
   if (is.null(label) || !nzchar(label)) label <- if (length(groups) == 1L) names(groups) else "Selection groups"
   descriptions <- stats::setNames(lapply(state$groups, function(g) g$description %||% ""), rc_selgroups_names(state))
   rc_subset(groups, organism, source = source, label = label,
-            recipe = list(selection_groups = names(groups), group_descriptions = descriptions[names(groups)]),
+            recipe = list(selection_groups = names(groups), group_descriptions = descriptions[names(groups)],
+                          selected_sizes = as.list(selected_sizes[names(groups)]),
+                          emptied_groups = if (length(emptied)) as.list(emptied)),
             colours = rc_selgroups_colours(state))
 }
 
@@ -252,9 +259,12 @@ rc_selgroups_from_subset <- function(x, state = rc_selgroups_empty(), append = F
   if (!append) state <- rc_selgroups_clear(state)
   described <- x$recipe$group_descriptions
   whole <- tryCatch(rc_subset_describe(x), error = function(e) NULL)
-  own <- rc_subset_group_colours(x)  # its colours, else the shared default (as Tracks and the levels show it)
+  # its own colours; groups without one take a free colour of the Select palette (rc_selgroups_add()), so
+  # appended groups never repeat a colour already on the page ("Other" / "NA" stay grey). The subset
+  # handed to the levels then carries these colours (rc_selgroups_to_subset()), so every page agrees.
+  own <- rc_subset_clean_colours(x$colours %||% x$colors, rc_subset_group_names(x))
   for (g in rc_subset_group_names(x)) state <- rc_selgroups_add(state, x$groups[[g]], g, source = x$source %||% "manual",
-    colour = own[[g]],
+    colour = if (!is.null(own) && g %in% names(own)) own[[g]] else if (g %in% c("Other", "NA")) "#bbbbbb" else NULL,
     description = if (is.list(described) && !is.null(described[[g]])) described[[g]] else whole)
   if (!append) { state$origin <- x; state$origin_signature <- rc_selgroups_signature(state) }
   state

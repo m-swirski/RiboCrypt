@@ -99,12 +99,12 @@ test_that("testServer: locked, wrong code rejected, right code unlocks the sessi
     expect_error(output$explain_settings)  # req() fails: nothing rendered while locked
 
     session$setInputs(experimental_unlock_code = "wrong-value", experimental_unlock_go = 1)
-    expect_equal(output$experimental_unlock_status, "Wrong code")
+    expect_match(output$experimental_unlock_status, "^Wrong code")
     expect_false(RiboCrypt:::experimental_feature_enabled(session, "explain"))
 
     clock$t <- clock$t + 5
     session$setInputs(experimental_unlock_code = dummy, experimental_unlock_go = 2)
-    expect_equal(output$experimental_unlock_status, "Unlocked")
+    expect_match(output$experimental_unlock_status, "^Unlocked")
     expect_true(RiboCrypt:::experimental_feature_enabled(session, "explain"))
     expect_equal(RiboCrypt:::experimental_features_key(session), paste(RiboCrypt:::rc_experimental_features(), collapse = ","))
     # outputs sent to the client never contain the code
@@ -125,7 +125,7 @@ test_that("no unlock configured: typing any code never unlocks", {
   shiny::testServer(unlock_module, args = list(verifier = NULL, clock = clock), {
     session$flushReact()
     session$setInputs(experimental_unlock_code = dummy, experimental_unlock_go = 1)
-    expect_equal(output$experimental_unlock_status, "Wrong code")
+    expect_match(output$experimental_unlock_status, "^Wrong code")
     expect_false(RiboCrypt:::experimental_feature_enabled(session, "explain"))
   })
 })
@@ -141,16 +141,16 @@ test_that("rate limit: cool-down after a wrong code and max attempts per minute"
       session$setInputs(experimental_unlock_code = code, experimental_unlock_go = n)
       output$experimental_unlock_status
     }
-    expect_equal(try_code("bad", 1), "Wrong code")
+    expect_match(try_code("bad", 1), "^Wrong code")
     clock$t <- clock$t + 1  # within the cool-down: even the right code waits
     expect_match(try_code(dummy, 2), "Too many attempts")
     expect_false(RiboCrypt:::experimental_feature_enabled(session, "explain"))
-    for (i in 3:6) { clock$t <- clock$t + 3; expect_equal(try_code("bad", i), "Wrong code") }
+    for (i in 3:6) { clock$t <- clock$t + 3; expect_match(try_code("bad", i), "^Wrong code") }
     clock$t <- clock$t + 3  # 5 wrong codes in the last minute
     expect_match(try_code(dummy, 7), "Too many attempts")
     expect_false(RiboCrypt:::experimental_feature_enabled(session, "explain"))
     clock$t <- clock$t + 61
-    expect_equal(try_code(dummy, 8), "Unlocked")
+    expect_match(try_code(dummy, 8), "^Unlocked")
   })
 })
 
@@ -206,4 +206,37 @@ test_that("share URL and cache key never contain the code; explain gated by unlo
   expect_false(identical(RiboCrypt:::explain_hash(inp, enabled = FALSE),
                          RiboCrypt:::explain_hash(inp, enabled = TRUE)))
   expect_false(RiboCrypt:::explain_controller(inp, NULL, NULL, NULL)$active)
+})
+
+test_that("unlock feedback: green / red state, badge message, never the code", {
+  clean_unlock_config()
+  reset_global_attempts()
+  clock <- new.env(); clock$t <- 5000
+  v <- RiboCrypt:::experimental_unlock_setup(dummy)
+  shiny::testServer(unlock_module, args = list(verifier = v, clock = clock), {
+    session$flushReact()
+    session$setInputs(experimental_unlock_code = "wrong-value", experimental_unlock_go = 1)
+    expect_match(output$experimental_unlock_status, "still locked")
+    clock$t <- clock$t + 5
+    session$setInputs(experimental_unlock_code = dummy, experimental_unlock_go = 2)
+    expect_match(output$experimental_unlock_status, "^Unlocked: collaborator pages are on")
+  })
+  # notification + client state message (fake session records what is sent)
+  sent <- new.env(); sent$custom <- list(); sent$notes <- list()
+  fake <- list(sendCustomMessage = function(type, message) sent$custom[[length(sent$custom) + 1L]] <- list(type, message),
+               sendNotification = function(type, message) sent$notes[[length(sent$notes) + 1L]] <- message)
+  for (res in c("wrong", "wait", "unlocked")) RiboCrypt:::experimental_unlock_feedback(fake, res)
+  states <- vapply(sent$custom, function(x) x[[2]]$state, character(1))
+  expect_equal(states, c("wrong", "wait", "unlocked"))
+  expect_true(all(vapply(sent$custom, `[[`, character(1), 1) == "rc-unlock-state"))
+  note_types <- vapply(sent$notes, function(x) x$type, character(1))
+  expect_equal(note_types, c("error", "error", "message"))
+  expect_match(paste(unlist(sent$notes[[3]]$html), collapse = ""), "Unlocked")
+  expect_match(RiboCrypt:::experimental_unlock_message("wrong"), "^Wrong code")
+  # the UI carries the client handler and the "Unlocked" pill in both variants
+  for (variant in c("home", "settings")) {
+    html <- as.character(RiboCrypt:::experimental_unlock_ui(shiny::NS("x"), configured = TRUE, variant = variant))
+    expect_match(html, "rc-unlock-state", fixed = TRUE)
+    expect_match(html, "rc-unlock-pill", fixed = TRUE)
+  }
 })

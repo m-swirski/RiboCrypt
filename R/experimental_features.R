@@ -220,7 +220,8 @@ experimental_unlock_ui <- function(ns, configured = experimental_unlock_configur
   variant <- match.arg(variant)
   if (variant == "home") {
     return(tags$details(class = "rc-unlock", id = ns("experimental_unlock"),
-      tags$summary(icon("key"), tags$span("Collaborator access")),
+      experimental_unlock_feedback_js(),
+      tags$summary(icon("key"), tags$span("Collaborator access"), tags$span(class = "rc-unlock-pill", "Unlocked")),
       tags$div(class = "rc-unlock-body",
         tags$div(class = "rc-unlock-row",
           passwordInput(ns("experimental_unlock_code"), NULL, placeholder = "Access code", width = "220px"),
@@ -233,13 +234,72 @@ experimental_unlock_ui <- function(ns, configured = experimental_unlock_configur
         ns("experimental_unlock_code"), ns("experimental_unlock_go"))))))
   }
   fluidRow(
-    column(4, passwordInput(ns("experimental_unlock_code"), "Experimental features (code)",
+    experimental_unlock_feedback_js(),
+    column(4, passwordInput(ns("experimental_unlock_code"),
+                            tags$span("Experimental features (code)", tags$span(class = "rc-unlock-pill", "Unlocked")),
                             placeholder = "Unlock code")),
     column(2, tags$div(style = "margin-top: 25px;",
                        actionButton(ns("experimental_unlock_go"), "Unlock"))),
-    column(6, tags$div(style = "margin-top: 30px;", textOutput(ns("experimental_unlock_status"),
-                                                               inline = TRUE)))
+    column(6, tags$div(class = "rc-unlock-status-row", style = "margin-top: 30px;",
+                       textOutput(ns("experimental_unlock_status"), inline = TRUE)))
   )
+}
+
+#' Status text of an unlock attempt (never contains the code)
+#' @param res result of experimental_try_unlock()
+#' @noRd
+experimental_unlock_message <- function(res) {
+  switch(res,
+         unlocked = "Unlocked: collaborator pages are on in this browser tab",
+         wait = "Too many attempts, try again in a minute",
+         "Wrong code: still locked")
+}
+
+#' Visible feedback of an unlock attempt: a green / red notification, the status
+#' line coloured by state and, once unlocked, a persistent "Collaborator access on"
+#' badge (client side: experimental_unlock_feedback_js()).
+#' @noRd
+experimental_unlock_feedback <- function(session, res) {
+  state <- switch(res, unlocked = "unlocked", wait = "wait", "wrong")
+  ui <- switch(state,
+    unlocked = shiny::tags$span(shiny::icon("lock-open"), shiny::tags$b(" Unlocked."),
+                                " Collaborator pages are on in this browser tab until it is reloaded."),
+    wait = shiny::tags$span(shiny::icon("hourglass-half"), shiny::tags$b(" Too many attempts."),
+                            " Try again in a minute."),
+    shiny::tags$span(shiny::icon("lock"), shiny::tags$b(" Wrong code."), " Still locked."))
+  shiny::showNotification(ui, duration = if (state == "unlocked") 8 else 6,
+                          type = if (state == "unlocked") "message" else "error",
+                          id = "rc_unlock_feedback", session = session)
+  session$sendCustomMessage("rc-unlock-state", list(state = state))
+  invisible(state)
+}
+
+#' Client handler: colours the unlock status lines, marks <body> and shows the
+#' persistent badge once unlocked (loaded once per page, from either unlock box).
+#' @noRd
+experimental_unlock_feedback_js <- function() {
+  shiny::tagList(
+    shiny::tags$style(shiny::HTML(paste0(
+      ".rc-unlock-status[data-state=unlocked],.rc-unlock-status-row[data-state=unlocked]{color:#1e7b34!important;font-weight:700}",
+      ".rc-unlock-status[data-state=wrong],.rc-unlock-status-row[data-state=wrong],",
+      ".rc-unlock-status[data-state=wait],.rc-unlock-status-row[data-state=wait]{color:#c62828!important;font-weight:700}",
+      "body.rc-unlocked .rc-unlock>summary{opacity:1;color:#1e7b34}",
+      ".rc-unlock-pill{display:none;margin-left:6px;padding:1px 8px;border-radius:10px;background:#1e7b34;color:#fff;font-size:11px;font-weight:700}",
+      "body.rc-unlocked .rc-unlock-pill{display:inline-block}",
+      ".rc-unlock-badge{position:fixed;left:12px;bottom:12px;z-index:2000;padding:4px 10px;border-radius:14px;",
+      "background:#1e7b34;color:#fff;font:600 12px/1.4 system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.25);",
+      "cursor:default;opacity:.92}",
+      "#shiny-notification-rc_unlock_feedback.shiny-notification-message{background:#e8f5e9;border-left:6px solid #1e7b34;color:#14532d}",
+      "#shiny-notification-rc_unlock_feedback.shiny-notification-error{background:#fdecea;border-left:6px solid #c62828;color:#7f1d1d}"))),
+    shiny::tags$script(shiny::HTML(paste0(
+      "(function(){if(window.rcUnlockFeedback)return;window.rcUnlockFeedback=true;",
+      "function setup(){Shiny.addCustomMessageHandler('rc-unlock-state',function(m){",
+      "document.querySelectorAll('.rc-unlock-status,.rc-unlock-status-row').forEach(function(e){e.setAttribute('data-state',m.state);});",
+      "if(m.state!=='unlocked')return;document.body.classList.add('rc-unlocked');",
+      "if(!document.querySelector('.rc-unlock-badge')){var b=document.createElement('div');b.className='rc-unlock-badge';",
+      "b.setAttribute('role','status');b.title='Collaborator access is unlocked in this browser tab (until reload)';",
+      "b.textContent='\u2713 Collaborator access on';document.body.appendChild(b);}});}",
+      "if(window.Shiny&&Shiny.addCustomMessageHandler)setup();else document.addEventListener('shiny:connected',setup,{once:true});})();"))))
 }
 
 #' Settings rows of the experimental features (unlock box + server-rendered,
@@ -280,8 +340,8 @@ experimental_unlock_server <- function(input, output, session, settings = TRUE) 
     res <- experimental_try_unlock(session, code)
     rm(code)
     shiny::updateTextInput(session, "experimental_unlock_code", value = "")
-    status(switch(res, unlocked = "Unlocked", wait = "Too many attempts, try again in a minute",
-                  "Wrong code"))
+    status(experimental_unlock_message(res))
+    experimental_unlock_feedback(session, res)
   }, ignoreInit = TRUE)
   if (!isTRUE(settings)) return(invisible(status))
   output$explain_settings <- shiny::renderUI({

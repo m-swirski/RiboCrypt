@@ -1,10 +1,17 @@
 # RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
 
-## Protein structures (2026-12-03)
+## Protein structure and unlock fixes (2026-12-03)
 
 * Clicking a transcript name in the annotation track works in the Tracks (selection groups), observatory and
   explorer browsers: the per-residue Ribo-seq colouring read `reads[[1]]` of their coverage matrix (a number) and
   failed with "unable to find an inherited method for function 'mcols' for signature x = 'numeric'".
+* Predicted translon structures: the lookup (`translon_structure_ids()`, `pep_id_to_path()`) searched folders
+  1..18 (`seq(0:17)`) and never folder 0 (957 human models); new helper `translon_structure_dirs()`.
+* Experimental unlock: a correct code gives a green confirmation, an "Unlocked" pill and a persistent
+  "Collaborator access on" badge; a wrong code (or rate limiting) gives a red notification and status.
+
+## Protein structure viewer (2026-12-03)
+
 * New structure viewer (NGL from NGLVieweR, loaded on the first structure): colour by Ribo-seq coverage (reads per
   codon of the displayed libraries, log2 option), AlphaFold pLDDT, secondary structure, UniProt domains / features,
   rainbow N -> C or hydrophobicity; cartoon, cartoon + surface, surface, sticks, spheres or backbone; light / white /

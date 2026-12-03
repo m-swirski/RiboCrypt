@@ -98,6 +98,19 @@ translon_classic_url <- function(row, session, exp = attr(row, "exp")) {
   tryCatch(translon_rc_urls(row, getHostFromURL(session), exp), error = function(e) NULL)
 }
 
+#' Folders of the legacy translon structure predictions
+#'
+#' `<pep_dir>/0` holds its models directly, `<pep_dir>/1..17` and `<pep_dir>/nRNA_1..9` in a
+#' `predictions` sub folder. (Was `seq(0:17)`, i.e. 1..18: folder 0 was never searched.)
+#' @param pep_dir protein_structure_predictions directory of the reference
+#' @return character, existing folders
+#' @keywords internal
+translon_structure_dirs <- function(pep_dir) {
+  dirs <- c(file.path(pep_dir, "0"),
+            file.path(pep_dir, c(as.character(0:17), paste0("nRNA_", seq_len(9))), "predictions"))
+  dirs[dir.exists(dirs)]
+}
+
 #' Peptide ids with a predicted structure (cached by directory + mtime)
 #' @param pep_dir protein_structure_predictions directory of the reference
 #' @return character ids ("pep123")
@@ -106,8 +119,7 @@ translon_structure_ids <- function(pep_dir) {
   if (!dir.exists(pep_dir)) return(character())
   key <- paste0("structures|", pep_dir, "|", format(as.numeric(file.mtime(pep_dir)), digits = 15))
   if (rc_mem_has("translon_atlas", key)) return(rc_mem_get("translon_atlas", key))
-  dirs <- file.path(pep_dir, c(seq(0:17), paste0("nRNA_", seq(9))), "predictions")
-  files <- unlist(lapply(dirs[dir.exists(dirs)], list.files, pattern = "_unrelaxed_rank_001_alphafold2_ptm_.*\\.pdb$"))
+  files <- unlist(lapply(translon_structure_dirs(pep_dir), list.files, pattern = "_unrelaxed_rank_001_alphafold2_ptm_.*\\.pdb$"))
   ids <- unique(sub("_unrelaxed_rank_001_alphafold2_ptm_.*$", "", files))
   rc_mem_set("translon_atlas", key, ids)
   ids

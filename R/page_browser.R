@@ -245,7 +245,10 @@ browser_server <- function(id, all_experiments, env, df, experiments,
                                                                                          selection = sel$active()) }) %>%
         bindCache(browser_controller_cache_version(), input_to_list(input, user_info()),
                   selection_tracks_hash(sel$active()$routes)) %>%
-        bindEvent(list(input$go, kickoff(), input$dynamic_view, input$colour_mode), ignoreInit = TRUE, ignoreNULL = FALSE)
+        bindEvent(list(input$go, kickoff(), input$dynamic_view), ignoreInit = TRUE, ignoreNULL = FALSE)
+      # "Colour: Frame | Group" redraws at once (as pressing Update plot); not an event of the controller itself,
+      # so the default view's first screen gets no extra event when the input arrives
+      observeEvent(input$colour_mode, shinyjs::click("go"), ignoreInit = TRUE)
 
       output$dynamic_display_status <- renderText({
         settings <- mainPlotControls()$dynamic_display

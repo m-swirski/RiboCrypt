@@ -577,8 +577,10 @@ browser_selection_server <- function(input, session, selection, df, all_exp, gen
     } else {
       # runs of fst groups the collection fst lacks (cached column list per collection; only with a selection)
       available <- if (any(a$routes$route == "fst")) selection_tracks_fst_columns_cached(selection_tracks_index_path(a$collection))
+      # mapper settings apply on "Update plot": the line follows the drawn plot, not the unpressed switch
+      input$go
       selection_tracks_status(a$routes, x$label, available,
-                              mappers = selection_tracks_mapper_mode(input$unique_align, input$dual_mappers))
+                              mappers = shiny::isolate(selection_tracks_mapper_mode(input$unique_align, input$dual_mappers)))
     }
     status_div(msg, warn = grepl("\u26a0", msg, fixed = TRUE))
   })

@@ -13,7 +13,11 @@ rc_view_request(
   run = NULL,
   study = NULL,
   translon = NULL,
-  organism = NULL
+  organism = NULL,
+  isoform = NULL,
+  region = NULL,
+  tab = NULL,
+  from = NULL
 )
 }
 \arguments{
@@ -22,7 +26,7 @@ rc_view_request(
 \item{subset}{rc_subset or NULL (all libraries)}
 
 \item{locus}{NULL, a character id (transcript, gene or "chr:start-end:strand") or
-list(id, gene)}
+list(id, gene); level "gene_card": the gene (symbol or gene id), optional}
 
 \item{locus_set}{NULL or list(source = one of rc_locus_set_sources(), id = set id
 ("TIS", "uORF", "CCA,CCG", ...), anchor = "start" / "stop" (optional), regions = character lines
@@ -33,6 +37,10 @@ of an uploaded region list (optional))}
 
 \item{run, study, translon, organism}{NULL or one string: QC -> Library (run) / Study (study),
 Data -> Studies (study), Translons -> card (translon id, organism)}
+
+\item{isoform, region, tab, from}{NULL or one string (rc_view_request_view_fields()): transcript of the
+locus' gene; "start-end" highlight in transcript coordinates; sub-tab of the target page; level the
+user came from (one of rc_view_levels(), shown as a back-link)}
 }
 \value{
 object of class "rc_view_request"

@@ -101,7 +101,7 @@ test_that("cached mega-browser controller state is session-independent", {
     enrichment_term = "TISSUE", summary_track = FALSE,
     normalization = "maxNormalized", kmer = 1, min_count = 0, frame = FALSE,
     add_translon = FALSE, add_translons_transcode = FALSE,
-    plotType = "plotly", heatmap_color = "default", color_mult = 3
+    plotType = "ggplot2", heatmap_color = "default", color_mult = 3 # retired static renderer (old saved input)
   )
 
   testthat::local_mocked_bindings(
@@ -123,6 +123,10 @@ test_that("cached mega-browser controller state is session-independent", {
   expect_type(controls, "list")
   expect_false(inherits(controls, "reactivevalues"))
   expect_type(controls$table_hash, "character")
+  # the static ComplexHeatmap view is retired: an old plotType input changes nothing
+  expect_null(controls$plotType)
+  expect_match(controls$table_plot_hash, "|_|plotly|_|", fixed = TRUE)
+  expect_false(grepl("ggplot2", controls$table_plot_hash, fixed = TRUE))
   expect_identical(
     unserialize(serialize(controls, NULL))$table_hash,
     controls$table_hash
@@ -513,7 +517,7 @@ test_that("get_meta_browser_plot returns plotly heatmap for plotly type", {
   data.table::setattr(table, "row_order_list", list("1" = seq(4)))
 
 
-  p <- RiboCrypt:::get_meta_browser_plot(table, color_theme = "default (White-Blue)", plotType = "plotly")
+  p <- RiboCrypt:::get_meta_browser_plot(table, color_theme = "default (White-Blue)")
   expect_true(inherits(p, "plotly"))
   expect_identical(p$x$config$doubleClick, FALSE)
   built <- plotly::plotly_build(p)
@@ -557,7 +561,7 @@ test_that("get_meta_browser_plot uses original-coordinate x range for binned tab
   data.table::setattr(table, "km", km)
   data.table::setattr(table, "row_order_list", list("1" = seq(2)))
 
-  p <- RiboCrypt:::get_meta_browser_plot(table, color_theme = "default (White-Blue)", plotType = "plotly")
+  p <- RiboCrypt:::get_meta_browser_plot(table, color_theme = "default (White-Blue)")
   built <- plotly::plotly_build(p)
 
   expect_equal(unname(built$x$layout$xaxis$range), c(1, 1350))
@@ -577,7 +581,6 @@ test_that("get_meta_browser_plot reuses shared heatmap template", {
   p <- RiboCrypt:::get_meta_browser_plot(
     table,
     color_theme = "default (White-Blue)",
-    plotType = "plotly",
     template = RiboCrypt:::megabrowserHeatmapPlotlyTemplate()
   )
 
@@ -602,7 +605,6 @@ test_that("get_meta_browser_plot plotly row order matches reversed sidebar order
   p <- RiboCrypt:::get_meta_browser_plot(
     table,
     color_theme = "default (White-Blue)",
-    plotType = "plotly",
     template = RiboCrypt:::megabrowserHeatmapPlotlyTemplate()
   )
 
@@ -617,7 +619,7 @@ test_that("mb_mid_plot_shiny registers interactive megabrowser source", {
     type = "heatmapgl"
   ) %>% plotly::layout(yaxis = list(range = c(5.5, 0.5)))
 
-  p <- RiboCrypt:::mb_mid_plot_shiny(p, "plotly")
+  p <- RiboCrypt:::mb_mid_plot_shiny(p)
 
   expect_identical(p$x$source, "mb_mid")
 })
@@ -633,7 +635,6 @@ test_that("get_meta_browser_plot preserves matrix heatmap colorscale with shared
   p <- RiboCrypt:::get_meta_browser_plot(
     table,
     color_theme = "Matrix (black,green,red)",
-    plotType = "plotly",
     template = RiboCrypt:::megabrowserHeatmapPlotlyTemplate()
   )
 

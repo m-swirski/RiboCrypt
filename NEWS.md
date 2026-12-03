@@ -1,5 +1,18 @@
 # RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
 
+## Selection flow cleanup (2026-12-03)
+
+* Single locus > Heatmap: the static (ComplexHeatmap) renderer is retired; the interactive heatmap is the only
+  view (save a picture with the plot toolbar's camera button). The "Renderer" choice, the static render path
+  (`mb_static_subplot_shiny()`, `mb_mid_image_shiny()`, `megabrowser_complex_heatmap()`, `plotly_image_from_plot()`)
+  and the ComplexHeatmap import are removed (`base64enc` and `ragg` left Suggests). An old saved input or link
+  with `plotType=ggplot2` is ignored and draws the interactive heatmap.
+* Tracks "Copy link" carries the selection: while Tracks draws selection groups, the link is
+  `?level=single_locus&target=browser&locus=&subset=&collection=` plus the display settings (same groups on open);
+  without a selection it is the classic `?dff=&gene=&tx=&library=` link as before.
+* The RiboCrypt plot toolbar button has a valid icon box (was the console error `<svg> attribute viewBox: "0 0 NaN"`).
+* Removed the unused `observatory_selection_cache_key()`.
+
 ## Selection flow: Select > Browse removed (2026-12-03)
 
 * Single locus (Tracks + Heatmap) is the only browser. The Select > Browse sub-page and its server

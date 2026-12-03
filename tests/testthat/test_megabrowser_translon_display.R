@@ -75,7 +75,6 @@ test_that("equal-width region axes, hover labels and reset geometry work with pl
   expect_equal(bottom$x$layout$margin$l, p$x$layout$margin$l)
   expect_equal(bottom$x$layout$margin$r, p$x$layout$margin$r)
   expect_equal(megabrowser_reset_range_shiny(function() list(display_region = NULL), function() list(table = display)), c(0.5, 3.5))
-  expect_s4_class(megabrowser_complex_heatmap(display, c("white", "blue")), "Heatmap")
 })
 
 test_that("invalid raw coordinates and coverage give actionable validation", {
@@ -172,8 +171,6 @@ test_that("relative scores respect both selected palettes, colour zoom and legen
     expect_equal(p$x$data[[1]]$z, regular$x$data[[1]]$z)
     expect_equal(c(p$x$data[[1]]$zmin, p$x$data[[1]]$zmax), c(-1, 1))
     mapping <- circlize::colorRamp2(seq(-1, 1, length.out = length(colors)), colors, space = "RGB")
-    static <- megabrowser_complex_heatmap(scored, colors)
-    expect_equal(static@matrix_color_mapping@col_fun(c(-1, 0, 1)), mapping(c(-1, 0, 1)))
     legend <- as.character(megabrowser_score_legend(colors))
     for (color in mapping(c(-1, 0, 1))) expect_match(legend, color, fixed = TRUE)
     scales[[length(scales) + 1L]] <- p$x$data[[1]]$colorscale

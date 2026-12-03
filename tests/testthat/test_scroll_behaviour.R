@@ -16,12 +16,6 @@ test_that("no plot turns mouse-wheel zoom on (the wheel scrolls the page, as on 
   expect_false(any(grepl("addEventListener\\(['\"](wheel|mousewheel|touchmove)", js)))
 })
 
-test_that("megabrowser static subplot keeps scrollZoom off", {
-  p <- plotly::plot_ly(x = 1:3, y = 1:3, type = "scatter", mode = "lines")
-  s <- mb_static_subplot_shiny(p, p, p)
-  expect_identical(s$x$config$scrollZoom, FALSE)
-})
-
 test_that("wide subset tables scroll inside their own box, not the page", {
   html <- as.character(rc_scroll_x(shiny::tableOutput("x")))
   expect_match(html, "overflow-x:auto", fixed = TRUE)

@@ -23,7 +23,8 @@ compute_collection_table(
   ratio_interval = NULL,
   decreasing_order = FALSE,
   enrichment_term = metadata_field[1],
-  clusters = 1
+  clusters = 1,
+  runs = NULL
 )
 }
 \arguments{
@@ -81,6 +82,10 @@ metadata rather than signal.}
 
 \item{clusters}{integer, default 1. Number of k-means clusters for sample
 ordering metadata stored on the returned table.}
+
+\item{runs}{character, default NULL (all libraries of df). Libraries (Run ids) to read: only these
+columns are read from the collection (a selection of 14 libraries reads 14 columns, not the whole
+collection). Every normalisation works per library, so their values equal those of a full read.}
 }
 \value{
 a data.table in long or wide (default) format, if as list, it is a

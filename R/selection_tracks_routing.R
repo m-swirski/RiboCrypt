@@ -402,13 +402,14 @@ selection_tracks_collection <- function(organism, active = NULL, all_exp = NULL)
 #' table (selection_tracks_routes()) when the subset's organism matches the experiment open in Tracks, and
 #' applies the request's locus (gene / isoform) and draws.
 #' @param selection NULL (no app v2 state: Tracks as before) or list(subset, collection, request) of reactives
-#' @return list(active = reactive(NULL | list(routes, collection, label)), connect_arrival = function(pending))
+#' @return list(active = reactive(NULL | list(routes, collection, label)), subset = reactive(rc_subset Tracks
+#'  draws, or NULL), connect_arrival = function(pending))
 #' @keywords internal
 browser_selection_server <- function(input, session, selection, df, all_exp, gene_name_list, rv, id = "browser") {
   arrival <- new.env(parent = emptyenv())
   connect_arrival <- function(pending) arrival$pending <- pending
   if (is.null(selection)) {
-    return(list(active = shiny::reactive(NULL), connect_arrival = connect_arrival))
+    return(list(active = shiny::reactive(NULL), subset = shiny::reactive(NULL), connect_arrival = connect_arrival))
   }
   track_subset <- shiny::reactiveVal(NULL)
   shiny::observeEvent(selection$subset(), track_subset(selection$subset()), ignoreNULL = FALSE)
@@ -490,7 +491,7 @@ browser_selection_server <- function(input, session, selection, df, all_exp, gen
       if (apply_locus(w)) waiting(NULL)
     }, ignoreInit = TRUE)
   }
-  list(active = active, connect_arrival = connect_arrival)
+  list(active = active, subset = shiny::reactive(track_subset()), connect_arrival = connect_arrival)
 }
 
 #' Is this a request for the track browser (single locus, target "browser")?

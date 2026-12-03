@@ -10,7 +10,8 @@ libmatrix_overlay_plot(
   difference_label = "A - B",
   ylab = "Mean",
   x_range = NULL,
-  source = "libmatrix_overlay"
+  source = "libmatrix_overlay",
+  colours = NULL
 )
 }
 \arguments{

@@ -2,16 +2,32 @@
 % Please edit documentation in R/megabrowser_subset.R
 \name{megabrowser_cds_share_stats}
 \alias{megabrowser_cds_share_stats}
-\title{Median CDS share per group and two-sided Wilcoxon test against the reference group}
+\title{Median CDS share per group and its difference to the reference group, paired within study}
 \usage{
-megabrowser_cds_share_stats(share, groups, reference = names(groups)[1])
+megabrowser_cds_share_stats(
+  share,
+  groups,
+  reference = names(groups)[1],
+  study = NULL
+)
 }
 \arguments{
 \item{share}{named numeric (megabrowser_cds_share), names = Run}
 
 \item{groups}{named list of Run ids (display order)}
+
+\item{study}{named character (Run -> study) or NULL}
+}
+\value{
+data.frame(group, libraries, median_cds_share, difference_vs_reference, paired_studies,
+study_difference, p_vs_reference, p_adjusted_BH, reference)
 }
 \description{
-Median CDS share per group and two-sided Wilcoxon test against the reference group
+`difference_vs_reference` is the difference of library medians (descriptive). Libraries of one
+study are not independent, so the test is made over studies: for each study with libraries in
+both the group and the reference, the difference of the two medians; `study_difference` is the
+median of these per-study differences, `p_vs_reference` a Wilcoxon signed-rank test over the
+studies (only from 6 paired studies), corrected for the number of groups (Benjamini-Hochberg).
+Without study ids or with fewer paired studies no P value is given.
 }
 \keyword{internal}

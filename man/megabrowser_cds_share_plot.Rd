@@ -4,7 +4,7 @@
 \alias{megabrowser_cds_share_plot}
 \title{Box plot of the CDS share per group (SVG, one point per library)}
 \usage{
-megabrowser_cds_share_plot(share, groups)
+megabrowser_cds_share_plot(share, groups, colours = NULL)
 }
 \description{
 Box plot of the CDS share per group (SVG, one point per library)

@@ -51,11 +51,14 @@ where libs are seperated by ",", like "RFP_WT_r1|RFP_WT_r2". Also support
 - default_isoform_meta : Which isoform to select for meta analysis,
    default: first one\cr
 - translons : Use translon annotation, default "FALSE"\cr
-- plot_on_start : Plot when starting, default: "FALSE"\cr
+- plot_on_start : Draw the Tracks plot at app start, before the page is visited, default: "FALSE".
+  The Tracks page always draws on its first visit (and after Home "Open in Tracks"); a link with "go=FALSE" opts out\cr
 - hide_settings : Hide settings bar in browser on start, default "TRUE"\cr}
 
 \item{init_tab_focus}{character, default "browser". Which tab to open on
-init.}
+init. With a Home page (`home_html`), the bare app address ("/", no tab, level or
+other parameter in the URL) opens Home instead; links that name a tab or carry
+parameters are unchanged.}
 
 \item{metadata}{a path to csv or a data.table of metadata columns,
 must contain a "Run" column to merge IDs to ORFik experiments.
@@ -97,9 +100,11 @@ Create RiboCrypt app
 }
 \details{
 For faster first Observatory display, the Plotly library is loaded
-  during page startup when collections are available. Set
-  `options(ribocrypt.observatory_plotly_preload = "prefetch")` for a
-  non-blocking download, or `"none"` to disable this preload. Set
+  when collections are available (`session`: downloaded with the page, run by each
+  session right after it connects, so neither the first paint nor the Shiny connection
+  wait for it). Set `options(ribocrypt.observatory_plotly_preload = "defer")` for a
+  deferred script in the page, `"eager"` for a blocking one, `"prefetch"` for a
+  download only, or `"none"` to disable this preload. Set
   `options(ribocrypt.umap_webgl = FALSE)` to use the SVG compatibility path.
   The app-level Shiny cache (bindCache, shared by sessions) holds
   `options(RiboCrypt.app_cache_mb = 1024)` MB (Shiny's default of 200 MB evicted the megabrowser

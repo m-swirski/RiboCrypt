@@ -46,7 +46,6 @@ test_that("translon and cluster collapse retain three distinct phase cells", {
   expect_identical(click$region, "R2_F1")
   details <- RiboCrypt:::megabrowser_cell_libraries(click, view, meta, data.table::data.table(Run = letters[1:4]))
   expect_equal(details$Coverage_sum, as.vector(view["R2_F1", ]) * 3)
-  expect_s4_class(RiboCrypt:::megabrowser_complex_heatmap(scored$table, c("white", "blue")), "Heatmap")
 })
 
 test_that("clean CDS keeps its parent frame through discontiguous intervals", {

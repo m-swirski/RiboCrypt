@@ -78,7 +78,6 @@
 #' @importFrom knitr knit
 #' @importFrom stringr str_sub str_count
 #' @importFrom httr GET write_disk
-#' @importFrom ComplexHeatmap Heatmap row_order draw
 #' @importFrom DT datatable renderDT DTOutput formatStyle styleInterval
 #' @importFrom grid grid.grabExpr
 #' @importFrom rtracklayer BigWigFile

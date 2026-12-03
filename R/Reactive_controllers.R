@@ -355,7 +355,7 @@ click_plot_browser_allsamp_controller <- function(input, df, gene_name_list, cds
                         isolate(input$add_translon), isolate(input$add_translons_transcode),
                         leader_extension, trailer_extension,
                         isolate(input$viewMode), isolate(input$genomic_region), collapsed_introns_width, sep = "|_|")
-    table_plot_hash <- paste(table_hash, isolate(input$other_tx), input$plotType,
+    table_plot_hash <- paste(table_hash, isolate(input$other_tx), "plotly", # renderer: plotly only since 2026-12-03 (key kept)
                              summary_track, isolate(input$heatmap_color),
                              isolate(input$color_mult), sep = "|_|")
 
@@ -382,7 +382,6 @@ click_plot_browser_allsamp_controller <- function(input, df, gene_name_list, cds
                    frame = frame,
                    frame_phase = frame_phase,
                    clusters = clusters,
-                   plotType = isolate(input$plotType),
                    summary_track = summary_track,
                    enrichment_term = enrichment_term,
                    table_hash = table_hash,

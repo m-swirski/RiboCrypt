@@ -80,7 +80,7 @@ test_that("heatmap preparation preserves exact saved order for matrix and data.t
   table <- fixture$table$table
   for (input in list(table, set_collection_user_attributes(as.data.table(table), collection_user_attributes(table)))) {
     data <- megabrowser_plotly_heatmap_data(input)
-    expected <- megabrowser_ordered_matrix(input)
+    expected <- t(input)[rev(unlist(megabrowser_row_clusters(input)$row_clusters, use.names = FALSE)), , drop = FALSE]
     expect_identical(data$z, expected[rev(seq_len(nrow(expected))), , drop = FALSE])
     expect_equal(data$x, c(1, 4, 7, 10))
     expect_equal(data$y_range, c(0.5, 6.5))
@@ -131,9 +131,6 @@ test_that("collapsed matrices contain means of existing groups and preserve the 
   expect_equal(plot$x$data[[1]]$y0, 1)
   expect_equal(plot$x$layout$yaxis$dtick, 1)
   expect_equal(as.numeric(heatmap$z[1, ]), rowMeans(fixture$table$table[, c(2, 5, 1)]))
-  static <- megabrowser_complex_heatmap(display$table, c("white", "blue"))
-  expect_equal(dim(static@matrix), c(2L, 4L))
-  expect_equal(as.numeric(static@matrix[1, ]), as.numeric(heatmap$z[nrow(heatmap$z), ]))
 })
 
 test_that("numeric bins, categories, missing metadata and single-row matrices collapse safely", {
@@ -263,7 +260,7 @@ test_that("changing enrichment or collapse never loads coverage or runs clusteri
   computations <- plots <- output_builds <- 0L
   reset_plot <- megabrowser_mid_reset_plot
   controls <- list(table_hash = "groups-test", table_plot_hash = "groups-plot-test",
-    enrichment_term = "Clusters", plotType = "plotly", display_region = NULL)
+    enrichment_term = "Clusters", display_region = NULL)
   testthat::local_mocked_bindings(
     allsamples_observer_controller = function(...) NULL,
     mb_controller_shiny = function(...) controls,
@@ -275,11 +272,15 @@ test_that("changing enrichment or collapse never loads coverage or runs clusteri
   shiny::testServer(browser_allsamp_server, args = list(id = "mb", all_exp = NULL, df = NULL,
     experiments = NULL, gene_name_list = NULL, tx = NULL, cds = NULL, org = NULL,
     metadata = fixture$metadata, browser_options = NULL, rv = NULL), {
-    session$setInputs(go = 0, plotType = "plotly", collapsed_clusters = FALSE, enrichment_metadata = "grouping")
+    # plotType = "ggplot2": an old input / share link asking for the retired static view still draws
+    # the interactive heatmap
+    session$setInputs(go = 0, plotType = "ggplot2", collapsed_clusters = FALSE, enrichment_metadata = "grouping")
     session$setInputs(go = 1)
     plot_object()
     original_output <- output$myPlotlyPlot
     expect_true(nzchar(original_output))
+    expect_match(as.character(output$c$html), "mb-myPlotlyPlot", fixed = TRUE)
+    expect_false(grepl("mb_subplot_static", as.character(output$c$html), fixed = TRUE))
     expect_equal(output_builds, 1L)
     initial_stats <- meta_and_clusters()$enrich_dt
     expect_equal(computations, 1L)
@@ -329,10 +330,9 @@ test_that("view controls are scoped and layout preferences are client-only", {
   expect_match(controls, 'id="mb-enrichment_metadata"', fixed = TRUE)
   expect_match(controls, 'aria-label="Reset zoom"', fixed = TRUE)
   expect_match(controls, 'class="mega-height-control"', fixed = TRUE)
-  layout <- as.character(renderMegabrowser("plotly", shiny::NS("mb"), height = "var(--mega-height, 700px)"))
+  layout <- as.character(renderMegabrowser(shiny::NS("mb"), height = "var(--mega-height, 700px)"))
   expect_match(layout, "calc(var(--mega-height, 700px) * 0.750000)", fixed = TRUE)
-  static_layout <- as.character(renderMegabrowser("ggplot2", shiny::NS("mb"), height = "var(--mega-height, 700px)"))
-  expect_match(static_layout, "calc(var(--mega-height, 700px) * 1)", fixed = TRUE)
+  expect_false(grepl("mb_subplot_static", layout, fixed = TRUE))
   # layout preferences stay in the browser; the only server inputs are the zoom request for full rows
   # and the (double-click filtered) heatmap cell click
   js <- fetchJS("megabrowser_layout.js")

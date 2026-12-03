@@ -192,3 +192,30 @@ test_that("browser_selection_server: subset and requests drive the active routin
     expect_equal(sel$active()$routes$group, "SRR")
   })
 })
+
+test_that("status line counts selected runs of fst groups that the collection fst lacks", {
+  routes <- data.table::data.table(group = c("a", "b", "c"), label = c("a", "b", "c"),
+                                   runs = list(c("R1", "R2", "R3"), c("R3", "R4"), c("R9", "R10")), n_runs = c(3L, 2L, 2L),
+                                   route = c("fst", "fst", "merged"))
+  base <- "Selection 'S': 3 groups (1 precomputed merged, 2 summed from libraries)"
+  expect_equal(RiboCrypt:::selection_tracks_status(routes, "S"), base)                       # unknown columns: nothing added
+  expect_equal(RiboCrypt:::selection_tracks_status(routes, "S", c("R1", "R2", "R3", "R4")), base)  # all present
+  expect_equal(RiboCrypt:::selection_tracks_status(routes, "S", c("R1", "R3", "R9")),
+               paste0(base, "; 2 of 4 selected runs not in the collection coverage, left out"))  # R9 is merged: not counted
+  big <- data.table::data.table(group = "g", label = "g", runs = list(paste0("R", 1:5386)), n_runs = 5386L, route = "fst")
+  expect_match(RiboCrypt:::selection_tracks_status(big, "All", paste0("R", 163:5386)),
+               "; 162 of 5,386 selected runs not in the collection coverage, left out$")
+  expect_equal(RiboCrypt:::selection_tracks_status(routes[3], "S", character()),
+               "Selection 'S': 1 group (1 precomputed merged)")  # no fst group: no count
+})
+
+test_that("fst column list is cached per collection path", {
+  f <- tempfile(fileext = ".fst"); writeLines("x", f)
+  n <- 0L
+  reader <- function(path) { n <<- n + 1L; c("R1", "R2") }
+  expect_equal(RiboCrypt:::selection_tracks_fst_columns_cached(f, reader), c("R1", "R2"))
+  expect_equal(RiboCrypt:::selection_tracks_fst_columns_cached(f, reader), c("R1", "R2"))
+  expect_equal(n, 1L)
+  expect_null(RiboCrypt:::selection_tracks_fst_columns_cached(NULL, reader))
+  expect_null(RiboCrypt:::selection_tracks_index_path(NULL))
+})

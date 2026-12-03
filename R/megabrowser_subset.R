@@ -258,6 +258,9 @@ megabrowser_request_locus <- function(request, gene_name_list) {
   if (!is.na(hit)) return(list(gene = gene_name_list$label[hit], tx = id))
   hit <- match(id, gene_name_list$label)
   if (!is.na(hit)) return(list(gene = id, tx = gene_name_list$value[hit]))
+  # a gene symbol ("ATF4", case-insensitive) or a bare gene id ("ENSG00000128272") of a link: as the gene search
+  hit <- locus_resolve_gene(id, gene_name_list)
+  if (!is.null(hit)) return(list(gene = hit$gene, tx = hit$tx))
   NULL
 }
 

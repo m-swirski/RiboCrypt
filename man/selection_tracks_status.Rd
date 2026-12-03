@@ -4,7 +4,16 @@
 \alias{selection_tracks_status}
 \title{One-line description of the routing (status line under the toolbar)}
 \usage{
-selection_tracks_status(routes, label = NULL)
+selection_tracks_status(routes, label = NULL, available = NULL)
+}
+\arguments{
+\item{routes}{table from selection_tracks_routes() or NULL}
+
+\item{label}{selection label or NULL}
+
+\item{available}{NULL (unknown: nothing added) or character, Run columns of the collection fst
+(selection_tracks_fst_columns_cached()); with it, the runs of fst groups the fst lacks are counted
+("; 162 of 5,386 selected runs not in the collection coverage, left out")}
 }
 \description{
 One-line description of the routing (status line under the toolbar)

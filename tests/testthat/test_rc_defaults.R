@@ -89,3 +89,22 @@ test_that("meta-loci arrival presses the button once the request's inputs are se
     expect_equal(clicks, 1L); expect_equal(output$left, "done")
   })
 })
+
+test_that("a link naming a gene symbol or a bare gene id resolves to the gene (no 'not in Homo sapiens' notice)", {
+  idx <- data.table::data.table(value = c("ENST00000337304", "ENST00000404241", "ENST00000229239"),
+                                label = c("ATF4-ENSG00000128272", "ATF4-ENSG00000128272", "GAPDH-ENSG00000111640"))
+  for (id in c("ATF4", "atf4", "ENSG00000128272")) {
+    x <- RiboCrypt:::rc_request_locus_or_default(rc_view_request("single_locus", locus = id), idx, organism = "Homo sapiens")
+    expect_false(x$fallback); expect_null(x$notice)
+    expect_equal(x[c("gene", "tx")], list(gene = "ATF4-ENSG00000128272", tx = "ENST00000337304"))
+  }
+  # ids keep working: a transcript id picks that isoform, a full label its first isoform
+  expect_equal(RiboCrypt:::megabrowser_request_locus(rc_view_request("single_locus", locus = "ENST00000404241"), idx),
+               list(gene = "ATF4-ENSG00000128272", tx = "ENST00000404241"))
+  expect_equal(RiboCrypt:::megabrowser_request_locus(rc_view_request("single_locus", locus = "GAPDH-ENSG00000111640"), idx),
+               list(gene = "GAPDH-ENSG00000111640", tx = "ENST00000229239"))
+  # the track browser (Tracks) resolves symbols the same way
+  expect_equal(RiboCrypt:::browser_request_locus(rc_view_request("single_locus", locus = "GAPDH", target = "browser"), idx)$tx,
+               "ENST00000229239")
+  expect_true(RiboCrypt:::rc_request_locus_or_default(rc_view_request("single_locus", locus = "NOTAGENE"), idx)$fallback)
+})

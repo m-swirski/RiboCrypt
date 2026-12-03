@@ -228,12 +228,18 @@ RiboCrypt_app <- function(
       if (!is.null(url_request) && is.null(url_collection) && isTRUE(legacy$exp %in% all_exp_meta$name))
         url_collection <- legacy$exp
     }
-    if (!is.null(url_request) || !is.null(url_collection)) {
+    # a level link without the fields of its request (e.g. single_locus without locus) opens the level's page
+    url_fallback <- if (is.null(url_request)) rc_url_level_fallback(url_query, url_hash)
+    if (!is.null(url_request) || !is.null(url_collection) || !is.null(url_fallback)) {
       shiny::observe({
         # share links name their collection: open it in Select (and the megabrowser) first
         if (!is.null(url_collection)) v2$collection_request(list(name = url_collection, n = 1L))
         if (!is.null(url_request)) rc_apply_view_request(v2, url_request, session)
-        else rc_switch_tab(session, "Observatory")
+        else if (!is.null(url_fallback)) {
+          rc_switch_tab(session, url_fallback$tab)
+          if (!is.null(url_fallback$subtab))
+            tryCatch(shiny::updateTabsetPanel(session, url_fallback$subtab$id, selected = url_fallback$subtab$selected), error = function(e) NULL)
+        } else rc_switch_tab(session, "Observatory")
       }) |> shiny::bindEvent(input$navbarID, once = TRUE, ignoreNULL = TRUE)
     }
     # Home: a species click opens its collection in Select (UMAP drawn); species without a

@@ -67,3 +67,38 @@ test_that("recommender server: filters, top N subset, open in Browser request", 
     expect_equal(ranked()$Run, c("SRR2", "SRR6", "SRR1", "SRR4"))
   })
 })
+
+test_that("recommender works for organisms without inhibitor labels and for empty / NULL libraries (yeast, mouse)", {
+  # inhibitor choices: the old code did setNames(NULL, ...) here and disconnected the session
+  expect_equal(library_recommender_inhibitor_choices(NULL), c("Any" = "any"))
+  expect_equal(library_recommender_inhibitor_choices(character()), c("Any" = "any"))
+  expect_equal(library_recommender_inhibitor_choices(c(NA, "")), c("Any" = "any"))
+  ch <- library_recommender_inhibitor_choices(c("chx", "chx", NA, "harr"))
+  expect_equal(unname(ch), c("any", "chx", "harr"))
+  expect_equal(names(ch), c("Any", "chx (2)", "harr (1)"))
+  libs <- reco_libs()[, inhibitor := NULL]
+  tab <- library_recommender_table(libs, min_grade = "any", per_study = 0)
+  expect_equal(nrow(tab), 7L)
+  expect_true(all(is.na(tab$inhibitor)))
+  expect_equal(nrow(library_recommender_table(libs, min_grade = "any", inhibitor = "chx")), 0L)
+  for (empty in list(NULL, reco_libs()[0], data.table::data.table())) {
+    e <- library_recommender_table(empty)
+    expect_equal(nrow(e), 0L)
+    expect_equal(names(e)[1:9], c("rank", "Run", "psites", "cpm", "frame0", "grade", "group", "inhibitor", "study"))
+    expect_null(library_recommender_subset(e, 3, "ACT1", "Saccharomyces cerevisiae"))
+  }
+})
+
+test_that("recommender server survives libraries without inhibitor labels and NULL libraries", {
+  for (l in list(NULL, reco_libs()[0], reco_libs()[, inhibitor := NULL])) {
+    # the mock session has no HTTP request (phone detection warns): not part of this test
+    withCallingHandlers(shiny::testServer(library_recommender_server, args = list(libs = shiny::reactive(l),
+      gene = shiny::reactive(data.frame(gene_id = "g1", symbol = "ACT1", tx_name = "t1")),
+      organism = shiny::reactive("Saccharomyces cerevisiae")), {
+      session$flushReact()
+      session$setInputs(min_grade = "any", inhibitor = "any", per_study = 3, top_n = 10)
+      expect_true(is.data.frame(ranked()))
+      expect_match(output$summary, "libraries of")
+    }), warning = function(w) if (grepl("request", conditionMessage(w))) invokeRestart("muffleWarning"))
+  }
+})

@@ -22,8 +22,12 @@ library_recommender_grades <- function() c("A", "B", "C", "D")
 #' @keywords internal
 library_recommender_table <- function(libs, metrics = NULL, min_grade = "B", inhibitor = NULL, per_study = 3L,
                                       min_psites = 1, cap = TRUE) {
-  x <- data.table::data.table(Run = libs$Run, psites = as.numeric(libs$cds), cpm = libs$cpm, grade = as.character(libs$grade),
-                              group = libs$group, inhibitor = libs$inhibitor, study = libs$study)
+  # NULL / empty libs or a missing column (organisms without inhibitor labels, no product) -> typed NA columns
+  n <- if (is.null(libs)) 0L else NROW(libs)
+  col <- function(name, na = NA_character_) if (!is.null(libs) && name %in% names(libs) && length(libs[[name]]) == n) libs[[name]] else rep(na, n)
+  x <- data.table::data.table(Run = as.character(col("Run")), psites = as.numeric(col("cds", NA_real_)), cpm = as.numeric(col("cpm", NA_real_)),
+                              grade = as.character(col("grade")), group = as.character(col("group")),
+                              inhibitor = as.character(col("inhibitor")), study = as.character(col("study")))
   m <- if (is.null(metrics)) NULL else match(x$Run, metrics$Run)
   metric <- function(name) if (!is.null(m) && name %in% names(metrics)) as.numeric(metrics[[name]])[m] else rep(NA_real_, nrow(x))
   x[, `:=`(frame0 = metric("frame0"), read_length = metric("read_length_mode"), unique_pct = metric("unique_pct"))]
@@ -54,6 +58,18 @@ library_recommender_subset <- function(tab, n, gene_label, organism) {
   label <- sprintf("Best %d for %s", length(runs), gene_label)
   rc_subset(stats::setNames(list(runs), label), organism, source = "manual", label = label,
             recipe = list(recommender = list(gene = gene_label, n = length(runs), rank = "P-sites in the CDS")))
+}
+
+#' Inhibitor choices of the recommender: "Any" + one entry per label with its library count
+#' @param inhibitor character labels (NULL, empty or all NA give only "Any": organisms without inhibitor labels)
+#' @return named character, names "<label> (<n>)"
+#' @keywords internal
+library_recommender_inhibitor_choices <- function(inhibitor) {
+  v <- as.character(inhibitor)
+  v <- v[!is.na(v) & nzchar(v)]
+  if (!length(v)) return(c("Any" = "any"))
+  counts <- sort(table(v), decreasing = TRUE)
+  c("Any" = "any", stats::setNames(names(counts), sprintf("%s (%s)", names(counts), as.integer(counts))))
 }
 
 #' Recommender UI (a tab of the gene card)
@@ -94,9 +110,7 @@ library_recommender_server <- function(id, libs, gene, metrics = shiny::reactive
     subset_out <- shiny::reactiveVal(NULL)
     view_request <- shiny::reactiveVal(NULL)
     shiny::observe({
-      x <- libs()
-      counts <- sort(table(x$inhibitor), decreasing = TRUE)
-      choices <- c("Any" = "any", stats::setNames(names(counts), sprintf("%s (%s)", names(counts), counts)))
+      choices <- library_recommender_inhibitor_choices(libs()$inhibitor)
       shiny::updateSelectizeInput(session, "inhibitor", choices = choices, selected = "any")
     })
     args <- shiny::reactive(list(min_grade = input$min_grade %||% "B", inhibitor = input$inhibitor %||% "any",

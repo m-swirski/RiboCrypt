@@ -90,8 +90,10 @@ rc_observatory_plotly_preload <- function(enabled, plot_on_start) {
   mode <- rc_plotly_preload_mode()
   if (identical(mode, "none")) return(NULL)
   if (identical(mode, "session")) return(rc_plotly_preload_link("preload"))
+  if (identical(mode, "session_cached")) return(rc_plotly_cached_preload_link())
   if (identical(mode, "eager")) return(plotly::plot_ly()$dependencies)
   if (identical(mode, "defer")) return(rc_plotly_deferred_dependencies())
+  if (identical(mode, "cached")) return(rc_plotly_cached_dependencies())
   if (!identical(mode, "prefetch")) stop("Invalid ribocrypt.observatory_plotly_preload option")
   rc_plotly_preload_link("prefetch")
 }
@@ -148,6 +150,104 @@ rc_plotly_deferred_dependencies <- function() {
   })
 }
 
+#' Plotly's main library as a static file under a content-versioned URL (option value "cached")
+#'
+#' The URL holds Plotly's version and the start of the file's MD5 (`rc-plotly-<version>-<md5>/`), so it changes
+#' whenever the file changes and can be cached by browsers for a year (`Cache-Control: immutable`, served by
+#' rc_static_asset_route()): a returning visitor runs Plotly from the browser cache without any request.
+#' @return list(prefix, dir, file, script, version, headers) or NULL when Plotly's script cannot be located
+#' @noRd
+rc_plotly_cached_asset <- local({
+  memo <- NULL
+  function() {
+    dep <- rc_plotly_main_dependency()
+    if (is.null(dep)) return(NULL)
+    dir <- system.file(dep$src$file, package = dep$package)
+    file <- file.path(dir, dep$script)
+    key <- paste(file, file.mtime(file), file.size(file))
+    if (!is.null(memo) && identical(memo$key, key)) return(memo)
+    hash <- substr(unname(tools::md5sum(file)), 1L, 10L)
+    memo <<- list(key = key, prefix = paste0("rc-plotly-", dep$version, "-", hash), dir = dir, file = file,
+                  script = dep$script, version = dep$version,
+                  headers = list(`Cache-Control` = "public, max-age=31536000, immutable"))
+    memo
+  }
+})
+
+#' Plotly's dependencies with the main library from its content-versioned static URL, marked `defer`
+#'
+#' As rc_plotly_deferred_dependencies(), but the script is fetched from rc_plotly_cached_asset()'s URL, which
+#' rc_static_asset_route() serves with a one-year immutable Cache-Control. The page registers "plotly-main" at
+#' Plotly's version, so the first plot does not load the library again.
+#' @return list of htmlDependency
+#' @noRd
+rc_plotly_cached_dependencies <- function() {
+  asset <- rc_plotly_cached_asset()
+  if (is.null(asset)) return(rc_plotly_deferred_dependencies())
+  # the URL resolves in every app that renders this page (also the access gateway's child UI);
+  # rc_static_asset_route() replaces it with the same directory plus the Cache-Control header
+  shiny::addResourcePath(asset$prefix, asset$dir)
+  lapply(plotly::plot_ly()$dependencies, function(dep) {
+    if (!identical(dep$name, "plotly-main")) return(dep)
+    rc_plotly_cached_main_dependency(asset, defer = TRUE)
+  })
+}
+
+#' "plotly-main" dependency pointing at the content-versioned static URL
+#' @param asset rc_plotly_cached_asset()
+#' @param defer logical, mark the script `defer` (page) or not (session insert)
+#' @noRd
+rc_plotly_cached_main_dependency <- function(asset = rc_plotly_cached_asset(), defer = FALSE) {
+  script <- if (defer) list(src = asset$script, defer = NA) else asset$script
+  htmltools::htmlDependency("plotly-main", asset$version, src = c(href = asset$prefix), script = script)
+}
+
+#' `<link rel="preload">` for Plotly at its content-versioned static URL ("session_cached" preload mode)
+#' @noRd
+rc_plotly_cached_preload_link <- function() {
+  asset <- rc_plotly_cached_asset()
+  if (is.null(asset)) return(rc_plotly_preload_link("preload"))
+  shiny::addResourcePath(asset$prefix, asset$dir)
+  shiny::tags$link(rel = "preload", as = "script", href = paste0(asset$prefix, "/", asset$script))
+}
+
+#' Serve content-versioned static assets with a long Cache-Control (Plotly in "cached" preload mode)
+#'
+#' On its first request the app registers the asset directory as an httpuv static path with the
+#' Cache-Control header, so later requests are answered by httpuv's own thread (with Last-Modified / 304)
+#' and never wait for the R process. Until then (or when no httpuv server is reachable, as in tests) the
+#' file is answered from R with the same headers.
+#' @param app a shiny app object
+#' @return the app with a wrapped httpHandler
+#' @noRd
+rc_static_asset_route <- function(app) {
+  if (!rc_plotly_preload_mode() %in% c("cached", "session_cached")) return(app)
+  asset <- rc_plotly_cached_asset()
+  if (is.null(asset)) return(app)
+  handler <- app$httpHandler
+  registered <- FALSE
+  route <- paste0("/", asset$prefix, "/", asset$script)
+  body <- NULL
+  app$httpHandler <- function(req) {
+    if (!registered) {
+      server <- tryCatch(shiny::getShinyOption("server", default = NULL), error = function(e) NULL)
+      if (!is.null(server) && is.function(server$setStaticPath)) {
+        ok <- tryCatch({
+          server$setStaticPath(.list = stats::setNames(list(httpuv::staticPath(asset$dir, headers = asset$headers)),
+                                                       asset$prefix))
+          TRUE
+        }, error = function(e) FALSE)
+        registered <<- ok
+      }
+    }
+    if (!identical(req$REQUEST_METHOD, "GET") || !identical(req$PATH_INFO, route)) return(handler(req))
+    if (is.null(body)) body <<- readBin(asset$file, "raw", file.size(asset$file))
+    list(status = 200L, headers = c(list(`Content-Type` = "application/javascript; charset=utf-8"), asset$headers),
+         body = body)
+  }
+  app
+}
+
 #' Tabs whose first display computes for seconds: background prewarming of other pages waits while one is open
 #' @return character, navbar tab values
 #' @noRd
@@ -175,18 +275,22 @@ rc_selectize_type_replace_script <- function() {
 
 #' How Plotly is primed (option `ribocrypt.observatory_plotly_preload`)
 #'
-#' "session" (default since app v2 phase 3 round 2): the page only downloads the library
-#' (`<link rel="preload">`); each session loads it through Shiny's own message queue right after it
-#' connects (rc_plotly_session_load()), while the server is still starting the session. Shiny handles
-#' messages in order, so the first plot waits for the library, and neither the first paint nor
-#' DOMContentLoaded / the Shiny connection wait for the 3.5 MB script (~0.7 s earlier than "defer").
-#' "defer": script in the page, run before DOMContentLoaded. "eager": blocking script. "prefetch":
+#' "session_cached" (default since t1203-7, 2026-12-03): the page only downloads the library (`<link rel="preload">`);
+#' each session loads it through Shiny's own message queue right after it connects (rc_plotly_session_load()), from
+#' a static file under a content-versioned URL (rc_plotly_cached_asset(): `rc-plotly-<version>-<md5>/`) served with
+#' `Cache-Control: public, max-age=31536000, immutable`. Shiny handles messages in order, so the first plot waits for
+#' the library; neither the first paint nor DOMContentLoaded / the Shiny connection wait for the 3.5 MB script
+#' (~0.9 s earlier than "defer" on desktop, ~3 s on a phone), and a returning browser runs it from its cache without
+#' even a revalidation request.
+#' "session": as "session_cached" from Plotly's plain dependency URL (`plotly-main-<version>/`, Last-Modified only).
+#' "cached": the content-versioned cached URL as a `defer` script in the page (runs before DOMContentLoaded).
+#' "defer": plain URL, script in the page, run before DOMContentLoaded. "eager": blocking script. "prefetch":
 #' low-priority download only. "none": loaded with the first plot.
 #' @return character(1)
 #' @noRd
 rc_plotly_preload_mode <- function() {
-  mode <- getOption("ribocrypt.observatory_plotly_preload", "session")
-  if (!is.character(mode) || length(mode) != 1L || !mode %in% c("session", "defer", "eager", "prefetch", "none"))
+  mode <- getOption("ribocrypt.observatory_plotly_preload", "session_cached")
+  if (!is.character(mode) || length(mode) != 1L || !mode %in% c("cached", "session_cached", "session", "defer", "eager", "prefetch", "none"))
     stop("Invalid ribocrypt.observatory_plotly_preload option")
   mode
 }
@@ -223,8 +327,10 @@ rc_plotly_preload_link <- function(rel = "preload") {
 #' @return TRUE when the message was sent
 #' @noRd
 rc_plotly_session_load <- function(session = shiny::getDefaultReactiveDomain(), enabled = TRUE) {
-  if (!isTRUE(enabled) || is.null(session) || !identical(rc_plotly_preload_mode(), "session")) return(invisible(FALSE))
-  dep <- rc_plotly_main_dependency()
+  mode <- rc_plotly_preload_mode()
+  if (!isTRUE(enabled) || is.null(session) || !mode %in% c("session", "session_cached")) return(invisible(FALSE))
+  dep <- if (identical(mode, "session_cached") && !is.null(rc_plotly_cached_asset())) rc_plotly_cached_main_dependency() else
+    rc_plotly_main_dependency()
   if (is.null(dep)) return(invisible(FALSE))
   shiny::insertUI("head", "beforeEnd", ui = htmltools::tagList(dep), immediate = TRUE, session = session)
   invisible(TRUE)

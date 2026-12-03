@@ -54,8 +54,13 @@ test_that("the page with Home is cached unless the option is off", {
   expect_match(first$content, "selectize", fixed = TRUE)
 })
 
-test_that("Plotly by default: downloaded by the page, run by the session through Shiny's message queue", {
+test_that("Plotly by default ('session_cached') is loaded by each session from the cached versioned URL", {
   old <- options(ribocrypt.observatory_plotly_preload = NULL); on.exit(options(old), add = TRUE)
+  expect_identical(rc_plotly_preload_mode(), "session_cached")
+})
+
+test_that("'session': downloaded by the page, run by the session through Shiny's message queue", {
+  old <- options(ribocrypt.observatory_plotly_preload = "session"); on.exit(options(old), add = TRUE)
   expect_identical(rc_plotly_preload_mode(), "session")
   link <- rc_observatory_plotly_preload(TRUE, FALSE)
   main <- rc_plotly_main_dependency()
@@ -99,6 +104,56 @@ test_that("Plotly can be preloaded with a deferred script", {
   expect_match(page, paste0("plotly-main[", main$version, "]"), fixed = TRUE)
   expect_equal(lengths(regmatches(page, gregexpr("plotly-latest.min.js", page, fixed = TRUE))), 1L)
   expect_match(page, "plotly-latest.min.js\" defer", fixed = TRUE)
+})
+
+test_that("Plotly can be loaded from a content-versioned static URL cached for a year ('cached')", {
+  old <- options(ribocrypt.observatory_plotly_preload = "cached"); on.exit(options(old), add = TRUE)
+  asset <- rc_plotly_cached_asset()
+  main <- rc_plotly_main_dependency()
+  hash <- substr(unname(tools::md5sum(file.path(asset$dir, asset$script))), 1L, 10L)
+  expect_identical(asset$prefix, paste0("rc-plotly-", main$version, "-", hash))  # file content in the URL
+  expect_identical(asset$headers[["Cache-Control"]], "public, max-age=31536000, immutable")
+  deps <- rc_observatory_plotly_preload(TRUE, FALSE)
+  plain <- plotly::plot_ly()$dependencies
+  expect_identical(vapply(deps, `[[`, "", "name"), vapply(plain, `[[`, "", "name"))
+  expect_identical(Filter(function(d) d$name != "plotly-main", deps), Filter(function(d) d$name != "plotly-main", plain))
+  cached <- Filter(function(d) d$name == "plotly-main", deps)[[1]]
+  expect_identical(cached$version, main$version)  # same registration, so the first plot does not load it again
+  app <- rc_static_asset_route(shiny::shinyApp(htmltools::tagList(deps, plotly::plotlyOutput("p")),
+                                               function(input, output, session) {}))
+  page <- app$httpHandler(list(REQUEST_METHOD = "GET", PATH_INFO = "/", QUERY_STRING = ""))$content
+  expect_match(page, paste0("<script src=\"", asset$prefix, "/", asset$script, "\" defer></script>"), fixed = TRUE)
+  expect_match(page, paste0("plotly-main[", main$version, "]"), fixed = TRUE)
+  expect_equal(lengths(regmatches(page, gregexpr("plotly-latest.min.js", page, fixed = TRUE))), 1L)
+  # served (here from R: no httpuv server in tests) with the long Cache-Control
+  res <- app$httpHandler(list(REQUEST_METHOD = "GET", PATH_INFO = paste0("/", asset$prefix, "/", asset$script), QUERY_STRING = ""))
+  expect_equal(res$status, 200L)
+  expect_identical(res$headers[["Cache-Control"]], "public, max-age=31536000, immutable")
+  expect_match(res$headers[["Content-Type"]], "javascript", fixed = TRUE)
+  expect_identical(res$body, readBin(asset$file, "raw", file.size(asset$file)))
+  # other modes keep the app's handler unchanged
+  options(ribocrypt.observatory_plotly_preload = "session")
+  plain_app <- shiny::shinyApp(htmltools::tagList(), function(input, output, session) {})
+  expect_identical(rc_static_asset_route(plain_app)$httpHandler, plain_app$httpHandler)
+})
+
+test_that("'session_cached': each session loads Plotly from the content-versioned cached URL", {
+  old <- options(ribocrypt.observatory_plotly_preload = "session_cached"); on.exit(options(old), add = TRUE)
+  asset <- rc_plotly_cached_asset()
+  link <- rc_observatory_plotly_preload(TRUE, FALSE)
+  expect_identical(link$attribs$rel, "preload")
+  expect_identical(link$attribs$href, paste0(asset$prefix, "/", asset$script))
+  sent <- list()
+  session <- shiny::MockShinySession$new()
+  session$sendInsertUI <- function(selector, multiple, where, content) sent[[length(sent) + 1L]] <<- content
+  expect_true(rc_plotly_session_load(session))
+  dep <- sent[[1]]$deps[[1]]
+  expect_identical(dep$name, "plotly-main")
+  expect_identical(dep$version, rc_plotly_main_dependency()$version)
+  expect_identical(dep$src$href, asset$prefix)  # same URL as the preload, served with the long Cache-Control
+  app <- rc_static_asset_route(shiny::shinyApp(htmltools::tagList(link), function(input, output, session) {}))
+  res <- app$httpHandler(list(REQUEST_METHOD = "GET", PATH_INFO = paste0("/", asset$prefix, "/", asset$script), QUERY_STRING = ""))
+  expect_identical(res$headers[["Cache-Control"]], "public, max-age=31536000, immutable")
 })
 
 test_that("prewarm waits while the session opened on a computing page", {

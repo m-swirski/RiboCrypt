@@ -22,7 +22,12 @@ megabrowser_subset_table(
 }
 \value{
 table_obj with attributes row_order_list (named by group), km, clusters,
-subset_groups, subset_missing (subset runs not in the table, e.g. below minimum counts)
+subset_groups (present groups in the selection's display order), subset_colours (named by
+group), subset_missing (subset runs not in the table, e.g. below minimum counts)
+
+Heatmap rows are drawn bottom-up (row_order_list[[1]] is the bottom block, the sidebar follows),
+so row_order_list holds the groups in reverse display order: the selection's first group is the
+top block, as in the Select page's group list. Groups without a library in the table are left out.
 }
 \description{
 Restrict a megabrowser table object to a subset and group its rows by the subset's groups

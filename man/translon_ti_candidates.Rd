@@ -4,14 +4,16 @@
 \alias{translon_ti_candidates}
 \title{Candidate starts of a translon: rows of the same transcript that share its stop codon}
 \usage{
-translon_ti_candidates(x, i, stops)
+translon_ti_candidates(x, i, stops = NULL)
 }
 \arguments{
 \item{x}{output of translon_prepare_table}
 
 \item{i}{integer, row of x (not rc_row)}
 
-\item{stops}{character, stop key per row of x (translon_stop_keys)}
+\item{stops}{character, stop key per row of x (translon_stop_keys), or NULL: computed only for the rows
+of the translon's transcript (same result; parsing all 60,784 coordinates of the human table took ~0.8 s
+per card)}
 }
 \value{
 integer rows of x (i included)

@@ -10,7 +10,8 @@ global_scatter_plot(
   y,
   colour,
   is_cellphone = FALSE,
-  source = "global_scatter"
+  source = "global_scatter",
+  group_colours = NULL
 )
 }
 \arguments{

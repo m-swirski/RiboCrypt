@@ -12,7 +12,7 @@ rc_level_current_views(input, state)
 \item{state}{rc_app_v2_state()}
 }
 \value{
-named list of reactives (rc_view_request or NULL): single_locus, meta_loci, global, translons, qc
+named list of reactives (rc_view_request or NULL): single_locus, meta_loci, global, select, tracks, translons, qc
 }
 \description{
 Read from the levels' inputs (namespaced ids) and the shared subset; modules that return

@@ -10,7 +10,6 @@ get_megabrowser_annotation_plot(
   summary = TRUE,
   annotation = TRUE,
   region_type,
-  plotType = "plotly",
   tx_annotation,
   display_region,
   cds_annotation,
@@ -32,8 +31,6 @@ get_megabrowser_annotation_plot(
 \item{region_type}{character, "what is the coverage region?" Usually full mrna:
 "mrna" or "leader+cds".}
 
-\item{plotType}{= "plotly",}
-
 \item{tx_annotation}{a GRangesList of tx annotation}
 
 \item{display_region}{a GRangesList of display region}
@@ -50,7 +47,7 @@ introns to this max size.}
 \item{templates}{optional plotly template bundle.}
 }
 \value{
-a cowplot grub
+a plotly annotation track
 }
 \description{
 Full plot for allsamples browser

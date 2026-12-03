@@ -4,7 +4,11 @@
 \alias{libmatrix_group_colors}
 \title{Fixed group colours (control-like first group in dark grey, as in Fig. 2D)}
 \usage{
-libmatrix_group_colors(groups)
+libmatrix_group_colors(groups, colours = NULL)
+}
+\arguments{
+\item{colours}{named colours of the selection groups (rc_subset_group_colours()) or NULL: groups
+with a colour there use it (the Select page's colours), the others the fixed palette}
 }
 \description{
 Fixed group colours (control-like first group in dark grey, as in Fig. 2D)

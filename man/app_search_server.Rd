@@ -26,7 +26,8 @@ gene_name_list), or NULL}
 \item{collection}{reactive returning the active collection (ORFik experiment) or NULL}
 }
 \value{
-list(view_request = reactive(rc_view_request or NULL))
+list(view_request = reactive(rc_view_request or NULL), suggestions = reactive(last
+ suggestion items), miss = reactive(last miss, NULL after a hit))
 }
 \description{
 Search box server

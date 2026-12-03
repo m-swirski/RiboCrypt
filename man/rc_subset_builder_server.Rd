@@ -11,7 +11,9 @@ rc_subset_builder_server(
   selections = shiny::reactive(list()),
   clusters = shiny::reactive(NULL),
   subset_in = shiny::reactive(NULL),
-  initial_recipe = NULL
+  initial_recipe = NULL,
+  collection_dir = shiny::reactive(NULL),
+  groups = NULL
 )
 }
 \arguments{
@@ -26,6 +28,9 @@ rc_subset_builder_server(
 \item{subset_in}{reactive rc_subset or NULL sent back from an analysis level}
 
 \item{initial_recipe}{list from the URL (explorer_recipe_from_hash) or NULL}
+
+\item{collection_dir}{reactive collection directory or NULL (level chooser: libraries with data
+per level from the subset_index product, when it exists)}
 }
 \value{
 list(subset = reactive(rc_subset or NULL), level = reactive(NULL or list(level, n)))

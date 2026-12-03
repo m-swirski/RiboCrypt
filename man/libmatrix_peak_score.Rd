@@ -2,7 +2,7 @@
 % Please edit documentation in R/libmatrix_engine.R
 \name{libmatrix_peak_score}
 \alias{libmatrix_peak_score}
-\title{Peak score per library: P-sites at the anchor codon (positions 0..2) relative to the window mean}
+\title{Peak score per library: mean P-sites per nt at the peak positions relative to the window mean}
 \usage{
 libmatrix_peak_score(m, at = 0:2)
 }
@@ -15,6 +15,9 @@ libmatrix_peak_score(m, at = 0:2)
 named numeric (NA when the window does not cover `at`)
 }
 \description{
-Peak score per library: P-sites at the anchor codon (positions 0..2) relative to the window mean
+1 = no peak, > 1 = enrichment. The denominator is the mean of the whole plotted window (peak
+included), so the score depends on the window: compare scores only within one window. `at` is
+where the P-site of the paused ribosome sits, which is not always the anchor codon (stop codons:
+the codon before, see metalocus_peak_positions()).
 }
 \keyword{internal}

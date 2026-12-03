@@ -202,13 +202,15 @@ RiboCrypt_app <- function(
     reactive_url(home_enabled)
     org_and_study_changed_checker(input, output, session)
     on_first_tab(input, "tutorial", function() tutorial_server("tutorial"))
+    # App v2 shared state: one rc_subset for every level, view requests between tabs.
+    v2 <- rc_app_v2_state()
+    # Single locus > Tracks draws the selection (one track per group) and answers track view requests
     rv <- browser_server(
       "browser", all_exp, without_readlengths_env, df,
       experiments, tx, cds, libs, org, gene_name_list,
-      rv, browser_options, templates = templates
+      rv, browser_options, templates = templates,
+      selection = list(subset = v2$subset, collection = v2$collection, request = v2$request)
     )
-    # App v2 shared state: one rc_subset for every level, view requests between tabs.
-    v2 <- rc_app_v2_state()
     rc_context_bar_server(input, output, session, v2, gene_index = gene_name_list)
     rc_locus_mode_sync_server(input, session, v2, browser_genes = gene_name_list)  # phase 4: one locus across Tracks / Heatmap
     # phase 3 workflow (builder W, rc_flow.R): back-link, table row actions, onboarding, link notices

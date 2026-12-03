@@ -20,7 +20,8 @@ test_that("menu labels follow the naming contract; tab values (old links) are un
   expect_identical(o$attribs[["data-value"]], "ortholog"); expect_match(paste(unlist(o$attribs), collapse = " "), "code-branch", fixed = TRUE)
   # every level still maps to an existing tab value
   expect_identical(rc_level_tabs()[["single_locus"]], "MegaBrowser")
-  expect_identical(rc_view_request_tab(rc_view_request("single_locus", locus = "x", target = "browser")), "Observatory")
+  # Select > Browse removed (2026-12-03): track requests open Single locus > Tracks
+  expect_identical(rc_view_request_tab(rc_view_request("single_locus", locus = "x", target = "browser")), "browser")
 })
 
 test_that("phones: the navbar folds into a toggle and closes after a choice; the bar is compact", {

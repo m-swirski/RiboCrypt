@@ -15,11 +15,19 @@ rc_level_tabs <- function() c(single_locus = "MegaBrowser", meta_loci = "metaloc
 #' @keywords internal
 rc_view_request_tab <- function(r) {
   stopifnot(is_rc_view_request(r))
-  if (identical(r$level, "single_locus") && identical(r$target, "browser")) return("Observatory")
+  # Single locus > Tracks is the one track browser (the Select > Browse sub-page is removed, 2026-12-03)
+  if (identical(r$level, "single_locus") && identical(r$target, "browser")) return("browser")
   if (identical(r$level, "single_locus") && identical(r$target, "ortholog")) return("ortholog")
   if (identical(r$level, "data") && !is.null(r$run) && is.null(r$study)) return("Samples")
-  if (identical(r$level, "select")) return("Observatory")
+  if (identical(r$level, "select")) return(if (rc_is_legacy_browse_tab(r$tab)) "browser" else "Observatory")
   rc_level_tabs()[[r$level]]
+}
+
+#' Is a `tab=` value of a Select request the removed Browse sub-page ("Browse", "browser", "tracks")
+#' @param tab character(1) or NULL
+#' @keywords internal
+rc_is_legacy_browse_tab <- function(tab) {
+  is.character(tab) && length(tab) == 1L && !is.na(tab) && tolower(tab) %in% c("browse", "browser", "tracks")
 }
 
 #' Old tab values / hashes and where they go now (app v2 phase 2 removals)
@@ -250,11 +258,11 @@ rc_level_current_views <- function(input, state) {
     }),
     global = shiny::reactive(rc_view_request("global", state$subset(),
                                              tab = if (identical(input[["global-tabs"]], "Differential")) "Differential")),
-    # phase 3 T5: Select (collection + selection) and the track view of Select > Browse (gene, isoform,
-    # and the library / selection it shows)
+    # phase 3 T5: Select (collection + selection) and Single locus > Tracks (gene, isoform, and the
+    # library / selection it shows: the subset of the last track request, else the active subset)
     select = shiny::reactive(rc_view_request("select", state$subset())),
     tracks = shiny::reactive({
-      tx <- input[["observatory-browser_obs-tx"]]
+      tx <- input[["browser-tx"]]
       last <- state$request()
       sub <- if (is_rc_view_request(last) && identical(last$target, "browser") && !is.null(last$subset)) last$subset else state$subset()
       if (ok(tx)) rc_view_request("single_locus", sub, locus = tx, target = "browser")

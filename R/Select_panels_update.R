@@ -107,7 +107,7 @@ resolve_tx_selection <- function(gene_name_list, gene, preferred = NULL,
 }
 
 browser_default_option_names <- function(id) {
-  collection_ids <- c("browser_allsamp", "browser_obs", "selector")
+  collection_ids <- c("browser_allsamp", "selector")
   if (id %in% collection_ids) {
     c(gene = "default_gene_meta", tx = "default_isoform_meta")
   } else {

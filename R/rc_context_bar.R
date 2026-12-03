@@ -10,8 +10,7 @@
 #' Gene inputs of the pages, by tab value: the bar shows the gene last chosen on any of them
 #' @noRd
 rc_context_gene_inputs <- function() {
-  c(browser = "browser-gene", MegaBrowser = "browser_allsamp-gene", ortholog = "ortholog-gene",
-    Observatory = "observatory-browser_obs-gene")
+  c(browser = "browser-gene", MegaBrowser = "browser_allsamp-gene", ortholog = "ortholog-gene")
 }
 
 #' Tabs whose page shows one gene (the bar shows the gene chip there). The gene card is one of them but is

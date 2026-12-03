@@ -106,103 +106,6 @@ module_browser_shared_ui <- function(input, output, session, clip_ui,
   }, ignoreInit = TRUE)
 }
 
-apply_observatory_browser_url_state <- function(session, browser_state) {
-  updates <- list(select = shiny::updateSelectizeInput, radio = shiny::updateRadioButtons, slider = shiny::updateSliderInput,
-    numeric = shiny::updateNumericInput, switch = shinyWidgets::updatePrettySwitch,
-    checkbox = shiny::updateCheckboxInput, text = shiny::updateTextInput)
-  controls <- observatory_url_controls()
-  for (type in names(controls)) for (field in controls[[type]]) {
-    value <- browser_state[[field]]
-    if (is.null(value)) next
-    args <- list(session = session, inputId = field)
-    args[[if (type %in% c("select", "radio")) "selected" else "value"]] <- value
-    do.call(updates[[type]], args)
-  }
-}
-
-#' @noRd
-observatory_browser_url_defaults <- function(browser_options, url_state,
-                                             gene_name_list = NULL) {
-  `%||%` <- function(x, y) if (is.null(x)) y else x
-  if (is.null(url_state) || !identical(url_state$view, "browser")) {
-    return(browser_options)
-  }
-  browser_state <- url_state$browser
-  if (is.null(browser_state) || !is.list(browser_state)) {
-    return(browser_options)
-  }
-
-  url_gene <- as.character(browser_state$gene %||% "")
-  url_tx <- as.character(browser_state$tx %||% "")
-  current_gene <- as.character(browser_options["default_gene_meta"] %||% "")
-  current_tx <- as.character(browser_options["default_isoform_meta"] %||% "")
-
-  if (is.null(gene_name_list)) {
-    if (shiny::isTruthy(url_gene)) {
-      browser_options["default_gene_meta"] <- url_gene
-    }
-    if (shiny::isTruthy(url_tx)) {
-      browser_options["default_isoform_meta"] <- url_tx
-    }
-    return(browser_options)
-  }
-
-  if (!shiny::isTruthy(url_gene) && shiny::isTruthy(url_tx)) {
-    tx_match <- gene_name_list[value == url_tx, label][1]
-    if (length(tx_match) > 0 && !is.na(tx_match)) {
-      url_gene <- tx_match
-    }
-  }
-
-  selected_gene <- resolve_gene_selection(
-    gene_name_list,
-    preferred = url_gene,
-    fallback = current_gene
-  )
-  if (length(selected_gene) == 0 || !shiny::isTruthy(selected_gene)) {
-    return(browser_options)
-  }
-  browser_options["default_gene_meta"] <- selected_gene
-
-  selected_tx <- resolve_tx_selection(
-    gene_name_list,
-    gene = selected_gene,
-    preferred = url_tx,
-    fallback = current_tx
-  )
-  if (length(selected_tx) > 0 && shiny::isTruthy(selected_tx)) {
-    browser_options["default_isoform_meta"] <- selected_tx
-  }
-
-  browser_options
-}
-
-#' @noRd
-observatory_browser_ready_to_kickoff <- function(url_state, input, library_selections) {
-  `%||%` <- function(x, y) if (is.null(x)) y else x
-  browser_state <- url_state$browser %||% list()
-  expected_value <- function(name) {
-    value <- browser_state[[name]]
-    if (!shiny::isTruthy(value)) return(NULL)
-    as.character(value)[1]
-  }
-  input_gene <- as.character(input$gene %||% "")
-  input_tx <- as.character(input$tx %||% "")
-  expected_gene <- expected_value("gene")
-  expected_tx <- expected_value("tx")
-
-  identical(url_state$view, "browser") &&
-    isTRUE(browser_state$go) &&
-    nzchar(input_gene) &&
-    nzchar(input_tx) &&
-    (is.null(expected_gene) || identical(input_gene, expected_gene)) &&
-    (is.null(expected_tx) || identical(input_tx, expected_tx)) &&
-    observatory_browser_settings_ready(browser_state, input) &&
-    !is.null(library_selections) &&
-    any(lengths(library_selections) > 0) &&
-    observatory_url_selections_ready(url_state$selections, library_selections)
-}
-
 #' @noRd
 get_plotly_session_event <- function(session, event, source) {
   event_id <- paste(event, source, sep = "-")
@@ -218,51 +121,8 @@ get_plotly_session_event <- function(session, event, source) {
   raw
 }
 
-module_additional_browser <- function(input, output, session,
-                                      mode = c("default", "observatory"),
-                                      observatory = NULL) {
+module_additional_browser <- function(input, output, session) {
   evalq({
-    if (is.null(observatory)) observatory <- list()
-
-    if (mode == "observatory") {
-      module_browser_shared_ui(
-        input, output, session,
-        clip_ui = function() {
-          clipboard_url_button(
-            input = input,
-            session = session,
-            mode = "observatory"
-          )
-        },
-        clip_text = function() {
-          clipboard_url_text(
-            input = input,
-            session = session,
-            mode = "observatory",
-            observatory = observatory
-          )
-        }
-      )
-
-      observe({
-        st <- observatory$observatory_url_state()
-        if (is.null(st)) return()
-        br <- st$browser
-        if (is.null(br)) return()
-        apply_observatory_browser_url_state(session, br)
-      }) |> bindEvent(observatory$observatory_url_state(), ignoreInit = FALSE, once = TRUE)
-
-      observe({
-        if (isTRUE(observatory$kickoff())) return()
-        st <- observatory$observatory_url_state()
-        sel <- observatory$library_selections()
-        req(observatory_browser_ready_to_kickoff(st, input, sel))
-        observatory$kickoff(TRUE)
-      })
-
-      return(invisible(NULL))
-    }
-
     # Protein display
     module_protein(input, output, gene_name_list, session)
 
@@ -297,13 +157,7 @@ module_additional_browser <- function(input, output, session,
       req(input$expression_plot == TRUE)
       click_plot_boxplot(mainPlotControls, session)}) %>%
       bindCache(mainPlotControls()$hash_expression)
-  }, envir = list2env(
-    list(
-      mode = match.arg(mode),
-      observatory = observatory
-    ),
-    parent = rlang::caller_env()
-  ))
+  }, envir = new.env(parent = rlang::caller_env()))
 }
 
 module_additional_megabrowser <- function(input, output, session) {
@@ -462,7 +316,7 @@ study_and_gene_observers <- function(input, output, session) {
     if (!exists("uses_gene", mode = "logical")) uses_gene <- TRUE
     if (!exists("uses_libs", mode = "logical")) uses_libs <- TRUE
     if (!exists("env")) env <- new.env()
-    collection_ids <- c("browser_allsamp", "browser_obs", "selector")
+    collection_ids <- c("browser_allsamp", "selector")
     if (uses_exps) {
       observe(if (isTRUE(!identical(rv$genome, input$genome) && isTruthy(input$genome))) {
         message("Changing org from org switch in other page")
@@ -626,7 +480,7 @@ study_and_gene_observers <- function(input, output, session) {
       }
     }
     browser_specific_url_checker(
-      target = if (id %in% c("browser_obs", "selector", "browser_allsamp")) {
+      target = if (id %in% c("selector", "browser_allsamp")) {
         "observatory"
       } else {
         "browser"
@@ -761,10 +615,6 @@ allsamples_observer_controller <- function(input, output, session) {
   with(rlang::caller_env(), {
   uses_libs <- FALSE # Assign for line below
   if (id == "selector") uses_gene <- FALSE
-  if (id == "browser_obs")  {
-    uses_exps <- FALSE
-    kickoff <- shiny::reactiveVal(FALSE)
-  }
   study_and_gene_observers(input, output, session)
   })
 }

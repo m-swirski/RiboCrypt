@@ -66,7 +66,9 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
                            class = "btn btn-sm btn-outline-secondary", title = "Select all libraries")),
             if (include_library_controls) tagList(
               prettySwitch(ns("unique_align"), "Unique mappers only", value = FALSE, status = "success", fill = TRUE),
-              prettySwitch(ns("dual_mappers"), "Unique + all mappers (both)", value = FALSE, status = "success", fill = TRUE))),
+              prettySwitch(ns("dual_mappers"), "Unique + all mappers (both)", value = FALSE, status = "success", fill = TRUE),
+              # With a selection made in Select, Tracks draws one track per selection group (selection_tracks_routing.R)
+              checkboxInput(ns("use_selection"), "Draw the active selection (one track per group)", TRUE))),
           rc_settings_section("Coverage display", icon_name = "chart-column",
             radioButtons(ns("display_mode"), "Frames and smoothing",
               choices = c("Automatic" = "dynamic", "Manual" = "manual"),
@@ -128,6 +130,7 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
         prettySwitch(ns("other_tx"), "All isoforms", value = full_annotation, status = "success", fill = TRUE),
         prettySwitch(ns("collapsed_introns"), "Collapse introns", value = FALSE, status = "success", fill = TRUE))
     ),
+    if (include_library_controls) uiOutput(ns("selection_status")),
     tags$hr(),
     # ---- Full Width Main Panel ----
     fluidRow(
@@ -190,7 +193,7 @@ rc_browser_share_server <- function(input, session) {
 browser_server <- function(id, all_experiments, env, df, experiments,
                            tx, cds, libs, org, gene_name_list, rv,
                            browser_options,
-                           templates = NULL) {
+                           templates = NULL, selection = NULL) {
   moduleServer(
     id,
     function(input, output, session, all_exp = all_experiments) {
@@ -198,9 +201,15 @@ browser_server <- function(id, all_experiments, env, df, experiments,
       experimental_unlock_server(input, output, session)
       explain_organism_observer(input, session, df)
 
+      # The app's selection (Select page: groups, names, order, colours) -> one track per group.
+      # NULL selection: today's Tracks (the experiment's libraries), unchanged and as fast.
+      sel <- browser_selection_server(input, session, selection, df, all_exp, gene_name_list, rv, id)
+
       # Main plot controller, this code is only run if 'plot' is pressed
-      mainPlotControls <- reactive({ req(input$tx); click_plot_browser_main_controller(input, tx, cds, libs, df, user_info) }) %>%
-        bindCache(browser_controller_cache_version(), input_to_list(input, user_info())) %>%
+      mainPlotControls <- reactive({ req(input$tx); click_plot_browser_main_controller(input, tx, cds, libs, df, user_info,
+                                                                                         selection = sel$active()) }) %>%
+        bindCache(browser_controller_cache_version(), input_to_list(input, user_info()),
+                  selection_tracks_hash(sel$active()$routes)) %>%
         bindEvent(list(input$go, kickoff(), input$dynamic_view), ignoreInit = TRUE, ignoreNULL = FALSE)
 
       output$dynamic_display_status <- renderText({
@@ -213,7 +222,7 @@ browser_server <- function(id, all_experiments, env, df, experiments,
         bindCache(mainPlotControls()$hash_bottom) %>%
         bindEvent(mainPlotControls()$hash_bottom, ignoreInit = FALSE, ignoreNULL = TRUE)
 
-      browser_plot <- reactive(browser_track_panel_shiny(
+      browser_plot <- reactive(browser_plot_for_controls(
         mainPlotControls, bottom_panel(), session, templates = templates
       )) %>%
         bindCache(mainPlotControls()$hash_browser) %>%
@@ -229,7 +238,8 @@ browser_server <- function(id, all_experiments, env, df, experiments,
       browser_coverage_download(output, mainPlotControls, browser_plot, input)
       module_additional_browser(input, output, session)
       # Draw on arrival (independent of plot_on_start): first visit, Home "Open in Tracks", deep links
-      rc_browser_arrival_server(input, session, kickoff, rv)
+      arrival_pending <- rc_browser_arrival_server(input, session, kickoff, rv)
+      sel$connect_arrival(arrival_pending)
       rc_browser_share_server(input, session)
 
       return(rv)

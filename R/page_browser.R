@@ -180,14 +180,42 @@ rc_browser_share_row <- function(ns) {
 }
 
 #' "Copy link" server of the track browser: the link reopens the experiment, gene, isoform,
-#' libraries and display settings, and draws (go=TRUE)
+#' libraries and display settings, and draws (go=TRUE). While Tracks draws a selection (one track per
+#' group), the link is the level link of that view (`?level=single_locus&target=browser&locus=&subset=`,
+#' as rc_level_current_views()$tracks) plus the display settings, so it reopens the same groups.
 #' @param input,session module session of the browser
+#' @param sel NULL or the browser_selection_server() result (active selection and the subset it draws)
 #' @noRd
-rc_browser_share_server <- function(input, session) {
+rc_browser_share_server <- function(input, session, sel = NULL) {
   app_share_link_server("share", url = shiny::reactive({
     shiny::req(nzchar(input$tx %||% ""))
-    clipboard_url_text(input, session, mode = "browser")
+    a <- if (!is.null(sel)) sel$active()
+    sub <- if (!is.null(a) && !is.null(sel$subset)) sel$subset()
+    if (is.null(sub)) return(clipboard_url_text(input, session, mode = "browser"))
+    collection <- tryCatch(name(a$collection), error = function(e) NULL)
+    rc_browser_selection_share_url(input, getHostFromURL(session), sub, collection)
   }))
+}
+
+#' Share link of Tracks drawing a selection (pure; tested)
+#'
+#' The view request (single locus, target browser, locus = isoform, the selection's subset) through
+#' app_share_link_url(), plus the classic display settings of the page (frames, k-mer, scales, ...;
+#' read at start by browser_specific_url_checker()) and the experiment (dff). Gene, isoform, libraries and
+#' go are left to the request, which draws once the locus is selected.
+#' @param input list or reactivevalues with the browser inputs
+#' @param base character, host part of the URL
+#' @param subset rc_subset drawn by Tracks
+#' @param collection character or NULL, collection of the selection
+#' @return character URL (no #hash: the request opens Single locus > Tracks)
+#' @noRd
+rc_browser_selection_share_url <- function(input, base, subset, collection = NULL) {
+  r <- rc_view_request("single_locus", subset, locus = input$tx, target = "browser")
+  url <- app_share_link_url(r, base = base, collection = collection)
+  display <- strsplit(make_url_from_inputs_parameters(input, go = FALSE, settings = ""), "&", fixed = TRUE)[[1]]
+  keys <- sub("=.*$", "", display)
+  display <- display[!keys %in% c("gene", "tx", "library", "go", "") & grepl("=.", display)]  # (empty values dropped)
+  paste0(url, if (length(display)) paste0("&", paste(display, collapse = "&")))
 }
 
 browser_server <- function(id, all_experiments, env, df, experiments,
@@ -240,7 +268,7 @@ browser_server <- function(id, all_experiments, env, df, experiments,
       # Draw on arrival (independent of plot_on_start): first visit, Home "Open in Tracks", deep links
       arrival_pending <- rc_browser_arrival_server(input, session, kickoff, rv)
       sel$connect_arrival(arrival_pending)
-      rc_browser_share_server(input, session)
+      rc_browser_share_server(input, session, sel)
 
       return(rv)
     }

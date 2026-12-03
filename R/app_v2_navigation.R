@@ -85,13 +85,42 @@ rc_url_collection <- function(query, collections) {
 #' @return rc_view_request or NULL
 #' @keywords internal
 rc_view_request_from_url <- function(query = list(), hash = NULL, known_runs = NULL) {
+  q <- rc_url_query_with_hash(query, hash)
+  if (is.null(q$level) && is.null(q$motif)) return(NULL)
+  rc_view_request_from_query(q, known_runs)
+}
+
+#' Query of the page URL with the query part of the hash ("#tab?level=...") merged in (hash wins)
+#' @keywords internal
+rc_url_query_with_hash <- function(query = list(), hash = NULL) {
   q <- as.list(query)
   if (is.character(hash) && length(hash) == 1L && grepl("?", hash, fixed = TRUE)) {
     from_hash <- shiny::parseQueryString(sub("^[^?]*\\?", "", hash))
     q[names(from_hash)] <- from_hash
   }
-  if (is.null(q$level) && is.null(q$motif)) return(NULL)
-  rc_view_request_from_query(q, known_runs)
+  q
+}
+
+#' Page of a `level=` link that names no complete request
+#'
+#' A level link without the fields its request needs (e.g. `?level=single_locus&target=megabrowser`
+#' without `locus=`) still opens the level's page, which then draws its default view (default gene),
+#' instead of leaving the app on Home. Used only when rc_view_request_from_url() gives NULL.
+#' @param query named list (shiny::getQueryString()); hash character or NULL
+#' @return list(tab = navbar value, subtab = list(id, selected) or NULL) or NULL (no / unknown level)
+#' @keywords internal
+rc_url_level_fallback <- function(query = list(), hash = NULL) {
+  q <- rc_url_query_with_hash(query, hash)
+  one <- function(x) if (is.character(x) && length(x) >= 1L && !is.na(x[1]) && nzchar(x[1])) x[1] else NULL
+  level <- one(q$level)
+  if (is.null(level) || !level %in% names(rc_level_tabs())) return(NULL)
+  tab <- if (identical(level, "single_locus")) {
+    target <- rc_view_mode_target(one(q$mode) %||% one(q$target) %||% "megabrowser")
+    switch(target, browser = "browser", ortholog = "ortholog", "MegaBrowser")
+  } else if (identical(level, "select") && rc_is_legacy_browse_tab(one(q$tab))) "browser" else rc_level_tabs()[[level]]
+  sub_id <- rc_view_subtab_inputs()[level]
+  subtab <- if (!is.null(one(q$tab)) && !is.na(sub_id)) list(id = unname(sub_id), selected = one(q$tab))
+  list(tab = tab, subtab = subtab)
 }
 
 #' Shared app v2 state (one per session)

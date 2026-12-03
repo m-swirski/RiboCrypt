@@ -215,13 +215,50 @@ selection_tracks_hash <- function(routes) {
 }
 
 #' One-line description of the routing (status line under the toolbar)
+#' @param routes table from selection_tracks_routes() or NULL
+#' @param label selection label or NULL
+#' @param available NULL (unknown: nothing added) or character, Run columns of the collection fst
+#'  (selection_tracks_fst_columns_cached()); with it, the runs of fst groups the fst lacks are counted
+#'  ("; 162 of 5,386 selected runs not in the collection coverage, left out")
 #' @keywords internal
-selection_tracks_status <- function(routes, label = NULL) {
+selection_tracks_status <- function(routes, label = NULL, available = NULL) {
   if (is.null(routes) || !nrow(routes)) return("")
   n_m <- sum(routes$route == "merged"); n_f <- sum(routes$route == "fst")
   src <- c(if (n_m) sprintf("%d precomputed merged", n_m), if (n_f) sprintf("%d summed from libraries", n_f))
-  sprintf("Selection%s: %d group%s (%s)", if (length(label) && nzchar(label)) paste0(" '", label, "'") else "",
-          nrow(routes), if (nrow(routes) == 1L) "" else "s", paste(src, collapse = ", "))
+  out <- sprintf("Selection%s: %d group%s (%s)", if (length(label) && nzchar(label)) paste0(" '", label, "'") else "",
+                 nrow(routes), if (nrow(routes) == 1L) "" else "s", paste(src, collapse = ", "))
+  if (n_f && !is.null(available)) {
+    runs <- unique(as.character(unlist(routes$runs[routes$route == "fst"], use.names = FALSE)))
+    n_missing <- sum(!runs %in% available)
+    if (n_missing) out <- paste0(out, sprintf("; %s of %s selected runs not in the collection coverage, left out",
+                                              format(n_missing, big.mark = ","), format(length(runs), big.mark = ",")))
+  }
+  out
+}
+
+.selection_tracks_fst_columns_store <- new.env(parent = emptyenv())
+
+#' selection_tracks_fst_columns() cached per collection path (one fst metadata read per process and
+#' path; the entry is renewed when the index file changes)
+#' @param collection_path path of coverage_index.fst (or another collection path: NULL)
+#' @param reader function(path) -> character or NULL (tests)
+#' @return character or NULL
+#' @keywords internal
+selection_tracks_fst_columns_cached <- function(collection_path, reader = selection_tracks_fst_columns) {
+  if (!is.character(collection_path) || length(collection_path) != 1L || is.na(collection_path)) return(NULL)
+  key <- unname(collection_path)
+  stamp <- tryCatch(as.numeric(file.mtime(key)), error = function(e) NA_real_)
+  hit <- .selection_tracks_fst_columns_store[[key]]
+  if (!is.null(hit) && identical(hit$stamp, stamp)) return(hit$columns)
+  columns <- tryCatch(reader(key), error = function(e) NULL)
+  assign(key, list(stamp = stamp, columns = columns), envir = .selection_tracks_fst_columns_store)
+  columns
+}
+
+#' Coverage index path of a collection experiment (no transcript needed), NULL if it has none
+#' @keywords internal
+selection_tracks_index_path <- function(collection) {
+  tryCatch(file.path(collection_dir_from_exp(collection), "coverage_index.fst"), error = function(e) NULL)
 }
 
 #' Coverage per group over a locus, following the routes
@@ -397,7 +434,11 @@ browser_selection_server <- function(input, session, selection, df, all_exp, gen
       sprintf("Selection '%s' is for %s: choose an experiment of that species to draw it.", x$label, x$organism)
     } else if (is.null(a)) {
       sprintf("Selection '%s': no collection with its libraries is available.", x$label)
-    } else selection_tracks_status(a$routes, x$label)
+    } else {
+      # runs of fst groups the collection fst lacks (cached column list per collection; only with a selection)
+      available <- if (any(a$routes$route == "fst")) selection_tracks_fst_columns_cached(selection_tracks_index_path(a$collection))
+      selection_tracks_status(a$routes, x$label, available)
+    }
     shiny::div(class = "rc-selection-status", style = "font-size: 0.85em; color: #555; margin: 2px 0 0 4px;",
                shiny::icon("layer-group"), " ", msg)
   })

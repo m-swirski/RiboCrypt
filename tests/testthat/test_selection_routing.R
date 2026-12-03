@@ -121,7 +121,7 @@ test_that("D2 routing rule: a group with every selectable run (universe) routes 
   expect_equal(r$experiment, "all_merged-Homo_sapiens")
   expect_equal(r$merged_extra, 1L)  # the merged track holds R6, which the group lacks
   s <- RiboCrypt:::selection_tracks_status(r, "All")
-  expect_match(s, "All libraries: precomputed merged track (5 / 5 runs; the merged track also holds 1 collection runs not in this group)", fixed = TRUE)
+  expect_match(s, "All libraries: precomputed merged track (5 / 5 runs; the merged track also holds runs outside this group (at least 1))", fixed = TRUE)
   # without the universe (old rule: all collection runs) the same group is summed from libraries
   expect_equal(RiboCrypt:::selection_tracks_routes(all_sel, sel_coll, sel_cand)$route, "fst")
   # one run less than the universe: fst; a manifest-exact group is still preferred only when not "all"

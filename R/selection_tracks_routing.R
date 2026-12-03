@@ -310,7 +310,7 @@ selection_tracks_status <- function(routes, label = NULL, available = NULL, thre
     why <- c(mapper_note, if (shared) sprintf("%s counted in smaller groups", fmt(shared)),
              if (no_cov) sprintf("%s without coverage in the collection fst", fmt(no_cov)),
              if (!is.na(extra[i]) && extra[i] > 0L)
-               sprintf("the merged track also holds %s collection runs not in this group", fmt(extra[i])))
+               sprintf("the merged track also holds runs outside this group (at least %s)", fmt(extra[i])))
     warn <- n_sel[i] > 0L && used < (1 - threshold) * n_sel[i]
     sprintf("%s%s: %s (%s / %s runs%s)", if (warn) "\u26a0 " else "", routes$label[i], source, fmt(used), fmt(n_sel[i]),
             if (length(why)) paste0("; ", paste(why, collapse = "; ")) else "")

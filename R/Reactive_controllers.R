@@ -72,11 +72,15 @@ get_zoom_range_controller <- function(zoom_range, display_region, max_size,
 click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_info,
                                                library_selections = NULL,
                                                library_selection_labels = NULL,
-                                               explorer_dataset = NULL, explorer_cache = NULL) {
+                                               explorer_dataset = NULL, explorer_cache = NULL,
+                                               selection = NULL) {
   {
     time_before <- controller_init(input, id = "Browser")
     y_range <- browser_validate_y_range(input$y_range)
-    is_observatory <- !is.null(library_selections)
+    # selection: NULL (today's Tracks: the experiment's libraries) or list(routes, collection) from
+    # selection_tracks_routes(): one track per selection group (selection_tracks_routing.R)
+    is_selection <- !is.null(selection) && NROW(selection$routes) > 0
+    is_observatory <- !is.null(library_selections) || is_selection
     if (is.null(user_info)) {
       user_info <- function() list(is_cellphone = FALSE, width = NULL)
     }
@@ -121,7 +125,20 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
     profiles <- NULL
     selected_library_groups <- NULL
     reads_all <- NULL
-    if (is_observatory) {
+    selection_routes <- NULL
+    fst_missing <- character()
+    if (is_selection) {
+      selection_data <- selection_tracks_controller_data(
+        input, selection$routes, display_region, selection$collection, isolate(input$tx), tx,
+        if (dynamic$active && isTRUE(input$withFrames) && !isTRUE(input$summary_track)) 1L else dynamic$kmer)
+      dff <- selection_data$dff
+      reads <- selection_data$reads
+      profiles <- selection_data$profiles
+      selected_library_groups <- selection_data$library_selections
+      selection_routes <- selection_data$routes
+      fst_missing <- selection_data$fst_missing
+      withFrames <- rep(isTRUE(isolate(input$withFrames)), length(profiles))
+    } else if (is_observatory) {
       lib_labels <- if (is.null(library_selection_labels)) NULL else library_selection_labels()
       collection_data <- if (!is.null(explorer_dataset)) explorer_browser_controller_data(
         input, isolate(input$tx), display_region, df(), tx, explorer_dataset,
@@ -177,6 +194,9 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
                              paste(selected_library_groups, collapse = "|sel|"),
                              sep = "|obs|")
     }
+    if (is_selection) {
+      hash_strings <- lapply(hash_strings, paste, selection_tracks_hash(selection_routes), sep = "|seltracks|")
+    }
     hash_strings[c("hash_bottom", "hash_browser")] <- lapply(
       hash_strings[c("hash_bottom", "hash_browser")], paste, track_ext_hash(track_ext), sep = "|ext|")
 
@@ -225,6 +245,8 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
                    colors = colors,
                    library_selections = selected_library_groups,
                    profiles = profiles,
+                   selection_routes = selection_routes,
+                   selection_fst_missing = fst_missing,
                    is_cellphone = user_info_value$is_cellphone,
                    user_browser_width = user_info_value$width,
                    hash_bottom = hash_strings[["hash_bottom"]],

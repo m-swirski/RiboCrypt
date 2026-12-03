@@ -25,7 +25,7 @@ rc_page_groups <- function() {
     locus = list(label = "Single locus", switch_label = "Plot mode",
                  views = c(Tracks = "browser", Heatmap = "MegaBrowser"),
                  icons = c("chart-line", "table-cells"),
-                 help = c(browser = "One coverage track per library (one experiment or merged track), with sequence, ORFs and annotation tracks",
+                 help = c(browser = "One coverage track per selection group (or per library of one experiment when no selection is active), with sequence, ORFs and annotation tracks",
                           MegaBrowser = "Every library of the selection as a row (libraries x positions), mean profile per group on top")),
     metaloci = list(label = "Meta-loci", switch_label = "View",
                     views = c(`Coverage around landmarks` = "metalocus", `Stop codons and readthrough` = "stop_atlas",

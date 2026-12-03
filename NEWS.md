@@ -1,5 +1,14 @@
 # RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
 
+## Selection flow: Select > Browse removed (2026-12-03)
+
+* Single locus (Tracks + Heatmap) is the only browser. The Select > Browse sub-page and its server
+  (`observatory_browser_page.R`) are removed; Select is the library selector (UMAP, groups, level chooser).
+* Requests that opened Browse (MegaBrowser "Open in track browser", gene card, app search, table row actions,
+  `?level=single_locus&target=browser` share links) open Single locus > Tracks with the request (`v2$request`).
+* Old links keep working: `#Observatory?obs_state=...` with the Browse view, `?level=select&tab=Browse` and
+  `?level=select&view=browser` open Tracks with the same locus, collection and selection groups.
+
 ## Speed: Single locus > Gene (2026-12-02)
 
 * Gene tab click 1.9 s -> 0.15 s warm and 3.0 s -> 0.15 s on the first visit after a 3 s read (module and start

@@ -178,12 +178,24 @@ rc_view_request_from_query <- function(query, known_runs = NULL, subsets = list(
         } else list(source = parts[1], id = parts[2])
         locus_set$anchor <- get("anchor")
       }
+      # Old links to the removed Select > Browse sub-page (?level=select&tab=Browse, &view=browser):
+      # Single locus > Tracks with the locus when the link has one, else Tracks with the selection only
+      level <- get("level")
+      tab <- get("tab")
+      if (identical(level, "select") && (rc_is_legacy_browse_tab(tab) || rc_is_legacy_browse_tab(get("view")))) {
+        if (!is.null(get("locus"))) {
+          level <- "single_locus"
+          query[["target"]] <- "browser"
+          query[["mode"]] <- NULL
+          tab <- NULL
+        } else tab <- "browser"
+      }
       # mode=tracks|heatmap|ortholog is the user-facing alias of target=browser|megabrowser|ortholog
-      rc_view_request(get("level"), subset, locus = get("locus"), locus_set = locus_set,
-                      target = get("mode") %||% get("target") %||% if (identical(get("level"), "single_locus")) "megabrowser",
+      rc_view_request(level, subset, locus = get("locus"), locus_set = locus_set,
+                      target = get("mode") %||% get("target") %||% if (identical(level, "single_locus")) "megabrowser",
                       run = get("run"), study = get("study"), translon = get("translon"),
                       organism = get("organism"), isoform = get("isoform"), region = get("region"),
-                      tab = get("tab"), from = get("from"))
+                      tab = tab, from = get("from"))
     }
   }, error = function(e) {
     warning("Ignoring invalid view request in URL: ", conditionMessage(e), call. = FALSE)
@@ -216,8 +228,7 @@ rc_view_request_resolve_isoform <- function(r) {
 #' @return named character, level -> tabset input id
 #' @keywords internal
 rc_view_subtab_inputs <- function() {
-  c(global = "global-tabs", qc = "qc-tabs", meta_loci = "metalocus-tabs", translons = "predicted_translons-view",
-    select = "observatory-observatory_view")
+  c(global = "global-tabs", qc = "qc-tabs", meta_loci = "metalocus-tabs", translons = "predicted_translons-view")
 }
 
 #' Select the sub-tab a request names (`tab=`)

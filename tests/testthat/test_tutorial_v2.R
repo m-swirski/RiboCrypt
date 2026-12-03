@@ -27,7 +27,7 @@ test_that("every tutorial link parses to a view request or a collection", {
     q <- shiny::parseQueryString(u)
     r <- rc_view_request_from_url(q, "")
     expect_true(is_rc_view_request(r) || !is.null(rc_url_collection(q, cols)), info = u)
-    if (is_rc_view_request(r)) expect_true(rc_view_request_tab(r) %in% c(rc_level_tabs(), "Observatory", "ortholog", "Samples"), info = u)
+    if (is_rc_view_request(r)) expect_true(rc_view_request_tab(r) %in% c(rc_level_tabs(), "Observatory", "browser", "ortholog", "Samples"), info = u)
     expect_null(RiboCrypt:::rc_bad_link_notice(q), info = u)
   }
 })

@@ -88,55 +88,7 @@ test_that("URL helpers can be explicitly targeted for observatory", {
   expect_no_error(RiboCrypt:::browser_specific_url_checker(target = "observatory"))
 })
 
-test_that("observatory browser URL state seeds metadata gene and transcript defaults", {
-  gene_name_list <- data.table::data.table(
-    value = c("TXA1", "TXA2", "TXB1", "TXB2"),
-    label = c("GENEA", "GENEA", "GENEB", "GENEB")
-  )
-  browser_options <- c(
-    default_gene_meta = "GENEA",
-    default_isoform_meta = "TXA1"
-  )
-
-  url_state <- list(
-    view = "browser",
-    browser = list(gene = "GENEB", tx = "TXB2")
-  )
-  updated <- RiboCrypt:::observatory_browser_url_defaults(
-    browser_options,
-    url_state,
-    gene_name_list = gene_name_list
-  )
-  expect_equal(unname(updated["default_gene_meta"]), "GENEB")
-  expect_equal(unname(updated["default_isoform_meta"]), "TXB2")
-
-  invalid_tx_state <- list(
-    view = "browser",
-    browser = list(gene = "GENEB", tx = "MISSING_TX")
-  )
-  updated <- RiboCrypt:::observatory_browser_url_defaults(
-    browser_options,
-    invalid_tx_state,
-    gene_name_list = gene_name_list
-  )
-  expect_equal(unname(updated["default_gene_meta"]), "GENEB")
-  expect_equal(unname(updated["default_isoform_meta"]), "TXB1")
-
-  selector_state <- list(
-    view = "umap",
-    browser = list(gene = "GENEB", tx = "TXB2")
-  )
-  expect_equal(
-    RiboCrypt:::observatory_browser_url_defaults(
-      browser_options,
-      selector_state,
-      gene_name_list = gene_name_list
-    ),
-    browser_options
-  )
-})
-
-test_that("clipboard_url_text supports browser libraries and observatory run selections", {
+test_that("clipboard_url_text supports browser libraries", {
   input <- list(
     dff = "exp-a",
     gene = "GENE1",
@@ -183,58 +135,8 @@ test_that("clipboard_url_text supports browser libraries and observatory run sel
   expect_match(browser_url, "library=SRR100,SRR200", fixed = TRUE)
   expect_match(browser_url, "#browser", fixed = TRUE)
 
-  expected_state <- RiboCrypt:::observatory_state_from_inputs(
-    selected_experiment = "obs-exp",
-    color_by = c("study"),
-    view = "browser",
-    browser = list(
-      gene = "GENE1",
-      tx = "TX1",
-      frames_type = "columns",
-      kmer = 1,
-      extendLeaders = 0,
-      extendTrailers = 0,
-      viewMode = FALSE,
-      other_tx = FALSE,
-      collapsed_introns = FALSE,
-      collapsed_introns_width = 100,
-      genomic_region = "",
-      zoom_range = "",
-      customSequence = "",
-      go = TRUE
-    ),
-    selections = list(
-      index = c("1"),
-      plot_selections = list("1" = c("SRR100", "SRR200")),
-      data_table_selections = list("1" = c("SRR100", "SRR200")),
-      labels = list("1" = "brain"),
-      active_selection_id = "1"
-    )
-  )
-
-  observatory_url <- RiboCrypt:::clipboard_url_text(
-    input = input,
-    session = session,
-    mode = "observatory",
-    observatory = list(
-      selected_experiment = function() "obs-exp",
-      color_by = function() c("study"),
-      selection_index = function() c("1"),
-      library_selections = function() list("1" = c("SRR100", "SRR200")),
-      library_selection_labels = function() list("1" = "brain"),
-      active_selection_id = function() "1"
-    )
-  )
-  expect_match(observatory_url, "/#Observatory\\?obs_state=")
-  parsed <- parse_observatory_url_hash(sub(".*#", "#", observatory_url))
-  expect_equal(parsed$selections, observatory_expand_selections(expected_state$selections))
-  expected_browser <- input[setdiff(names(input), c("dff", "library", "unique_align"))]
-  expected_browser$frames_subset <- character()
-  expected_browser$go <- TRUE
-  # frames_type / kmer without display_mode imply the manual mode (observatory_url_settings.R)
-  expected_browser$display_mode <- "manual"
-  expect_equal(parsed$browser[sort(names(parsed$browser))],
-               expected_browser[sort(names(expected_browser))])
+  # the Observatory Browse mode (obs_state links) was removed with the Browse page (2026-12-03)
+  expect_error(RiboCrypt:::clipboard_url_text(input = input, session = session, mode = "observatory"))
 })
 
 test_that("clipboard URL button is module-scoped and does not precompute URLs", {
@@ -254,30 +156,22 @@ test_that("clipboard URL button is module-scoped and does not precompute URLs", 
     customSequence = ""
   )
   session <- list(
-    ns = function(id) paste0("browser_obs-", id),
+    ns = function(id) paste0("browser-", id),
     clientData = list(
       url_hostname = "localhost",
       url_port = "1234",
       url_pathname = "/app",
-      url_hash = "#Observatory"
+      url_hash = "#browser"
     )
   )
 
   button <- RiboCrypt:::clipboard_url_button(
     input = input,
     session = session,
-    mode = "observatory",
-    observatory = list(
-      selected_experiment = function() "obs-exp",
-      color_by = function() c("tissue", "cell_line"),
-      selection_index = function() c("1"),
-      library_selections = function() list("1" = c("SRR100")),
-      library_selection_labels = function() list("1" = "selected"),
-      active_selection_id = function() "1"
-    )
+    mode = "browser"
   )
   html <- htmltools::renderTags(button)$html
-  expect_match(html, 'id="browser_obs-clip_button"', fixed = TRUE)
+  expect_match(html, 'id="browser-clip_button"', fixed = TRUE)
   expect_match(html, "ribocrypt-copy-url", fixed = TRUE)
   expect_false(grepl("data-clipboard-text", html, fixed = TRUE))
   expect_false(grepl("obs_state=", html, fixed = TRUE))

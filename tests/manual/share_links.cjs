@@ -30,10 +30,10 @@ run(async ctx => {
 
   // 2. mode=tracks + gene + isoform -> track view with that isoform; Copy link there
   page = await open(ctx, '?level=single_locus&mode=tracks&locus=ENSG00000128272&isoform=ENST00000337304', 2500);
-  check(await tab(page) === 'Observatory', `mode=tracks opens the track view (tab ${await tab(page)})`);
-  await page.waitForFunction(() => Shiny.shinyapp.$inputValues['observatory-browser_obs-tx'] === 'ENST00000337304', null, { timeout: 60000 }).catch(() => {});
-  check(await input(page, 'observatory-browser_obs-tx') === 'ENST00000337304', `isoform selected: ${await input(page, 'observatory-browser_obs-tx')}`);
-  check(await plotDrawn(page, '#observatory-browser_obs-browser_plot', 90000), 'track plot drawn');
+  check(await tab(page) === 'browser', `mode=tracks opens Single locus > Tracks (tab ${await tab(page)})`);
+  await page.waitForFunction(() => Shiny.shinyapp.$inputValues['browser-tx'] === 'ENST00000337304', null, { timeout: 60000 }).catch(() => {});
+  check(await input(page, 'browser-tx') === 'ENST00000337304', `isoform selected: ${await input(page, 'browser-tx')}`);
+  check(await plotDrawn(page, '#browser-c', 90000), 'track plot drawn');
   await page.click('#share_tracks-copy'); await page.waitForSelector('#share_tracks-link input', { timeout: 15000 });
   const tl = await page.inputValue('#share_tracks-link input');
   check(/level=single_locus/.test(tl) && /target=browser/.test(tl) && /locus=ENST00000337304/.test(tl), `track view link: ${tl.slice(0, 110)}`);

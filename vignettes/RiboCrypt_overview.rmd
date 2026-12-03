@@ -125,7 +125,7 @@ coverage and predicted-translon files needed for the full MegaBrowser workflow.
 |---|---|
 | Browser | Select libraries and a gene to inspect coverage, sequence and reading frames. Set manual Y-axis limits or local Y-axis scaling on zoom, and download the displayed coverage. |
 | MegaBrowser | Select an all-samples collection and gene, then generate a heatmap to compare and cluster library profiles. |
-| Observatory | Use the linked UMAP and metadata table to define library groups, then compare their merged coverage in Browse. |
+| Observatory (Select) | Use the linked UMAP and metadata table to define library groups, then compare their merged coverage in Single locus > Tracks or Heatmap. |
 | Translons | Search a prediction study, simplify the visible columns or download the prediction table. |
 
 ### Explore a collection with MegaBrowser

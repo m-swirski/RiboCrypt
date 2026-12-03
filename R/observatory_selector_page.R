@@ -1373,7 +1373,7 @@ observatory_selector_server <- function(
     selected_libraries_snapshot <- shiny::reactive({
       st <- groups$state()
       if (length(st$groups)) {
-        # Browse view: one track per group
+        # one track per group (Single locus reads the groups as v2$subset)
         ids <- rc_selgroups_ids(st)
         runs <- stats::setNames(lapply(st$groups, function(g) g$runs), ids)
         return(list(index = ids, plot_selections = runs, data_table_selections = runs,

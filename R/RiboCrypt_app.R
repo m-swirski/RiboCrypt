@@ -216,8 +216,17 @@ RiboCrypt_app <- function(
                    gene_index = gene_name_list, browser_options = browser_options, home_enabled = home_enabled)
     url_query <- shiny::isolate(shiny::getQueryString())
     session$userData$rc_url_query <- url_query  # start query for modules that open later (the URL is rewritten by then)
-    url_request <- rc_view_request_from_url(url_query, shiny::isolate(session$clientData$url_hash))
+    url_hash <- shiny::isolate(session$clientData$url_hash)
+    url_request <- rc_view_request_from_url(url_query, url_hash)
     url_collection <- rc_url_collection(url_query, all_exp_meta$name)
+    # Old Select > Browse links (#Observatory?obs_state=..., view "browser") open Single locus > Tracks
+    # with the same locus and selection groups; their collection opens in Select (rc_legacy_browse_request())
+    if (is.null(url_request)) {
+      legacy <- parse_observatory_url(url_query, url_hash)
+      url_request <- rc_legacy_browse_request(legacy, rc_collection_organism(legacy$exp, all_exp_meta))
+      if (!is.null(url_request) && is.null(url_collection) && isTRUE(legacy$exp %in% all_exp_meta$name))
+        url_collection <- legacy$exp
+    }
     if (!is.null(url_request) || !is.null(url_collection)) {
       shiny::observe({
         # share links name their collection: open it in Select (and the megabrowser) first

@@ -178,14 +178,29 @@ test_that("every old link form of READY.md still works", {
   for (tag in c("dff", "gene", "tx")) expect_true(grepl(paste0('"', tag, '"'), src, fixed = TRUE))
   # 6. Observatory state links (#Observatory?obs_state=...)
   expect_equal(RiboCrypt:::getPageFromURL(url = "#Observatory?obs_state=abc"), "Observatory")
+  # 7. Select > Browse (removed 2026-12-03): track requests and old Browse links open Single locus > Tracks
+  tab <- RiboCrypt:::rc_view_request_tab
+  expect_equal(tab(app_share_link_parse("?level=single_locus&target=browser&locus=ENST00000337304")$request), "browser")
+  expect_equal(tab(app_share_link_parse("?level=single_locus&mode=tracks&locus=ENST00000337304")$request), "browser")
+  b <- app_share_link_parse("?level=select&tab=Browse&locus=ENST00000337304&collection=all_samples-Homo_sapiens")
+  expect_equal(b$request$level, "single_locus"); expect_equal(b$request$target, "browser")
+  expect_equal(b$request$locus$id, "ENST00000337304"); expect_equal(tab(b$request), "browser")
+  expect_equal(b$collection, "all_samples-Homo_sapiens")
+  v <- app_share_link_parse("?level=select&view=browser&locus=ENST00000337304")$request
+  expect_equal(v$target, "browser"); expect_equal(tab(v), "browser")
+  n <- app_share_link_parse(paste0("?level=select&tab=Browse&subset=", RiboCrypt:::rc_url_pack(RiboCrypt:::rc_subset_to_json(s))))$request
+  expect_equal(n$level, "select"); expect_equal(n$subset$hash, s$hash); expect_equal(tab(n), "browser")
+  expect_equal(tab(rc_view_request("select")), "Observatory")
+  expect_equal(tab(rc_view_request("select", tab = "Select libraries")), "Observatory")
 })
 
 test_that("Select and the track view have Copy link servers; Select UI holds the button", {
   expect_true(grepl('app_share_link_ui("share_select")', paste(deparse(RiboCrypt:::rc_subset_builder_ui), collapse = " "), fixed = TRUE))
-  expect_true(grepl('"share_tracks"', paste(deparse(RiboCrypt:::observatory_ui), collapse = " "), fixed = TRUE))
+  expect_false(grepl('"share_tracks"', paste(deparse(RiboCrypt:::observatory_ui), collapse = " "), fixed = TRUE))
+  expect_true(grepl("rc_browser_share_row", paste(deparse(RiboCrypt:::browser_ui), collapse = " "), fixed = TRUE))  # Tracks has its own Copy link
   st <- RiboCrypt:::rc_app_v2_state()
   shiny::isolate({
-    views <- RiboCrypt:::rc_level_current_views(list(`observatory-browser_obs-tx` = "ENST00000337304", `global-tabs` = "Differential"), st)
+    views <- RiboCrypt:::rc_level_current_views(list(`browser-tx` = "ENST00000337304", `global-tabs` = "Differential"), st)
     expect_true(all(c("select", "tracks") %in% names(views)))
     expect_equal(views$select()$level, "select")
     expect_null(views$select()$subset)

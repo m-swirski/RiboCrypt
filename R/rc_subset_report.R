@@ -280,7 +280,7 @@ rc_subset_derive <- function(subset, keep_runs, suffix, step) {
   recipe <- subset$recipe[setdiff(names(subset$recipe), "source")]
   recipe$report <- c(recipe$report, step)
   rc_subset(groups, subset$organism, source = subset$source, label = paste0(subset$label, " · ", suffix),
-            recipe = recipe, modality = subset$modality)
+            recipe = recipe, modality = subset$modality, colours = subset$colours)  # groups keep their colours
 }
 
 #' Keep only studies that contain every group ("paired studies only")

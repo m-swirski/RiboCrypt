@@ -77,7 +77,7 @@ test_that("metrics merge, groups, values and colours follow the subset", {
   s <- rc_subset(list(stress = c("SRR3", "SRR9"), ctrl = c("SRR1", "SRR2")), "Homo sapiens")
   g <- global_groups(s, runs)
   expect_setequal(g$Run, c("SRR1", "SRR2", "SRR3"))
-  expect_equal(levels(g$group), names(s$groups))
+  expect_equal(levels(g$group), c("stress", "ctrl"))   # the selection's display order (names(s$groups) is sorted)
   meta <- data.frame(Run = runs, BioProject = c("P1", "P1", "P2", NA, "P3"), INHIBITOR = c("chx", "chx", "ltm", NA, "chx"))
   v <- global_values(merged, g, meta)
   expect_equal(names(v)[1:3], c("Run", "group", "study"))

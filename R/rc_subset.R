@@ -18,11 +18,15 @@
 #' @param label character, display name of the subset
 #' @param recipe list describing how the subset was made (filters, split column, ...)
 #' @param modality character, default "RFP"
+#' @param colours NULL or a character vector of hex colours ("#rrggbb"): named by group (the Select
+#' page's group colours) or, unnamed, in display order. Invalid entries and unknown groups are dropped;
+#' groups without a colour get the default palette by display order (rc_subset_group_colours()).
 #' @return an object of class c("rc_subset", "explorer_dataset"). `groups` is sorted by
-#' name (the hash is order free); `order` keeps the display order given by the caller.
+#' name (the hash is order free); `order` keeps the display order given by the caller;
+#' `colours` (optional, named by group) the display colours. Neither changes the hash.
 #' @keywords internal
 rc_subset <- function(groups, organism, source = "manual", label = "Subset",
-                      recipe = list(), modality = "RFP") {
+                      recipe = list(), modality = "RFP", colours = NULL) {
   sources <- c("metadata", "umap", "cluster", "saved", "upload", "manual", "all")
   source <- match.arg(source, sources)
   if (is.character(groups)) groups <- stats::setNames(list(groups), label)
@@ -33,8 +37,33 @@ rc_subset <- function(groups, organism, source = "manual", label = "Subset",
   x$source <- source
   x$label <- label
   x$order <- names(groups)
+  x$colours <- rc_subset_clean_colours(colours, names(groups))
   class(x) <- c("rc_subset", class(x))
   x
+}
+
+#' Default colours of selection groups, in display order (the Select page palette, repeated after eight)
+#' @keywords internal
+rc_subset_palette <- function() {
+  c("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948")
+}
+
+#' Valid (#rrggbb, lower case) colours of known groups, or NULL
+#'
+#' Named by group, or unnamed in display order (as selection_tracks_colours() reads them).
+#' @keywords internal
+rc_subset_clean_colours <- function(colours, groups) {
+  if (is.null(colours) || !length(colours)) return(NULL)
+  colours <- unlist(colours)
+  if (is.null(names(colours))) {
+    if (length(colours) < length(groups)) return(NULL)
+    colours <- stats::setNames(colours[seq_along(groups)], groups)
+  }
+  colours <- colours[!is.na(names(colours)) & names(colours) %in% groups & !duplicated(names(colours))]
+  ok <- vapply(colours, function(v) is.character(v) && !is.na(v) && grepl("^#[0-9A-Fa-f]{6}$", v), logical(1))
+  colours <- colours[ok]
+  if (!length(colours)) return(NULL)
+  stats::setNames(tolower(unname(colours)), names(colours))[intersect(groups, names(colours))]
 }
 
 #' @keywords internal
@@ -45,6 +74,62 @@ is_rc_subset <- function(x) inherits(x, "rc_subset")
 rc_subset_group_names <- function(x) {
   o <- x$order
   if (is.null(o) || !setequal(o, names(x$groups))) names(x$groups) else o
+}
+
+#' Display colour of every group, named and in display order
+#'
+#' The subset's own colours (`x$colours`, or `x$colors`; set by the Select page) where present, else
+#' the default palette by display position: global_palette(), the same default as Single locus Tracks
+#' (selection_tracks_palette()), so a group has one colour on every page. Old objects without the
+#' field work. NULL for a NULL subset.
+#' @param x rc_subset or NULL
+#' @return named character (hex colours) or NULL
+#' @keywords internal
+rc_subset_group_colours <- function(x) {
+  if (is.null(x)) return(NULL)
+  g <- rc_subset_group_names(x)
+  out <- global_palette(g)
+  own <- rc_subset_clean_colours(x$colours %||% x$colors, g)
+  if (length(own)) out[names(own)] <- own
+  out
+}
+
+#' Colours for display groups: the selection's where the names match, else `fallback(groups)`
+#'
+#' For plots whose groups are (often) the selection groups but may contain others ("Other",
+#' "Not in subset", "All"): those keep the plot's own palette.
+#' @param groups character, group names in plot order
+#' @param colours named character (rc_subset_group_colours()) or NULL
+#' @param fallback function(groups) returning named colours
+#' @keywords internal
+rc_group_colours_for <- function(groups, colours = NULL, fallback = function(g) stats::setNames(rep_len(rc_subset_palette(), length(g)), g)) {
+  groups <- as.character(groups)
+  out <- fallback(groups)
+  out <- stats::setNames(as.character(out), groups)
+  if (length(colours)) {
+    hit <- groups %in% names(colours)
+    out[hit] <- colours[groups[hit]]
+  }
+  out
+}
+
+#' Cache key of a subset's grouped data: hash (runs + names) plus the group order, colours left out
+#'
+#' For results whose group order matters (row blocks, factor levels) but that do not draw colours.
+#' @keywords internal
+rc_subset_order_key <- function(x) {
+  if (is.null(x)) return("All")
+  paste(x$hash, digest::digest(rc_subset_group_names(x), algo = "xxhash64"), sep = ":")
+}
+
+#' Cache key of what a subset shows: hash (runs + names) plus group order and colours
+#'
+#' `x$hash` is order and colour free (same libraries = same data products). Outputs that draw the
+#' groups (order of rows, legend, colours) key on this instead.
+#' @keywords internal
+rc_subset_display_key <- function(x) {
+  if (is.null(x)) return("All")
+  paste(x$hash, digest::digest(list(rc_subset_group_names(x), unname(rc_subset_group_colours(x))), algo = "xxhash64"), sep = ":")
 }
 
 #' Run ids of a subset, in display order of the groups
@@ -69,7 +154,8 @@ rc_subset_restrict <- function(x, runs) {
   if (!length(groups)) return(NULL)
   if (identical(lengths(groups), lengths(x$groups[g]))) return(x)
   rc_subset(groups, x$organism, source = x$source, label = x$label,
-            recipe = x$recipe[setdiff(names(x$recipe), "source")], modality = x$modality)
+            recipe = x$recipe[setdiff(names(x$recipe), "source")], modality = x$modality,
+            colours = x$colours)
 }
 
 #' NULL subset means all libraries as one group "All"
@@ -193,7 +279,8 @@ rc_subset_summary <- function(x, metadata, study_col = c("BioProject", "study_ac
 #' @keywords internal
 rc_subset_to_json <- function(x) {
   jsonlite::toJSON(list(version = 1L, organism = x$organism, modality = x$modality, label = x$label,
-                        source = x$source, order = rc_subset_group_names(x), groups = x$groups),
+                        source = x$source, order = rc_subset_group_names(x), groups = x$groups,
+                        colours = if (length(x$colours)) as.list(x$colours)),
                    auto_unbox = FALSE)
 }
 
@@ -205,8 +292,9 @@ rc_subset_from_json <- function(json, known_runs = NULL) {
   if (!is.null(l$order) && setequal(l$order, names(groups))) groups <- groups[as.character(l$order)]
   if (!is.null(known_runs)) groups <- lapply(groups, intersect, known_runs)
   modality <- if (is.null(l$modality)) "RFP" else as.character(l$modality)[1]
+  colours <- if (is.list(l$colours) || is.character(l$colours)) unlist(l$colours) else NULL
   rc_subset(groups, as.character(l$organism)[1], source = "saved", label = as.character(l$label)[1],
-            modality = modality)
+            modality = modality, colours = colours)
 }
 
 #' @export

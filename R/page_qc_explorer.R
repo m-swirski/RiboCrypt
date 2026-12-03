@@ -163,6 +163,23 @@ qc_explorer_ui <- function(id, label = "QC") {
                      bslib::nav_panel("Read lengths", value = "readlengths", readlength_explorer_ui(ns("readlengths")))))  # phase 3 F3
 }
 
+#' Colour of the "Subset group" scatter colouring: the selection's groups in their order and colours,
+#' then the other values, then "Not in subset" / "NA" (grey)
+#' @param group group per library (scoped table: subset group, "Not in subset" or "All")
+#' @param subset rc_subset or NULL
+#' @return list(f = factor, pal = named colours)
+#' @keywords internal
+qc_group_colour <- function(group, subset = NULL) {
+  v <- as.character(group)
+  v[is.na(v) | !nzchar(v)] <- "NA"
+  first <- if (is.null(subset)) character() else rc_subset_group_names(subset)
+  rest <- setdiff(names(sort(table(v), decreasing = TRUE)), c(first, "Not in subset", "NA"))
+  lev <- c(intersect(first, v), rest, intersect(c("Not in subset", "NA"), v))
+  pal <- global_palette(lev, rc_subset_group_colours(subset))
+  pal[names(pal) == "Not in subset"] <- "#BBBBBB"
+  list(f = factor(v, levels = lev), pal = pal)
+}
+
 #' QC section: server
 #' @param id module id
 #' @param subset reactive, rc_subset or NULL
@@ -414,7 +431,7 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
     })
 
     # ---- Collection ----
-    subset_hash <- shiny::reactive(if (is.null(subset())) "All" else subset()$hash)
+    subset_hash <- shiny::reactive(rc_subset_display_key(subset()))  # libraries + group names, order, colours
     scoped <- shiny::reactive({
       t <- tab()
       g <- if (is.null(subset())) data.table::data.table(Run = t$Run, group = factor("All")) else rc_subset_table(subset())
@@ -448,6 +465,7 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
       t <- scoped()
       what <- input$colour %||% "grade"
       if (what == "grade") return(list(f = t$grade, pal = qc_grade_colours()))
+      if (what == "group") return(qc_group_colour(t$group, subset()))
       v <- if (what %in% names(t)) as.character(t[[what]]) else rep("NA", nrow(t))
       v[is.na(v) | !nzchar(v)] <- "NA"
       top <- names(sort(table(v), decreasing = TRUE))[seq_len(min(9L, data.table::uniqueN(v)))]

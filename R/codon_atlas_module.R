@@ -223,7 +223,8 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
       stats::setNames(list(codon_atlas_summary(have(), runs, site())), label)
     })
     output$syn_ui <- shiny::renderUI(codon_atlas_plot_output(ns("syn"), if (is_phone) 1350 else 520))
-    output$syn <- rc_render_plotly(codon_atlas_synonymous_plot(syn_summaries(), site(), have()$code, is_phone))
+    group_colours <- shiny::reactive(rc_subset_group_colours(subset()))  # the Select page's group colours
+    output$syn <- rc_render_plotly(codon_atlas_synonymous_plot(syn_summaries(), site(), have()$code, is_phone, group_colours()))
 
     # Compare groups
     output$compare_ui <- shiny::renderUI({
@@ -388,7 +389,7 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
       n <- nrow(heat()$z)
       codon_atlas_plot_output(ns("heat"), min(max(320, 90 + n * if (n <= 50) 14 else 3), 1100))
     })
-    output$heat <- rc_render_plotly(codon_atlas_heatmap_plot(heat(), is_phone))
+    output$heat <- rc_render_plotly(codon_atlas_heatmap_plot(heat(), is_phone, group_colours()))
 
     # Download of the table behind the shown view
     shown_table <- shiny::reactive({

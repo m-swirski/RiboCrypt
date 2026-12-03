@@ -34,7 +34,9 @@ megabrowser_sample_metadata <- function(table, enrichment_test_on, numeric_bins 
   meta <- megabrowser_metadata_groups(meta, values, enrichment_test_on, numeric_bins)
   subset_groups <- attr(table$table, "subset_groups")
   if (!is.null(subset_groups)) {
-    # User-defined subset (rc_subset): its groups replace k-means clusters / bins.
+    # User-defined subset (rc_subset): its groups replace k-means clusters / bins. (attr<- above left
+    # the table without spare column slots: copy, else := warns for a one-group selection)
+    meta <- data.table::copy(meta)
     meta[, cluster := factor(rep(names(row_orders), lengths(row_orders)), levels = subset_groups)]
     attr(meta, "ylab") <- "Enrichment"
     attr(meta, "xlab") <- sub(" Clusters \\(K-means\\)$", "", attr(meta, "xlab"))

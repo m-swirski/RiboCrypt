@@ -98,7 +98,7 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
   moduleServer(id, function(input, output, session) {
     is_cellphone <- rc_session_is_cellphone(session)
     row_cap <- if (is_cellphone) 400L else 1500L
-    subset_hash <- reactive(if (is.null(subset())) "All" else subset()$hash)
+    subset_hash <- reactive(rc_subset_order_key(subset()))  # libraries, group names and group order
     collection_key <- reactive(name(collection()))
 
     motif_dir <- reactive(file.path(resFolder(collection()), "meta_collection_tables"))
@@ -253,7 +253,8 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
       label <- if (is.null(difference)) "" else sprintf("%s - %s%s", a, b,
         if (is.na(attr(difference, "studies"))) "" else sprintf(" (%d studies)", attr(difference, "studies")))
       profiles <- data.table::data.table(position = res$profile$position, group = res$profile$group, value = res$profile$value)
-      libmatrix_overlay_plot(profiles, difference, label, metalocus_value_label(res$normalise))
+      libmatrix_overlay_plot(profiles, difference, label, metalocus_value_label(res$normalise),
+                             colours = rc_subset_group_colours(subset()))  # the Select page's group colours
     })
 
     # Loci as rows: on-demand sets already hold per-locus sums; stored sets load their loci on request.

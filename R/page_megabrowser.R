@@ -80,7 +80,9 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
         prettySwitch(ns("viewMode"), "Genomic view", value = viewMode, status = "success", fill = TRUE),
         prettySwitch(ns("other_tx"), "All isoforms", value = full_annotation, status = "success", fill = TRUE),
         prettySwitch(ns("collapsed_introns"), "Collapse introns", value = FALSE, status = "success", fill = TRUE)),
-      div(class = "rc-tool rc-tool-wide", sliderInput(ns("clusters"), "K-means clusters", min = 1, max = 20, value = 5)),
+      # rows are grouped by the selection's groups while one is active: k-means only without a selection
+      conditionalPanel("!output.subset_active", ns = ns, class = "rc-tool rc-tool-wide",
+                       sliderInput(ns("clusters"), "K-means clusters", min = 1, max = 20, value = 5)),
       div(class = "rc-tool rc-tool-end", actionButton(ns("to_metaloci"), "Meta-loci of this set", icon = icon("align-center"),
         class = "btn-outline-secondary",
         title = "Open the start-codon meta-locus of all coding transcripts with the same libraries"))
@@ -216,8 +218,12 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         if (is.null(s)) return(NULL)
         rc_subset_restrict(s, colnames(table_all()$table))
       })
+      # Row grouping follows the selection's libraries, group names and group order (hash is order free);
+      # colours only change the drawn group lines / labels (subset_colour_key).
       subset_order_key <- reactive(if (is.null(active_subset())) "none" else
-        paste(active_subset()$hash, input$subset_order, sep = ":"))
+        paste(rc_subset_order_key(active_subset()), input$subset_order, sep = ":"))
+      subset_colours <- reactive(if (is.null(active_subset())) NULL else rc_subset_group_colours(active_subset()))
+      subset_colour_key <- reactive(if (is.null(subset_colours())) "none" else paste(subset_colours(), collapse = ""))
       # Raw counts of the subset's libraries: CDS share and relative colours use P-sites, not the
       # normalized display values.
       subset_counts <- reactive({
@@ -230,6 +236,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       }) %>% bindCache(controller()$table_hash, active_subset()$hash)
       table <- reactive({
         if (is.null(active_subset())) return(table_all())
+        # the full subset (not active_subset()): its runs missing from the table are counted as hidden
         megabrowser_subset_table(table_all(), subset(), input$subset_order, cds_share())
       }) %>% bindCache(controller()$table_hash, subset_order_key())
       relative_reference <- reactive({
@@ -271,6 +278,8 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       })
       observeEvent(table(), {
         groups <- megabrowser_display_groups(grouped_metadata()$meta, colnames(table()$table))
+        display <- attr(table()$table, "subset_groups")  # selection groups: list them in the selection's order
+        if (!is.null(display) && setequal(display, names(groups))) groups <- groups[display]
         labels <- paste0(names(groups), " (", format(lengths(groups), big.mark = ","), " libraries)")
         updateSelectizeInput(session, "visible_groups", choices = stats::setNames(names(groups), labels),
                              selected = character(), server = TRUE)
@@ -333,13 +342,14 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       mb_top_plot <- reactive({
         if (isTRUE(input$collapsed_translons)) return(megabrowser_translon_summary_plot(view_table()))
         if (!is.null(active_subset())) return(megabrowser_group_profile_plot(
-          megabrowser_group_profiles(table()$table), megabrowser_reset_range_shiny(controller, table)))
+          megabrowser_group_profiles(table()$table), megabrowser_reset_range_shiny(controller, table), subset_colours()))
         summary_track_allsamples(
           attr(table()$table, "summary_cov"),
           template = templates$cov_panel_columns_plotly
         )
       }) %>%
-        bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom(), subset_order_key())
+        bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom(), subset_order_key(),
+                  subset_colour_key())
 
       mb_mid_plot <- reactive(mb_mid_plot_shiny(plot_object(), input$plotType)) %>%
         bindEvent(plot_object(), ignoreInit = FALSE, ignoreNULL = TRUE)
@@ -384,7 +394,8 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
           c(ns("myPlotlyPlot"), ns("mb_bottom_gene"))
         )
       }) %>%
-        bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom(), subset_order_key()) %>%
+        bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom(), subset_order_key(),
+                  subset_colour_key()) %>%
         bindEvent(mb_top_plot(), ignoreInit = FALSE, ignoreNULL = TRUE)
 
       output$mb_bottom_gene <- renderPlotly({
@@ -436,10 +447,11 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         bindCache(controller()$table_hash, controller()$enrichment_term, enrichment_field(), subset_order_key())
 
       output$d <- renderPlotly({
-        rc_plotly_slim(allsamples_sidebar_plotly(display_table()$meta, templates = templates))  # no second copy of the per-library text
+        rc_plotly_slim(allsamples_sidebar_plotly(display_table()$meta, templates = templates,  # no second copy of the per-library text
+                                                 group_colours = subset_colours()))
       }) %>%
         bindCache(controller()$table_hash, controller()$enrichment_term, isTRUE(input$collapsed_clusters), selected_groups(),
-                  subset_key()) %>%
+                  subset_key(), subset_colour_key()) %>%
         bindEvent(display_table(),
                   ignoreInit = FALSE,
                   ignoreNULL = TRUE)
@@ -454,15 +466,17 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
                   ignoreInit = FALSE,
                   ignoreNULL = TRUE)
 
-      subset_groups_runs <- reactive({
+      subset_groups_runs <- reactive({  # selection order (row_order_list is bottom-up)
         groups <- attr(table()$table, "row_order_list")
         req(!is.null(names(groups)))
+        display <- attr(table()$table, "subset_groups")
+        if (!is.null(display) && setequal(display, names(groups))) groups <- groups[display]
         lapply(groups, function(i) colnames(table()$table)[i])
       })
       output$cds_share_plot <- renderPlotly({
         share <- cds_share()
         validate(need(!is.null(share), "CDS share needs a coding transcript with a displayed leader."))
-        megabrowser_cds_share_plot(share, subset_groups_runs())
+        megabrowser_cds_share_plot(share, subset_groups_runs(), subset_colours())
       })
       output$cds_share_stats <- renderTable({
         share <- req(cds_share())

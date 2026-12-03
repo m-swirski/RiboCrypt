@@ -662,7 +662,7 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       if (input$source == "atlas") return(sprintf("%s: %s", i$study[1], i$label[1]))
       sprintf("%s: %s", sub("-[a-z_]+$", "", input$study), i$label[1])
     })
-    output$plot <- plotly::renderPlotly({
+    output$plot <- rc_render_plotly({
       w <- wide(); v <- shown()
       set_name <- if (identical(input$gene_set, "custom")) "Pasted list" else input$gene_set
       p <- switch(input$view,
@@ -751,21 +751,21 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
     qc <- shiny::reactive({ shiny::req(input$source == "study"); study()$qc() })
     need_study <- function() shiny::validate(shiny::need(input$source == "study", "Sanity plots are shown for study contrasts."))
     contrast_runs <- shiny::reactive(qc()$samples)
-    output$pca <- plotly::renderPlotly({ need_study(); p <- differential_plot_pca(qc()$samples, qc()$pca_var); shiny::validate(shiny::need(!is.null(p), "Too few libraries for a PCA.")); p })
-    output$libsizes <- plotly::renderPlotly({ need_study(); differential_plot_libsizes(qc()$samples) })
+    output$pca <- rc_render_plotly({ need_study(); p <- differential_plot_pca(qc()$samples, qc()$pca_var); shiny::validate(shiny::need(!is.null(p), "Too few libraries for a PCA.")); p })
+    output$libsizes <- rc_render_plotly({ need_study(); differential_plot_libsizes(qc()$samples) })
     disp_model <- shiny::reactive({ m <- shown()[1]; if (m %in% names(qc()$dispersion)) m else names(qc()$dispersion)[1] })
     output$disp_title <- shiny::renderText({
       d <- qc()$dispersion[[disp_model() %||% ""]]
       sprintf("%s of the %s model", if (identical(d$kind[1], "ql")) "Quasi-likelihood dispersion" else "Dispersion",
               differential_measure_labels(short = TRUE)[[disp_model() %||% "rna"]])
     })
-    output$dispersion <- plotly::renderPlotly({
+    output$dispersion <- rc_render_plotly({
       need_study()
       p <- differential_plot_dispersion(qc()$dispersion[[disp_model() %||% ""]])
       shiny::validate(shiny::need(!is.null(p), if (!length(qc()$dispersion) && any(index()$tested)) "This backend stores no dispersion summary." else "No model was fitted (no replicated groups)."))
       p
     })
-    output$cor <- plotly::renderPlotly({
+    output$cor <- rc_render_plotly({
       need_study(); shiny::req(input$cor_modality)
       p <- differential_plot_cor(qc()$cor[[input$cor_modality]], qc()$samples)
       shiny::validate(shiny::need(!is.null(p), "No correlation matrix (fewer than 3 or more than 80 libraries)."))

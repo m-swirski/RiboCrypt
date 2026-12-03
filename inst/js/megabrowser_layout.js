@@ -85,6 +85,37 @@
         {y0: 0.5, y1: trace.meta.rc_mega_rows + 0.5, overview: true}, {priority: 'event'});
     });
   }
+  // Any other plot whose traces carry meta.rc_blob (Meta-loci heatmaps): fetch each referenced matrix and
+  // restyle its trace. A reference that is gone sets input <plot id>_blob_missing (the page may redraw).
+  function loadTraceBlobs(plot, tries) {
+    if (!plot || !plot.data) { if (tries > 0) setTimeout(function () { loadTraceBlobs(plot, tries - 1); }, 200); return; }
+    plot.data.forEach(function (trace, index) {
+      const refs = trace.meta && trace.meta.rc_blob;
+      if (!refs || trace.rcBlobState) return;
+      trace.rcBlobState = 'loading';
+      const fields = Object.keys(refs);
+      Promise.all(fields.map(function (field) {
+        const ref = refs[field];
+        return fetch(ref.url, {credentials: 'same-origin'}).then(function (response) {
+          if (!response.ok) throw new Error('blob ' + response.status);
+          return response.arrayBuffer();
+        }).then(function (buffer) {
+          if (buffer.byteLength !== ref.rows * ref.cols * 4) throw new Error('blob size');
+          return window.rcMegaRows(new Float32Array(buffer), ref.rows, ref.cols);
+        });
+      })).then(function (values) {
+        if (!plot.data || plot.data[index] !== trace) return;
+        const update = {};
+        fields.forEach(function (field, i) { update[field] = [values[i]]; });
+        trace.rcBlobState = 'loaded';
+        return window.Plotly.restyle(plot, update, [index]);
+      }).catch(function (error) {
+        trace.rcBlobState = 'missing';
+        console.warn('RiboCrypt: heatmap data of ' + plot.id + ' is no longer available', error);
+        if (window.Shiny) window.Shiny.setInputValue(plot.id + '_blob_missing', {trace: index, nonce: Math.random()}, {priority: 'event'});
+      });
+    });
+  }
   function bindZoom(plot, tries) {
     const trace = plot && plot.data && plot.data[0];
     if (!trace) { if (tries > 0) setTimeout(function () { bindZoom(plot, tries - 1); }, 200); return; }
@@ -171,6 +202,7 @@
   jQuery(document).on('shiny:value', function (event) {
     const target = event.target && typeof event.target.closest === 'function' ? event.target : document.getElementById(event.name);
     if (target && /myPlotlyPlot$/.test(target.id || '')) setTimeout(function () { bindZoom(target, 10); bindClick(target, 10); }, 0);
+    else if (target && target.classList && target.classList.contains('plotly')) setTimeout(function () { loadTraceBlobs(target, 10); }, 0);
     const workspace = target && target.closest('.mega-workspace');
     if (workspace && workspace.clientWidth < 600) setTimeout(function () {resize(workspace);}, 150);
   });

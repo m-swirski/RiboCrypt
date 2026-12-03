@@ -47,10 +47,11 @@
 #' @param columns_to_show character vector of metadata columns shown in the
 #' metadata table tab.
 #' @details For faster first Observatory display, the Plotly library is loaded
-#'   during page startup when collections are available (`defer`: run after the page
-#'   is parsed, so the first paint does not wait for it). Set
-#'   `options(ribocrypt.observatory_plotly_preload = "eager")` for a blocking script,
-#'   `"prefetch"` for a download only, or `"none"` to disable this preload. Set
+#'   when collections are available (`session`: downloaded with the page, run by each
+#'   session right after it connects, so neither the first paint nor the Shiny connection
+#'   wait for it). Set `options(ribocrypt.observatory_plotly_preload = "defer")` for a
+#'   deferred script in the page, `"eager"` for a blocking one, `"prefetch"` for a
+#'   download only, or `"none"` to disable this preload. Set
 #'   `options(ribocrypt.umap_webgl = FALSE)` to use the SVG compatibility path.
 #'   The app-level Shiny cache (bindCache, shared by sessions) holds
 #'   `options(RiboCrypt.app_cache_mb = 1024)` MB (Shiny's default of 200 MB evicted the megabrowser
@@ -196,6 +197,7 @@ RiboCrypt_app <- function(
 
   server <- function(input, output, session) {
     experimental_session_init(session, experimental_unlock)
+    rc_plotly_session_load(session, isTRUE(nrow(all_exp_meta) > 0L) && !isTRUE(as.logical(browser_options[["plot_on_start"]])))
     reactive_url(home_enabled)
     org_and_study_changed_checker(input, output, session)
     on_first_tab(input, "tutorial", function() tutorial_server("tutorial"))

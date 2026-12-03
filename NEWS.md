@@ -1,5 +1,15 @@
 # RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
 
+## Protein structure and unlock fixes (2026-12-03)
+
+* Clicking a transcript name in the annotation track works in the Tracks (selection groups), observatory and
+  explorer browsers: the per-residue Ribo-seq colouring read `reads[[1]]` of their coverage matrix (a number) and
+  failed with "unable to find an inherited method for function 'mcols' for signature x = 'numeric'".
+* Predicted translon structures: the lookup (`translon_structure_ids()`, `pep_id_to_path()`) searched folders
+  1..18 (`seq(0:17)`) and never folder 0 (957 human models); new helper `translon_structure_dirs()`.
+* Experimental unlock: a correct code gives a green confirmation, an "Unlocked" pill and a persistent
+  "Collaborator access on" badge; a wrong code (or rate limiting) gives a red notification and status.
+
 ## Selection flow cleanup (2026-12-03)
 
 * Single locus > Heatmap: the static (ComplexHeatmap) renderer is retired; the interactive heatmap is the only

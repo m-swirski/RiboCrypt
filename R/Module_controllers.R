@@ -27,7 +27,6 @@ module_protein <- function(input, output, gene_name_list, session) {
       dynamicVisible(FALSE)
     })
 
-    # NGL viewer widget
     protein_structure_dir <- reactive({
       file.path(refFolder(df()), "protein_structure_predictions")
     })
@@ -35,37 +34,55 @@ module_protein <- function(input, output, gene_name_list, session) {
       file.path(protein_structure_dir(), selectedTX())
     })
 
-
+    # Structure files of the clicked region: CDS cache (<ref>/protein_structures), legacy
+    # translon / uORF folders, online AlphaFold (3D-Beacons)
     structure_variants <- reactive({
       req(selectedRegion(), selectedRegion() != "...")
       get_protein_structure(gene_name_list(), selectedRegion(), selectedTX(), region_dir(),
-                            protein_structure_dir(), df(), mainPlotControls()$customRegions)
-    }) %>% bindCache(selectedRegion(), selectedTX) %>%
+                            protein_structure_dir(), df(), mainPlotControls()$customRegions,
+                            ref_folder = refFolder(df()))
+    }) %>% bindCache(selectedRegion(), selectedTX(), refFolder(df())) %>%
       bindEvent(selectedRegion(), ignoreNULL = TRUE, ignoreInit = FALSE)
 
-    # Get the Ribo-seq profile (we select first library for now)
+    # Ribo-seq per residue of the displayed libraries (browser page; flat elsewhere)
     selectedRegionProfile <- reactive({
-      req(selectedRegion(), selectedRegion() != "...", input$useCustomRegions,
-          structure_variants())
-      getCoverageProtein(mainPlotControls(), cds(), selectedRegion(),
-                         input$log_scale_protein, id)
+      req(selectedRegion(), selectedRegion() != "...", input$useCustomRegions)
+      tryCatch(getCoverageProtein(mainPlotControls(), cds(), selectedRegion(), FALSE, id),
+               error = function(e) { message("Protein Ribo-seq colouring failed: ", conditionMessage(e)); NULL })
+    }) %>% bindCache(selectedRegion(), selectedTX(), id,
+                     if (identical(id, "browser")) mainPlotControls()$hash_browser else "")
 
-    }) %>% bindCache(selectedRegion(), selectedTX())%>%
-      bindEvent(structure_variants(), ignoreNULL = TRUE, ignoreInit = FALSE)
-
-    # Variable UI logic
-    output$dynamic <- renderNGLVieweR(protein_struct_render(selectedRegionProfile(),
-                                                            attr(structure_variants(), "selected")))
-    # output$dynamic <- renderR3dmol(protein_struct_render(selectedRegionProfile, selected_variant))
     output$proteinStruct <- renderUI(
-      protein_struct_plot(
-        selectedRegion,
-        selectedRegionProfile,
-        dynamicVisible,
-        session,
-        structure_variants
-      )
+      protein_struct_plot(selectedRegion, dynamicVisible, session, structure_variants)
     )
+
+    # The viewer announces itself when its container is in the page (structure_viewer.js), then the
+    # server sends the structure; the variant selector re-sends.
+    observeEvent(list(input$structure_viewer_ready, input$structureViewerSelector), {
+      req(dynamicVisible(), selectedRegion())
+      paths <- structure_variants()
+      residues <- attr(paths, "residues")
+      rows <- attr(paths, "rows")
+      ok <- nzchar(paths) & file.exists(paths)
+      paths <- paths[ok]
+      if (!is.null(residues)) residues <- residues[ok]
+      if (!is.null(rows)) rows <- rows[ok]
+      if (!length(paths)) {
+        showNotification(paste("No protein structure found for", selectedRegion()), type = "warning")
+        return()
+      }
+      k <- suppressWarnings(as.integer(input$structureViewerSelector))
+      if (!isTruthy(k) || k > length(paths)) k <- 1L
+      info <- structure_viewer_info(selectedRegion(), selectedTX(), names(paths)[k],
+                                    if (!is.null(rows)) rows[k] else NULL, paths[k])
+      n_res <- if (!is.null(rows)) suppressWarnings(as.integer(rows$n_res[k])) else NULL
+      msg <- structure_viewer_message(session, paths[[k]], names(paths)[k],
+                                      profile = selectedRegionProfile(),
+                                      residues = if (!is.null(residues)) residues[[k]] else NA,
+                                      info = info, log_default = isTRUE(input$log_scale_protein),
+                                      n_res = if (isTRUE(n_res > 0)) n_res else NULL)
+      session$sendCustomMessage("rc-structure-load", msg)
+    }, ignoreInit = TRUE)
   })
 }
 

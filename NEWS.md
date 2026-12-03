@@ -1,5 +1,21 @@
 # RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
 
+## Protein structures (2026-12-03)
+
+* Clicking a transcript name in the annotation track works in the Tracks (selection groups), observatory and
+  explorer browsers: the per-residue Ribo-seq colouring read `reads[[1]]` of their coverage matrix (a number) and
+  failed with "unable to find an inherited method for function 'mcols' for signature x = 'numeric'".
+* New structure viewer (NGL from NGLVieweR, loaded on the first structure): colour by Ribo-seq coverage (reads per
+  codon of the displayed libraries, log2 option), AlphaFold pLDDT, secondary structure, UniProt domains / features,
+  rainbow N -> C or hydrophobicity; cartoon, cartoon + surface, surface, sticks, spheres or backbone; light / white /
+  dark / black background; spin, reset, fullscreen, PNG download; residue hover; phone layout. Colourings and
+  settings run in the browser (no server round trip).
+* Structure cache per reference: `<ref>/protein_structures/` (`index.csv`, `cds/<tx>.cif.gz`,
+  `cds/<tx>.residues.tsv`, `translons/`), read before the legacy translon / uORF folders and the online fetch;
+  `build_cds_structure_cache()` (internal) fills it from local AlphaFold DB files.
+* Online AlphaFold fetch keeps mmCIF (AlphaFold DB v6 answers 403 for .pdb), downloads each model to its own file
+  and drops failed downloads (an error page was saved as the structure).
+
 ## Selection flow cleanup (2026-12-03)
 
 * Single locus > Heatmap: the static (ComplexHeatmap) renderer is retired; the interactive heatmap is the only

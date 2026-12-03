@@ -5,16 +5,27 @@ beacon_main_api_url <- function() {
 alphafold_main_dir <- function() "https://alphafold.ebi.ac.uk/files/"
 
 get_protein_structure <- function(gene_name_list, selectedRegion, selectedTX, region_dir,
-                                  protein_structure_dir, df, customRegions) {
+                                  protein_structure_dir, df, customRegions,
+                                  ref_folder = dirname(protein_structure_dir)) {
   print("Selecting local or online pdb")
-  uniprot_id <- gene_name_list[gene_name_list$value == selectedRegion]$uniprot_id
+  # 1. Structure cache of the reference (<ref>/protein_structures/index.csv: CDS proteins, translons)
+  cached <- structure_cache_lookup(ref_folder, selectedRegion)
+  if (length(cached)) {
+    rc_access_reference(df)
+    message("Structure from cache: ", paste(names(cached), collapse = ", "))
+    attr(cached, "selected") <- cached[[1]]
+    return(cached)
+  }
+  uniprot_id <- if (NROW(gene_name_list) && "uniprot_id" %in% names(gene_name_list))
+    gene_name_list[gene_name_list$value == selectedRegion]$uniprot_id else NULL
+  uniprot_id <- uniprot_id[!is.na(uniprot_id)]
 
   # TODO wrap this in a general fetches
   protein_clicked_info(selectedRegion, selectedTX, uniprot_id)
-  online <- isTruthy(uniprot_id)
+  online <- length(uniprot_id) > 0 && isTruthy(uniprot_id[1])
   pdb_files <- NULL
   if (online) {
-    pdb_files <- try(get_protein_structure_online(uniprot_id), silent = TRUE)
+    pdb_files <- try(get_protein_structure_online(uniprot_id[1]), silent = TRUE)
   }
 
   online <- isTruthy(pdb_files)
@@ -42,9 +53,12 @@ get_protein_structure <- function(gene_name_list, selectedRegion, selectedTX, re
 #' @return character vector of downloaded structure file paths.
 get_protein_structure_online <- function(uniprot_id) {
   results <- get_protein_structure_urls(uniprot_id)
+  if (!length(results)) return(character())
   tempfiles <- make_tempfile_paths_for_protein_structures(results)
-  download_protein_structures_by_url(tempfiles, results)
-  return(tempfiles)
+  responses <- download_protein_structures_by_url(tempfiles, results)
+  ok <- vapply(responses, function(r) inherits(r, "response") && httr::status_code(r) == 200L, logical(1))
+  if (any(!ok)) message("Structure download failed: ", paste(results[!ok], collapse = ", "))
+  return(tempfiles[ok])
 }
 
 get_protein_structure_urls <- function(uniprot_id) {
@@ -52,11 +66,7 @@ get_protein_structure_urls <- function(uniprot_id) {
   model_urls <-
     fetch_summary(uniprot_id) %>%
     model_urls_from_summary()
-  # Convert alphafold cif to pdb (NGLviewR does not work with cif there)
-  alphafold_id <- grep(alphafold_main_dir(), model_urls)
-  if (length(alphafold_id) > 0) {
-    model_urls[alphafold_id] <- gsub("cif$", "pdb", model_urls[alphafold_id])
-  }
+  # mmCIF is kept: AlphaFold DB v6 no longer serves .pdb files (403) and the viewer reads mmCIF
   return(model_urls)
 }
 
@@ -92,7 +102,7 @@ make_tempfile_paths_for_protein_structures <- function(results) {
     },
     results
   )
-  model_paths <- rep(tempfile(pattern = "structure"), length(model_labels))
+  model_paths <- tempfile(pattern = rep("structure", length(model_labels)))
   model_paths <- paste0(model_paths, ".", file_ext(results))
   result <- model_paths
   names(result) <- model_labels
@@ -103,12 +113,10 @@ download_protein_structures_by_url <- function(tempfiles, results) {
   print("Fetching structures..")
   tmp_paths <- unname(tempfiles)
   names(tmp_paths) <- results
-  mapply(
-    function(x) {
-      httr::GET(x, httr::write_disk(tmp_paths[x], overwrite = TRUE))
-    },
-    results
-  )
+  lapply(results, function(x) {
+    tryCatch(httr::GET(x, httr::write_disk(tmp_paths[x], overwrite = TRUE), httr::timeout(20)),
+             error = function(e) NULL)
+  })
 }
 
 get_protein_structure_local_on_disk <- function(selectedRegion, region_dir,

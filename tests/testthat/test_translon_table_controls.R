@@ -73,6 +73,22 @@ test_that("download names carry species, date and suffix; display drops derived 
   expect_equal(translon_structure_ids(file.path(dir, "pep")), "pep7")
 })
 
+test_that("legacy translon structure folders include folder 0 (models at its top level)", {
+  dir <- withr::local_tempdir()
+  pep <- file.path(dir, "pep2")
+  f0 <- file.path(pep, "0"); f17 <- file.path(pep, "17", "predictions"); fn <- file.path(pep, "nRNA_9", "predictions")
+  for (d in c(f0, f17, fn, file.path(pep, "18", "predictions"))) dir.create(d, recursive = TRUE)
+  m <- "_unrelaxed_rank_001_alphafold2_ptm_model_1_seed_000.pdb"
+  file.create(file.path(f0, paste0("pep1", m)), file.path(f17, paste0("pep2", m)),
+              file.path(fn, paste0("ncRNA_pep3", m)), file.path(pep, "18", "predictions", paste0("pep4", m)))
+  expect_setequal(translon_structure_dirs(pep), c(f0, f17, fn))
+  expect_setequal(translon_structure_ids(pep), c("pep1", "pep2", "ncRNA_pep3"))
+  expect_equal(pep_id_to_path("pep1", pep), file.path(f0, paste0("pep1", m)))
+  expect_equal(pep_id_to_path("pep2", pep), file.path(f17, paste0("pep2", m)))
+  expect_equal(suppressWarnings(utils::capture.output(x <- pep_id_to_path("pep4", pep))), "[1] \"Linker peptide id found, but file does not exist!\"")
+  expect_equal(x, "")
+})
+
 test_that("table widget supports single-row selection for the card", {
   data <- data.table::data.table(ensembl_gene_id = "GENE", ensembl_tx_name = "TX", type = "uORF", ID = "pep1",
                                  coordinates = "1:1-9:+")

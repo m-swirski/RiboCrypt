@@ -259,11 +259,13 @@ libmatrix_bin_rows <- function(m, bins) {
 }
 
 #' Fixed group colours (control-like first group in dark grey, as in Fig. 2D)
+#' @param colours named colours of the selection groups (rc_subset_group_colours()) or NULL: groups
+#' with a colour there use it (the Select page's colours), the others the fixed palette
 #' @keywords internal
-libmatrix_group_colors <- function(groups) {
+libmatrix_group_colors <- function(groups, colours = NULL) {
   palette <- c("#52514e", "#d1495b", "#2a78d6", "#e09f3e", "#3aa35b", "#7b5ea7", "#00a3a3", "#a0522d",
                "#c71585", "#6b8e23")
-  stats::setNames(rep_len(palette, length(groups)), groups)
+  rc_group_colours_for(groups, colours, function(g) stats::setNames(rep_len(palette, length(g)), g))
 }
 
 #' Heatmap of libraries (rows, grouped) x positions, with an optional per-library side bar
@@ -327,9 +329,9 @@ libmatrix_heatmap_plot <- function(z, groups, colorscale = "Viridis", zlim = ran
 #' @return plotly object (SVG lines: few points, phone safe)
 #' @keywords internal
 libmatrix_overlay_plot <- function(profiles, difference = NULL, difference_label = "A - B",
-                                   ylab = "Mean", x_range = NULL, source = "libmatrix_overlay") {
+                                   ylab = "Mean", x_range = NULL, source = "libmatrix_overlay", colours = NULL) {
   groups <- if (is.factor(profiles$group)) levels(droplevels(profiles$group)) else unique(profiles$group)
-  colors <- libmatrix_group_colors(groups)
+  colors <- libmatrix_group_colors(groups, colours)
   p <- plotly::plot_ly(source = source)
   for (g in groups) {
     d <- profiles[profiles$group == g]

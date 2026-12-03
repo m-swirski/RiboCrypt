@@ -239,8 +239,10 @@ stop_atlas_server <- function(id = "stop_atlas", subset = shiny::reactive(NULL),
     output$ranked <- plotly::renderPlotly({
       m <- ranked_measure(); def <- stop_atlas_measures()[[m]]
       c <- contexts()
-      site_atlas_dot_plot(ranked_summaries(), data.table::data.table(class = c$class, label = c$label, block = c$stop), axis = def$axis,
-                          zero = if (m == "pause") NULL else 0, is_phone = is_phone, digits = def$digits, filename = paste0("RC_stop_", m))
+      s <- ranked_summaries()
+      site_atlas_dot_plot(s, data.table::data.table(class = c$class, label = c$label, block = c$stop), axis = def$axis,
+                          zero = if (m == "pause") NULL else 0, is_phone = is_phone, digits = def$digits, filename = paste0("RC_stop_", m),
+                          colors = codon_atlas_group_colors(names(s), rc_subset_group_colours(subset())))  # Select page colours
     })
 
     # Profile

@@ -32,7 +32,7 @@ allsamples_sidebar <- function(meta) {
 }
 
 
-allsamples_sidebar_plotly <- function(meta, templates = NULL) {
+allsamples_sidebar_plotly <- function(meta, templates = NULL, group_colours = NULL) {
   time_before <- Sys.time()
 
   stopifnot(is.data.table(meta))
@@ -129,6 +129,8 @@ allsamples_sidebar_plotly <- function(meta, templates = NULL) {
     ), by = cluster][order(cluster)]
     centers[, cluster_idx := seq_len(.N)]
 
+    # Selection groups (rc_subset): the group label in its colour and a colour bar beside the rows
+    centre_colour <- if (length(group_colours)) unname(group_colours[as.character(centers$cluster)]) else rep(NA_character_, nrow(centers))
     cluster_ann <- lapply(seq_len(nrow(centers)), function(i) {
       list(
         xref = "x",
@@ -140,14 +142,23 @@ allsamples_sidebar_plotly <- function(meta, templates = NULL) {
         textangle = -90,
         xanchor = "right",
         yanchor = "middle",
-        font = list(size = 12, color = "black"),
+        font = list(size = 12, color = if (is.na(centre_colour[i])) "black" else centre_colour[i]),
         captureevents = TRUE
       )
     })
+    cluster_bars <- NULL
+    if (any(!is.na(centre_colour))) {
+      span <- meta[, .(y0 = min(index) - 0.5, y1 = max(index) + 0.5), by = cluster]
+      bar_colour <- unname(group_colours[as.character(span$cluster)])
+      keep <- which(!is.na(bar_colour))
+      cluster_bars <- lapply(keep, function(i) list(
+        type = "rect", xref = "x", yref = "y", x0 = 0.25, x1 = 0.85, y0 = span$y0[i], y1 = span$y1[i],
+        fillcolor = bar_colour[i], line = list(width = 0), layer = "above"))
+    }
 
     if (inherits(templates$allsamples_sidebar_cluster_label_plotly, "plotly")) {
       cluster_labels <- templates$allsamples_sidebar_cluster_label_plotly %>%
-        plotly::layout(annotations = cluster_ann)
+        plotly::layout(annotations = cluster_ann, shapes = cluster_bars)
     } else {
       cluster_labels <- plotly::plot_ly(
         source = "mb_sidebar",
@@ -167,6 +178,7 @@ allsamples_sidebar_plotly <- function(meta, templates = NULL) {
           yaxis = list(showticklabels = FALSE, ticks = "", showgrid = FALSE,
                        zeroline = FALSE, title = NULL),
           annotations = cluster_ann,
+          shapes = cluster_bars,
           showlegend = FALSE
         )
     }

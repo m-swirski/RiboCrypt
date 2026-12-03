@@ -60,7 +60,12 @@ megabrowser_read_runs <- function(subset, collection_runs) {
 #' @param order_by "metadata" (current order inside a group) or "cds_share"
 #' @param cds_share named numeric from megabrowser_cds_share, added as sidebar column CDS_share
 #' @return table_obj with attributes row_order_list (named by group), km, clusters,
-#' subset_groups, subset_missing (subset runs not in the table, e.g. below minimum counts)
+#' subset_groups (present groups in the selection's display order), subset_colours (named by
+#' group), subset_missing (subset runs not in the table, e.g. below minimum counts)
+#'
+#' Heatmap rows are drawn bottom-up (row_order_list[[1]] is the bottom block, the sidebar follows),
+#' so row_order_list holds the groups in reverse display order: the selection's first group is the
+#' top block, as in the Select page's group list. Groups without a library in the table are left out.
 #' @keywords internal
 megabrowser_subset_table <- function(table_obj, subset, order_by = "metadata", cds_share = NULL) {
   tab <- table_obj$table
@@ -69,17 +74,19 @@ megabrowser_subset_table <- function(table_obj, subset, order_by = "metadata", c
   if (!length(cols)) stop("None of the subset's libraries pass the megabrowser filters for this region")
   group <- membership$group[match(cols, membership$Run)]
   present <- levels(group)[levels(group) %in% as.character(group)]
+  bottom_up <- rev(present)
   out <- subset_collection_columns(tab, cols)
   share <- if (is.null(cds_share)) NULL else cds_share[cols]
-  orders <- lapply(present, function(g) {
+  orders <- lapply(bottom_up, function(g) {
     idx <- which(group == g)
     if (identical(order_by, "cds_share") && !is.null(share)) idx[order(share[idx], na.last = TRUE)] else idx
   })
-  names(orders) <- present
+  names(orders) <- bottom_up
   attr(out, "row_order_list") <- orders
-  attr(out, "km") <- list(cluster = match(as.character(group), present))
+  attr(out, "km") <- list(cluster = match(as.character(group), bottom_up))
   attr(out, "clusters") <- length(present)
   attr(out, "subset_groups") <- present
+  attr(out, "subset_colours") <- rc_subset_group_colours(subset)[present]
   attr(out, "subset_missing") <- length(setdiff(membership$Run, cols))
   table_obj$table <- out
   table_obj$metadata_field <- megabrowser_subset_values(table_obj$metadata_field, cols, share)
@@ -135,15 +142,18 @@ megabrowser_relative_to_reference <- function(table, reference, counts = NULL, c
 megabrowser_group_profiles <- function(table) {
   orders <- attr(table, "row_order_list")
   if (is.null(names(orders))) return(NULL)
+  display <- attr(table, "subset_groups")  # selection order (row_order_list is bottom-up)
+  if (!is.null(display) && setequal(display, names(orders))) orders <- orders[display]
   means <- libmatrix_group_means(as.matrix(table), orders, libraries_as = "cols")
   data.table::data.table(position = ((seq_len(nrow(means)) - 1L) * megabrowser_table_ratio(table)) + 1L,
                          group = rep(colnames(means), each = nrow(means)), value = as.vector(means))
 }
 
 #' Plotly top track with one mean line per subset group (SVG scatter: few points, phone safe)
+#' @param colours named group colours of the selection (rc_subset_group_colours()) or NULL
 #' @keywords internal
-megabrowser_group_profile_plot <- function(profiles, x_range) {
-  colors <- libmatrix_group_colors(unique(profiles$group))
+megabrowser_group_profile_plot <- function(profiles, x_range, colours = NULL) {
+  colors <- libmatrix_group_colors(unique(profiles$group), colours)
   plot <- plotly::plot_ly(source = "mb_top")
   for (g in names(colors)) {
     d <- profiles[profiles$group == g]
@@ -193,13 +203,13 @@ megabrowser_cds_share_stats <- function(share, groups, reference = names(groups)
 
 #' Box plot of the CDS share per group (SVG, one point per library)
 #' @keywords internal
-megabrowser_cds_share_plot <- function(share, groups) {
+megabrowser_cds_share_plot <- function(share, groups, colours = NULL) {
   d <- data.table::rbindlist(lapply(names(groups), function(g) {
     runs <- intersect(groups[[g]], names(share))
     data.table::data.table(Run = runs, group = g, share = share[runs])
   }))
   d[, group := factor(group, levels = names(groups))]
-  colors <- libmatrix_group_colors(names(groups))
+  colors <- libmatrix_group_colors(names(groups), colours)
   plotly::plot_ly(d, x = ~group, y = ~share, color = ~group, colors = unname(colors), type = "box",
                   boxpoints = "all", jitter = 0.4, pointpos = 0, text = ~Run,
                   hovertemplate = "%{text}<br>CDS share %{y:.2f}<extra></extra>") |>

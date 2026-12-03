@@ -24,13 +24,17 @@ codon_atlas_value_colors <- function(v, lim) {
 }
 
 #' Categorical colours of groups (fixed order, at most eight; further groups are grey)
+#' @param colours named colours of the selection groups (rc_subset_group_colours()) or NULL: groups
+#' with a colour there use it
 #' @keywords internal
-codon_atlas_group_colors <- function(groups) {
+codon_atlas_group_colors <- function(groups, colours = NULL) {
   pal <- c("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948")
-  out <- rep("#8a8983", length(groups))
-  i <- seq_len(min(length(groups), length(pal)))
-  out[i] <- pal[i]
-  stats::setNames(out, groups)
+  rc_group_colours_for(groups, colours, function(g) {
+    out <- rep("#8a8983", length(g))
+    i <- seq_len(min(length(g), length(pal)))
+    out[i] <- pal[i]
+    stats::setNames(out, g)
+  })
 }
 
 #' Symmetric colour limit: the 98th percentile of |value|, at least 0.1, rounded up to 0.05
@@ -205,10 +209,10 @@ codon_atlas_value_axis <- function(title, range = NULL) {
 #' @param is_phone logical: horizontal layout
 #' @return plotly object
 #' @keywords internal
-codon_atlas_synonymous_plot <- function(summaries, site = "A", code = codon_atlas_code(), is_phone = FALSE) {
+codon_atlas_synonymous_plot <- function(summaries, site = "A", code = codon_atlas_code(), is_phone = FALSE, colours = NULL) {
   ax <- codon_atlas_axis(code)
   groups <- names(summaries)
-  cols <- if (length(groups) == 1L) stats::setNames("#1f1f1d", groups) else codon_atlas_group_colors(groups)
+  cols <- if (length(groups) == 1L) stats::setNames("#1f1f1d", groups) else codon_atlas_group_colors(groups, colours)
   n <- length(groups)
   off <- if (n == 1L) 0 else seq(-0.3, 0.3, length.out = n)
   p <- plotly::plot_ly()
@@ -451,11 +455,11 @@ codon_atlas_library_plot <- function(lib, run = "", site = "A", code = codon_atl
 #' @param hm codon_atlas_heatmap_matrix() result
 #' @return plotly object
 #' @keywords internal
-codon_atlas_heatmap_plot <- function(hm, is_phone = FALSE) {
+codon_atlas_heatmap_plot <- function(hm, is_phone = FALSE, colours = NULL) {
   z <- hm$z; rows <- hm$rows; code <- hm$code
   lim <- codon_atlas_limit(z)
   groups <- levels(droplevels(rows$group))
-  gcol <- codon_atlas_group_colors(groups)
+  gcol <- codon_atlas_group_colors(groups, colours)
   ylab <- if (hm$unit == "study") paste0(rows$id, " (", rows$n, ")") else rows$id
   hov <- matrix(sprintf("<b>%s</b> %s<br>%s · %s<br>log2 relative dwell %s", rep(code$label, each = nrow(z)), rep(code$aa, each = nrow(z)),
                         rep(ylab, ncol(z)), rep(as.character(rows$group), ncol(z)), codon_atlas_fmt(z, 3)), nrow = nrow(z))

@@ -15,10 +15,11 @@
 #' @param source character, plotly event source
 #' @return plotly object
 #' @keywords internal
-global_scatter_plot <- function(values, x, y, colour, is_cellphone = FALSE, source = "global_scatter") {
+global_scatter_plot <- function(values, x, y, colour, is_cellphone = FALSE, source = "global_scatter",
+                                group_colours = NULL) {
   labels <- global_metric_labels(c(x, y))
   ok <- is.finite(values[[x]]) & is.finite(values[[y]])
-  pal <- global_palette(levels(colour))
+  pal <- global_palette(levels(colour), group_colours)
   type <- if (is_cellphone) "scatter" else "scattergl"
   hover <- paste0(values$Run, "<br>", colour, "<br>", values$study)[ok]
   p <- plotly::plot_ly(source = source)
@@ -47,9 +48,10 @@ global_scatter_plot <- function(values, x, y, colour, is_cellphone = FALSE, sour
 
 #' Distribution of one metric per group (box plot, SVG: few traces)
 #' @keywords internal
-global_group_box_plot <- function(values, metric, colour, ytitle = names(global_metric_labels(metric))) {
+global_group_box_plot <- function(values, metric, colour, ytitle = names(global_metric_labels(metric)),
+                                  group_colours = NULL) {
   ok <- is.finite(values[[metric]])
-  pal <- global_palette(levels(colour))
+  pal <- global_palette(levels(colour), group_colours)
   p <- plotly::plot_ly()
   for (l in levels(droplevels(colour[ok]))) {
     i <- ok & colour == l
@@ -147,7 +149,9 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
       shiny::div(class = "alert alert-secondary", "Library metrics are computed on the fly (no 5'TOP / ISR scores).",
                  rc_missing_product_message("library_metrics", "RiboCrypt.library_metrics"))
     })
-    subset_hash <- shiny::reactive(if (is.null(subset())) "All" else subset()$hash)
+    # libraries + group names, order and colours ("All" without a selection)
+    subset_hash <- shiny::reactive(rc_subset_display_key(subset()))
+    group_colours <- shiny::reactive(if (identical(input$colour, "group")) rc_subset_group_colours(subset()))
     values <- shiny::reactive({
       m <- metrics()
       v <- global_values(m, global_groups(subset(), m$Run), meta())
@@ -171,12 +175,12 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
 
     output$scatter <- plotly::renderPlotly({
       axes_ready()
-      global_scatter_plot(values(), input$x, input$y, colour(), is_phone, source = ns("scatter"))
+      global_scatter_plot(values(), input$x, input$y, colour(), is_phone, source = ns("scatter"), group_colours = group_colours())
     }) |> shiny::bindCache(global_metrics_key(collection(), qc()), extra_key(), subset_hash(), input$x, input$y,
                            input$colour, is_phone)
     output$box <- plotly::renderPlotly({
       axes_ready()
-      global_group_box_plot(values(), input$y, colour())
+      global_group_box_plot(values(), input$y, colour(), group_colours = group_colours())
     }) |> shiny::bindCache(global_metrics_key(collection(), qc()), extra_key(), subset_hash(), input$y, input$colour)
     output$table <- rc_render_table({
       v <- data.table::copy(values())
@@ -200,7 +204,8 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
       g <- global_groups(subset(), runs)
       subset_out(rc_subset(split(g$Run, droplevels(g$group)), BiocGenerics::organism(collection()),
                            source = "manual", label = "Global lasso selection",
-                           recipe = list(level = "global", x = input$x, y = input$y)))
+                           recipe = list(level = "global", x = input$x, y = input$y),
+                           colours = rc_subset_group_colours(subset())))  # the selection groups keep their colours
     })
 
     # Differential

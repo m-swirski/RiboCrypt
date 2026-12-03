@@ -102,24 +102,91 @@ protein_clicked_info <- function(selectedRegion, tx, uniprot_id) {
   print(paste("Uniprot id:", uniprot_id))
 }
 
-getCoverageProtein <- function(reads, cds, customRegions, selectedRegion,
+#' Per-residue Ribo-seq coverage of the clicked region (CDS, uORF or translon)
+#'
+#' The browser holds its tracks in two shapes: per-library files / ranges
+#' (experiment browser: bigwig paths, GRanges, covRle) or one coverage matrix
+#' over the displayed locus (selection groups, observatory collections,
+#' explorer datasets; rows = nt of the locus, columns = tracks). Taking
+#' `reads[[1]]` of a matrix gave a single number, which ORFik's
+#' coveragePerTiling() rejected ("unable to find an inherited method for
+#' function 'mcols' for signature x = 'numeric'").
+#' @param controls the browser controller list (reads, display_region,
+#'  extendLeaders, extendTrailers, customRegions).
+#' @param cds GRangesList of CDS.
+#' @param selectedRegion name of the clicked region.
+#' @param log_scale_protein logical, log2 the counts.
+#' @param id page id; other pages than "browser" get a flat profile.
+#' @return numeric, in-frame (first codon nt) counts per codon; a flat profile
+#'  when the region has no coverage source (non-coding tx, mismatching matrix).
+#' @noRd
+getCoverageProtein <- function(controls, cds, selectedRegion,
                                log_scale_protein, id) {
+  flat <- rep(1, 1e6)
   if (id != "browser") { # For translon table viewer
-    return(rep(1, 1e6))
+    return(flat)
   }
-  coverage_region <- NULL
-  coverage_region <- c(cds, customRegions)
+  coverage_region <- c(cds, controls$customRegions)
   coverage_region <- coverage_region[names(coverage_region) == selectedRegion]
-  stopifnot(length(coverage_region) == 1)
-
-  result <- coverage_region %>%
-    getRiboProfile(reads) %>%
-    (function (x) {
-      x$count[seq.int(1, length(x$count), 3)]
-    })()
+  if (length(coverage_region) != 1) {
+    message("No CDS / custom region named ", selectedRegion, ": structure without Ribo-seq colouring")
+    return(flat)
+  }
+  counts <- protein_region_nt_coverage(controls$reads, coverage_region, controls)
+  if (is.null(counts)) return(flat)
+  result <- counts[seq.int(1, length(counts), 3)]
   if (log_scale_protein) {
     result <- floor(log2(result))
     result[!is.finite(result)] <- 0
   }
   return(result)
+}
+
+#' Per-nt coverage of one region from the browser's reads (any shape)
+#' @return numeric per nt of `region` (5' -> 3'), or NULL
+#' @noRd
+protein_region_nt_coverage <- function(reads, region, controls = list()) {
+  if (is.matrix(reads) || is.data.frame(reads)) {
+    return(protein_region_matrix_coverage(reads, region, controls))
+  }
+  first <- if (is.list(reads) && !is(reads, "GRanges")) reads[[1]] else reads
+  if (!(is.character(first) || is(first, "GenomicRanges") || is(first, "GAlignments") ||
+        is(first, "GAlignmentPairs") || is(first, "covRle") || is(first, "covRleList") ||
+        is(first, "RleList"))) {
+    message("Unsupported read container for protein colouring: ", class(first)[1])
+    return(NULL)
+  }
+  getRiboProfile(region, first)$count
+}
+
+#' Coverage matrix over the displayed locus -> per-nt coverage of `region`
+#'
+#' The matrix rows are the nt of display_region extended by
+#' extendLeaders / extendTrailers (selection_tracks_controller_data,
+#' browser_collection_controller_data, explorer_browser_controller_data);
+#' all tracks (columns) are summed. Region nt outside the locus get 0.
+#' @noRd
+protein_region_matrix_coverage <- function(reads, region, controls) {
+  locus <- controls$display_region
+  if (is.null(locus) || length(locus) != 1) return(NULL)
+  ext_l <- controls$extendLeaders
+  ext_t <- controls$extendTrailers
+  if (is.numeric(ext_l) && length(ext_l) == 1L && !is.na(ext_l) && ext_l != 0)
+    locus <- ORFik::extendLeaders(locus, ext_l)
+  if (is.numeric(ext_t) && length(ext_t) == 1L && !is.na(ext_t) && ext_t != 0)
+    locus <- ORFik::extendTrailers(locus, ext_t)
+  mat <- as.matrix(reads)
+  storage.mode(mat) <- "double"
+  if (nrow(mat) != sum(widthPerGroup(locus, FALSE))) {
+    message("Coverage matrix does not match the displayed locus: no Ribo-seq colouring")
+    return(NULL)
+  }
+  per_nt <- rowSums(mat, na.rm = TRUE)
+  nt <- unlistGrl(tile1(region, matchNaming = FALSE))
+  pos <- GenomicFeatures::pmapToTranscripts(nt, locus[rep(1L, length(nt))])
+  idx <- start(pos)
+  out <- numeric(length(nt))
+  ok <- width(pos) > 0 & idx >= 1 & idx <= length(per_nt)
+  out[ok] <- per_nt[idx[ok]]
+  out
 }

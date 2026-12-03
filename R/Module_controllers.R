@@ -47,8 +47,8 @@ module_protein <- function(input, output, gene_name_list, session) {
     selectedRegionProfile <- reactive({
       req(selectedRegion(), selectedRegion() != "...", input$useCustomRegions,
           structure_variants())
-      getCoverageProtein(mainPlotControls()$reads[[1]], cds(), mainPlotControls()$customRegions,
-                         selectedRegion(), input$log_scale_protein, id)
+      getCoverageProtein(mainPlotControls(), cds(), selectedRegion(),
+                         input$log_scale_protein, id)
 
     }) %>% bindCache(selectedRegion(), selectedTX())%>%
       bindEvent(structure_variants(), ignoreNULL = TRUE, ignoreInit = FALSE)

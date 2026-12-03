@@ -34,18 +34,22 @@ test_that("subset table keeps subset runs, groups rows and orders by CDS share",
   share["r2"] <- 0.1
   out <- megabrowser_subset_table(fx$table, fx$subset, "cds_share", share)
   expect_identical(colnames(out$table), c("r1", "r2", "r4", "r5", "r6"))
-  expect_identical(attr(out$table, "row_order_list"), list(control = c(2L, 1L), stress = 3:5))
-  expect_identical(attr(out$table, "km")$cluster, c(1L, 1L, 2L, 2L, 2L))
+  # rows are drawn bottom-up: the selection's first group ("control") is the last block = top of the heatmap
+  expect_identical(attr(out$table, "row_order_list"), list(stress = 3:5, control = c(2L, 1L)))
+  expect_identical(attr(out$table, "km")$cluster, c(2L, 2L, 1L, 1L, 1L))
+  expect_identical(attr(out$table, "subset_groups"), c("control", "stress"))
+  expect_identical(attr(out$table, "subset_colours"), c(control = "#0072B2", stress = "#E69F00"))
   expect_identical(attr(out$table, "subset_missing"), 1L)
   expect_identical(names(out$metadata_field), colnames(out$table))
   expect_identical(attr(out$metadata_field, "other_columns")$CDS_share, round(unname(share[colnames(out$table)]), 3))
   grouped <- allsamples_metadata_clustering(out, "Clusters", compute_stats = FALSE)
   expect_identical(levels(grouped$meta$cluster), c("control", "stress"))
-  expect_identical(grouped$meta$Run, rev(c("r2", "r1", "r4", "r5", "r6")))
-  expect_identical(names(megabrowser_display_groups(grouped$meta, colnames(out$table))), c("control", "stress"))
+  # sidebar rows top-down: control (first group) on top, as in the Select page's group list
+  expect_identical(grouped$meta$Run, c("r1", "r2", "r6", "r5", "r4"))
+  expect_identical(names(megabrowser_display_groups(grouped$meta, colnames(out$table))), c("stress", "control"))
   collapsed <- megabrowser_collapsed_display(out$table, grouped$meta)
-  expect_identical(colnames(collapsed$table), c("control", "stress"))
-  expect_identical(collapsed$meta$libraries, c(3L, 2L))
+  expect_identical(colnames(collapsed$table), c("stress", "control"))   # collapsed row 1 = bottom
+  expect_identical(collapsed$meta$libraries, c(2L, 3L))           # sidebar top-down: control (2) on top
   stats <- allsamples_meta_stats(grouped$meta)
   expect_identical(colnames(stats), c("control", "stress"))
   expect_error(megabrowser_subset_table(fx$table, rc_subset("zz", "Homo sapiens")), "None of the subset")

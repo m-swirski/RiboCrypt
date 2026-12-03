@@ -11,8 +11,13 @@
 
 #' Colours given to new groups, in order (validated categorical order; repeated after eight groups)
 #' @keywords internal
-rc_selgroups_palette <- function() {
-  c("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948")
+rc_selgroups_palette <- function() rc_subset_palette()
+
+#' Group colours of the state, named by group name (the subset's `colours`)
+#' @keywords internal
+rc_selgroups_colours <- function(state) {
+  if (!length(state$groups)) return(NULL)
+  stats::setNames(vapply(state$groups, function(g) g$colour, character(1)), rc_selgroups_names(state))
 }
 
 #' Empty selection-group state
@@ -218,7 +223,12 @@ rc_selgroups_n_shared <- function(state) {
 rc_selgroups_to_subset <- function(state, organism, label = NULL) {
   if (!length(state$groups)) return(NULL)
   if (!is.null(state$origin) && identical(state$origin_signature, rc_selgroups_signature(state)) &&
-      identical(state$origin$organism, organism)) return(state$origin)
+      identical(state$origin$organism, organism)) {
+    # same groups as the imported subset: keep it (hash, source, recipe), with the colours shown here
+    x <- state$origin
+    x$colours <- rc_subset_clean_colours(rc_selgroups_colours(state), names(x$groups))
+    return(x)
+  }
   a <- rc_selgroups_assignment(state)
   groups <- stats::setNames(unname(a), rc_selgroups_names(state))
   groups <- groups[lengths(groups) > 0L]
@@ -228,7 +238,8 @@ rc_selgroups_to_subset <- function(state, organism, label = NULL) {
   if (is.null(label) || !nzchar(label)) label <- if (length(groups) == 1L) names(groups) else "Selection groups"
   descriptions <- stats::setNames(lapply(state$groups, function(g) g$description %||% ""), rc_selgroups_names(state))
   rc_subset(groups, organism, source = source, label = label,
-            recipe = list(selection_groups = names(groups), group_descriptions = descriptions[names(groups)]))
+            recipe = list(selection_groups = names(groups), group_descriptions = descriptions[names(groups)]),
+            colours = rc_selgroups_colours(state))
 }
 
 #' Replace (or extend) the groups with the groups of a subset
@@ -241,7 +252,9 @@ rc_selgroups_from_subset <- function(x, state = rc_selgroups_empty(), append = F
   if (!append) state <- rc_selgroups_clear(state)
   described <- x$recipe$group_descriptions
   whole <- tryCatch(rc_subset_describe(x), error = function(e) NULL)
+  own <- rc_subset_group_colours(x)  # its colours, else the shared default (as Tracks and the levels show it)
   for (g in rc_subset_group_names(x)) state <- rc_selgroups_add(state, x$groups[[g]], g, source = x$source %||% "manual",
+    colour = own[[g]],
     description = if (is.list(described) && !is.null(described[[g]])) described[[g]] else whole)
   if (!append) { state$origin <- x; state$origin_signature <- rc_selgroups_signature(state) }
   state

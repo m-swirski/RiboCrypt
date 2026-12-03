@@ -278,7 +278,7 @@ global_metric_names <- function(metrics) {
 global_groups <- function(subset, runs) {
   if (is.null(subset)) return(data.table::data.table(Run = runs, group = factor("All")))
   tab <- rc_subset_table(subset)[Run %in% runs]
-  tab[, group := factor(group, levels = names(subset$groups))]
+  tab[, group := factor(group, levels = rc_subset_group_names(subset))]  # the selection's display order
   tab
 }
 
@@ -316,14 +316,16 @@ global_colour_factor <- function(values, metadata, column = "group", max_levels 
 }
 
 #' Qualitative palette (Okabe-Ito first; "Other" / "NA" grey)
+#' @param colours named colours of the selection groups (rc_subset_group_colours()) or NULL: levels that
+#' are selection groups take the Select page's colour
 #' @keywords internal
-global_palette <- function(levels) {
+global_palette <- function(levels, colours = NULL) {
   base <- c("#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9", "#D55E00", "#F0E442", "#000000",
             "#882255", "#44AA99", "#999933", "#AA4499")
   pal <- rep_len(base, length(levels))
   pal[levels %in% c("Other", "NA")] <- "#BBBBBB"
   if (identical(levels, "All")) pal <- "#4D4D4D"
-  stats::setNames(pal, levels)
+  rc_group_colours_for(levels, colours, function(g) stats::setNames(pal, g))
 }
 
 #' QC table for the library metrics: the app metadata if it carries QC columns, else the library QC

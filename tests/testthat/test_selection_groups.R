@@ -90,8 +90,13 @@ test_that("an imported subset is passed on unchanged until the groups are edited
                                split = "INHIBITOR", label = "Metadata subset")
   st <- rc_selgroups_from_subset(x)
   expect_identical(rc_selgroups_names(st), rc_subset_group_names(x))
-  expect_identical(rc_selgroups_to_subset(st, "Homo sapiens"), x)            # same hash, source and recipe
-  expect_identical(rc_selgroups_to_subset(rc_selgroups_recolour(st, "g1", "#000000"), "Homo sapiens"), x)
+  no_colours <- function(s) { s$colours <- NULL; s }
+  same <- rc_selgroups_to_subset(st, "Homo sapiens")
+  expect_identical(no_colours(same), no_colours(x))                           # same hash, source and recipe
+  expect_identical(same$colours, c(chx = "#0072b2", harr = "#e69f00"))        # with the colours shown on Select (shared default)
+  recoloured <- rc_selgroups_to_subset(rc_selgroups_recolour(st, "g1", "#000000"), "Homo sapiens")
+  expect_identical(no_colours(recoloured), no_colours(x))                     # a recolour keeps the subset ...
+  expect_identical(rc_subset_group_colours(recoloured), c(chx = "#000000", harr = "#e69f00"))  # ... and passes the colour on
   edited <- rc_selgroups_to_subset(rc_selgroups_rename(st, "g1", "cycloheximide"), "Homo sapiens")
   expect_false(identical(edited$hash, x$hash))
   expect_identical(rc_subset_group_names(edited)[1], "cycloheximide")
@@ -101,7 +106,7 @@ test_that("an imported subset is passed on unchanged until the groups are edited
   expect_null(st2$origin)
   # replace: a second import drops the first one
   y <- rc_subset(list(only = c("SRR9", "SRR10")), "Homo sapiens", source = "cluster")
-  expect_identical(rc_selgroups_to_subset(rc_selgroups_from_subset(y, st), "Homo sapiens"), y)
+  expect_identical(no_colours(rc_selgroups_to_subset(rc_selgroups_from_subset(y, st), "Homo sapiens")), y)
 })
 
 test_that("a collection switch drops unknown runs and emptied groups", {

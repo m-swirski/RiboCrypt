@@ -93,6 +93,7 @@ rc_context_model <- function(collection, subset, max_groups = 4L) {
     # selection groups of the Select page carry one short description each (R/selection_groups.R)
     own <- subset$recipe$group_descriptions
     groups$description <- vapply(g, function(x) if (is.list(own) && is.character(own[[x]]) && nzchar(own[[x]])) own[[x]] else description, character(1))
+    groups$colour <- unname(rc_subset_group_colours(subset)[g])  # the Select page's group colours
   }
   more <- max(0L, nrow(groups) - max_groups)
   list(species = species, collection = if (is.null(collection)) NA_character_ else ORFik::name(collection),
@@ -103,7 +104,9 @@ rc_context_model <- function(collection, subset, max_groups = 4L) {
 #' Bar HTML from the model
 #' @noRd
 rc_context_bar_content <- function(m) {
-  chip <- function(name, n, title, cls = "") tags$span(class = paste("rc-ctx-chip", cls), title = title,
+  chip <- function(name, n, title, cls = "", colour = NULL) tags$span(class = paste("rc-ctx-chip", cls), title = title,
+    if (!is.null(colour) && !is.na(colour)) tags$span(class = "rc-ctx-chip-dot", `aria-hidden` = "true",
+      style = sprintf("display:inline-block;flex:none;width:8px;height:8px;border-radius:50%%;background:%s;", colour)),
     tags$span(class = "rc-ctx-chip-name", name), if (!is.na(n)) tags$span(class = "rc-ctx-chip-n", format(n, big.mark = ",")))
   species <- if (is.na(m$species)) tags$span(class = "rc-ctx-species rc-ctx-empty", "No species selected") else
     tags$span(class = "rc-ctx-species", title = paste("Collection:", m$collection), tags$em(m$species))
@@ -111,7 +114,8 @@ rc_context_bar_content <- function(m) {
     species,
     tags$span(class = "rc-ctx-sep", ":"),
     tags$span(class = "rc-ctx-groups", `aria-label` = "Active selection",
-      lapply(seq_len(nrow(m$groups)), function(i) chip(m$groups$name[i], m$groups$n[i], m$groups$description[i] %||% m$description)),
+      lapply(seq_len(nrow(m$groups)), function(i) chip(m$groups$name[i], m$groups$n[i], m$groups$description[i] %||% m$description,
+                                                       colour = if (nrow(m$groups) > 1L) m$groups$colour[i])),
       if (m$more > 0L) tags$span(class = "rc-ctx-chip rc-ctx-more", title = m$description, paste0("+", m$more, " more"))),
     tags$span(class = "rc-ctx-desc", m$description))
 }

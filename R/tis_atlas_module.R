@@ -236,7 +236,8 @@ tis_atlas_server <- function(id = "tis_atlas", subset = shiny::reactive(NULL), c
       codon_atlas_plot_output(ns("groups"), if (is_phone) 600 else 440)
     })
     output$groups <- plotly::renderPlotly(site_atlas_dot_plot(group_summaries(), codon_classes(), axis = axis_title, zero = 0, is_phone = is_phone,
-                                                              filename = "RC_start_groups"))
+                                                              filename = "RC_start_groups",
+                                                              colors = codon_atlas_group_colors(names(group_summaries()), rc_subset_group_colours(subset()))))
     # Profile
     profiles <- shiny::reactive({
       cls <- have()$classes

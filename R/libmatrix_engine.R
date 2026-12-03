@@ -281,11 +281,13 @@ libmatrix_group_colors <- function(groups, colours = NULL) {
 #' @param showscale logical, show the colour bar
 #' @param row_label character, what a row is ("Libraries", "Loci")
 #' @param source plotly event source id (row clicks)
+#' @param plot_px approximate pixel height of the heatmap area (spacing of group labels)
 #' @return plotly object; display row -> library rows mapping in attribute "row_bins"
 #' @keywords internal
 libmatrix_heatmap_plot <- function(z, groups, colorscale = "Viridis", zlim = range(z), cap = 1500L,
                                    side = NULL, side_title = "Score", showscale = TRUE,
-                                   reversescale = FALSE, row_label = "Libraries", source = "libmatrix_heatmap") {
+                                   reversescale = FALSE, row_label = "Libraries", source = "libmatrix_heatmap",
+                                   plot_px = 600) {
   bins <- libmatrix_row_bins(groups, cap)
   z <- libmatrix_bin_rows(z, bins)
   bin_group <- droplevels(groups[!duplicated(bins)])
@@ -299,8 +301,12 @@ libmatrix_heatmap_plot <- function(z, groups, colorscale = "Viridis", zlim = ran
   shapes <- c(shapes, list(list(type = "line", x0 = 0, x1 = 0, yref = "paper", y0 = 0, y1 = 1,
                                 line = list(color = "grey", width = 1, dash = "dash"))))
   ylab <- if (nrow(z) < length(groups)) sprintf("%s (%d, binned to %d rows)", row_label, length(groups), nrow(z)) else row_label
+  # one tick per group at its centre; neighbouring small groups share one tick text (no overprinting):
+  # a label is about 14 px tall in a plot area of about `plot_px` px
+  ticks <- rc_declutter_axis_labels((starts + ends) / 2 + 0.5, sprintf("%s (%d)", levels(bin_group), n_libs),
+                                    size = 14 * nrow(z) / plot_px, weight = ends - starts)
   yaxis <- list(title = ylab, autorange = "reversed", zeroline = FALSE, tickmode = "array",
-                tickvals = (starts + ends) / 2 + 0.5, ticktext = sprintf("%s (%d)", levels(bin_group), n_libs))
+                tickvals = ticks$pos, ticktext = ticks$label)
   heat <- plotly::plot_ly(x = as.integer(colnames(z)), y = seq_len(nrow(z)), z = signif(z, 4), type = "heatmap",
                           colorscale = colorscale, zmin = zlim[1], zmax = zlim[2], reversescale = reversescale,
                           showscale = showscale, source = source,
@@ -404,4 +410,52 @@ libmatrix_frame_share_plot <- function(frame_share, region, frame_colors = frame
                  yaxis = list(title = "", autorange = "reversed", categoryorder = "array", categoryarray = unique(labs)),
                  legend = list(orientation = "h")) |>
     plotly::config(displaylogo = FALSE)
+}
+
+#' Axis labels of row groups without overlap: neighbouring labels that would collide are merged
+#'
+#' Small groups between big ones (3 or 9 libraries next to 4,000) get label centres a few pixels apart,
+#' so their texts print on top of each other (Meta-loci y ticks, Heatmap group labels). Labels are placed
+#' greedily by `weight` (group size): a label that collides with an already placed one joins it. Joined
+#' labels print as "chx (202) / frozen (9) / Other (3)" (`style = "join"`) or as the placed label plus
+#' " +k" (`style = "count"`, for rotated labels whose length is their height); `hover` lists them all.
+#' @param pos numeric, label centres (data units, e.g. rows)
+#' @param labels character
+#' @param size numeric, extent of each label along the axis (data units); two labels collide when their
+#'  centres are closer than the mean of their sizes
+#' @param weight numeric, placement priority (larger first; ties: first in order)
+#' @param style "join" or "count"
+#' @param max_chars integer, longest joined text ("join"; the rest as " +k")
+#' @return data.frame(pos, label, hover, n) in position order, one row per printed label (n = labels in it)
+#' @keywords internal
+rc_declutter_axis_labels <- function(pos, labels, size, weight = rep(1, length(pos)), style = c("join", "count"),
+                                     max_chars = 48L) {
+  style <- match.arg(style)
+  labels <- as.character(labels)
+  n <- length(pos)
+  if (!n) return(data.frame(pos = numeric(), label = character(), hover = character(), n = integer()))
+  size <- rep_len(as.numeric(size), n)
+  owner <- rep(NA_integer_, n)
+  for (i in order(-weight, seq_len(n))) {
+    placed <- which(!is.na(owner) & owner == seq_len(n))
+    hit <- placed[abs(pos[placed] - pos[i]) < (size[placed] + size[i]) / 2]
+    owner[i] <- if (length(hit)) hit[which.min(abs(pos[hit] - pos[i]))] else i
+  }
+  heads <- which(owner == seq_len(n))
+  out <- lapply(heads, function(h) {
+    m <- which(owner == h)
+    m <- m[order(pos[m])]
+    hover <- paste(labels[m], collapse = "<br>")
+    text <- if (length(m) == 1L) labels[h] else if (style == "count") {
+      sprintf("%s +%d", labels[h], length(m) - 1L)
+    } else {
+      txt <- labels[m[1]]; k <- 1L
+      while (k < length(m) && nchar(txt) + 3L + nchar(labels[m[k + 1L]]) <= max_chars) { k <- k + 1L; txt <- paste(txt, labels[m[k]], sep = " / ") }
+      if (k < length(m)) txt <- sprintf("%s +%d", txt, length(m) - k)
+      txt
+    }
+    data.frame(pos = pos[h], label = text, hover = hover, n = length(m), stringsAsFactors = FALSE)
+  })
+  out <- do.call(rbind, out)
+  out[order(out$pos), , drop = FALSE]
 }

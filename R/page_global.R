@@ -57,10 +57,19 @@ global_group_box_plot <- function(values, metric, colour, ytitle = names(global_
     i <- ok & colour == l
     p <- plotly::add_trace(p, y = values[[metric]][i], type = "box", name = paste0(l, " (", sum(i), ")"),
                            marker = list(color = pal[[l]]), line = list(color = pal[[l]]),
+                           fillcolor = global_fill_colour(pal[[l]]),  # else plotly fills from its own colorway
                            boxpoints = "outliers", text = values$Run[i], hoverinfo = "y+text")
   }
   p <- plotly::layout(p, showlegend = FALSE, yaxis = list(title = ytitle, zeroline = FALSE))
   plotly::config(p, displaylogo = FALSE)
+}
+
+#' Translucent fill of a box in its group colour ("#rrggbb" -> "rgba(r,g,b,alpha)")
+#' @keywords internal
+global_fill_colour <- function(colour, alpha = 0.35) {
+  rgb <- tryCatch(grDevices::col2rgb(colour), error = function(e) NULL)
+  if (is.null(rgb)) return(colour)
+  sprintf("rgba(%d,%d,%d,%s)", rgb[1, 1], rgb[2, 1], rgb[3, 1], format(alpha))
 }
 
 #' Use SVG traces (phones): turn scattergl into scatter in a built plotly object

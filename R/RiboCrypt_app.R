@@ -208,7 +208,8 @@ RiboCrypt_app <- function(
       "browser", all_exp, without_readlengths_env, df,
       experiments, tx, cds, libs, org, gene_name_list,
       rv, browser_options, templates = templates,
-      selection = list(subset = v2$subset, collection = v2$collection, request = v2$request)
+      selection = list(subset = v2$subset, collection = v2$collection, request = v2$request,
+                       known_runs = selection_tracks_known_runs_fn(metadata))
     )
     rc_context_bar_server(input, output, session, v2, gene_index = gene_name_list)
     rc_locus_mode_sync_server(input, session, v2, browser_genes = gene_name_list)  # phase 4: one locus across Tracks / Heatmap
@@ -312,7 +313,7 @@ RiboCrypt_app <- function(
           shiny::observe({
             lv <- obs$level()
             shiny::req(lv$level %in% names(rc_level_tabs()))
-            rc_switch_tab(session, rc_level_tabs()[[lv$level]])
+            rc_switch_tab(session, rc_level_chooser_tab(lv$level))
           }) |> shiny::bindEvent(obs$level())
         }, prewarm = rc_observatory_prewarm_delay())
         on_first_tab(input, "metalocus", function() {

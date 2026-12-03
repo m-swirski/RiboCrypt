@@ -340,7 +340,8 @@ browser_track_panel_shiny <- function(mainPlotControls, bottom_panel, session,
     track_panel$plots, bottom_panel$explain_expected, profiles, withFrames,
     log_scale, summary_track, frames_type
   )
-  if (!is.null(controls$reads_all) && !use_fst) {
+  # dual mappers: the experiment's libraries, or (selection groups, use_fst) merged groups' all-mapper tracks
+  if (!is.null(controls$reads_all) && (!use_fst || !is.null(controls$selection_routes))) {
     # dynamic client mode draws raw columns for unique mappers but swaps to smoothed
     # (k = 9) lines/areas for wide views: smooth the all-mapper area like the initial view
     kmers_all <- if (client_dynamic) (controls$kmerLength %||% 1L) else kmers

@@ -9,6 +9,16 @@ rc_level_tabs <- function() c(single_locus = "MegaBrowser", meta_loci = "metaloc
                               codon_atlas = "codon_atlas", gene_card = "gene_card", select = "Observatory",
                               stop_atlas = "stop_atlas", tis_atlas = "tis_atlas")
 
+#' Navbar tab opened by the level chooser of Select ("Single locus", "Meta-loci", ...)
+#'
+#' "Single locus" opens Tracks (one track per selection group; Håkon 2026-12-03), the other levels their tab.
+#' @param level character(1), a name of rc_level_tabs()
+#' @keywords internal
+rc_level_chooser_tab <- function(level) {
+  if (identical(level, "single_locus")) return("browser")
+  rc_level_tabs()[[level]]
+}
+
 #' Navbar tab of a view request
 #' @param r rc_view_request
 #' @return character tab value

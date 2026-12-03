@@ -99,13 +99,80 @@ test_that("cache key changes with the subset (runs, names, order, colours) and i
   expect_identical(h(a), h(RiboCrypt:::rc_subset(list(g1 = c("R3", "R1"), g2 = "R4"), "Homo sapiens")))
 })
 
-test_that("status line counts merged and fst groups", {
+test_that("status line counts merged and fst groups and names the source of every group", {
   x <- RiboCrypt:::rc_subset(list(kidney = c("R1", "R2"), rest = c("R3", "R4")), "Homo sapiens", label = "Tissues")
   r <- RiboCrypt:::selection_tracks_routes(x, sel_coll, sel_cand)
   s <- RiboCrypt:::selection_tracks_status(r, x$label)
   expect_match(s, "Selection 'Tissues': 2 groups")
   expect_match(s, "1 precomputed merged")
   expect_match(s, "1 summed from libraries")
+  expect_match(s, "kidney: precomputed merged track (2 / 2 runs)", fixed = TRUE)
+  expect_match(s, "rest: summed from 2 libraries (2 / 2 runs)", fixed = TRUE)
+})
+
+test_that("D2 routing rule: a group with every selectable run (universe) routes to all_merged", {
+  # the collection has R1..R6; Select only knows R1..R5 (R6 is not in the app metadata / fst)
+  universe <- RiboCrypt:::selection_tracks_universe(sel_coll$runs, known_runs = c(paste0("R", 1:5), "X9"),
+                                                    fst_columns = paste0("R", 1:6))
+  expect_equal(universe, paste0("R", 1:5))
+  all_sel <- RiboCrypt:::rc_subset(list(`All libraries` = paste0("R", 1:5)), "Homo sapiens", source = "metadata")
+  r <- RiboCrypt:::selection_tracks_routes(all_sel, sel_coll, sel_cand, universe = universe)
+  expect_equal(r$route, "merged")
+  expect_equal(r$experiment, "all_merged-Homo_sapiens")
+  expect_equal(r$merged_extra, 1L)  # the merged track holds R6, which the group lacks
+  s <- RiboCrypt:::selection_tracks_status(r, "All")
+  expect_match(s, "All libraries: precomputed merged track (5 / 5 runs; the merged track also holds 1 collection runs not in this group)", fixed = TRUE)
+  # without the universe (old rule: all collection runs) the same group is summed from libraries
+  expect_equal(RiboCrypt:::selection_tracks_routes(all_sel, sel_coll, sel_cand)$route, "fst")
+  # one run less than the universe: fst; a manifest-exact group is still preferred only when not "all"
+  part <- RiboCrypt:::rc_subset(list(most = paste0("R", 1:4)), "Homo sapiens")
+  expect_equal(RiboCrypt:::selection_tracks_routes(part, sel_coll, sel_cand, universe = universe)$route, "fst")
+  # NULL subset: unchanged (the default view, merged)
+  expect_equal(RiboCrypt:::selection_tracks_routes(NULL, sel_coll, sel_cand, universe = universe)$route, "merged")
+  # a universe that misses the collection entirely falls back to the collection runs
+  expect_equal(RiboCrypt:::selection_tracks_routes(all_sel, sel_coll, sel_cand, universe = "zz")$route, "fst")
+  expect_equal(RiboCrypt:::selection_tracks_universe(c("a", "b"), NULL, NULL), c("a", "b"))
+})
+
+test_that("used / selected runs per group, warning above 5 % missing, groups emptied by the disjoint rule", {
+  st <- RiboCrypt:::rc_selgroups_empty()
+  st <- RiboCrypt:::rc_selgroups_add(st, paste0("R", 1:5), "All libraries", source = "metadata")
+  st <- RiboCrypt:::rc_selgroups_add(st, c("R1", "R2"), "Small")
+  st <- RiboCrypt:::rc_selgroups_add(st, c("R1", "R2", "R3"), "Covered")  # R3 only: not covered fully
+  st <- RiboCrypt:::rc_selgroups_add(st, c("R1"), "Tiny")
+  st <- RiboCrypt:::rc_selgroups_add(st, c("R1", "R2"), "Twin")           # same runs as Small: emptied
+  x <- RiboCrypt:::rc_selgroups_to_subset(st, "Homo sapiens")
+  expect_equal(unlist(x$recipe$selected_sizes), c(`All libraries` = 5L, Small = 2L, Covered = 3L, Tiny = 1L))
+  expect_equal(names(x$recipe$emptied_groups), "Twin")
+  r <- RiboCrypt:::selection_tracks_routes(x, sel_coll, sel_cand, universe = paste0("R", 1:5))
+  expect_equal(r$group, c("All libraries", "Small", "Covered", "Tiny"))
+  expect_equal(r$n_runs, c(2L, 1L, 1L, 1L))
+  expect_equal(r$n_selected, c(5L, 2L, 3L, 1L))
+  expect_equal(r$route, rep("fst", 4))  # "All libraries" lost R1..R3 to smaller groups: not all runs any more
+  expect_equal(attr(r, "emptied"), c(Twin = "all its libraries are in smaller groups"))
+  s <- RiboCrypt:::selection_tracks_status(r, "G", available = c("R1", "R2", "R3", "R4"))
+  expect_match(s, "\u26a0 All libraries: summed from 1 library (1 / 5 runs; 3 counted in smaller groups; 1 without coverage in the collection fst)", fixed = TRUE)
+  expect_match(s, "Tiny: summed from 1 library (1 / 1 runs)", fixed = TRUE)
+  expect_false(grepl("\u26a0 Tiny", s, fixed = TRUE))
+  expect_match(s, "Not drawn: 'Twin' (all its libraries are in smaller groups)", fixed = TRUE)
+  # 5 % threshold: 19 of 20 used is fine, 18 of 20 warns
+  g <- data.table::data.table(group = "g", label = "g", runs = list(paste0("R", 1:20)), n_runs = 20L, n_selected = 20L,
+                              route = "fst")
+  expect_false(grepl("\u26a0", RiboCrypt:::selection_tracks_status(g, "S", paste0("R", 1:19)), fixed = TRUE))
+  expect_true(grepl("\u26a0", RiboCrypt:::selection_tracks_status(g, "S", paste0("R", 1:18)), fixed = TRUE))
+})
+
+test_that("default view status names its source", {
+  expect_match(RiboCrypt:::selection_tracks_default_status("all_merged-Homo_sapiens"),
+               "All libraries from the precomputed merged track (all_merged-Homo_sapiens)", fixed = TRUE)
+  expect_match(RiboCrypt:::selection_tracks_default_status("GSE1-homo_sapiens"), "libraries of experiment GSE1-homo_sapiens")
+  expect_identical(RiboCrypt:::selection_tracks_default_status(NULL), "")
+})
+
+test_that("known runs of the app metadata: RFP rows, cached", {
+  f <- RiboCrypt:::selection_tracks_known_runs_fn(data.frame(Run = c("A", "B", "C"), LIBRARYTYPE = c("RFP", "RNA", "RFP")))
+  expect_equal(f("Homo sapiens"), c("A", "C"))
+  expect_null(RiboCrypt:::selection_tracks_known_runs_fn(NULL)("Homo sapiens"))
 })
 
 test_that("manifest reader: group_manifest (file_label -> runs) and merge_manifest (included runs)", {
@@ -136,10 +203,52 @@ test_that("coverage follows the routes: merged path per merged group, fst column
                                    n_runs = 2L, route = c("merged", "fst"), experiment = c("E", NA),
                                    library = c(1L, NA), collection = c(NA, "C"), colour = c("#000000", "#111111"))
   reads <- GenomicRanges::GRanges("1", IRanges::IRanges(c(12, 12, 15), width = 1), "+")
-  mat <- RiboCrypt:::selection_tracks_coverage(routes, locus, fst_path, merged_paths = function(e, l) reads)
+  mat <- RiboCrypt:::selection_tracks_coverage(routes, locus, fst_path, merged_paths = function(e, l, unique = FALSE) reads)
   expect_equal(colnames(mat), c("m", "f"))
   expect_equal(mat[, "m"], c(0, 2, 0, 0, 1, 0, 0, 0, 0, 0))
   expect_equal(mat[, "f"], rep(2, 10))
+  # unique mappers: merged groups read the unique track, fst groups stay all mappers (no unique fst)
+  uniq_reads <- GenomicRanges::GRanges("1", IRanges::IRanges(12, width = 1), "+")
+  asked <- logical()
+  paths <- function(e, l, unique = FALSE) { asked <<- c(asked, unique); if (unique) uniq_reads else reads }
+  mat_u <- RiboCrypt:::selection_tracks_coverage(routes, locus, fst_path, merged_paths = paths, unique = TRUE)
+  expect_equal(mat_u[, "m"], c(0, 1, 0, 0, 0, 0, 0, 0, 0, 0))
+  expect_equal(mat_u[, "f"], rep(2, 10))
+  mat_a <- RiboCrypt:::selection_tracks_coverage(routes, locus, fst_path, merged_paths = paths, unique = FALSE)
+  expect_equal(mat_a, mat)
+  expect_equal(asked, c(TRUE, FALSE))
+})
+
+test_that("mapper and colour modes: settings -> mode, status names the mappers of every group", {
+  expect_identical(RiboCrypt:::selection_tracks_mapper_mode(FALSE, FALSE), "all")
+  expect_identical(RiboCrypt:::selection_tracks_mapper_mode(TRUE, FALSE), "unique")
+  expect_identical(RiboCrypt:::selection_tracks_mapper_mode(TRUE, TRUE), "dual")
+  expect_identical(RiboCrypt:::selection_tracks_mapper_mode(NULL, NULL), "all")
+  expect_identical(RiboCrypt:::selection_tracks_colour_mode(NULL), "frame")
+  expect_identical(RiboCrypt:::selection_tracks_colour_mode("group"), "group")
+  expect_identical(RiboCrypt:::selection_tracks_colour_mode("x"), "frame")
+  x <- RiboCrypt:::rc_subset(list(kidney = c("R1", "R2"), rest = c("R3", "R4")), "Homo sapiens", label = "T")
+  r <- RiboCrypt:::selection_tracks_routes(x, sel_coll, sel_cand)
+  s_all <- RiboCrypt:::selection_tracks_status(r, "T")
+  expect_false(grepl("mappers", s_all))
+  s_u <- RiboCrypt:::selection_tracks_status(r, "T", mappers = "unique")
+  expect_match(s_u, "kidney: precomputed merged track (2 / 2 runs; unique mappers)", fixed = TRUE)
+  expect_match(s_u, "rest: summed from 2 libraries (2 / 2 runs; unique not available for summed groups, shown as all mappers)", fixed = TRUE)
+  expect_match(RiboCrypt:::selection_tracks_status(r, "T", mappers = "dual"), "unique mappers, all mappers in grey", fixed = TRUE)
+})
+
+test_that("merged path: all or unique-mapper track of the merged library", {
+  e <- data.frame(x = 1:2)
+  seen <- NULL
+  testthat::local_mocked_bindings(
+    selection_tracks_experiment = function(name) structure(list(name = name), class = "fake_exp"),
+    get_track_paths = function(dff) list(paste0("path_unique_", isTRUE(attr(dff, "unique")))),
+    .package = "RiboCrypt")
+  testthat::local_mocked_bindings(`uniqueMappers<-` = function(x, value) { attr(x, "unique") <- value; x }, .package = "ORFik")
+  `[.fake_exp` <- function(x, i, ...) x
+  registerS3method("[", "fake_exp", `[.fake_exp`)
+  expect_identical(RiboCrypt:::selection_tracks_merged_path("E", 1L), "path_unique_FALSE")
+  expect_identical(RiboCrypt:::selection_tracks_merged_path("E", 1L, unique = TRUE), "path_unique_TRUE")
 })
 
 test_that("track view requests: only single_locus / target browser with a locus count", {
@@ -198,15 +307,18 @@ test_that("status line counts selected runs of fst groups that the collection fs
                                    runs = list(c("R1", "R2", "R3"), c("R3", "R4"), c("R9", "R10")), n_runs = c(3L, 2L, 2L),
                                    route = c("fst", "fst", "merged"))
   base <- "Selection 'S': 3 groups (1 precomputed merged, 2 summed from libraries)"
-  expect_equal(RiboCrypt:::selection_tracks_status(routes, "S"), base)                       # unknown columns: nothing added
-  expect_equal(RiboCrypt:::selection_tracks_status(routes, "S", c("R1", "R2", "R3", "R4")), base)  # all present
-  expect_equal(RiboCrypt:::selection_tracks_status(routes, "S", c("R1", "R3", "R9")),
-               paste0(base, "; 2 of 4 selected runs not in the collection coverage, left out"))  # R9 is merged: not counted
+  expect_true(startsWith(RiboCrypt:::selection_tracks_status(routes, "S"), base))
+  expect_false(grepl("left out", RiboCrypt:::selection_tracks_status(routes, "S")))  # unknown columns: nothing added
+  expect_false(grepl("left out", RiboCrypt:::selection_tracks_status(routes, "S", c("R1", "R2", "R3", "R4"))))  # all present
+  expect_match(RiboCrypt:::selection_tracks_status(routes, "S", c("R1", "R3", "R9")),
+               "; 2 of 4 selected runs not in the collection coverage, left out$")  # R9 is merged: not counted
   big <- data.table::data.table(group = "g", label = "g", runs = list(paste0("R", 1:5386)), n_runs = 5386L, route = "fst")
   expect_match(RiboCrypt:::selection_tracks_status(big, "All", paste0("R", 163:5386)),
                "; 162 of 5,386 selected runs not in the collection coverage, left out$")
+  expect_match(RiboCrypt:::selection_tracks_status(big, "All", paste0("R", 163:5386)),
+               "g: summed from 5,224 libraries (5,224 / 5,386 runs; 162 without coverage", fixed = TRUE)
   expect_equal(RiboCrypt:::selection_tracks_status(routes[3], "S", character()),
-               "Selection 'S': 1 group (1 precomputed merged)")  # no fst group: no count
+               "Selection 'S': 1 group (1 precomputed merged). c: precomputed merged track (2 / 2 runs)")  # no fst group: no count
 })
 
 test_that("fst column list is cached per collection path", {

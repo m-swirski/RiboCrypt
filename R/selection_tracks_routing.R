@@ -5,7 +5,7 @@
 #
 # | group                                                        | route  | source                                |
 # |--------------------------------------------------------------|--------|---------------------------------------|
-# | NULL subset (no selection) or group = all runs of collection | merged | all_merged-<organism> (bigwig/covRle) |
+# | NULL subset (no selection) or group with every selectable run | merged | all_merged-<organism> (bigwig/covRle) |
 # | group = runs of a merged library with a runs manifest        | merged | that experiment + library             |
 # | anything else (lasso, box, metadata split, upload, 1 library)| fst    | collection fst, runs summed per group |
 # | any group in an authenticated session (rc_access_context())  | fst    | per-run access checks apply           |
@@ -17,7 +17,17 @@
 # - <processed>/<exp>/merge_manifest.csv (columns Run, included): the single library = included runs.
 # Not manifests: all_merged-*/merge_input_files.csv lists per-study pooled FILES (not runs) and
 # ultraperiodic_manifest.csv keeps only some read lengths per run (not the sum of the runs): both never
-# route a group. all_merged-<organism> is used by rule (group = all runs), as Tracks does today.
+# route a group. all_merged-<organism> is used by rule, as Tracks does today without a selection:
+#
+# Rule "all" (D2, 2026-12-03): a group routes to all_merged-<organism> when it holds every SELECTABLE run,
+# the `universe` = runs of the collection that Select can offer (collection runs that are in the app metadata
+# and, when known, in the collection fst). Reason: Select only knows the collection runs that are in the app
+# metadata (human 2026-12-03: 5,224 of the 5,386 runs of the collection CSV), so "All libraries" can never
+# equal all collection runs, and no fst sum can draw more than the universe. The merged track is the
+# precomputed sum of the collection's study pools; the runs it holds beyond the group (collection runs that
+# are not selectable) are counted in the routing table (`merged_extra`) and named in the status line.
+# Normalisation: Tracks draws raw P-site counts (all mappers) on both paths (merged bigwig / covRle and fst
+# columns), smoothed and log-scaled by the same code (selection_tracks_controller_data()).
 # Both sources hold raw P-site counts (all mappers), so merged and fst tracks are on the same scale
 # (spot check: selectflow A_spotcheck/; the all-runs merged track differs from the fst sum by the run
 # membership of the two builds, 0.3-5 %).
@@ -144,12 +154,18 @@ selection_tracks_manifest_cache <- local({
 #' @param candidates data.table from selection_tracks_merged_candidates()
 #' @param collection_runs character, runs of the collection (default: collection$Run)
 #' @param access_context rc_access_context(): non-NULL (authenticated session) routes every group to the fst
+#' @param universe NULL or character, the selectable runs (selection_tracks_universe()); NULL = all
+#'  collection runs. A group holding all of them routes to the all_merged library.
 #' @return data.table, one row per non-empty group in display order: group, label, runs (list), n_runs,
-#'  route ("merged" | "fst"), experiment, library (merged source; NA for fst), collection (fst source;
-#'  NA for merged), colour. Attribute "subset_hash" (NULL subset: "none").
+#'  n_selected (runs of the group as made in Select, before the disjoint assignment), route ("merged" |
+#'  "fst"), experiment, library (merged source; NA for fst), collection (fst source; NA for merged),
+#'  merged_extra (merged groups of the all_merged track: collection runs it holds that the group lacks),
+#'  colour. Attributes "subset_hash" (NULL subset: "none") and "emptied" (named character: groups of the
+#'  subset recipe that the disjoint assignment emptied, with the reason).
 #' @keywords internal
 selection_tracks_routes <- function(subset, collection, candidates = NULL,
-                                    collection_runs = NULL, access_context = rc_access_context()) {
+                                    collection_runs = NULL, access_context = rc_access_context(),
+                                    universe = NULL) {
   coll_name <- if (is.list(collection) && !is(collection, "experiment")) collection$name else ORFik::name(collection)
   if (is.null(collection_runs)) {
     collection_runs <- if (is.list(collection) && !is(collection, "experiment")) collection$runs else as.character(collection$Run)
@@ -168,39 +184,79 @@ selection_tracks_routes <- function(subset, collection, candidates = NULL,
     attr(out, "subset_hash") <- subset$hash
     return(out)
   }
+  universe <- if (is.null(universe)) collection_runs else intersect(collection_runs, as.character(universe))
+  if (!length(universe)) universe <- collection_runs
   groups <- if (is.null(x)) list(All = collection_runs) else x$groups[rc_subset_group_names(x)]
   colours <- selection_tracks_colours(subset, names(groups))
+  selected_sizes <- if (is.null(subset)) NULL else subset$recipe$selected_sizes
   all_row <- candidates[candidates$kind == "all", ]
   man <- candidates[candidates$kind == "manifest", ]
   if (nrow(man) && "mtime" %in% names(man)) man <- man[order(-man$mtime), ]
   rows <- lapply(seq_along(groups), function(i) {
     g <- names(groups)[i]
     runs <- groups[[i]]
-    route <- "fst"; experiment <- NA_character_; library <- NA_integer_
-    if (nrow(all_row) && setequal(runs, collection_runs)) {
+    route <- "fst"; experiment <- NA_character_; library <- NA_integer_; extra <- NA_integer_
+    if (nrow(all_row) && all(universe %in% runs)) {
       route <- "merged"; experiment <- all_row$experiment[1]; library <- as.integer(all_row$library[1])
+      extra <- length(setdiff(collection_runs, runs))
     } else if (nrow(man)) {
       hit <- which(vapply(man$runs, function(r) length(r) == length(runs) && setequal(r, runs), logical(1)))
       if (length(hit)) {
         route <- "merged"; experiment <- man$experiment[hit[1]]; library <- as.integer(man$library[hit[1]])
       }
     }
-    data.table::data.table(group = g, label = g, runs = list(runs), n_runs = length(runs), route = route,
-                           experiment = experiment, library = library,
+    n_sel <- suppressWarnings(as.integer(selected_sizes[[g]] %||% NA_integer_))
+    if (!length(n_sel) || is.na(n_sel) || n_sel < length(runs)) n_sel <- length(runs)
+    data.table::data.table(group = g, label = g, runs = list(runs), n_runs = length(runs), n_selected = n_sel,
+                           route = route, experiment = experiment, library = library,
                            collection = if (route == "fst") coll_name else NA_character_,
-                           colour = unname(colours[[g]]))
+                           merged_extra = extra, colour = unname(colours[[g]]))
   })
   out <- data.table::rbindlist(rows)
   attr(out, "subset_hash") <- if (is.null(subset)) "none" else subset$hash
   attr(out, "organism") <- organism
+  attr(out, "emptied") <- selection_tracks_emptied(subset, names(groups))
   out
+}
+
+#' Groups of a subset that are not drawn, with the reason
+#'
+#' Select makes groups disjoint (a library in several groups counts for the smallest one,
+#' rc_selgroups_assignment()); a group whose libraries are all in smaller groups is emptied and dropped
+#' from the subset. rc_selgroups_to_subset() records those in `recipe$emptied_groups`.
+#' @param subset rc_subset or NULL
+#' @param drawn character, groups that are drawn
+#' @return named character (group -> reason), possibly empty
+#' @keywords internal
+selection_tracks_emptied <- function(subset, drawn = character()) {
+  e <- if (is.null(subset)) NULL else subset$recipe$emptied_groups
+  if (!length(e)) return(stats::setNames(character(), character()))
+  e <- unlist(e)
+  if (is.null(names(e))) e <- stats::setNames(rep("all its libraries are in smaller groups", length(e)), e)
+  e[!names(e) %in% drawn]
+}
+
+#' Selectable runs of a collection: what Select can put in a group
+#'
+#' Collection runs that are in the app metadata (Select's libraries table: RFP rows) and, when the column
+#' list of the collection fst is known, held by the fst. Missing inputs are skipped.
+#' @param collection_runs character
+#' @param known_runs NULL or character (app metadata runs)
+#' @param fst_columns NULL or character (selection_tracks_fst_columns_cached())
+#' @return character
+#' @keywords internal
+selection_tracks_universe <- function(collection_runs, known_runs = NULL, fst_columns = NULL) {
+  u <- unique(as.character(collection_runs))
+  if (length(known_runs)) { k <- intersect(u, as.character(known_runs)); if (length(k)) u <- k }
+  if (length(fst_columns)) { k <- intersect(u, as.character(fst_columns)); if (length(k)) u <- k }
+  u
 }
 
 #' @keywords internal
 selection_tracks_empty_routes <- function() {
   data.table::data.table(group = character(), label = character(), runs = list(), n_runs = integer(),
-                         route = character(), experiment = character(), library = integer(),
-                         collection = character(), colour = character())
+                         n_selected = integer(), route = character(), experiment = character(), library = integer(),
+                         collection = character(), merged_extra = integer(), colour = character())
 }
 
 #' Cache key part of a routing table: subset hash, names, order, colours and the route of each group
@@ -215,25 +271,73 @@ selection_tracks_hash <- function(routes) {
 }
 
 #' One-line description of the routing (status line under the toolbar)
+#'
+#' Names the source of every group ("precomputed merged track" or "summed from N libraries") with its
+#' used / selected runs: selected = libraries of the group as made in Select, used = runs that are drawn
+#' (after the disjoint assignment and, for fst groups, held by the collection fst). A group that draws
+#' less than `1 - threshold` of its selected runs is marked with a warning sign and the reasons. Groups
+#' emptied by the disjoint assignment are named as not drawn.
 #' @param routes table from selection_tracks_routes() or NULL
 #' @param label selection label or NULL
 #' @param available NULL (unknown: nothing added) or character, Run columns of the collection fst
 #'  (selection_tracks_fst_columns_cached()); with it, the runs of fst groups the fst lacks are counted
 #'  ("; 162 of 5,386 selected runs not in the collection coverage, left out")
+#' @param threshold share of missing selected runs above which a group gets a warning (default 5 %)
+#' @param mappers selection_tracks_mapper_mode(): with "unique" / "dual" every group says which mappers it shows
+#'  (merged groups: unique; fst groups: all mappers, the collection fst has no unique-mapper table)
 #' @keywords internal
-selection_tracks_status <- function(routes, label = NULL, available = NULL) {
+selection_tracks_status <- function(routes, label = NULL, available = NULL, threshold = 0.05, mappers = "all") {
   if (is.null(routes) || !nrow(routes)) return("")
+  fmt <- function(n) format(n, big.mark = ",", scientific = FALSE, trim = TRUE)
   n_m <- sum(routes$route == "merged"); n_f <- sum(routes$route == "fst")
   src <- c(if (n_m) sprintf("%d precomputed merged", n_m), if (n_f) sprintf("%d summed from libraries", n_f))
   out <- sprintf("Selection%s: %d group%s (%s)", if (length(label) && nzchar(label)) paste0(" '", label, "'") else "",
                  nrow(routes), if (nrow(routes) == 1L) "" else "s", paste(src, collapse = ", "))
+  n_sel <- if ("n_selected" %in% names(routes)) routes$n_selected else routes$n_runs
+  n_sel[is.na(n_sel)] <- routes$n_runs[is.na(n_sel)]
+  extra <- if ("merged_extra" %in% names(routes)) routes$merged_extra else rep(NA_integer_, nrow(routes))
+  parts <- vapply(seq_len(nrow(routes)), function(i) {
+    runs <- routes$runs[[i]]
+    no_cov <- if (routes$route[i] == "fst" && !is.null(available)) sum(!runs %in% available) else 0L
+    used <- routes$n_runs[i] - no_cov
+    shared <- max(0L, n_sel[i] - routes$n_runs[i])
+    source <- if (routes$route[i] == "merged") "precomputed merged track" else
+      sprintf("summed from %s %s", fmt(used), if (used == 1L) "library" else "libraries")
+    mapper_note <- if (mappers %in% c("unique", "dual")) {
+      if (routes$route[i] == "merged") (if (mappers == "dual") "unique mappers, all mappers in grey" else "unique mappers") else
+        "unique not available for summed groups, shown as all mappers"
+    }
+    why <- c(mapper_note, if (shared) sprintf("%s counted in smaller groups", fmt(shared)),
+             if (no_cov) sprintf("%s without coverage in the collection fst", fmt(no_cov)),
+             if (!is.na(extra[i]) && extra[i] > 0L)
+               sprintf("the merged track also holds %s collection runs not in this group", fmt(extra[i])))
+    warn <- n_sel[i] > 0L && used < (1 - threshold) * n_sel[i]
+    sprintf("%s%s: %s (%s / %s runs%s)", if (warn) "\u26a0 " else "", routes$label[i], source, fmt(used), fmt(n_sel[i]),
+            if (length(why)) paste0("; ", paste(why, collapse = "; ")) else "")
+  }, character(1))
+  out <- paste0(out, ". ", paste(parts, collapse = " | "))
+  emptied <- attr(routes, "emptied")
+  if (length(emptied)) out <- paste0(out, ". Not drawn: ", paste(sprintf("'%s' (%s)", names(emptied), emptied), collapse = ", "))
   if (n_f && !is.null(available)) {
     runs <- unique(as.character(unlist(routes$runs[routes$route == "fst"], use.names = FALSE)))
     n_missing <- sum(!runs %in% available)
     if (n_missing) out <- paste0(out, sprintf("; %s of %s selected runs not in the collection coverage, left out",
-                                              format(n_missing, big.mark = ","), format(length(runs), big.mark = ",")))
+                                              fmt(n_missing), fmt(length(runs))))
   }
   out
+}
+
+#' Status line of the Tracks page without a selection: which source the default view draws
+#' @param experiment name of the experiment open in Tracks (or NULL)
+#' @return character(1)
+#' @keywords internal
+selection_tracks_default_status <- function(experiment) {
+  experiment <- as.character(experiment %||% "")[1]
+  if (is.na(experiment) || !nzchar(experiment)) return("")
+  if (startsWith(experiment, "all_merged-")) {
+    return(sprintf("No selection: All libraries from the precomputed merged track (%s). Make groups in Select to draw them here.", experiment))
+  }
+  sprintf("No selection: the libraries of experiment %s (each library as stored; no selection groups).", experiment)
 }
 
 .selection_tracks_fst_columns_store <- new.env(parent = emptyenv())
@@ -266,18 +370,20 @@ selection_tracks_index_path <- function(collection) {
 #' @param routes table from selection_tracks_routes()
 #' @param locus GRangesList(1), the displayed region (with extensions)
 #' @param collection_path coverage index path of the collection (collection_path_from_exp())
-#' @param merged_paths function(experiment, library) -> track path(s) of a merged library (default:
-#'  get_track_paths() of the experiment, all mappers)
+#' @param merged_paths function(experiment, library, unique) -> track path(s) of a merged library (default:
+#'  get_track_paths() of the experiment: bigwig / covRle of all or of unique mappers)
+#' @param unique logical, unique mappers for merged groups (the masters have unique tracks). The collection
+#'  fst holds all mappers only: fst groups stay all mappers (selection_tracks_status() says so per group).
 #' @return numeric matrix positions x groups (column names = group labels); attribute "fst_missing":
 #'  runs of fst groups that the collection fst does not hold (dropped)
 #' @keywords internal
 selection_tracks_coverage <- function(routes, locus, collection_path,
-                                      merged_paths = selection_tracks_merged_path) {
+                                      merged_paths = selection_tracks_merged_path, unique = FALSE) {
   stopifnot(nrow(routes) > 0)
   width <- sum(BiocGenerics::width(unlist(locus)))
   mat <- matrix(0, nrow = width, ncol = nrow(routes), dimnames = list(NULL, routes$label))
   for (i in which(routes$route == "merged")) {
-    path <- merged_paths(routes$experiment[i], routes$library[i])
+    path <- merged_paths(routes$experiment[i], routes$library[i], unique = isTRUE(unique))
     mat[, i] <- as.numeric(ORFik::coveragePerTiling(locus, path, as.data.table = TRUE)$count)
   }
   missing <- character()
@@ -302,11 +408,24 @@ selection_tracks_coverage <- function(routes, locus, collection_path,
   mat
 }
 
-#' Track path of a merged library (all mappers, bigwig / covRle fast path as in Tracks)
+#' Track path of a merged library (bigwig / covRle fast path as in Tracks; all or unique mappers)
+#' @param unique logical, unique-mapper tracks (<exp>/unique_mappers/bigwig, as Tracks without a selection)
 #' @keywords internal
-selection_tracks_merged_path <- function(experiment, library) {
-  e <- selection_tracks_experiment(experiment)
-  get_track_paths(e[library, ])[[1]]
+selection_tracks_merged_path <- function(experiment, library, unique = FALSE) {
+  e <- selection_tracks_experiment(experiment)[library, ]
+  if (isTRUE(unique)) ORFik::uniqueMappers(e) <- TRUE
+  get_track_paths(e)[[1]]
+}
+
+#' Colour mode of selection-group tracks: "frame" (reading-frame colours, default) or "group" (group colour)
+#' @keywords internal
+selection_tracks_colour_mode <- function(x) if (identical(as.character(x)[1], "group")) "group" else "frame"
+
+#' Mapper mode of the Tracks settings: "all", "unique" (Unique mappers only) or "dual" (unique tracks with
+#' the all-mapper area behind them)
+#' @keywords internal
+selection_tracks_mapper_mode <- function(unique_align = FALSE, dual_mappers = FALSE) {
+  if (isTRUE(dual_mappers)) "dual" else if (isTRUE(unique_align)) "unique" else "all"
 }
 
 #' Read an experiment once per process
@@ -341,7 +460,8 @@ selection_tracks_fst_columns <- function(collection_path) {
 #' @param selected_tx transcript id
 #' @param tx reactive of the browser's transcript annotation
 #' @param kmer smoothing window
-#' @return list(dff, reads, profiles, library_selections, routes, fst_missing)
+#' @return list(dff, reads, profiles, library_selections, routes, fst_missing, reads_all (dual mode: all-mapper
+#'  merged paths per group, NULL for fst groups; else NULL), mapper_mode)
 #' @keywords internal
 selection_tracks_controller_data <- function(input, routes, display_region, collection, selected_tx, tx, kmer) {
   path <- collection_path_from_exp(collection, selected_tx, grl_all = tx())
@@ -350,7 +470,12 @@ selection_tracks_controller_data <- function(input, routes, display_region, coll
     locus <- ORFik::extendLeaders(locus, input$extendLeaders)
   if (is.numeric(input$extendTrailers) && length(input$extendTrailers) == 1L && input$extendTrailers != 0)
     locus <- ORFik::extendTrailers(locus, input$extendTrailers)
-  mat <- selection_tracks_coverage(routes, locus, path)
+  mode <- selection_tracks_mapper_mode(input$unique_align, input$dual_mappers)
+  mat <- selection_tracks_coverage(routes, locus, path, unique = mode != "all")
+  # dual mode: the all-mapper merged track as the grey area behind each merged group (fst groups: none)
+  reads_all <- if (mode == "dual") lapply(seq_len(nrow(routes)), function(i)
+    if (routes$route[i] == "merged") selection_tracks_merged_path(routes$experiment[i], routes$library[i]) else NULL)
+  if (!is.null(reads_all) && all(vapply(reads_all, is.null, logical(1)))) reads_all <- NULL
   profiles <- build_collection_profiles(as.list(seq_len(ncol(mat))), mat, kmer)
   if (isTRUE(input$log_scale)) profiles <- lapply(profiles, function(p) p[, count := log2(count + 1)])
   frames_subset <- input$frames_subset
@@ -361,7 +486,7 @@ selection_tracks_controller_data <- function(input, routes, display_region, coll
   names(profiles) <- routes$label
   list(dff = collection, reads = mat, profiles = profiles,
        library_selections = stats::setNames(routes$runs, routes$label), routes = routes,
-       fst_missing = attr(mat, "fst_missing"))
+       fst_missing = attr(mat, "fst_missing"), reads_all = reads_all, mapper_mode = mode)
 }
 
 #' Track panel of the Tracks page: per selection group (fst profiles) or today's per-library panel
@@ -420,13 +545,27 @@ browser_selection_server <- function(input, session, selection, df, all_exp, gen
     if (!identical(org_now, x$organism)) return(NULL)
     coll <- selection_tracks_collection(x$organism, shiny::isolate(selection$collection()), all_exp)
     if (is.null(coll)) return(NULL)
-    routes <- selection_tracks_routes(x, coll, selection_tracks_merged_candidates(coll, all_exp))
+    # selectable runs (what Select offers): collection runs in the app metadata and in the collection fst
+    coll_runs <- if (is.list(coll) && !methods::is(coll, "experiment")) coll$runs else as.character(coll$Run)
+    known <- if (is.function(selection$known_runs)) selection$known_runs(x$organism) else NULL
+    universe <- selection_tracks_universe(coll_runs, known,
+                                          selection_tracks_fst_columns_cached(selection_tracks_index_path(coll)))
+    routes <- selection_tracks_routes(x, coll, selection_tracks_merged_candidates(coll, all_exp), universe = universe)
     if (!nrow(routes)) return(NULL)
     list(routes = routes, collection = coll, label = x$label)
   })
   session$output$selection_status <- shiny::renderUI({
     x <- track_subset()
-    if (is.null(x)) return(NULL)
+    status_div <- function(msg, warn = FALSE) shiny::div(
+      class = paste("rc-selection-status", if (warn) "rc-selection-status-warn"),
+      style = sprintf("font-size: 0.85em; color: %s; margin: 2px 0 0 4px;", if (warn) "#8a4b00" else "#555"),
+      shiny::icon("layer-group"), " ", msg)
+    shinyjs::toggle("colour_mode_wrap", condition = !is.null(x) && !is.null(active()))
+    if (is.null(x)) {
+      # default view: name its source (no file read: the 0.3 s first screen stays as it was)
+      msg <- selection_tracks_default_status(tryCatch(ORFik::name(df()), error = function(e) NULL))
+      return(if (nzchar(msg)) status_div(msg))
+    }
     a <- active()
     org_now <- selection_tracks_df_organism(df())
     msg <- if (isFALSE(input$use_selection)) {
@@ -438,10 +577,10 @@ browser_selection_server <- function(input, session, selection, df, all_exp, gen
     } else {
       # runs of fst groups the collection fst lacks (cached column list per collection; only with a selection)
       available <- if (any(a$routes$route == "fst")) selection_tracks_fst_columns_cached(selection_tracks_index_path(a$collection))
-      selection_tracks_status(a$routes, x$label, available)
+      selection_tracks_status(a$routes, x$label, available,
+                              mappers = selection_tracks_mapper_mode(input$unique_align, input$dual_mappers))
     }
-    shiny::div(class = "rc-selection-status", style = "font-size: 0.85em; color: #555; margin: 2px 0 0 4px;",
-               shiny::icon("layer-group"), " ", msg)
+    status_div(msg, warn = grepl("\u26a0", msg, fixed = TRUE))
   })
   # a new selection while Tracks is hidden is drawn when the page is shown (rc_browser_arrival_server())
   shiny::observeEvent(track_subset(), {
@@ -515,4 +654,24 @@ browser_request_locus <- function(r, index) {
 #' @keywords internal
 selection_tracks_df_organism <- function(df) {
   tryCatch(as.character(BiocGenerics::organism(df)), error = function(e) NULL)
+}
+
+#' Runs of the app metadata (what Select lists: RFP rows, intersected later with the collection), cached
+#'
+#' Select's libraries table is the metadata rows whose Run is in the collection (create_observatory_module()),
+#' so no species filter is applied here: the collection intersection does it.
+#' @param metadata data.frame of the app metadata (Run, optional LIBRARYTYPE) or NULL
+#' @return function(organism) -> character or NULL (organism unused; kept for the call contract)
+#' @keywords internal
+selection_tracks_known_runs_fn <- function(metadata) {
+  if (!is.data.frame(metadata) || !"Run" %in% names(metadata)) return(function(organism = NULL) NULL)
+  store <- new.env(parent = emptyenv())
+  function(organism = NULL) {
+    if (is.null(store$runs)) {
+      keep <- if ("LIBRARYTYPE" %in% names(metadata)) as.character(metadata$LIBRARYTYPE) %in% library_type_list else
+        rep(TRUE, nrow(metadata))
+      store$runs <- unique(as.character(metadata$Run[keep]))
+    }
+    store$runs
+  }
 }

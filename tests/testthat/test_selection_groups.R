@@ -85,6 +85,18 @@ test_that("the subset of the groups is disjoint: a shared library counts for the
   expect_identical(tab$libraries, c(6L, 2L)); expect_identical(tab$counted, c(4L, 2L)); expect_identical(tab$studies, c(2L, 2L))
 })
 
+test_that("appended imports never repeat a colour; own colours and grey Other kept", {
+  st <- rc_selgroups_add(rc_selgroups_empty(), runs[1:2], "Lasso 1")
+  split <- rc_subset(list(chx = runs[3:4], Other = runs[5]), "Homo sapiens", source = "metadata")
+  st <- rc_selgroups_from_subset(split, st, append = TRUE)
+  st <- rc_selgroups_from_subset(rc_subset(list(`All libraries` = runs), "Homo sapiens", source = "metadata"), st, append = TRUE)
+  cols <- vapply(st$groups, function(g) g$colour, character(1))
+  expect_identical(cols[[3]], "#bbbbbb")
+  expect_false(anyDuplicated(cols) > 0)
+  own <- rc_subset(list(a = runs[6]), "Homo sapiens", colours = c(a = "#123456"))
+  expect_identical(rc_selgroups_from_subset(own, st, append = TRUE)$groups[[5]]$colour, "#123456")
+})
+
 test_that("an imported subset is passed on unchanged until the groups are edited", {
   x <- rc_subset_from_metadata(data.frame(Run = runs, INHIBITOR = rep(c("chx", "harr"), 5)), "Homo sapiens",
                                split = "INHIBITOR", label = "Metadata subset")
@@ -93,10 +105,12 @@ test_that("an imported subset is passed on unchanged until the groups are edited
   no_colours <- function(s) { s$colours <- NULL; s }
   same <- rc_selgroups_to_subset(st, "Homo sapiens")
   expect_identical(no_colours(same), no_colours(x))                           # same hash, source and recipe
-  expect_identical(same$colours, c(chx = "#0072b2", harr = "#e69f00"))        # with the colours shown on Select (shared default)
+  # with the colours shown on Select: a subset without own colours takes free Select colours (D2: no repeats
+  # when groups are appended, e.g. "All libraries" next to a metadata split)
+  expect_identical(same$colours, c(chx = "#2a78d6", harr = "#eb6834"))
   recoloured <- rc_selgroups_to_subset(rc_selgroups_recolour(st, "g1", "#000000"), "Homo sapiens")
   expect_identical(no_colours(recoloured), no_colours(x))                     # a recolour keeps the subset ...
-  expect_identical(rc_subset_group_colours(recoloured), c(chx = "#000000", harr = "#e69f00"))  # ... and passes the colour on
+  expect_identical(rc_subset_group_colours(recoloured), c(chx = "#000000", harr = "#eb6834"))  # ... and passes the colour on
   edited <- rc_selgroups_to_subset(rc_selgroups_rename(st, "g1", "cycloheximide"), "Homo sapiens")
   expect_false(identical(edited$hash, x$hash))
   expect_identical(rc_subset_group_names(edited)[1], "cycloheximide")
@@ -281,7 +295,11 @@ test_that("default group names: legend category, numbered lassos, table filter",
   expect_identical(h$name, "kidney"); expect_identical(h$description, "Tissue = kidney"); expect_identical(h$source, "metadata")
   expect_identical(observatory_selection_hint(list(idx = list(0, 1), source = "lasso"), c("a", "b"), none, st)$name, "Lasso 1")
   st <- rc_selgroups_add(st, "a", "Lasso 1")
-  expect_identical(observatory_selection_hint(list(idx = list(0, 1), source = "box"), c("a", "b"), none, st)$name, "Lasso 2")
+  expect_identical(observatory_selection_hint(list(idx = list(0, 1), source = "lasso"), c("a", "b"), none, st)$name, "Lasso 2")
+  # a box-drawn group is "Box k", numbered on its own (D2)
+  expect_identical(observatory_selection_hint(list(idx = list(0, 1), source = "box"), c("a", "b"), none, st)$name, "Box 1")
+  st_box <- rc_selgroups_add(st, "b", "Box 1")
+  expect_identical(observatory_selection_hint(list(idx = list(0, 1), source = "box"), c("a", "b"), none, st_box)$name, "Box 2")
   # a stale legend event (the highlight was changed by "Show" of a group) is not used
   expect_identical(observatory_selection_hint(ev, c("a", "b"), none, st)$name, "Lasso 2")
   tab <- observatory_selection_hint(NULL, NULL, list(global = "", columns = c("hek293", "")), st)

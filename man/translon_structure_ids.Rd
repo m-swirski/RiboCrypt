@@ -2,12 +2,17 @@
 % Please edit documentation in R/predicted_translons_helpers.R
 \name{translon_structure_ids}
 \alias{translon_structure_ids}
+\alias{translon_structure_ids_folders}
 \title{Peptide ids with a predicted structure (cached by directory + mtime)}
 \usage{
 translon_structure_ids(pep_dir)
+
+translon_structure_ids_folders(pep_dir, key)
 }
 \arguments{
 \item{pep_dir}{protein_structure_predictions directory of the reference}
+
+\item{key}{memory cache key}
 }
 \value{
 character ids ("pep123")

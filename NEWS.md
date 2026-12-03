@@ -20,6 +20,12 @@
 * Structure cache per reference: `<ref>/protein_structures/` (`index.csv`, `cds/<tx>.cif.gz`,
   `cds/<tx>.residues.tsv`, `translons/`), read before the legacy translon / uORF folders and the online fetch;
   `build_cds_structure_cache()` (internal) fills it from local AlphaFold DB files.
+* Full human index: `build_mane_structure_index()` (internal) adds one row per MANE transcript with a single-fragment
+  AlphaFold DB model, pointing to the model (no copy), residues in one shared `cds_residues.fst` (row range per
+  transcript); MANE proteins not identical to UniProt get the Ribo-seq colouring placed by codon.
+  `build_translon_structure_index()` registers the legacy predicted translon models (rows point into
+  `protein_structure_predictions/`); `pep_id_to_path()` and `translon_structure_ids()` read the index first, the
+  legacy folders still work. Index `file` paths may leave the cache folder (`../`) or be absolute.
 * Online AlphaFold fetch keeps mmCIF (AlphaFold DB v6 answers 403 for .pdb), downloads each model to its own file
   and drops failed downloads (an error page was saved as the structure).
 

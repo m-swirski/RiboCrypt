@@ -115,6 +115,12 @@ structure_viewer_message <- function(session, path, label = basename(path), prof
   if (length(profile) && length(unique(profile)) > 1L) {
     coverage <- as.numeric(profile)
     coverage[!is.finite(coverage)] <- 0
+    if (!is.null(tracks$codon)) {  # structure residue -> transcript codon (MANE protein != UniProt)
+      by_res <- numeric(max(tracks$res))
+      ok <- !is.na(tracks$codon) & tracks$codon <= length(coverage)
+      by_res[tracks$res[ok]] <- coverage[tracks$codon[ok]]
+      coverage <- by_res
+    }
     if (!is.null(n_res)) coverage <- coverage[seq_len(min(length(coverage), n_res))]
     coverage <- round(coverage, 2)
   }
@@ -136,6 +142,13 @@ structure_viewer_message <- function(session, path, label = basename(path), prof
 #' Title / subtitle of a structure for the viewer header
 #' @noRd
 structure_viewer_info <- function(region, tx, label, rows = NULL, path = "") {
+  if (!is.null(rows) && nrow(rows) && identical(rows$type[1], "translon")) {
+    r <- rows[1]
+    return(list(title = paste0("Predicted translon: ", r$id),
+                subtitle = paste(c(if (isTruthy(tx) && !identical(tx, region)) paste("in", tx), r$source),
+                                 collapse = "  \u00b7  "),
+                file_label = r$id))
+  }
   if (!is.null(rows) && nrow(rows)) {
     r <- rows[1]
     plddt <- suppressWarnings(as.numeric(r$mean_plddt))
@@ -169,6 +182,11 @@ coordinates_to_pep_id_path <- function(grl_coordinates, linker_dt, pep_dir) {
 }
 
 pep_id_to_path <- function(id, pep_dir) {
+  # structure cache index first (<ref>/protein_structures/index.csv, type translon), then the folders
+  indexed <- structure_cache_translons(dirname(pep_dir))
+  hit <- indexed[names(indexed) == id]
+  hit <- hit[file.exists(hit)]
+  if (length(hit)) return(unname(hit))
   regex_str <- paste0("^", id, "_unrelaxed_rank_001_alphafold2_ptm_.*\\.pdb$")
   pep_dirs <- translon_structure_dirs(pep_dir)
   paths <- unlist(lapply(pep_dirs, function(x)

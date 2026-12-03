@@ -116,8 +116,17 @@ translon_structure_dirs <- function(pep_dir) {
 #' @return character ids ("pep123")
 #' @keywords internal
 translon_structure_ids <- function(pep_dir) {
-  if (!dir.exists(pep_dir)) return(character())
+  indexed <- names(structure_cache_translons(dirname(pep_dir)))  # protein_structures/index.csv
+  if (!dir.exists(pep_dir)) return(unique(indexed))
   key <- paste0("structures|", pep_dir, "|", format(as.numeric(file.mtime(pep_dir)), digits = 15))
+  if (length(indexed)) return(unique(c(indexed, translon_structure_ids_folders(pep_dir, key))))
+  translon_structure_ids_folders(pep_dir, key)
+}
+
+#' @rdname translon_structure_ids
+#' @param key memory cache key
+#' @keywords internal
+translon_structure_ids_folders <- function(pep_dir, key) {
   if (rc_mem_has("translon_atlas", key)) return(rc_mem_get("translon_atlas", key))
   files <- unlist(lapply(translon_structure_dirs(pep_dir), list.files, pattern = "_unrelaxed_rank_001_alphafold2_ptm_.*\\.pdb$"))
   ids <- unique(sub("_unrelaxed_rank_001_alphafold2_ptm_.*$", "", files))

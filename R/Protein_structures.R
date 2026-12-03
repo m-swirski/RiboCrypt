@@ -31,8 +31,7 @@ coordinates_to_pep_id_path <- function(grl_coordinates, linker_dt, pep_dir) {
 
 pep_id_to_path <- function(id, pep_dir) {
   regex_str <- paste0("^", id, "_unrelaxed_rank_001_alphafold2_ptm_.*\\.pdb$")
-  pep_dirs <- file.path(pep_dir, c(seq(0:17), paste0("nRNA_", seq(9))), "predictions")
-  pep_dirs <- pep_dirs[dir.exists(pep_dirs)]
+  pep_dirs <- translon_structure_dirs(pep_dir)
   paths <- unlist(lapply(pep_dirs, function(x)
     list.files(x, regex_str, full.names = TRUE)), use.names = FALSE)
   if (length(paths) == 0) {

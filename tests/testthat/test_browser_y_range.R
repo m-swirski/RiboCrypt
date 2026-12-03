@@ -48,23 +48,19 @@ test_that("Y-axis ranges invalidate coverage caches but not annotation caches", 
   expect_identical(auto, hash_strings_browser(list(y_range = "auto"), df, ciw = 0))
 })
 
-test_that("both URL systems retain manual ranges and Observatory rejects invalid ones", {
+test_that("browser URLs retain manual ranges and old Observatory states reject invalid ones", {
   url <- make_url_from_inputs_parameters(list(y_range = "0:500k"))
   expect_match(url, "y_range=0%3A500k", fixed = TRUE)
-  settings <- observatory_capture_browser_settings(list(y_range = "10:500k"))
-  restored <- observatory_normalize_browser_settings(settings)
+  restored <- observatory_normalize_browser_settings(list(y_range = "10:500k"))
   expect_equal(restored$y_range, "10:500k")
-  expect_true(observatory_browser_settings_ready(restored, list(y_range = "10:500k", frames_subset = character())))
-  expect_false(observatory_browser_settings_ready(restored, list(y_range = "auto")))
   expect_error(observatory_normalize_browser_settings(list(y_range = "10:5")), "maximum greater")
 })
 
 test_that("local zoom scaling is shared, enabled by default and URL-persistent", {
   expect_match(make_url_from_inputs_parameters(list()), "local_y_max=TRUE", fixed = TRUE)
   expect_match(make_url_from_inputs_parameters(list(local_y_max = FALSE)), "local_y_max=FALSE", fixed = TRUE)
-  restored <- observatory_normalize_browser_settings(observatory_capture_browser_settings(list(local_y_max = FALSE)))
+  restored <- observatory_normalize_browser_settings(list(local_y_max = FALSE))
   expect_false(restored$local_y_max)
-  expect_false(observatory_browser_settings_ready(restored, list(local_y_max = TRUE)))
   plot <- browser_local_y_zoom(plotly::plot_ly(), NULL, c("lines", "heatmap", "area"), "browser-local_y_max", c(1, 100))
   hook <- tail(plot$jsHooks$render, 1)[[1]]
   expect_equal(hook$data$axes, list("yaxis", "yaxis3"))

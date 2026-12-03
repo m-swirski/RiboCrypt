@@ -39,7 +39,7 @@ test_that("the shared plot builder retains exactly its plotted profiles for both
     result <- browser_track_panel_shiny(function() controls,
       list(display_range = GenomicRanges::GRangesList(tx = GenomicRanges::GRanges("1", IRanges::IRanges(1, 3))),
            annotation_layers = 1, ncustom = 0),
-      session = list(ns = shiny::NS(if (observatory) "observatory-browser_obs" else "browser")),
+      session = list(ns = shiny::NS("browser")),
       ylabels = if (observatory) "Selected group" else "Library A",
       profiles = if (observatory) profiles else NULL)
     expect_identical(attr(result, "coverage_export")$profiles, captured)

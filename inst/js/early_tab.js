@@ -10,7 +10,12 @@
     try { q = new URLSearchParams(search || ''); } catch (e) { return null; }
     var level = q.get('level'), target = q.get('target');
     if (!level) return q.get('motif') ? 'metalocus' : null;
-    if (level === 'single_locus') return target === 'browser' ? 'Observatory' : target === 'ortholog' ? 'ortholog' : 'MegaBrowser';
+    var mode = (q.get('mode') || '').toLowerCase();
+    if (mode === 'tracks') target = 'browser'; else if (mode === 'heatmap') target = 'megabrowser'; else if (mode === 'ortholog') target = 'ortholog';
+    if (level === 'single_locus') return target === 'browser' ? 'browser' : target === 'ortholog' ? 'ortholog' : 'MegaBrowser';
+    // old links to the removed Select > Browse sub-page open Single locus > Tracks
+    var browse = function (v) { return ['browse', 'browser', 'tracks'].indexOf((v || '').toLowerCase()) !== -1; };
+    if (level === 'select' && (browse(q.get('tab')) || browse(q.get('view')))) return 'browser';
     if (level === 'data') return q.get('run') && !q.get('study') ? 'Samples' : 'Studies';
     var tabs = {meta_loci: 'metalocus', global: 'global', translons: 'Predicted Translons', qc: 'qc',
                 codon_atlas: 'codon_atlas', gene_card: 'gene_card', select: 'Observatory'};

@@ -207,9 +207,3 @@ test_that("share URL and cache key never contain the code; explain gated by unlo
                          RiboCrypt:::explain_hash(inp, enabled = TRUE)))
   expect_false(RiboCrypt:::explain_controller(inp, NULL, NULL, NULL)$active)
 })
-
-test_that("observatory share URL settings never include the code", {
-  input <- list(experimental_unlock_code = dummy, gene = "G", tx = "TX1")
-  settings <- RiboCrypt:::observatory_capture_browser_settings(input)
-  expect_false(grepl(dummy, paste(unlist(settings), collapse = ""), fixed = TRUE))
-})

@@ -86,40 +86,11 @@ make_url_from_inputs_parameters <-function(input, go = TRUE, settings = "/?",
         collapse = "&"))
 }
 
-clipboard_url_text <- function(input, session,
-                               mode = c("browser", "observatory"),
-                               libraries = NULL,
-                               observatory = NULL) {
-  `%||%` <- function(x, y) if (is.null(x)) y else x
-  resolve <- function(x) {
-    if (is.function(x)) x() else x
-  }
-
-  mode <- match.arg(mode)
-  if (mode == "browser") {
-    selected_libraries <- libraries %||% input$library
-    return(make_url_from_inputs(input, session, library = selected_libraries))
-  }
-
-  observatory <- observatory %||% list()
-  state <- resolve(observatory$state)
-  if (is.null(state)) {
-    state <- observatory_state_from_inputs(
-      selected_experiment = resolve(observatory$selected_experiment),
-      color_by = resolve(observatory$color_by),
-      view = "browser",
-      browser = observatory_capture_browser_settings(input),
-      selections = list(
-        index = resolve(observatory$selection_index),
-        plot_selections = resolve(observatory$library_selections),
-        data_table_selections = resolve(observatory$data_table_selections %||% observatory$library_selections),
-        labels = resolve(observatory$library_selection_labels),
-        active_selection_id = resolve(observatory$active_selection_id)
-      )
-    )
-  }
-
-  make_observatory_url(state, session)
+clipboard_url_text <- function(input, session, mode = "browser", libraries = NULL) {
+  # Track browser "Get URL" (classic ?dff=&gene=&tx= API). The Observatory Browse mode (obs_state links)
+  # was removed with the Browse page (2026-12-03); old obs_state links still open (rc_legacy_browse_request()).
+  match.arg(mode, "browser")
+  make_url_from_inputs(input, session, library = libraries %||% input$library)
 }
 
 clipboard_copy_handler <- function() {
@@ -170,20 +141,12 @@ clipboard_copy_handler <- function() {
   ")))
 }
 
-clipboard_url_button <- function(input, session,
-                                 mode = c("browser", "observatory"),
-                                 libraries = NULL,
-                                 observatory = NULL) {
-  mode <- match.arg(mode)
+clipboard_url_button <- function(input, session, mode = "browser", libraries = NULL) {
+  match.arg(mode, "browser")
   clip_button_id <- if (!is.null(session$ns) && is.function(session$ns)) {
     session$ns("clip_button")
   } else {
     "clip_button"
-  }
-  tooltip <- if (mode == "observatory") {
-    "Get URL to share observatory state. Copied to clipboard (ctrl+v to paste)"
-  } else {
-    "Get URL to share for this plot. Copied to clipboard (ctrl+v to paste)"
   }
   shiny::tagList(
     clipboard_copy_handler(),
@@ -191,7 +154,7 @@ clipboard_url_button <- function(input, session,
       inputId = clip_button_id,
       label = "Get URL",
       icon = shiny::icon("clipboard"),
-      title = tooltip
+      title = "Get URL to share for this plot. Copied to clipboard (ctrl+v to paste)"
     )
   )
 }
@@ -346,12 +309,6 @@ parse_observatory_url <- function(query, hash = NULL) {
   parsed <- parse_observatory_url_query(query)
   if (!is.null(parsed)) return(parsed)
   parse_observatory_url_hash(hash)
-}
-
-make_observatory_url <- function(state, session) {
-  host <- getHostFromURL(session)
-  obs_state <- make_observatory_url_state_param(state)
-  paste0(host, "/#Observatory?obs_state=", obs_state)
 }
 
 #' History entry of a tab switch: "?<query>#<tab>" (one entry; the query is empty for navbar clicks

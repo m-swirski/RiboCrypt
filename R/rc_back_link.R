@@ -21,7 +21,7 @@ rc_back_link_tab_names <- function() {
 #'
 #' @param tab character(1), navbar tab value
 #' @param inputs named list of input values of that page (qc-run, qc-study, qc-tabs, gene inputs,
-#'  observatory-observatory_view, predicted_translons-view)
+#'  predicted_translons-view)
 #' @param translon character(1) or NULL, translon of the open card
 #' @return character(1), e.g. "Translon card pep1", "QC SRR14421803", "Heatmap ATF4"
 #' @keywords internal
@@ -40,7 +40,6 @@ rc_back_link_label <- function(tab, inputs = list(), translon = NULL) {
     MegaBrowser = paste0(name, gene("browser_allsamp-gene")),
     browser = paste0(name, gene("browser-gene")),
     ortholog = paste0(name, gene("ortholog-gene")),
-    Observatory = if (identical(inputs[["observatory-observatory_view"]], "Browse")) paste0("Tracks", gene("observatory-browser_obs-gene")) else name,
     name)
 }
 
@@ -48,7 +47,7 @@ rc_back_link_label <- function(tab, inputs = list(), translon = NULL) {
 #' @keywords internal
 rc_back_link_inputs <- function() {
   c("qc-run", "qc-study", "qc-tabs", "browser_allsamp-gene", "browser-gene", "ortholog-gene",
-    "observatory-observatory_view", "observatory-browser_obs-gene", "predicted_translons-view")
+    "predicted_translons-view")
 }
 
 #' What a request opens, in a few words (arrival notice)

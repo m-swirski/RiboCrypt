@@ -1,39 +1,3 @@
-test_that("URL autostart waits for settings and the exact saved cohorts", {
-  state <- list(view = "browser", browser = list(
-    gene = "GENE", tx = "TX", kmer = 9, log_scale = TRUE,
-    frames_subset = c("red", "blue"), go = TRUE),
-    selections = list(index = "2", data_table_selections = list("2" = "SRR2")))
-  input <- state$browser
-  expect_true(observatory_browser_ready_to_kickoff(state, input, list("2" = "SRR2")))
-  expect_false(observatory_browser_ready_to_kickoff(state, input, list("1" = "SRR2")))
-  expect_false(observatory_browser_ready_to_kickoff(state, input, list("2" = c("SRR1", "SRR2"))))
-  for (field in c("kmer", "log_scale", "frames_subset")) {
-    pending <- input
-    pending[[field]] <- NULL
-    expect_false(observatory_browser_ready_to_kickoff(state, pending, list("2" = "SRR2")))
-  }
-  state$browser$go <- FALSE
-  expect_false(observatory_browser_ready_to_kickoff(state, input, list("2" = "SRR2")))
-})
-
-test_that("URL control restoration sends all supported values including false and empty", {
-  values <- list(gene = "GENE", tx = "TX", kmer = 9, log_scale = TRUE,
-    log_scale_protein = FALSE, phyloP = FALSE, mapability = TRUE,
-    colors = "Color_blind", summary_track = TRUE, summary_track_type = "area",
-    withFrames = FALSE, frames_subset = character(), customSequence = "",
-    extendLeaders = 10, collapsed_introns = TRUE)
-  messages <- list()
-  shiny::testServer(function(input, output, session) {
-    session$sendInputMessage <- function(inputId, message) messages[[inputId]] <<- message
-    apply_observatory_browser_url_state(session, values)
-  }, {
-    expect_setequal(names(messages), names(values))
-    for (field in names(values)) {
-      expect_equal(as.character(messages[[field]]$value), as.character(values[[field]]), info = field)
-    }
-  })
-})
-
 test_that("malformed Observatory payloads are rejected without breaking startup", {
   valid <- observatory_state_from_inputs("exp", "tissue", "browser",
     list(gene = "G", tx = "T", go = TRUE),
@@ -49,18 +13,6 @@ test_that("malformed Observatory payloads are rejected without breaking startup"
   }
   expect_null(parse_observatory_url_state_param(NA_character_))
   expect_null(parse_observatory_url_state_param(c("a", "b")))
-})
-
-test_that("annotation fallbacks also update effective URL settings", {
-  names <- data.table::data.table(value = c("T1", "T2"), label = c("G", "G"))
-  options <- c(default_gene_meta = "G", default_isoform_meta = "T1")
-  for (tx in c("", "missing", "T2")) {
-    state <- list(view = "browser", browser = list(gene = "G", tx = tx, go = TRUE))
-    defaults <- observatory_browser_url_defaults(options, state, names)
-    resolved <- observatory_resolve_browser_url_state(state, defaults)
-    expect_equal(resolved$browser$tx, if (tx == "T2") "T2" else "T1")
-    expect_true(observatory_browser_ready_to_kickoff(resolved, resolved$browser, list("1" = "SRR1")))
-  }
 })
 
 test_that("shared URLs preserve HTTPS and reverse proxy paths", {
@@ -91,4 +43,45 @@ test_that("URL collection annotations are loaded together and only when needed",
   expect_equal(restored, list(df = list(id = "yeast"), names = "yeast-names",
     tx = "yeast mrna", cds = "yeast cds"))
   expect_equal(calls, c("mrna", "cds"))
+})
+
+# Select > Browse was removed (2026-12-03): old Browse links (obs_state with view "browser") open
+# Single locus > Tracks with the same locus and selection groups.
+test_that("old Browse obs_state links become a Tracks request with the same locus and groups", {
+  state <- observatory_state_from_inputs("all_samples-Homo_sapiens", "tissue", "browser",
+    list(gene = "ATF4-ENSG00000128272", tx = "ENST00000337304", kmer = 3, go = TRUE),
+    list(index = c("1", "2"), active_selection_id = "2", labels = list("1" = "liver", "2" = ""),
+      plot_selections = list("1" = c("SRR1", "SRR2"), "2" = "SRR3"),
+      data_table_selections = list("1" = c("SRR1", "SRR2"), "2" = "SRR3")))
+  hash <- paste0("#Observatory?obs_state=", make_observatory_url_state_param(state))
+  parsed <- parse_observatory_url(list(), hash)
+  r <- rc_legacy_browse_request(parsed, "Homo sapiens")
+  expect_s3_class(r, "rc_view_request")
+  expect_equal(r$level, "single_locus"); expect_equal(r$target, "browser")
+  expect_equal(r$locus$id, "ENST00000337304"); expect_equal(r$locus$gene, "ATF4-ENSG00000128272")
+  expect_equal(rc_view_request_tab(r), "browser")
+  expect_equal(rc_subset_group_names(r$subset), c("liver", "Selection 2"))
+  expect_equal(r$subset$groups$liver, c("SRR1", "SRR2")); expect_equal(r$subset$organism, "Homo sapiens")
+  # the same link in the query string
+  expect_equal(rc_legacy_browse_request(parse_observatory_url(list(obs_state = make_observatory_url_state_param(state))),
+                                        "Homo sapiens")$locus$id, "ENST00000337304")
+  # gene only -> the gene is the locus; no organism -> no subset; no locus -> Tracks with the selection
+  st <- parsed; st$browser$tx <- NULL
+  expect_equal(rc_legacy_browse_request(st, "Homo sapiens")$locus$id, "ATF4-ENSG00000128272")
+  expect_null(rc_legacy_browse_request(parsed, NULL)$subset)
+  st$browser$gene <- NULL
+  sel <- rc_legacy_browse_request(st, "Homo sapiens")
+  expect_equal(sel$level, "select"); expect_equal(rc_view_request_tab(sel), "browser"); expect_false(is.null(sel$subset))
+  # Select (UMAP) states and non-states are not Browse links
+  parsed$view <- "umap"
+  expect_null(rc_legacy_browse_request(parsed, "Homo sapiens"))
+  expect_null(rc_legacy_browse_request(NULL, "Homo sapiens"))
+})
+
+test_that("collection organism comes from the experiment table or the collection name", {
+  all_exp <- data.frame(name = c("all_samples-Homo_sapiens", "x"), organism = c("Homo sapiens", NA))
+  expect_equal(rc_collection_organism("all_samples-Homo_sapiens", all_exp), "Homo sapiens")
+  expect_equal(rc_collection_organism("all_samples-Mus_musculus", all_exp), "Mus musculus")
+  expect_null(rc_collection_organism("x", all_exp))
+  expect_null(rc_collection_organism(NULL, all_exp))
 })

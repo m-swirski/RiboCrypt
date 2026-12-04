@@ -1288,3 +1288,12 @@ test_that("browser collection controller keeps All merged alongside subset group
   expect_equal(sort(out$library_selections[["All merged"]]), c("SRR1", "SRR10", "SRR2", "SRR9"))
   expect_equal(sort(out$library_selections[[grep("subset", names(out$library_selections), value = TRUE)[1]]]), c("SRR10", "SRR9"))
 })
+
+test_that("observatory table JS gets an array of numeric columns even with a single one", {
+  # auto_unbox turned one numeric column into `new Set(6)` (TypeError: number is not iterable in initComplete)
+  df <- data.table::data.table(Run = c("SRR1", "SRR2"), BioProject = c("PRJ1", "PRJ2"), reads = c(10, 20))
+  widget <- RiboCrypt:::observatory_selector_data_table_shiny(df, table_id = "selector-libraries_data_table")
+  init_complete <- as.character(widget$x$options$initComplete)
+  expect_match(init_complete, "new Set\\(\\[[0-9]+\\]\\)")
+  expect_false(grepl("new Set\\([0-9]+\\)", init_complete))
+})

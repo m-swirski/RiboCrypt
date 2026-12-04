@@ -267,7 +267,7 @@ observatory_selector_data_table_shiny <- function(libraries_df, table_id = "libr
         "  var table = this.api();",
         "  var $container = $(table.table().container());",
         sprintf("  var baseId = %s;", jsonlite::toJSON(table_id, auto_unbox = TRUE)),
-        sprintf("  var numericColumns = new Set(%s);", jsonlite::toJSON(as.integer(numeric_targets), auto_unbox = TRUE)),
+        sprintf("  var numericColumns = new Set(%s);", jsonlite::toJSON(as.integer(numeric_targets))),
         "  var selectedRuns = new Set();",
         "  var syncingSelection = false;",
         "  var suppressNextFilterSend = false;",

@@ -12,7 +12,10 @@
 .rc-home-hit{fill:var(--rc-clade,#999);fill-opacity:0;cursor:pointer;outline:none}
 .rc-home-hit:hover,.rc-home-hit:focus{fill-opacity:.1}.rc-home-hit:focus-visible{stroke:var(--rc-clade,#999);stroke-width:1.5;fill-opacity:.14}
 .rc-home-hit[aria-disabled=true]{cursor:default}
-.rc-home-icons image{pointer-events:none}
+.rc-home-icons image{pointer-events:none;transform-box:fill-box;transform-origin:center;transition:transform .18s ease-out}
+/* hover / focus on a species enlarges its silhouette; SVG transforms do not move the layout */
+.rc-home-icons image.rc-home-icon-hover{transform:scale(1.15)}
+@media (prefers-reduced-motion:reduce){.rc-home-icons image{transition:none}}
 .rc-home-c1{font-size:40px;fill:#253f47;font-family:Georgia,serif}.rc-home-c2{font-size:14px;fill:#4b7972;letter-spacing:.08em}
 .rc-home-c3{font-size:13px;fill:#4b7972}.rc-home-c4{font-size:11px;fill:#9aaba8;letter-spacing:.06em}
 .rc-home-tooltip{display:none;position:absolute;background:#1e4743;color:#fff;border-radius:8px;padding:8px 12px;font-size:12.5px;line-height:1.45;pointer-events:none;z-index:5;max-width:240px;box-shadow:0 4px 14px rgba(0,0,0,.18)}

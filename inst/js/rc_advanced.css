@@ -1,0 +1,12 @@
+/* Progressive disclosure drawer (rc_advanced_drawer()): a quiet toggle, the controls below it */
+details.rc-advanced { margin: 0; }
+details.rc-advanced > summary { list-style: none; cursor: pointer; user-select: none; font-size: 13px; color: #4b7972;
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 2px; border-radius: 6px; }
+details.rc-advanced > summary::-webkit-details-marker { display: none; }
+details.rc-advanced > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .15s ease-out; }
+details.rc-advanced[open] > summary::before { transform: rotate(45deg); }
+details.rc-advanced > summary:hover, details.rc-advanced > summary:focus-visible { color: #218477; text-decoration: underline; }
+details.rc-advanced > .rc-advanced-body { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; padding: 4px 0 2px; }
+details.rc-advanced .rc-advanced-hint { flex-basis: 100%; font-size: 12px; color: #74888a; }
+@media (prefers-reduced-motion: reduce) { details.rc-advanced > summary::before { transition: none; } }

@@ -82,3 +82,31 @@ rc_settings_style <- function() {
   @media (max-width: 600px) { .rc-settings-pair { grid-template-columns: 1fr; } .rc-settings-panel { left: -8px !important; } }
   "))
 }
+
+#' Script + style of the "Advanced" drawers (inst/js/rc_advanced.js / .css)
+#' @noRd
+rc_advanced_dependency <- function() {
+  htmltools::htmlDependency("rc-advanced", as.character(utils::packageVersion("RiboCrypt")),
+    src = c(file = system.file("js", package = "RiboCrypt")), script = "rc_advanced.js",
+    stylesheet = "rc_advanced.css", all_files = FALSE)
+}
+
+#' Progressive disclosure: power-user controls in a closed "Advanced" drawer (design 2026-12-04)
+#'
+#' The controls stay in the page (hidden, not removed), so their input ids, defaults, URLs,
+#' share links, bookmarks and server code are unchanged. The drawer opens by itself when one of
+#' `defaults` holds a non-default value (restored link / bookmark / recipe), see rc_advanced.js.
+#' @param ... controls
+#' @param defaults named list, namespaced input id -> default value
+#' @param label summary text
+#' @param hint optional one-line help inside the drawer
+#' @param open start open
+#' @param class extra CSS class
+#' @noRd
+rc_advanced_drawer <- function(..., defaults = list(), label = "Advanced", hint = NULL, open = FALSE, class = NULL) {
+  tags$details(class = paste(c("rc-advanced", class), collapse = " "), open = if (isTRUE(open)) NA else NULL,
+    `data-rc-defaults` = as.character(jsonlite::toJSON(lapply(defaults, as.character), auto_unbox = TRUE)),
+    rc_advanced_dependency(),
+    tags$summary(label),
+    tags$div(class = "rc-advanced-body", ..., if (!is.null(hint)) tags$div(class = "rc-advanced-hint", hint)))
+}

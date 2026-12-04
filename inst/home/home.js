@@ -127,6 +127,9 @@
       el('text', { x: p[0], y: p[1], class: 'rc-home-scaletext', 'text-anchor': 'end', 'dominant-baseline': 'middle' }, lGuide, lab);
     });
     const tipEls = [];
+    // species -> its silhouette(s): hovering / focusing a species enlarges its icon (CSS .rc-home-icon-hover)
+    const iconsOf = new Map();
+    const iconHover = (t, on) => (iconsOf.get(t.species) || []).forEach(im => im.classList.toggle('rc-home-icon-hover', on));
     joined.tips.forEach((t, i) => {
       const a = angle(t.y, n, gap), deg = a * 180 / Math.PI, colour = colours[t.group] || '#999', off = !t.target;
       el('path', { d: `M${pt(G.R1, a)}L${pt(G.B0 - 1, a)}`, class: 'rc-home-guide' }, lGuide);
@@ -140,13 +143,13 @@
         'aria-label': `${t.species}, ${t.group}: ${plural(t.libraries, 'library', 'libraries')}, ${plural(t.studies, 'study', 'studies')}` }, lHit);
       hit.style.setProperty('--rc-clade', colour);
       const show = ev => {
-        tip.innerHTML = tipText(t, colour); tip.style.display = 'block'; lab.classList.add('rc-home-hover');
+        tip.innerHTML = tipText(t, colour); tip.style.display = 'block'; lab.classList.add('rc-home-hover'); iconHover(t, true);
         const box = root.getBoundingClientRect(), r = ev && ev.clientX !== undefined ? { x: ev.clientX, y: ev.clientY } :
           (b => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 }))(lab.getBoundingClientRect());
         const x = Math.min(r.x - box.left + 14, box.width - 200);
         tip.style.left = `${Math.max(4, x)}px`; tip.style.top = `${r.y - box.top + 14}px`;
       };
-      const hide = () => { tip.style.display = 'none'; lab.classList.remove('rc-home-hover'); };
+      const hide = () => { tip.style.display = 'none'; lab.classList.remove('rc-home-hover'); iconHover(t, false); };
       hit.addEventListener('mousemove', show); hit.addEventListener('focus', show);
       hit.addEventListener('mouseleave', hide); hit.addEventListener('blur', hide);
       const go = () => { if (off) return; root.querySelectorAll('.rc-home-chosen').forEach(e => e.classList.remove('rc-home-chosen'));
@@ -168,8 +171,9 @@
     const base = root.getAttribute('data-base') || 'rc-home/';
     (tree.icons || []).forEach((ic, k) => {
       const s = icons[k].size / Math.max(ic.w, ic.h), c = pt(icons[k].r, icons[k].a), g = tree.groups.findIndex(x => x.name === (joined.tips.find(t => t.species === ic.species[0]) || {}).group);
-      el('image', { href: base + ic.file, x: (c[0] - ic.w * s / 2).toFixed(1), y: (c[1] - ic.h * s / 2).toFixed(1),
+      const img = el('image', { href: base + ic.file, x: (c[0] - ic.w * s / 2).toFixed(1), y: (c[1] - ic.h * s / 2).toFixed(1),
         width: (ic.w * s).toFixed(1), height: (ic.h * s).toFixed(1), filter: `url(#rc-home-tint-${Math.max(0, g)})` }, lIcon);
+      (ic.species || []).forEach(sp => { if (!iconsOf.has(sp)) iconsOf.set(sp, []); iconsOf.get(sp).push(img); });
     });
     // centre
     [[`${fmt(totals.libraries)}`, -30, 'rc-home-c1'], ['libraries', -6, 'rc-home-c2'],

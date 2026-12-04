@@ -70,6 +70,10 @@ assert.deepStrictEqual(events.at(-1), ['home_select_species', H.selection(j.tips
 const disabled = hits.find(h => h.attrs.tabindex === '-1'); const n0 = events.length; disabled.dispatch('click');
 assert.strictEqual(events.length, n0, 'disabled species do not fire');
 hits[0].dispatch('focus'); assert.match(root.querySelector('#rc-home-tooltip').innerHTML, /5,000 libraries · 500 studies/);
+// hover / focus enlarges the species' silhouette, leaving it restores it
+const icon0 = nodes.filter(n => n.tagName === 'image')[tree.icons.findIndex(ic => ic.species.includes(j.tips[0].species))];
+if (icon0) { assert.ok(icon0.classList.contains('rc-home-icon-hover'), 'focused species icon enlarged');
+  hits[0].dispatch('blur'); assert.ok(!icon0.classList.contains('rc-home-icon-hover'), 'icon restored on blur'); }
 H.drawList(root, tree, j, rows);
 const list = root.querySelector('#rc-home-list');
 assert.deepStrictEqual(list.childNodes.map(s => s.childNodes[0].textContent), ['Mammals · 5,000 libraries', 'Fungi · 7 libraries', 'Viruses · 2 libraries']);

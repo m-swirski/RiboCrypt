@@ -26,6 +26,7 @@ compute_collection_table_shiny <- function(mainPlotControls,
                                      ratio_interval = ratio_interval,
                                      enrichment_term = enrichment_term,
                                      clusters = clusters, runs = runs)
+  collection_mismatch_notify(dtable$run_mismatch)
   timer_done_nice_print(sprintf("Done: lib loading + Coverage calc (%s libraries): ",
                                 if (is.null(runs)) "all" else length(runs)), time_before)
   return(dtable)
@@ -943,4 +944,17 @@ get_ratio_interval <- function(ratio_interval) {
   } else ratio_interval <- NULL
 
   return(ratio_interval)
+}
+
+#' Small, discreet side notification when the collection, megafst and metadata disagree
+#' (soft collection rebuild); one notification id, so repeated plots replace it instead of stacking.
+#' @param mismatch list from collection_usable_runs()
+#' @keywords internal
+collection_mismatch_notify <- function(mismatch) {
+  if (!length(mismatch)) return(invisible(FALSE))
+  msg <- collection_mismatch_message(mismatch)
+  message("Megabrowser: ", msg)
+  if (!is.null(shiny::getDefaultReactiveDomain()))
+    try(shiny::showNotification(msg, duration = 8, type = "warning", id = "rc_collection_mismatch"), silent = TRUE)
+  invisible(TRUE)
 }

@@ -447,6 +447,18 @@ compute_collection_table <- function(path, lib_sizes, df,
     if (nrow(df) == 0) stop("None of the selected libraries are in this collection")
     columns <- runIDs(df)
   }
+  # Soft collection rebuilds: the collection experiment, its megafst pages, the done-samples metadata and the
+  # library sizes can briefly disagree. Use the libraries present in all of them and report the rest.
+  if (identical(normalization, "cpm") && is.character(lib_sizes) && length(lib_sizes) == 1) lib_sizes <- readRDS(lib_sizes)
+  usable <- collection_usable_runs(path, runIDs(df), metadata,
+                                   if (identical(normalization, "cpm")) lib_sizes else NULL)
+  mismatch <- attr(usable, "mismatch")
+  if (length(usable) == 0) stop("No library is in the collection, its megafst and the metadata at the same time: ",
+                                collection_mismatch_message(mismatch))
+  if (length(usable) < nrow(df)) {
+    df <- df[runIDs(df) %in% usable, ]
+    columns <- runIDs(df)
+  }
   table <- as.matrix(load_collection(path, columns = columns, copy = FALSE))  # as.matrix() copies: no data.table copy of the cached read
   intersect <- intersect(colnames(table), runIDs(df))
   if (length(intersect) == 0) stop("Malformed experiment to megafst format intersect, no matching runs!")
@@ -471,8 +483,68 @@ compute_collection_table <- function(path, lib_sizes, df,
   table <- clustering_megabrowser(table, clusters)
 
 
-  if (as_list) return(list(table = table, metadata_field = meta_sub))
+  setattr(table, "run_mismatch", mismatch)
+  if (as_list) return(list(table = table, metadata_field = meta_sub, run_mismatch = mismatch))
   return(table)
+}
+
+#' Library (Run) columns of a collection's megafst
+#'
+#' For an indexed collection (coverage_index.fst) the columns of its first page, else of the fst file.
+#' Cached per file path and modification time.
+#' @param path character, collection path (coverage_index.fst or a single fst)
+#' @return character, Run ids
+#' @keywords internal
+collection_megafst_runs <- local({
+  cache <- new.env(parent = emptyenv())
+  function(path) {
+    page <- path
+    if (basename(path) == "coverage_index.fst") {
+      first <- fst::read_fst(path, columns = "file_forward", from = 1, to = 1)$file_forward
+      page <- file.path(dirname(path), basename(first))
+    }
+    key <- paste(page, file.mtime(page))
+    if (is.null(cache[[key]])) cache[[key]] <- fst::metadata_fst(page)$columnNames
+    cache[[key]]
+  }
+})
+
+#' Libraries usable in the megabrowser: in the collection, its megafst, the metadata and the library sizes
+#'
+#' @param path character, collection path
+#' @param runs character, Run ids of the collection experiment (df)
+#' @param metadata data.table with a Run column (done-samples metadata)
+#' @param lib_sizes named numeric (by Run) or NULL
+#' @return character, usable Run ids (collection order) with attribute "mismatch": a list of Run vectors
+#'  (not_in_megafst, megafst_not_in_collection, not_in_metadata, no_lib_size), empty when everything agrees
+#' @keywords internal
+collection_usable_runs <- function(path, runs, metadata, lib_sizes = NULL) {
+  runs <- as.character(runs)
+  mega <- tryCatch(collection_megafst_runs(path), error = function(e) runs)
+  meta <- if (!is.null(metadata) && "Run" %in% colnames(metadata)) as.character(metadata$Run) else runs
+  mismatch <- list(not_in_megafst = setdiff(runs, mega),
+                   megafst_not_in_collection = setdiff(mega, runs),
+                   not_in_metadata = setdiff(intersect(runs, mega), meta))
+  if (!is.null(lib_sizes) && !is.null(names(lib_sizes)))
+    mismatch$no_lib_size <- setdiff(Reduce(intersect, list(runs, mega, meta)), names(lib_sizes)[lib_sizes > 0])
+  mismatch <- mismatch[lengths(mismatch) > 0]
+  usable <- runs[runs %in% mega & runs %in% meta]
+  if (!is.null(mismatch$no_lib_size)) usable <- setdiff(usable, mismatch$no_lib_size)
+  structure(usable, mismatch = mismatch)
+}
+
+#' One short sentence describing a collection / megafst / metadata mismatch (for the app notification)
+#' @param mismatch list from collection_usable_runs()
+#' @return character(1), "" when there is no mismatch
+#' @keywords internal
+collection_mismatch_message <- function(mismatch) {
+  if (!length(mismatch)) return("")
+  lab <- c(not_in_megafst = "in the collection but not in megafst (megafst must be recomputed)",
+           megafst_not_in_collection = "in megafst but not in the collection (megafst must be recomputed)",
+           not_in_metadata = "without done-samples metadata (metadata must be refreshed)",
+           no_lib_size = "without library size (library sizes must be recomputed)")
+  parts <- vapply(names(mismatch), function(k) sprintf("%d %s", length(mismatch[[k]]), lab[[k]]), character(1))
+  paste0("Collection is being rebuilt; showing the libraries present everywhere. ", paste(parts, collapse = "; "), ".")
 }
 
 subset_fst_by_region <- function(df_all, table, id,

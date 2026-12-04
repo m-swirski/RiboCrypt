@@ -1,0 +1,17 @@
+test_that("collection_usable_runs keeps libraries present everywhere and reports the rest", {
+  skip_if_not_installed("fst")
+  d <- tempfile(); dir.create(d)
+  f <- file.path(d, "mega.fst")
+  fst::write_fst(data.frame(A = 1:3, B = 1:3, X = 1:3), f)   # megafst: A, B and X (X removed from the collection)
+  meta <- data.table::data.table(Run = c("A", "C"))            # metadata lacks B
+  u <- RiboCrypt:::collection_usable_runs(f, c("A", "B", "C"), meta, lib_sizes = c(A = 10, B = 5))
+  expect_identical(as.character(u), "A")
+  m <- attr(u, "mismatch")
+  expect_identical(m$not_in_megafst, "C")
+  expect_identical(m$megafst_not_in_collection, "X")
+  expect_identical(m$not_in_metadata, "B")
+  expect_match(RiboCrypt:::collection_mismatch_message(m), "megafst must be recomputed")
+  ok <- RiboCrypt:::collection_usable_runs(f, c("A", "B", "X"), data.table::data.table(Run = c("A", "B", "X")))
+  expect_length(attr(ok, "mismatch"), 0)
+  expect_identical(RiboCrypt:::collection_mismatch_message(list()), "")
+})

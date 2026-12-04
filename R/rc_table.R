@@ -154,11 +154,17 @@ rc_render_table <- function(expr, server = TRUE, funcFilter = rc_table_filter, .
 }
 
 #' Table output that scrolls horizontally inside its own box (no page overflow on phones)
+#'
+#' The class goes on the output element itself, not on a wrapper div: shinycssloaders::withSpinner()
+#' finds its spinner and 400px placeholder as siblings of the output, so a wrapper left them
+#' visible above every spinner-wrapped table.
 #' @param id output id
 #' @param ... passed to DT::DTOutput
 #' @keywords internal
 rc_table_output <- function(id, ...) {
-  shiny::div(class = "rc-table-wrap", DT::DTOutput(id, width = "100%", ...))
+  out <- DT::DTOutput(id, width = "100%", ...) # a tagList holding the output tag
+  out[[1]] <- shiny::tagAppendAttributes(out[[1]], class = "rc-table-wrap")
+  out
 }
 
 #' Shared CSS of all DataTables in the app (included once in the page head)

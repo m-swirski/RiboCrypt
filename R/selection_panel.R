@@ -51,8 +51,12 @@ rc_selection_panel_ui <- function(id, groups_ui) {
             shiny::column(8, shiny::selectizeInput(ns("filter_values"), "Keep values", choices = NULL, multiple = TRUE, width = "100%"))),
           shiny::fluidRow(
             shiny::column(4, shiny::selectInput(ns("split"), "Split into groups by", choices = c("No split" = "none"))),
-            shiny::column(5, shiny::selectInput(ns("classes"), "Group classes", rc_subset_class_choices())),
-            shiny::column(3, shiny::numericInput(ns("min_libs"), "Min. libraries", 5, min = 1, step = 1))),
+            # class recoding and the group size floor are power-user options (design 2026-12-04): same inputs and
+            # defaults; the drawer opens by itself when a recipe link sets other values
+            shiny::column(8, rc_advanced_drawer(class = "rc-selection-advanced", label = "Advanced grouping",
+              defaults = stats::setNames(list(rc_subset_class_choices()[[1]], 5), ns(c("classes", "min_libs"))),
+              shiny::selectInput(ns("classes"), "Group classes", rc_subset_class_choices(), width = "260px"),
+              shiny::numericInput(ns("min_libs"), "Min. libraries", 5, min = 1, step = 1, width = "120px")))),
           shiny::div(class = "rc-selection-actions",
             shiny::actionButton(ns("use_metadata"), "Use as selection", class = "btn-primary btn-sm",
                                 title = "Replace the groups with the result of this filter / split"),

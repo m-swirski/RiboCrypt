@@ -69,11 +69,16 @@ observatory_selector_ui <- function(id, meta_experiment_list, browser_options, m
       shiny::div(class = "rc-select-species",
         experiment_input_select(meta_experiment_list$name, ns, browser_options, "default_experiment_meta", label = "Species",
                                 render = rc_collection_select_render(meta_experiment_list$name, meta_experiment_list$samples))),
-      shiny::div(class = "rc-select-dims", shiny::selectInput(ns("umap_embedding"), "UMAP dimensions", choices=setNames(paste0(2:6, "d"), 2:6), selected="2d", width = "130px")),
-      shiny::conditionalPanel(condition="input.umap_embedding != '2d'", ns=ns, class = "rc-select-axes",
-        shiny::selectInput(ns("umap_x"), "X axis", choices=1:6, selected=1, width = "80px"),
-        shiny::selectInput(ns("umap_y"), "Y axis", choices=1:6, selected=2, width = "80px")),
-      shiny::tags$small(class = "text-muted rc-select-note", "One point = one library, placed by its gene-level counts. Each dimensionality is a separately optimised UMAP fit; components are not ordered like principal components. Human axis descriptions are exploratory associations ((+) / (-): correlation direction)."),
+      shiny::tags$small(class = "text-muted rc-select-note", "One point = one library, placed by its gene-level counts."),
+      # Higher-dimensional UMAPs are a power-user view (design 2026-12-04): same inputs and defaults, in a closed
+      # drawer that opens by itself when a link / bookmark sets a non-default dimensionality or axis.
+      rc_advanced_drawer(class = "rc-select-advanced", label = "Advanced: UMAP dimensions",
+        defaults = stats::setNames(list("2d", 1, 2), ns(c("umap_embedding", "umap_x", "umap_y"))),
+        hint = "Each dimensionality is a separately optimised UMAP fit; components are not ordered like principal components. Human axis descriptions are exploratory associations ((+) / (-): correlation direction).",
+        shiny::div(class = "rc-select-dims", shiny::selectInput(ns("umap_embedding"), "UMAP dimensions", choices=setNames(paste0(2:6, "d"), 2:6), selected="2d", width = "130px")),
+        shiny::conditionalPanel(condition="input.umap_embedding != '2d'", ns=ns, class = "rc-select-axes",
+          shiny::selectInput(ns("umap_x"), "X axis", choices=1:6, selected=1, width = "80px"),
+          shiny::selectInput(ns("umap_y"), "Y axis", choices=1:6, selected=2, width = "80px"))),
       # The colour column is chosen in the UMAP toolbar (client side, inst/js/umap_canvas.js); this hidden
       # input keeps the `color_by` of Observatory URLs and share links.
       shiny::div(style = "display:none;",
@@ -267,7 +272,7 @@ observatory_selector_data_table_shiny <- function(libraries_df, table_id = "libr
         "  var table = this.api();",
         "  var $container = $(table.table().container());",
         sprintf("  var baseId = %s;", jsonlite::toJSON(table_id, auto_unbox = TRUE)),
-        sprintf("  var numericColumns = new Set(%s);", jsonlite::toJSON(as.integer(numeric_targets), auto_unbox = TRUE)),
+        sprintf("  var numericColumns = new Set(%s);", jsonlite::toJSON(as.integer(numeric_targets))),
         "  var selectedRuns = new Set();",
         "  var syncingSelection = false;",
         "  var suppressNextFilterSend = false;",

@@ -113,7 +113,7 @@ frame_type_select <- function(ns, name = "frames_type",
   selectizeInput(
     inputId = ns(name),
     label = label,
-    choices = c("lines", "columns", "stacks", "area", "heatmap", "animate"),
+    choices = c("lines", "columns", "stacks", "area", "lines_alpha", "heatmap", "animate"),
     selected = selected,
     multiple = FALSE
   ) %>%

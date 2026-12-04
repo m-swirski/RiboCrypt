@@ -195,7 +195,7 @@ tx_from_gene_list <- function(gene_name_list, gene = NULL, selected = NULL,
 frame_type_update_select <- function(selected, id = "frames_type") {
   updateSelectizeInput(
     inputId = id,
-    choices = c("lines", "columns", "stacks", "area", "heatmap"),
+    choices = c("lines", "columns", "stacks", "area", "lines_alpha", "heatmap"),
     selected = selected
   )
 }

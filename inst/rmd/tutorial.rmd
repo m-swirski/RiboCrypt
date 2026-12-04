@@ -181,6 +181,8 @@ A, B, C, and B is background only do A vs B and C vs B, not A vs C etc.)
         (\> 1000 nt))
     -   area (Area under curve, with semitransparent overlapping frames,
         most clear for large regions (\> 1000 nt))
+    -   lines_alpha (one solid line per frame over a translucent fill in
+        the same frame colour; paper-figure style for frame shifts)
     -   heatmap (good for displaying large numbers of libraries; see
         MegaBrowser for collections containing thousands of libraries)
     -   animate (single row with animation changing between libraries)

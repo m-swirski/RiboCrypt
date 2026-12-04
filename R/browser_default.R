@@ -22,6 +22,8 @@
 #' - columns \cr
 #' - stacks \cr
 #' - area
+#' - lines_alpha (one coloured line per frame over a translucent fill in the frame colour;
+#'   fill opacity from option "RiboCrypt.lines_alpha", default 0.18, length 1 or 3 = per frame)
 #' @param colors character, default NULL (automatic colouring). If "withFrames" argument
 #' is TRUE, colors are set to to c("red", "green", "blue") for the 3 frames.
 #' Alternative:  Character vector of length 1 or length of "reads" list argument.

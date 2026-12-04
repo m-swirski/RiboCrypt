@@ -199,6 +199,15 @@ track_hover_template <- function(include_frame = FALSE, type = "scatter") {
 
 track_area_fill_alpha <- function() 0.6
 
+#' Fill opacity per frame of the "lines_alpha" track style (option "RiboCrypt.lines_alpha",
+#' length 1 or one value per frame; invalid values fall back to 0.18).
+#' @noRd
+track_lines_alpha_fill_alpha <- function(n = 3L) {
+  a <- suppressWarnings(as.numeric(getOption("RiboCrypt.lines_alpha", 0.18)))
+  if (!length(a) || anyNA(a) || any(a < 0 | a > 1)) a <- 0.18
+  rep_len(a, max(1L, n))
+}
+
 # Plotly keeps every original point for hover and data export; this only
 # simplifies SVG path drawing when a trace greatly exceeds the display width.
 browser_simplify_coverage <- function(n) isTRUE(getOption("RiboCrypt.browser_simplify", TRUE)) && n > 5000L
@@ -317,7 +326,7 @@ singlePlot_select_plot_type <- function(profile, withFrames, frame_colors, color
         type = "scatter",
         mode = "lines",
         line = list(color = "black", width = 0.5,
-                    simplify = type %in% c("lines", "area") && browser_simplify_coverage(nrow(profile))),
+                    simplify = type %in% c("lines", "area", "lines_alpha") && browser_simplify_coverage(nrow(profile))),
         fill = "tozeroy",
         fillcolor = grDevices::adjustcolor(fill_color, alpha.f = track_area_fill_alpha()),
         hovertemplate = track_hover_template(),
@@ -519,6 +528,30 @@ singlePlot_select_plot_type <- function(profile, withFrames, frame_colors, color
           showlegend = TRUE
         )
       }
+    }
+  } else if (type == "lines_alpha") {
+    # Paper style (Fig. 2C, ABP140): solid line per frame over a translucent fill in the same colour
+    fill_alpha <- track_lines_alpha_fill_alpha(length(frame_levels))
+    for (i in seq_along(frame_levels)) {
+      frame_name <- frame_levels[[i]]
+      frame_dt <- profile[as.character(frame) == frame_name]
+      plot <- plotly::add_trace(
+        plot,
+        data = frame_dt,
+        x = ~position,
+        y = ~count,
+        type = "scatter",
+        mode = "lines",
+        name = frame_name,
+        legendgroup = frame_name,
+        line = list(color = frame_colors[[frame_name]], width = 1,
+                    simplify = browser_simplify_coverage(nrow(frame_dt))),
+        fill = "tozeroy",
+        fillcolor = grDevices::adjustcolor(frame_colors[[frame_name]], alpha.f = fill_alpha[[i]]),
+        hovertemplate = track_hover_template(include_frame = TRUE),
+        meta = list(rc_track_style = "lines_alpha"),
+        showlegend = TRUE
+      )
     }
   } else if (type == "stacks") {
     for (frame_name in frame_levels) {

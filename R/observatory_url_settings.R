@@ -55,7 +55,7 @@ observatory_normalize_control <- function(value, field, type) {
   if (is.na(value) || (is.numeric(value) && !is.finite(value))) stop("Invalid URL control: ", field)
   if (field == "kmer" && (value < 1 || value > 20)) stop("Invalid kmer")
   if (field %in% c("frames_type", "summary_track_type") &&
-      !value %in% c("lines", "columns", "stacks", "area", "heatmap", "animate")) stop("Invalid display type")
+      !value %in% c("lines", "columns", "stacks", "area", "lines_alpha", "heatmap", "animate")) stop("Invalid display type")
   if (field == "display_mode" && !value %in% c("dynamic", "manual")) stop("Invalid display mode")
   if (field == "colors" && !value %in% c("R", "Color_blind")) stop("Invalid color theme")
   if (field == "y_range") browser_parse_y_range(value)

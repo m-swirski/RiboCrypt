@@ -69,6 +69,28 @@ census_modalities <- function(experiments) {
   if (!nrow(out)) empty else out
 }
 
+#' Cache key of a metadata table (+ experiment catalog) for the census caches
+#' @inheritParams census_tables
+#' @return character(1)
+#' @keywords internal
+census_key <- function(metadata, experiments = NULL) {
+  digest::digest(list(dim(metadata), names(metadata), utils::head(metadata$Run, 3), utils::tail(metadata$Run, 3),
+                      if (!is.null(experiments)) nrow(experiments)), algo = "xxhash64")
+}
+
+#' Process-wide memo of the census (shared by all sessions; one app = a few metadata keys)
+#' @param key character(1)
+#' @param expr value, evaluated only on a miss
+#' @keywords internal
+census_memo <- local({
+  cache <- new.env(parent = emptyenv())
+  function(key, expr) {
+    if (is.null(key)) return(cache)  # census_memo(NULL): the environment (tests reset it)
+    if (!exists(key, envir = cache, inherits = FALSE)) assign(key, expr, envir = cache)
+    get(key, envir = cache, inherits = FALSE)
+  }
+})
+
 #' Atlas-wide census tables (computed once per app process and metadata table)
 #' @param metadata sample metadata (public)
 #' @param experiments experiment catalog or NULL
@@ -79,8 +101,7 @@ census_tables <- local({
   cache <- new.env(parent = emptyenv())
   function(metadata, experiments = NULL) {
     metadata <- data.table::as.data.table(metadata)
-    key <- digest::digest(list(dim(metadata), names(metadata), utils::head(metadata$Run, 3), utils::tail(metadata$Run, 3),
-                               if (!is.null(experiments)) nrow(experiments)), algo = "xxhash64")
+    key <- census_key(metadata, experiments)
     if (!is.null(cache[[key]])) return(cache[[key]])
     study_col <- rc_study_column(metadata)
     m <- data.table::data.table(
@@ -132,6 +153,64 @@ census_subset <- function(rows, organism, filters) {
   x <- tryCatch(rc_subset_from_metadata(rows, organism, filters = f, label = label), error = function(e) NULL)
   if (!is.null(x)) x$recipe$filters <- filters
   x
+}
+
+#' Pre-made country of the depositing laboratory per study (shipped with the package)
+#'
+#' One row per BioProject (bioproject, study_accessions, iso3, country), made from the Supplementary
+#' Note 1 world map (ribocrypt_paper scripts/SN1r_07_worldmap.py + SN1r_07b_worldmap_app_table.py).
+#' @param file path of the csv
+#' @return data.table
+#' @keywords internal
+census_country_table <- local({
+  cache <- NULL
+  function(file = system.file("home", "census_study_country.csv", package = "RiboCrypt")) {
+    if (!nzchar(file) || !file.exists(file)) return(NULL)
+    if (is.null(cache) || !identical(attr(cache, "file"), file)) {
+      tab <- data.table::fread(file, colClasses = "character", na.strings = NULL)
+      data.table::setattr(tab, "file", file)
+      cache <<- tab
+    }
+    cache
+  }
+})
+
+#' Libraries and studies per country of the depositing laboratory
+#'
+#' Joins the per-study country table to the loaded sample metadata, so the counts follow the metadata
+#' (new studies without a country and studies with country "unknown" are counted as not resolved).
+#' @param metadata sample metadata (Run, BioProject and/or study_accession)
+#' @param countries census_country_table()
+#' @return list(countries = data.table(iso3, country, libraries, studies) largest first,
+#' unresolved = list(libraries, studies), total = list(libraries, studies))
+#' @keywords internal
+census_country_counts <- function(metadata, countries = census_country_table()) {
+  metadata <- data.table::as.data.table(metadata)
+  run <- as.character(metadata$Run)
+  study <- rep(NA_character_, nrow(metadata)); iso3 <- study; name <- study
+  if (!is.null(countries) && nrow(countries)) {
+    alias <- strsplit(countries$study_accessions, ";", fixed = TRUE)
+    keys <- data.table::data.table(acc = c(countries$bioproject, unlist(alias)),
+                                   i = c(seq_len(nrow(countries)), rep(seq_len(nrow(countries)), lengths(alias))))
+    keys <- keys[nzchar(acc) & !duplicated(acc)]
+    for (col in intersect(c("BioProject", "study_accession"), names(metadata))) {
+      todo <- is.na(study)
+      hit <- keys$i[match(as.character(metadata[[col]])[todo], keys$acc)]
+      study[todo] <- countries$bioproject[hit]
+    }
+    i <- match(study, countries$bioproject)
+    iso3 <- countries$iso3[i]; name <- countries$country[i]
+  }
+  sc <- rc_study_column(metadata)
+  raw_study <- if (is.null(sc)) rep(NA_character_, nrow(metadata)) else as.character(metadata[[sc]])
+  d <- data.table::data.table(run = run, study = ifelse(is.na(study), raw_study, study), iso3 = iso3, country = name)
+  bad <- is.na(d$iso3) | !nzchar(d$iso3) | d$iso3 == "unknown"
+  n_st <- function(s) data.table::uniqueN(s[!is.na(s) & nzchar(s)])
+  out <- d[!bad, .(libraries = data.table::uniqueN(run), studies = n_st(study)), by = .(iso3, country)]
+  data.table::setorder(out, -libraries, country)
+  list(countries = out[],
+       unresolved = list(libraries = data.table::uniqueN(d$run[bad]), studies = n_st(d$study[bad])),
+       total = list(libraries = data.table::uniqueN(d$run), studies = n_st(d$study)))
 }
 
 # ---- plots ---------------------------------------------------------------------------------------
@@ -212,6 +291,50 @@ census_species_plot <- function(species, source) {
   plotly::event_register(p, "plotly_click")
 }
 
+#' World map: libraries per country of the depositing laboratory (colour = log10 libraries)
+#' @param tab census_country_counts()$countries
+#' @param compact phone layout (smaller, horizontal colour bar)
+#' @keywords internal
+census_country_map <- function(tab, compact = FALSE) {
+  ticks <- c(1, 10, 100, 1000, 10000); ticks <- ticks[ticks <= max(tab$libraries, 10) * 1.5]
+  fmt <- function(x) format(x, big.mark = ",", trim = TRUE)
+  p <- plotly::plot_ly(type = "choropleth", locations = tab$iso3, locationmode = "ISO-3", z = log10(tab$libraries),
+                       zmin = 0, zmax = log10(max(tab$libraries, 10)), height = if (compact) 260 else 380,
+                       text = tab$country, customdata = sprintf("%s libraries · %s", fmt(tab$libraries),
+                         ifelse(tab$studies == 1L, "1 study", paste(fmt(tab$studies), "studies"))),
+                       colorscale = list(list(0, "#d9efe9"), list(0.5, "#4fae98"), list(1, "#0c4f45")),
+                       marker = list(line = list(color = "#ffffff", width = 0.5)),
+                       colorbar = list(title = list(text = "Libraries", font = list(size = 11.5)), tickvals = log10(ticks),
+                                       ticktext = fmt(ticks), thickness = 10, outlinewidth = 0,
+                                       orientation = if (compact) "h" else "v", len = if (compact) 0.7 else 0.6,
+                                       x = if (compact) 0.5 else 1, xanchor = if (compact) "center" else "left",
+                                       y = if (compact) -0.02 else 0.5, yanchor = if (compact) "top" else "middle"),
+                       hovertemplate = "<b>%{text}</b><br>%{customdata}<extra></extra>")
+  census_layout(p, geo = list(projection = list(type = "natural earth"), showframe = FALSE, showcoastlines = FALSE,
+                              showcountries = TRUE, countrycolor = "#ffffff", showland = TRUE, landcolor = "#eef2f1",
+                              bgcolor = "rgba(0,0,0,0)", lataxis = list(range = c(-58, 85)), fitbounds = FALSE),
+                dragmode = FALSE, margin = list(l = 0, r = 0, t = 0, b = if (compact) 40 else 0))
+}
+
+#' Top countries as horizontal bars (libraries; studies in the label)
+#' @param tab census_country_counts()$countries
+#' @param top number of countries
+#' @keywords internal
+census_country_bar <- function(tab, top = 12L, compact = FALSE) {
+  tab <- utils::head(tab, top)
+  tab <- tab[rev(seq_len(nrow(tab)))]
+  fmt <- function(x) format(x, big.mark = ",", trim = TRUE)
+  p <- plotly::plot_ly(x = tab$libraries, y = factor(tab$country, levels = tab$country), type = "bar", orientation = "h",
+                       height = max(150, 24 * nrow(tab) + 60), marker = list(color = "#218477"),
+                       text = sprintf("%s · %s", fmt(tab$libraries), ifelse(tab$studies == 1L, "1 study", paste(fmt(tab$studies), "studies"))),
+                       textposition = "outside", cliponaxis = FALSE, textfont = list(color = "#74888a", size = 11.5),
+                       hovertemplate = "<b>%{y}</b><br>%{text}<extra></extra>")
+  census_layout(p, xaxis = census_axis(title = list(text = "Libraries", font = list(size = 12)), rangemode = "tozero",
+                                       range = c(0, max(tab$libraries, 1) * if (compact) 2.2 else 1.6), nticks = 4),
+                yaxis = list(title = "", fixedrange = TRUE, ticksuffix = " ", automargin = TRUE),
+                margin = list(l = 8, r = 8, t = 4, b = 36), bargap = 0.38)
+}
+
 #' QC grade share per year (100 % stacked columns)
 #' @param tab data.table(year, grade, n)
 #' @keywords internal
@@ -256,6 +379,110 @@ census_cross_plot <- function(cross, source, xlab = "Inhibitor", compact = FALSE
   plotly::event_register(p, "plotly_click")
 }
 
+# ---- pre-rendered page (process-wide; speed) --------------------------------------------------
+
+#' Default (not species-specific) census plots, built once per process, metadata key and device
+#'
+#' The plotly objects are built (plotly_build) once; renderPlotly then only serialises them, and the
+#' outputs are also bindCache'd in the app cache, so a new session gets the page without recomputation.
+#' @inheritParams census_tables
+#' @param phone logical(1) phone layout
+#' @param ns_prefix module namespace prefix ("census-"), part of the plotly event sources
+#' @return list(tabs, country (census_country_counts()), growth, species_map, country_map, country_bar; plots
+#'  NULL when there is nothing to draw)
+#' @keywords internal
+census_default_plots <- function(metadata, experiments = NULL, phone = FALSE, ns_prefix = "census-") {
+  key <- census_key(metadata, experiments)
+  census_memo(paste("default", key, isTRUE(phone), ns_prefix), {
+    tabs <- census_tables(metadata, experiments)
+    country <- census_memo(paste("country", key), census_country_counts(metadata))
+    has_country <- nrow(country$countries) > 0L
+    list(tabs = tabs, country = country,
+         growth = plotly::plotly_build(census_growth_plot(tabs$year)),
+         species_map = plotly::plotly_build(census_species_plot(tabs$species, paste0(ns_prefix, "species_map"))),
+         country_map = if (has_country) plotly::plotly_build(census_country_map(country$countries, compact = phone)),
+         country_bar = if (has_country) plotly::plotly_build(census_country_bar(country$countries, top = if (phone) 10L else 12L,
+                                                                                 compact = phone)))
+  })
+}
+
+#' Species panel data (rows of the species' collection, QC grades), once per process and species
+#' @param metadata sample metadata
+#' @param species character(1)
+#' @param collections character, collection names of the app
+#' @param key census_key()
+#' @return list(collection, experiment (or NULL), rows, grades (data.table year, grade, n or NULL))
+#' @keywords internal
+census_species_data <- function(metadata, species, collections, key = census_key(metadata)) {
+  census_memo(paste("species", key, species, paste(collections, collapse = ",")), {
+    col <- rc_organism_collection(species, collections)
+    df <- if (is.null(col)) NULL else tryCatch(rc_read_experiment(col, validate = FALSE, output.env = new.env()),
+                                               error = function(e) NULL)
+    runs <- if (is.null(df)) NULL else tryCatch(qc_collection_runs(df)$Run, error = function(e) NULL)
+    rows <- census_species_rows(metadata, species, runs)
+    grades <- NULL
+    tab <- if (is.null(df)) NULL else tryCatch(qc_collection_data(df)$table, error = function(e) NULL)
+    if (!is.null(tab) && "grade" %in% names(tab)) {
+      d <- data.table::data.table(year = suppressWarnings(as.integer(rows$YEAR)),
+                                  grade = as.character(tab$grade)[match(rows$Run, tab$Run)])
+      d[is.na(grade), grade := "not graded"]
+      d <- d[!is.na(year), .(n = .N), by = .(year, grade)]
+      if (nrow(d) && !all(d$grade == "not graded")) grades <- d
+    }
+    list(collection = col, experiment = df, rows = rows, grades = grades)
+  })
+}
+
+#' Species panel tables and plots for one species, label column and device (once per process)
+#' @inheritParams census_species_data
+#' @param by label column (TISSUE, CELL_LINE, FRACTION)
+#' @param phone logical(1)
+#' @param ns_prefix module namespace prefix
+#' @return list(label_all, label_tab, cross, labels, inhibitor, cross_plot, grades_plot; plots NULL when empty)
+#' @keywords internal
+census_species_plots <- function(metadata, species, by, collections, phone = FALSE, ns_prefix = "census-",
+                                 key = census_key(metadata)) {
+  census_memo(paste("species_plots", key, species, by, isTRUE(phone), ns_prefix, paste(collections, collapse = ",")), {
+    sd <- census_species_data(metadata, species, collections, key)
+    rows <- sd$rows
+    top_n <- if (phone) 15L else 20L
+    label_all <- census_counts(rows, by)
+    label_tab <- utils::head(label_all, top_n)
+    inhibitor_tab <- utils::head(census_counts(rows, "INHIBITOR"), 10L)
+    cross <- census_cross(rows, by, "INHIBITOR", top_rows = if (phone) 10L else 15L, top_cols = if (phone) 4L else 6L)
+    build <- function(ok, p) if (ok) plotly::plotly_build(p)
+    list(top_n = top_n, label_all = label_all, label_tab = label_tab, cross = cross,
+         labels = build(nrow(label_tab) > 0L, census_bar_plot(label_tab, paste0(ns_prefix, "labels"), compact = phone)),
+         inhibitor = build(nrow(inhibitor_tab) > 0L, census_bar_plot(inhibitor_tab, paste0(ns_prefix, "inhibitor"),
+                                                                     colour = "#2a78d6", compact = phone)),
+         cross_plot = build(nrow(rows) > 0L, census_cross_plot(cross, paste0(ns_prefix, "cross"), compact = phone)),
+         grades_plot = build(!is.null(sd$grades), census_grade_plot(sd$grades)))
+  })
+}
+
+#' Pre-render the Atlas in numbers page once per process (app start)
+#'
+#' Computes census_tables(), the country counts and the default plots (desktop and phone) and the species
+#' panel of the default species, so the first visitor of the page does not wait for them.
+#' @inheritParams census_species_data
+#' @param experiments experiment catalog
+#' @param by_default default label column of the species panel
+#' @param ns_prefix module namespace prefix of the page ("census-")
+#' @return invisible(seconds used)
+#' @keywords internal
+census_prerender <- function(metadata, experiments = NULL, collections = character(), by_default = "TISSUE",
+                             ns_prefix = "census-") {
+  t0 <- Sys.time()
+  metadata <- data.table::as.data.table(metadata)
+  key <- census_key(metadata, experiments)
+  for (phone in c(FALSE, TRUE)) {
+    d <- census_default_plots(metadata, experiments, phone, ns_prefix)
+    sp <- d$tabs$species$species[1]
+    if (!is.na(sp)) census_species_plots(metadata, sp, by_default, collections, phone, ns_prefix, key)
+  }
+  invisible(as.numeric(Sys.time() - t0, units = "secs"))
+}
+
 # ---- module --------------------------------------------------------------------------------------
 
 #' Atlas in numbers UI (Data menu)
@@ -279,6 +506,12 @@ census_ui <- function(id) {
              export = rc_export_ui(ns("export_growth")), note = "Stacked by clade (colours as on the Home tree). Year = publication year of the study."),
         card("rc-col-6", "Species (area = libraries)", spin(plotly::plotlyOutput(ns("species_map"), height = "340px")),
              export = rc_export_ui(ns("export_species")), note = "Click a clade to zoom, a species to open it in Select.")),
+      shiny::div(class = "rc-grid", style = "margin-top:16px;",
+        card("rc-col-8", "Public Ribo-seq libraries by country of the depositing laboratory",
+             spin(plotly::plotlyOutput(ns("country_map"), height = "auto")), export = rc_export_ui(ns("export_country")),
+             note = shiny::textOutput(ns("country_note"), inline = TRUE)),
+        card("rc-col-4", "Top countries", spin(plotly::plotlyOutput(ns("country_bar"), height = "auto")),
+             note = "Bar label: libraries \u00b7 studies (BioProjects).")),
       shiny::div(class = "rc-card", style = "margin-top:16px;",
         shiny::div(class = "rc-card-head",
           shiny::div(class = "rc-inline-select",
@@ -312,9 +545,14 @@ census_server <- function(id, metadata, experiments = NULL, collections = charac
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
     select_request <- shiny::reactiveVal(NULL)
-    tabs <- census_tables(metadata, experiments)
     fmt <- function(x) format(x, big.mark = ",", trim = TRUE)
     phone <- rc_session_is_cellphone(session)
+    # pre-rendered once per process (census_prerender() at app start); outputs bindCache'd in the app cache
+    key <- census_key(metadata, experiments)
+    pre <- census_default_plots(metadata, experiments, phone, ns(""))
+    tabs <- pre$tabs
+    country <- pre$country
+    ck <- function(...) shiny::bindCache(..., key, phone, ns(""))
 
     output$tiles <- shiny::renderUI({
       tile <- function(value, label, title = NULL) shiny::div(class = "rc-tile", title = title,
@@ -326,9 +564,24 @@ census_server <- function(id, metadata, experiments = NULL, collections = charac
         tile(fmt(tabs$total$species), "species"),
         lapply(seq_len(nrow(mod)), function(i) tile(fmt(mod$libraries[i]), paste(mod$modality[i], "libraries"),
           sprintf("%s study experiments in the app (counted from the experiment catalog)", fmt(mod$studies[i])))))
-    })
-    output$growth <- rc_render_plotly(census_growth_plot(tabs$year))
-    output$species_map <- rc_render_plotly(census_species_plot(tabs$species, ns("species_map")))
+    }) |> ck("tiles")
+    output$growth <- rc_render_plotly(pre$growth) |> ck("growth")
+    output$species_map <- rc_render_plotly(pre$species_map) |> ck("species_map")
+
+    # countries (pre-made per-study table joined to the loaded metadata)
+    output$country_map <- rc_render_plotly({
+      shiny::validate(shiny::need(!is.null(pre$country_map), "No country table for these libraries."))
+      pre$country_map
+    }) |> ck("country_map")
+    output$country_bar <- rc_render_plotly({
+      shiny::validate(shiny::need(!is.null(pre$country_bar), "No country table for these libraries."))
+      pre$country_bar
+    }) |> ck("country_bar")
+    output$country_note <- shiny::renderText(sprintf(paste0(
+      "%s in %d countries. Country of the laboratory that deposited the study (GEO contact, BioProject / ENA / SRA ",
+      "submitter, else first author's affiliation). Not resolved: %s. Colour: libraries, log scale."),
+      rc_n_label(sum(country$countries$libraries), sum(country$countries$studies)), nrow(country$countries),
+      rc_n_label(country$unresolved$libraries, country$unresolved$studies))) |> ck("country_note")
 
     # species panel
     shiny::observe({
@@ -340,25 +593,25 @@ census_server <- function(id, metadata, experiments = NULL, collections = charac
       shiny::updateSelectInput(session, "species", selected = selected,
                                choices = stats::setNames(sp$species, sprintf("%s (%s)", sp$species, fmt(sp$libraries))))
     })
-    sp_collection <- shiny::reactive(rc_organism_collection(shiny::req(input$species), collections))
-    sp_experiment <- shiny::reactive({
-      col <- sp_collection()
-      if (is.null(col)) return(NULL)
-      tryCatch(rc_read_experiment(col, validate = FALSE, output.env = new.env()), error = function(e) NULL)
-    })
-    sp_rows <- shiny::reactive({
+    # species panel data and plots: once per process and species / label column (census_species_plots())
+    sp_data <- shiny::reactive({
       shiny::req(input$species %in% tabs$species$species)
-      df <- sp_experiment()
-      runs <- if (is.null(df)) NULL else tryCatch(qc_collection_runs(df)$Run, error = function(e) NULL)
-      census_species_rows(metadata, input$species, runs)
+      census_species_data(metadata, input$species, collections, key)
     })
+    sp_collection <- shiny::reactive(sp_data()$collection)
+    sp_experiment <- shiny::reactive(sp_data()$experiment)
+    sp_rows <- shiny::reactive(sp_data()$rows)
     by <- shiny::reactive(if (isTRUE(input$by %in% c("TISSUE", "CELL_LINE", "FRACTION"))) input$by else "TISSUE")
     by_label <- shiny::reactive(c(TISSUE = "Tissue", CELL_LINE = "Cell line", FRACTION = "Fraction")[[by()]])
+    sp_plots <- shiny::reactive({
+      shiny::req(input$species %in% tabs$species$species)
+      census_species_plots(metadata, input$species, by(), collections, phone, ns(""), key)
+    })
     top_n <- if (phone) 15L else 20L
-    label_all <- shiny::reactive(census_counts(sp_rows(), by()))
-    label_tab <- shiny::reactive(utils::head(label_all(), top_n))
-    inhibitor_tab <- shiny::reactive(utils::head(census_counts(sp_rows(), "INHIBITOR"), 10L))
-    cross <- shiny::reactive(census_cross(sp_rows(), by(), "INHIBITOR", top_rows = if (phone) 10L else 15L, top_cols = if (phone) 4L else 6L))
+    label_all <- shiny::reactive(sp_plots()$label_all)
+    label_tab <- shiny::reactive(sp_plots()$label_tab)
+    cross <- shiny::reactive(sp_plots()$cross)
+    sk <- function(...) ck(..., input$species, by())
 
     output$species_note <- shiny::renderUI({
       rows <- sp_rows(); col <- sp_collection()
@@ -366,46 +619,34 @@ census_server <- function(id, metadata, experiments = NULL, collections = charac
       shiny::tags$span(class = "rc-card-note", style = "margin:0;",
         if (is.null(col)) paste0(rc_n_label(nrow(rows), k), " in the sample sheet; no collection in the app (bars cannot be opened in Select).")
         else paste0(rc_n_label(nrow(rows), k), " in collection ", col, "."))
-    })
-    output$label_title <- shiny::renderText(sprintf("%s (top %d)", by_label(), min(top_n, nrow(label_all()))))
+    }) |> sk("species_note")
+    output$label_title <- shiny::renderText(sprintf("%s (top %d)", by_label(), min(top_n, nrow(label_all())))) |> sk("label_title")
     output$label_note <- shiny::renderText({
       a <- label_all()
       sprintf("%d %s labels in total%s. Bar label: libraries · studies.", nrow(a), tolower(by_label()),
               if (nrow(a) > top_n) sprintf("; the %d shown hold %.0f %% of the libraries", top_n, 100 * sum(label_tab()$libraries) / sum(a$libraries)) else "")
-    })
-    output$cross_title <- shiny::renderText(sprintf("%s × inhibitor", by_label()))
+    }) |> sk("label_note")
+    output$cross_title <- shiny::renderText(sprintf("%s × inhibitor", by_label())) |> sk("cross_title")
     output$labels <- rc_render_plotly({
-      shiny::validate(shiny::need(nrow(label_tab()) > 0L, "No libraries for this species."))
-      census_bar_plot(label_tab(), ns("labels"), compact = phone)
-    })
+      shiny::validate(shiny::need(!is.null(sp_plots()$labels), "No libraries for this species."))
+      sp_plots()$labels
+    }) |> sk("labels")
     output$inhibitor <- rc_render_plotly({
-      shiny::validate(shiny::need(nrow(inhibitor_tab()) > 0L, "No libraries for this species."))
-      census_bar_plot(inhibitor_tab(), ns("inhibitor"), colour = "#2a78d6", compact = phone)
-    })
+      shiny::validate(shiny::need(!is.null(sp_plots()$inhibitor), "No libraries for this species."))
+      sp_plots()$inhibitor
+    }) |> sk("inhibitor")
     output$cross <- rc_render_plotly({
-      shiny::validate(shiny::need(nrow(sp_rows()) > 0L, "No libraries for this species."))
-      census_cross_plot(cross(), ns("cross"), compact = phone)
-    })
-    grades <- shiny::reactive({
-      df <- sp_experiment()
-      if (is.null(df)) return(NULL)
-      tab <- tryCatch(qc_collection_data(df)$table, error = function(e) NULL)
-      if (is.null(tab) || !"grade" %in% names(tab)) return(NULL)
-      rows <- sp_rows()
-      d <- data.table::data.table(year = suppressWarnings(as.integer(rows$YEAR)),
-                                  grade = as.character(tab$grade)[match(rows$Run, tab$Run)])
-      d[is.na(grade), grade := "not graded"]
-      d <- d[!is.na(year), .(n = .N), by = .(year, grade)]
-      if (!nrow(d) || all(d$grade == "not graded")) return(NULL)
-      d
-    })
+      shiny::validate(shiny::need(!is.null(sp_plots()$cross_plot), "No libraries for this species."))
+      sp_plots()$cross_plot
+    }) |> sk("cross")
+    grades <- shiny::reactive(sp_data()$grades)
     output$grade_box <- shiny::renderUI({
       if (is.null(grades())) return(shiny::p(class = "rc-card-note",
         "No QC grades for this species (grades need the collection's frame table; Ribo-seq only)."))
       shiny::tagList(plotly::plotlyOutput(ns("grades"), height = "300px"),
         shiny::p(class = "rc-card-note", "Ribo-seq libraries of the collection. Grade rules: QC page. Hover for the number of libraries per year."))
-    })
-    output$grades <- rc_render_plotly(census_grade_plot(shiny::req(grades())))
+    }) |> ck("grade_box", input$species)
+    output$grades <- rc_render_plotly(shiny::req(sp_plots()$grades_plot)) |> ck("grades", input$species)
 
     # clicks -> Select
     send <- function(filters) {
@@ -454,6 +695,11 @@ census_server <- function(id, metadata, experiments = NULL, collections = charac
     rc_export_server("export_species", plot_id = ns("species_map"), data = shiny::reactive(tabs$species),
                      provenance = prov(function() "Ribo-seq libraries and studies per species (counts)."),
                      filename = shiny::reactive("ribocrypt_atlas_species"))
+    rc_export_server("export_country", plot_id = ns("country_map"),
+                     data = shiny::reactive(rbind(country$countries, data.table::data.table(iso3 = "unknown", country = "not resolved",
+                       libraries = country$unresolved$libraries, studies = country$unresolved$studies))),
+                     provenance = prov(function() "Ribo-seq libraries and studies per country of the depositing laboratory (counts)."),
+                     filename = shiny::reactive("ribocrypt_atlas_countries"))
     rc_export_server("export_labels", plot_id = ns("labels"), data = label_all,
                      provenance = prov(function() sprintf("Libraries and studies per %s label (counts; curated sample sheet).", tolower(by_label())), species = TRUE),
                      filename = shiny::reactive(paste0("ribocrypt_atlas_", gsub(" ", "_", input$species), "_", tolower(by()))))

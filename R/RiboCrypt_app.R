@@ -139,6 +139,13 @@ RiboCrypt_app <- function(
   .rc_experimental_env$unlock_on_home <- home_enabled
   rc_parameter_setup()
   rc_app_cache_setup()
+  # Atlas in numbers: tables and default plots built once per process when the app's event loop starts
+  # (census_prerender(), shared by all sessions); options(RiboCrypt.census_prerender = FALSE) turns it off
+  if (!is.null(metadata) && isTRUE(getOption("RiboCrypt.census_prerender", TRUE))) later::later(function() {
+    sec <- tryCatch(census_prerender(metadata, all_exp, all_exp_meta$name), error = function(e) {
+      message("Atlas in numbers pre-render failed: ", conditionMessage(e)); NA })
+    if (!is.na(sec)) message("Atlas in numbers pre-rendered (", round(sec, 1), " s)")
+  }, delay = 0)
   if (home_enabled) shiny::addResourcePath("rc-home",system.file("home",package="RiboCrypt"))
   analysis_tabs <- analysis_ui("Analysis", all_exp, browser_options, libs, metadata)
   # User interface

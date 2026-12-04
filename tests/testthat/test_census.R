@@ -98,3 +98,47 @@ test_that("census UI has the tab value and the export menus", {
   expect_match(html, "data-value=\"census\"")
   for (id in c("census-growth", "census-species_map", "census-labels", "census-cross", "census-export_growth-csv")) expect_match(html, id, fixed = TRUE)
 })
+
+test_that("country counts join the per-study table to the loaded metadata", {
+  m <- cs_meta()
+  m[BioProject == "P5", study_accession := "GSE5"]
+  m[BioProject == "P5", BioProject := ""]                   # no BioProject: matched by its study accession alias
+  countries <- data.table::data.table(bioproject = c("P1", "P2", "P3", "P4", "P5"), study_accessions = c("", "", "", "", "GSE5;SRP5"),
+                                      iso3 = c("USA", "USA", "unknown", "DEU", "JPN"),
+                                      country = c("United States", "United States", "unknown", "Germany", "Japan"))
+  cc <- census_country_counts(m, countries)
+  expect_identical(cc$countries$iso3, c("USA", "DEU", "JPN"))
+  expect_identical(cc$countries$libraries, c(6L, 2L, 2L))
+  expect_identical(cc$countries$studies, c(2L, 1L, 1L))
+  expect_identical(cc$unresolved, list(libraries = 2L, studies = 1L))   # P3: country unknown
+  expect_identical(cc$total$libraries, nrow(m))
+  expect_identical(sum(cc$countries$libraries) + cc$unresolved$libraries, nrow(m))
+  # a new study missing from the table is not resolved
+  m2 <- rbind(m, data.table::data.table(Run = "SRR99", BioProject = "P9"), fill = TRUE)
+  expect_identical(census_country_counts(m2, countries)$unresolved, list(libraries = 3L, studies = 2L))
+  expect_identical(nrow(census_country_counts(m, NULL)$countries), 0L)
+  expect_s3_class(census_country_map(cc$countries), "plotly")
+  expect_s3_class(census_country_bar(cc$countries, compact = TRUE), "plotly")
+})
+
+test_that("shipped country table has one row per BioProject", {
+  tab <- census_country_table()
+  skip_if(is.null(tab))
+  expect_true(all(c("bioproject", "study_accessions", "iso3", "country") %in% names(tab)))
+  expect_false(anyDuplicated(tab$bioproject) > 0)
+  expect_true(all(nchar(tab$iso3) == 3L | tab$iso3 == "unknown"))
+})
+
+test_that("census page is pre-rendered once per process and metadata", {
+  m <- cs_meta()
+  sec <- census_prerender(m, NULL, character())
+  expect_true(is.numeric(sec))
+  a <- census_default_plots(m, NULL, FALSE)
+  expect_identical(census_default_plots(m, NULL, FALSE), a)          # memo hit: same built objects
+  expect_true(all(c("growth", "species_map", "country_map", "country_bar") %in% names(a)))
+  expect_s3_class(a$growth, "plotly")
+  expect_false(identical(census_key(m), census_key(m[-1])))         # new metadata -> new key -> recomputed
+  sp <- census_species_plots(m, a$tabs$species$species[1], "TISSUE", character(), TRUE)
+  expect_true(nrow(sp$label_all) > 0L)
+  expect_s3_class(sp$labels, "plotly")
+})

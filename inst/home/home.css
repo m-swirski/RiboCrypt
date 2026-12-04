@@ -14,7 +14,7 @@
 .rc-home-hit[aria-disabled=true]{cursor:default}
 .rc-home-icons image{pointer-events:none;transform-box:fill-box;transform-origin:center;transition:transform .18s ease-out}
 /* hover / focus on a species enlarges its silhouette; SVG transforms do not move the layout */
-.rc-home-icons image.rc-home-icon-hover{transform:scale(1.15)}
+.rc-home-icons image.rc-home-icon-hover{transform:scale(1.4)}
 @media (prefers-reduced-motion:reduce){.rc-home-icons image{transition:none}}
 .rc-home-c1{font-size:40px;fill:#253f47;font-family:Georgia,serif}.rc-home-c2{font-size:14px;fill:#4b7972;letter-spacing:.08em}
 .rc-home-c3{font-size:13px;fill:#4b7972}.rc-home-c4{font-size:11px;fill:#9aaba8;letter-spacing:.06em}

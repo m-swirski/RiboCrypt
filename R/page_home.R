@@ -98,6 +98,15 @@ rc_home_counts <- function(metadata, total = FALSE, species = NULL) {
   m[, .(libraries = data.table::uniqueN(run, na.rm = TRUE), studies = data.table::uniqueN(study, na.rm = TRUE)), by = by]
 }
 
+#' Home asset URL with a content hash, so browsers reload home.css / home.js after an update
+#' @param file file name inside inst/home
+#' @keywords internal
+rc_home_asset <- function(file) {
+  path <- system.file("home", file, package = "RiboCrypt")
+  v <- if (nzchar(path)) substr(unname(tools::md5sum(path)), 1, 8) else as.character(utils::packageVersion("RiboCrypt"))
+  paste0("rc-home/", file, "?v=", v)
+}
+
 #' Home page UI
 #' @param home_html path to a trusted HTML fragment shown as the page heading
 #' @param all_exp data.table of experiments
@@ -106,8 +115,8 @@ rc_home_counts <- function(metadata, total = FALSE, species = NULL) {
 rc_home_ui <- function(home_html, all_exp, metadata = NULL) {
   species <- sort(unique(rc_home_host(all_exp$organism)))
   shiny::tabPanel("Home", value = "home", icon = shiny::icon("house"),
-    shiny::tags$head(shiny::tags$link(rel = "stylesheet", href = "rc-home/home.css"),
-                     shiny::tags$script(src = "rc-home/home.js")),
+    shiny::tags$head(shiny::tags$link(rel = "stylesheet", href = rc_home_asset("home.css")),
+                     shiny::tags$script(src = rc_home_asset("home.js"))),
     shiny::div(class = "rc-home", shiny::includeHTML(home_html),
       # the app search (same module as the context bar's box, hidden on Home): the entry point for a gene / translon / Run / study
       shiny::div(class = "rc-home-search",

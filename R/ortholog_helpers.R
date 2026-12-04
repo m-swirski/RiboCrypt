@@ -51,8 +51,8 @@ ortholog_read_table <- function(x) {
 
 #' Candidate ortholog genes in a target organism
 #'
-#' First from the ortholog table (if given and it has hits), else the same gene symbol
-#' (case-insensitive).
+#' First from the ortholog table (if given and it has hits), then through a hub organism (human, mouse)
+#' of the table when the pair itself is absent, else the same gene symbol (case-insensitive).
 #' @param gene_ids character, gene id(s) of the reference gene
 #' @param ref_symbol character, symbol of the reference gene (may be NA)
 #' @param ref_organism,target_organism character, scientific names
@@ -73,6 +73,24 @@ ortholog_candidate_genes <- function(gene_ids, ref_symbol, ref_organism, target_
       hit <- data.table::fcoalesce(hit_id, hit_sym)
       hits <- target_genes[!is.na(hit), .(gene_id, symbol)][, `:=`(source = "ortholog table",
                                                                     type = t$type[hit[!is.na(hit)]])]
+    }
+  }
+  if (!nrow(hits) && !is.null(table)) {
+    # No direct pair in the table (e.g. gorilla vs macaque when the table is human/mouse centred):
+    # go reference -> hub organism (human, then mouse) -> target. Only added when nothing else hit.
+    ref_n <- ortholog_norm_organism(ref_organism); tgt_n <- ortholog_norm_organism(target_organism)
+    keys <- toupper(stats::na.omit(c(gene_ids, ref_symbol)))
+    for (hub in setdiff(c("homo_sapiens", "mus_musculus"), c(ref_n, tgt_n))) {
+      leg1 <- table[organism_a == ref_n & organism_b == hub & gene_a %in% keys]
+      if (!nrow(leg1)) next
+      leg2 <- table[organism_a == hub & organism_b == tgt_n & gene_a %in% leg1$gene_b]
+      if (!nrow(leg2)) next
+      hit <- data.table::fcoalesce(match(toupper(target_genes$gene_id), leg2$gene_b),
+                                   match(toupper(target_genes$symbol), leg2$gene_b))
+      if (all(is.na(hit))) next
+      hits <- target_genes[!is.na(hit), .(gene_id, symbol)][, `:=`(source = paste0("ortholog table (via ", hub, ")"),
+                                                                    type = leg2$type[hit[!is.na(hit)]])]
+      break
     }
   }
   if (!nrow(hits) && !is.na(ref_symbol) && nzchar(ref_symbol)) {

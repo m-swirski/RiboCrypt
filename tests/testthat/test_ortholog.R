@@ -37,6 +37,21 @@ test_that("ortholog_candidate_genes uses the table first, then the symbol", {
   expect_equal(nrow(none), 0L)
 })
 
+test_that("ortholog_candidate_genes goes through a human/mouse hub when the pair is not in the table", {
+  tab <- ortholog_read_table(data.frame(
+    organism_1 = c("Homo sapiens", "Homo sapiens"), gene_1 = c("H1", "H1"),
+    organism_2 = c("Gorilla gorilla", "Macaca mulatta"), gene_2 = c("ATF4", "ENSMMU1"),
+    type = c("ortholog_one2one", "ortholog_one2one")))
+  mac <- data.table(gene_id = c("ENSMMU1", "ENSMMU2"), symbol = NA_character_)
+  r <- ortholog_candidate_genes("ATF4", NA, "Gorilla gorilla", "Macaca mulatta", mac, tab)
+  expect_equal(r$gene_id, "ENSMMU1")
+  expect_match(r$source, "via homo_sapiens")
+  expect_equal(r$type, "ortholog_one2one")
+  # direct pair still wins, and an unknown gene stays empty
+  expect_equal(ortholog_candidate_genes("H1", NA, "Homo sapiens", "Macaca mulatta", mac, tab)$source, "ortholog table")
+  expect_equal(nrow(ortholog_candidate_genes("NOPE", NA, "Gorilla gorilla", "Macaca mulatta", mac, tab)), 0L)
+})
+
 test_that("ortholog_merge_short_introns merges only short introns, keeps tx order", {
   gr <- GenomicRanges::GRanges("1", IRanges::IRanges(c(300, 200, 100), c(350, 273, 150)), strand = "-")
   grl <- GenomicRanges::GRangesList(tx1 = gr)

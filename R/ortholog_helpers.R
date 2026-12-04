@@ -25,6 +25,16 @@ ortholog_species_table <- function(exp_names, organisms) {
 
 ortholog_norm_organism <- function(x) tolower(gsub("[ _]+", "_", trimws(x)))
 
+# Hub organisms for indirect ortholog routes: vertebrate hubs + kingdom hubs of the DIAMOND RBH layer
+# (fungi -> S. cerevisiae, plants -> A. thaliana, bacteria -> E. coli)
+ortholog_default_hubs <- c("homo_sapiens", "mus_musculus", "saccharomyces_cerevisiae", "arabidopsis_thaliana",
+                           "escherichia_coli")
+
+# "ortholog table" plus the table's source column (Compara116, EnsemblGenomes63-plants, DIAMOND-RBH-<hub>)
+ortholog_source_label <- function(label, src) {
+  ifelse(is.na(src) | !nzchar(src), label, paste0(label, ": ", src))
+}
+
 #' Read an ortholog table (options(RiboCrypt.ortholog_table =))
 #'
 #' Columns organism_1, gene_1, organism_2, gene_2 (gene = gene id or symbol), optional type.
@@ -41,11 +51,13 @@ ortholog_read_table <- function(x) {
   need <- c("organism_1", "gene_1", "organism_2", "gene_2")
   if (!all(need %in% names(x))) stop("Ortholog table needs columns: ", paste(need, collapse = ", "))
   type <- if ("type" %in% names(x)) as.character(x$type) else NA_character_
+  src <- if ("source" %in% names(x)) as.character(x$source) else NA_character_
   both <- data.table::data.table(
     organism_a = ortholog_norm_organism(c(x$organism_1, x$organism_2)),
     gene_a = toupper(c(x$gene_1, x$gene_2)),
     organism_b = ortholog_norm_organism(c(x$organism_2, x$organism_1)),
-    gene_b = toupper(c(x$gene_2, x$gene_1)), type = rep_len(type, nrow(x)))
+    gene_b = toupper(c(x$gene_2, x$gene_1)), type = rep_len(type, nrow(x)),
+    table_source = rep_len(src, nrow(x)))
   unique(both)
 }
 
@@ -71,25 +83,35 @@ ortholog_candidate_genes <- function(gene_ids, ref_symbol, ref_organism, target_
       hit_id <- match(toupper(target_genes$gene_id), t$gene_b)
       hit_sym <- match(toupper(target_genes$symbol), t$gene_b)
       hit <- data.table::fcoalesce(hit_id, hit_sym)
-      hits <- target_genes[!is.na(hit), .(gene_id, symbol)][, `:=`(source = "ortholog table",
+      hits <- target_genes[!is.na(hit), .(gene_id, symbol)][, `:=`(source = ortholog_source_label("ortholog table", t$table_source[hit[!is.na(hit)]]),
                                                                     type = t$type[hit[!is.na(hit)]])]
     }
   }
   if (!nrow(hits) && !is.null(table)) {
-    # No direct pair in the table (e.g. gorilla vs macaque when the table is human/mouse centred):
-    # go reference -> hub organism (human, then mouse) -> target. Only added when nothing else hit.
+    # No direct pair in the table (e.g. gorilla vs macaque, or a yeast species vs a plant): route through hub
+    # organisms (getOption("RiboCrypt.ortholog_hubs"), kingdom hubs of the ortholog table). One hub first
+    # (reference -> hub -> target), then two hubs (reference -> hub A -> hub B -> target, e.g.
+    # S. paradoxus -> S. cerevisiae -> human -> gorilla). Only used when nothing else hit.
     ref_n <- ortholog_norm_organism(ref_organism); tgt_n <- ortholog_norm_organism(target_organism)
     keys <- toupper(stats::na.omit(c(gene_ids, ref_symbol)))
-    for (hub in setdiff(c("homo_sapiens", "mus_musculus"), c(ref_n, tgt_n))) {
-      leg1 <- table[organism_a == ref_n & organism_b == hub & gene_a %in% keys]
-      if (!nrow(leg1)) next
-      leg2 <- table[organism_a == hub & organism_b == tgt_n & gene_a %in% leg1$gene_b]
-      if (!nrow(leg2)) next
-      hit <- data.table::fcoalesce(match(toupper(target_genes$gene_id), leg2$gene_b),
-                                   match(toupper(target_genes$symbol), leg2$gene_b))
+    hubs <- setdiff(getOption("RiboCrypt.ortholog_hubs", ortholog_default_hubs), c(ref_n, tgt_n))
+    leg <- function(from, to, genes) table[organism_a == from & organism_b == to & gene_a %in% genes]
+    routes <- c(lapply(hubs, function(h) h),
+                unlist(lapply(hubs, function(a) lapply(setdiff(hubs, a), function(b) c(a, b))), recursive = FALSE))
+    for (route in routes) {
+      path <- c(ref_n, route, tgt_n); genes <- keys; last <- NULL
+      for (i in seq_len(length(path) - 1L)) {
+        last <- leg(path[i], path[i + 1L], genes)
+        if (!nrow(last)) break
+        genes <- unique(last$gene_b)
+      }
+      if (is.null(last) || !nrow(last)) next
+      hit <- data.table::fcoalesce(match(toupper(target_genes$gene_id), last$gene_b),
+                                   match(toupper(target_genes$symbol), last$gene_b))
       if (all(is.na(hit))) next
-      hits <- target_genes[!is.na(hit), .(gene_id, symbol)][, `:=`(source = paste0("ortholog table (via ", hub, ")"),
-                                                                    type = leg2$type[hit[!is.na(hit)]])]
+      lab <- paste0("ortholog table (via ", paste(route, collapse = " -> "), ")")
+      hits <- target_genes[!is.na(hit), .(gene_id, symbol)][, `:=`(source = ortholog_source_label(lab, last$table_source[hit[!is.na(hit)]]),
+                                                                    type = last$type[hit[!is.na(hit)]])]
       break
     }
   }
@@ -304,7 +326,8 @@ ortholog_table_source <- function(collection_dir = NULL) {
 # Cache key of an ortholog table source: path + mtime, or a digest of a data.frame
 ortholog_table_key <- function(x = ortholog_table_source()) {
   if (is.null(x)) return(NULL)
-  if (is.character(x)) list(x, file.mtime(x)) else digest::digest(x, algo = "xxhash64")
+  # symlinked copies of one table share one cache entry
+  if (is.character(x)) { x <- normalizePath(x, mustWork = FALSE); list(x, file.mtime(x)) } else digest::digest(x, algo = "xxhash64")
 }
 
 ortholog_table_option <- function(x = ortholog_table_source()) {

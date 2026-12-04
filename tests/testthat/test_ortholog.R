@@ -144,3 +144,22 @@ test_that("global protein alignment (pwalign) and bounded cache", {
   for (i in 1:5) ortholog_cached(list("test_ortholog_fill", i), f, max_items = 3L)
   expect_lte(sum(rc_mem_info()$store == "ortholog"), 3L)
 })
+
+test_that("ortholog routes through kingdom hubs (two legs) and labels the table source", {
+  tab <- ortholog_read_table(data.frame(
+    organism_1 = c("Saccharomyces paradoxus", "Saccharomyces cerevisiae", "Homo sapiens"),
+    gene_1 = c("SPAR_TDH3", "YGR192C", "ENSG00000111640"),
+    organism_2 = c("Saccharomyces cerevisiae", "Homo sapiens", "Gorilla gorilla"),
+    gene_2 = c("YGR192C", "ENSG00000111640", "GAPDH"),
+    type = c("rbh", "rbh", "ortholog_one2one"),
+    source = c("DIAMOND-RBH-saccharomyces_cerevisiae", "DIAMOND-RBH-saccharomyces_cerevisiae", "Compara116")))
+  gor <- data.table(gene_id = c("GAPDH", "ATF4"), symbol = c("GAPDH", "ATF4"))
+  r <- ortholog_candidate_genes("SPAR_TDH3", NA, "Saccharomyces paradoxus", "Gorilla gorilla", gor, tab)
+  expect_equal(r$gene_id, "GAPDH")
+  expect_match(r$source, "via saccharomyces_cerevisiae -> homo_sapiens")
+  expect_match(r$source, "Compara116")
+  d <- ortholog_candidate_genes("ENSG00000111640", NA, "Homo sapiens", "Gorilla gorilla", gor, tab)
+  expect_equal(d$source, "ortholog table: Compara116")
+  op <- options(RiboCrypt.ortholog_hubs = "homo_sapiens"); on.exit(options(op))
+  expect_equal(nrow(ortholog_candidate_genes("SPAR_TDH3", NA, "Saccharomyces paradoxus", "Gorilla gorilla", gor, tab)), 0L)
+})

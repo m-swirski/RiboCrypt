@@ -440,8 +440,11 @@ browser_legend_cleanup <- function(plot) {
 
 hash_strings_browser <- function(input, dff, ciw = input$collapsed_introns_width,
                                  is_cellphone = FALSE) {
-  full_names <- runIDs(dff)
-  if (all(full_names == "")) full_names <- orfik_name_decider(dff, naming = "full")
+  # Run ids name the libraries; a library without a Run (NA or "") is named by its full name, so two such
+  # libraries never share a key (and an all-NA Run column does not stop the controller with if (NA))
+  full_names <- as.character(runIDs(dff))
+  no_run <- is.na(full_names) | !nzchar(full_names)
+  if (any(no_run)) full_names[no_run] <- orfik_name_decider(dff, naming = "full")[no_run]
 
   hash_bottom <- paste(browser_input_or_default(input, "tx", ""),
                        browser_input_or_default(input, "other_tx", FALSE),

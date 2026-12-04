@@ -308,8 +308,11 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       megabrowser_cell_outputs(input, output, session, view_table, display_table, grouped_metadata, metadata)
       # Heatmap (middle right)
       plot_object <- reactive(mb_plot_object_shiny(display_table()$table, input, templates = templates)) %>%
+        # the plot reads the current colour inputs (mb_plot_object_shiny()), so they are part of the key: otherwise a
+        # colour changed without Plot was stored under the key of the controller's colours (app-wide cache)
         bindCache(controller()$table_plot_hash, controller()$enrichment_term, isTRUE(input$collapsed_clusters),
-          isTRUE(input$collapsed_translons), translon_workspace$custom(), selected_groups(), subset_key()) %>%
+          isTRUE(input$collapsed_translons), translon_workspace$custom(), selected_groups(), subset_key(),
+          isolate(input$heatmap_color), isolate(input$color_mult)) %>%
         bindEvent(display_table(), controller()$table_plot_hash, ignoreInit = FALSE, ignoreNULL = TRUE)
 
       output$region_score_legend <- renderUI({

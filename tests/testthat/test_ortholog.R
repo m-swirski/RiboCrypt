@@ -163,3 +163,20 @@ test_that("ortholog routes through kingdom hubs (two legs) and labels the table 
   op <- options(RiboCrypt.ortholog_hubs = "homo_sapiens"); on.exit(options(op))
   expect_equal(nrow(ortholog_candidate_genes("SPAR_TDH3", NA, "Saccharomyces paradoxus", "Gorilla gorilla", gor, tab)), 0L)
 })
+
+test_that("same-symbol fallback needs the same kingdom and no table pair", {
+  yeast <- data.table(gene_id = c("Y1", "Y2"), symbol = c("XBP1", "HAC1"))
+  expect_equal(nrow(ortholog_candidate_genes("H1", "XBP1", "Homo sapiens", "Saccharomyces cerevisiae", yeast)), 0L)
+  mus <- data.table(gene_id = c("M1", "M3"), symbol = c("Xbp1", "Other"))
+  r <- ortholog_candidate_genes("H1", "XBP1", "Homo sapiens", "Mus musculus", mus)
+  expect_equal(r$gene_id, "M1"); expect_equal(r$source, "same symbol")
+  fungi <- data.table(gene_id = "S1", symbol = "XBP1")
+  expect_equal(ortholog_candidate_genes("Y9", "XBP1", "Saccharomyces cerevisiae", "Schizosaccharomyces pombe", fungi)$gene_id, "S1")
+  tab <- ortholog_read_table(data.frame(organism_1 = "Homo sapiens", gene_1 = "H1",
+                                        organism_2 = "Mus musculus", gene_2 = "M3"))
+  r <- ortholog_candidate_genes("H1", "XBP1", "Homo sapiens", "Mus musculus", mus, tab)
+  expect_equal(r$gene_id, "M3"); expect_equal(r$source, "ortholog table")
+  tab2 <- ortholog_read_table(data.frame(organism_1 = "Homo sapiens", gene_1 = "H1",
+                                         organism_2 = "Saccharomyces cerevisiae", gene_2 = "Y2"))
+  expect_equal(ortholog_candidate_genes("H1", "XBP1", "Homo sapiens", "Saccharomyces cerevisiae", yeast, tab2)$gene_id, "Y2")
+})

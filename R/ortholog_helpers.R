@@ -30,6 +30,36 @@ ortholog_norm_organism <- function(x) tolower(gsub("[ _]+", "_", trimws(x)))
 ortholog_default_hubs <- c("homo_sapiens", "mus_musculus", "saccharomyces_cerevisiae", "arabidopsis_thaliana",
                            "escherichia_coli")
 
+#' Kingdom group of an organism (animals, fungi, plants, prokaryotes), matching the kingdom hubs
+#'
+#' By genus; override or extend with options(RiboCrypt.ortholog_kingdoms = c(genus_or_organism = "fungi")).
+#' Genera not listed are treated as animals.
+#' @param x character, scientific name(s)
+#' @return character kingdom group
+#' @keywords internal
+ortholog_kingdom <- function(x) {
+  genus_of <- list(
+    fungi = c("saccharomyces", "schizosaccharomyces", "candida", "neurospora", "aspergillus", "kluyveromyces",
+              "cryptococcus", "fusarium", "magnaporthe", "pichia", "komagataella", "yarrowia"),
+    plants = c("arabidopsis", "oryza", "zea", "solanum", "glycine", "nicotiana", "triticum", "hordeum", "brassica",
+               "physcomitrium", "physcomitrella", "marchantia", "chlamydomonas", "sorghum", "medicago"),
+    prokaryotes = c("escherichia", "bacillus", "salmonella", "mycobacterium", "pseudomonas", "staphylococcus",
+                    "streptococcus", "vibrio", "helicobacter", "listeria", "clostridium", "synechocystis"))
+  extra <- getOption("RiboCrypt.ortholog_kingdoms")
+  n <- ortholog_norm_organism(x)
+  genus <- sub("_.*$", "", n)
+  res <- rep("animals", length(n))
+  for (k in names(genus_of)) res[genus %in% genus_of[[k]]] <- k
+  if (length(extra)) {
+    en <- ortholog_norm_organism(names(extra))
+    for (i in seq_along(n)) {
+      j <- match(n[i], en); if (is.na(j)) j <- match(genus[i], en)
+      if (!is.na(j)) res[i] <- unname(extra[j])
+    }
+  }
+  res
+}
+
 # "ortholog table" plus the table's source column (Compara116, EnsemblGenomes63-plants, DIAMOND-RBH-<hub>)
 ortholog_source_label <- function(label, src) {
   ifelse(is.na(src) | !nzchar(src), label, paste0(label, ": ", src))
@@ -64,7 +94,7 @@ ortholog_read_table <- function(x) {
 #' Candidate ortholog genes in a target organism
 #'
 #' First from the ortholog table (if given and it has hits), then through a hub organism (human, mouse)
-#' of the table when the pair itself is absent, else the same gene symbol (case-insensitive).
+#' of the table when the pair itself is absent, else (same kingdom only) the same gene symbol (case-insensitive).
 #' @param gene_ids character, gene id(s) of the reference gene
 #' @param ref_symbol character, symbol of the reference gene (may be NA)
 #' @param ref_organism,target_organism character, scientific names
@@ -115,7 +145,10 @@ ortholog_candidate_genes <- function(gene_ids, ref_symbol, ref_organism, target_
       break
     }
   }
-  if (!nrow(hits) && !is.na(ref_symbol) && nzchar(ref_symbol)) {
+  # Same-symbol fallback: only when no table pair (direct or hub route) hit and both organisms share a kingdom
+  # (cross-kingdom same symbols are false matches, e.g. human XBP1 vs yeast XBP1; the counterpart is HAC1)
+  if (!nrow(hits) && !is.na(ref_symbol) && nzchar(ref_symbol) &&
+      ortholog_kingdom(ref_organism) == ortholog_kingdom(target_organism)) {
     hits <- target_genes[!is.na(symbol) & toupper(symbol) == toupper(ref_symbol), .(gene_id, symbol)]
     hits[, `:=`(source = "same symbol", type = NA_character_)]
   }

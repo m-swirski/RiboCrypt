@@ -37,6 +37,21 @@ test_that("ortholog_candidate_genes uses the table first, then the symbol", {
   expect_equal(nrow(none), 0L)
 })
 
+test_that("ortholog_candidate_genes goes through a human/mouse hub when the pair is not in the table", {
+  tab <- ortholog_read_table(data.frame(
+    organism_1 = c("Homo sapiens", "Homo sapiens"), gene_1 = c("H1", "H1"),
+    organism_2 = c("Gorilla gorilla", "Macaca mulatta"), gene_2 = c("ATF4", "ENSMMU1"),
+    type = c("ortholog_one2one", "ortholog_one2one")))
+  mac <- data.table(gene_id = c("ENSMMU1", "ENSMMU2"), symbol = NA_character_)
+  r <- ortholog_candidate_genes("ATF4", NA, "Gorilla gorilla", "Macaca mulatta", mac, tab)
+  expect_equal(r$gene_id, "ENSMMU1")
+  expect_match(r$source, "via homo_sapiens")
+  expect_equal(r$type, "ortholog_one2one")
+  # direct pair still wins, and an unknown gene stays empty
+  expect_equal(ortholog_candidate_genes("H1", NA, "Homo sapiens", "Macaca mulatta", mac, tab)$source, "ortholog table")
+  expect_equal(nrow(ortholog_candidate_genes("NOPE", NA, "Gorilla gorilla", "Macaca mulatta", mac, tab)), 0L)
+})
+
 test_that("ortholog_merge_short_introns merges only short introns, keeps tx order", {
   gr <- GenomicRanges::GRanges("1", IRanges::IRanges(c(300, 200, 100), c(350, 273, 150)), strand = "-")
   grl <- GenomicRanges::GRangesList(tx1 = gr)
@@ -128,4 +143,40 @@ test_that("global protein alignment (pwalign) and bounded cache", {
   expect_equal(ortholog_cached(list("test_ortholog", 1), f), 1L)
   for (i in 1:5) ortholog_cached(list("test_ortholog_fill", i), f, max_items = 3L)
   expect_lte(sum(rc_mem_info()$store == "ortholog"), 3L)
+})
+
+test_that("ortholog routes through kingdom hubs (two legs) and labels the table source", {
+  tab <- ortholog_read_table(data.frame(
+    organism_1 = c("Saccharomyces paradoxus", "Saccharomyces cerevisiae", "Homo sapiens"),
+    gene_1 = c("SPAR_TDH3", "YGR192C", "ENSG00000111640"),
+    organism_2 = c("Saccharomyces cerevisiae", "Homo sapiens", "Gorilla gorilla"),
+    gene_2 = c("YGR192C", "ENSG00000111640", "GAPDH"),
+    type = c("rbh", "rbh", "ortholog_one2one"),
+    source = c("DIAMOND-RBH-saccharomyces_cerevisiae", "DIAMOND-RBH-saccharomyces_cerevisiae", "Compara116")))
+  gor <- data.table(gene_id = c("GAPDH", "ATF4"), symbol = c("GAPDH", "ATF4"))
+  r <- ortholog_candidate_genes("SPAR_TDH3", NA, "Saccharomyces paradoxus", "Gorilla gorilla", gor, tab)
+  expect_equal(r$gene_id, "GAPDH")
+  expect_match(r$source, "via saccharomyces_cerevisiae -> homo_sapiens")
+  expect_match(r$source, "Compara116")
+  d <- ortholog_candidate_genes("ENSG00000111640", NA, "Homo sapiens", "Gorilla gorilla", gor, tab)
+  expect_equal(d$source, "ortholog table: Compara116")
+  op <- options(RiboCrypt.ortholog_hubs = "homo_sapiens"); on.exit(options(op))
+  expect_equal(nrow(ortholog_candidate_genes("SPAR_TDH3", NA, "Saccharomyces paradoxus", "Gorilla gorilla", gor, tab)), 0L)
+})
+
+test_that("same-symbol fallback needs the same kingdom and no table pair", {
+  yeast <- data.table(gene_id = c("Y1", "Y2"), symbol = c("XBP1", "HAC1"))
+  expect_equal(nrow(ortholog_candidate_genes("H1", "XBP1", "Homo sapiens", "Saccharomyces cerevisiae", yeast)), 0L)
+  mus <- data.table(gene_id = c("M1", "M3"), symbol = c("Xbp1", "Other"))
+  r <- ortholog_candidate_genes("H1", "XBP1", "Homo sapiens", "Mus musculus", mus)
+  expect_equal(r$gene_id, "M1"); expect_equal(r$source, "same symbol")
+  fungi <- data.table(gene_id = "S1", symbol = "XBP1")
+  expect_equal(ortholog_candidate_genes("Y9", "XBP1", "Saccharomyces cerevisiae", "Schizosaccharomyces pombe", fungi)$gene_id, "S1")
+  tab <- ortholog_read_table(data.frame(organism_1 = "Homo sapiens", gene_1 = "H1",
+                                        organism_2 = "Mus musculus", gene_2 = "M3"))
+  r <- ortholog_candidate_genes("H1", "XBP1", "Homo sapiens", "Mus musculus", mus, tab)
+  expect_equal(r$gene_id, "M3"); expect_equal(r$source, "ortholog table")
+  tab2 <- ortholog_read_table(data.frame(organism_1 = "Homo sapiens", gene_1 = "H1",
+                                         organism_2 = "Saccharomyces cerevisiae", gene_2 = "Y2"))
+  expect_equal(ortholog_candidate_genes("H1", "XBP1", "Homo sapiens", "Saccharomyces cerevisiae", yeast, tab2)$gene_id, "Y2")
 })

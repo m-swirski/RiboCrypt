@@ -315,6 +315,16 @@ compute_collection_table <- function(path, lib_sizes, df,
 
   table <- as.matrix(load_collection(path))
   intersect <- intersect(colnames(table), runIDs(df))
+  # Hotfix (pre-v2 line): the megafst can hold libraries that were later removed from the done-samples metadata
+  # (collection not yet rebuilt). Use the libraries present in the metadata too instead of stopping.
+  if (!is.null(metadata) && "Run" %in% colnames(metadata)) {
+    dropped <- setdiff(intersect, as.character(metadata$Run))
+    if (length(dropped) > 0) {
+      message("Megabrowser: ", length(dropped), " collection libraries are not in the metadata and are skipped (e.g. ",
+              paste(head(dropped, 3), collapse = ", "), ")")
+      intersect <- setdiff(intersect, dropped)
+    }
+  }
   if (length(intersect) == 0) stop("Malformed experiment to megafst format intersect, no matching runs!")
   table <- subset_collection_columns(table, intersect)
   if (!all(runIDs(df) %in% intersect)) df <- df[runIDs(df) %in% intersect,]

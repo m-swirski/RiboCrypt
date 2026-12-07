@@ -11,7 +11,8 @@ predicted_translons_server(
   subset = reactive(NULL),
   collection = reactive(NULL),
   request = reactive(NULL),
-  metadata = NULL
+  metadata = NULL,
+  species = NULL
 )
 }
 \arguments{
@@ -24,6 +25,9 @@ predicted_translons_server(
 
 \item{metadata}{sample metadata of the app (Run, BioProject, TISSUE, ...) for the card's "Usage across
 libraries" block (translon_usage.R); NULL = the QC library table}
+
+\item{species}{reactiveVal shared species (v2$species, species_pairing.R) or NULL (pairing off): the
+species select follows it, and "Load" / an atlas click sets it}
 }
 \value{
 list(subset_out = reactive (libraries where a translon is seen, from the usage block), view_request = reactive, current_view = reactive

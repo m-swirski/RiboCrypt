@@ -148,6 +148,8 @@ rc_app_v2_state <- function() {
        request = shiny::reactiveVal(NULL), metrics = shiny::reactiveVal(NULL),
        collection_request = shiny::reactiveVal(NULL), views = shiny::reactiveValues(),
        gene = shiny::reactiveVal(NULL),  # gene: NULL or list(id, label, input), rc_context_bar.R
+       species = shiny::reactiveVal(NULL),  # species: organism shared by all pages (species_pairing.R)
+       species_pending = new.env(),  # species_pending$collection / $tracks: list(org, time) of follower switches in flight
        origin = shiny::reactiveVal(NULL))  # origin: NULL or list(tab, label): page a jump came from (rc_back_link.R)
 }
 
@@ -227,11 +229,12 @@ rc_session_is_cellphone <- function(session) rc_is_cellphone_ua(session$request$
 #' @param state rc_app_v2_state()
 #' @param collection character(1) collection name (all_samples-<Organism>)
 #' @param session shiny session
+#' @param switch_tab logical, FALSE: open the collection without leaving the current page (species pairing)
 #' @keywords internal
-rc_request_collection <- function(state, collection, session = shiny::getDefaultReactiveDomain()) {
+rc_request_collection <- function(state, collection, session = shiny::getDefaultReactiveDomain(), switch_tab = TRUE) {
   n <- (shiny::isolate(state$collection_request())$n %||% 0L) + 1L
   state$collection_request(list(name = collection, n = n))
-  rc_switch_tab(session, "Observatory")
+  if (switch_tab) rc_switch_tab(session, "Observatory")
   invisible(collection)
 }
 

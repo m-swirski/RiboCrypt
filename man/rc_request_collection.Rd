@@ -7,7 +7,8 @@
 rc_request_collection(
   state,
   collection,
-  session = shiny::getDefaultReactiveDomain()
+  session = shiny::getDefaultReactiveDomain(),
+  switch_tab = TRUE
 )
 }
 \arguments{
@@ -16,6 +17,8 @@ rc_request_collection(
 \item{collection}{character(1) collection name (all_samples-<Organism>)}
 
 \item{session}{shiny session}
+
+\item{switch_tab}{logical, FALSE: open the collection without leaving the current page (species pairing)}
 }
 \description{
 Ask the Observatory (Select) to open a collection and show its UMAP

@@ -419,7 +419,7 @@ study_and_gene_observers <- function(input, output, session) {
         selected_gene <- resolve_gene_selection(
           gene_name_list_local,
           preferred = isolate(input$gene),
-          fallback = default_gene
+          fallback = c(default_gene, rc_species_default_gene(gene_name_list_local))  # species switch: ATF4 ortholog, not the first gene
         )
         gene_update_select(gene_name_list, selected = selected_gene)
 

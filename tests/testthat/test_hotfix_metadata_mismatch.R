@@ -8,3 +8,17 @@ test_that("compute_collection_table skips megafst libraries missing from metadat
                         "not in the metadata")
   expect_setequal(colnames(res$table), c("A", "B"))
 })
+
+test_that("load_collection skips requested libraries missing from the megafst (pre-v2 hotfix)", {
+  d <- tempfile(); dir.create(d)
+  page <- file.path(d, "coverage_1_part1_forward.fst")
+  fst::write_fst(data.frame(A = 1:3, B = 4:6), page)
+  index <- file.path(d, "coverage_index.fst")
+  fst::write_fst(data.frame(file_forward = page, stringsAsFactors = FALSE), index)
+  local_mocked_bindings(coverageByTranscriptFST = function(grl, path, columns) list(data.table::data.table(A = 1:3, B = 4:6)[, ..columns]),
+                        rc_access_context = function() NULL, widthPerGroup = function(grl) 100)
+  grl <- GenomicRanges::GRangesList(tx1 = GenomicRanges::GRanges("1", IRanges::IRanges(1, 3), "+"))
+  res <- expect_message(load_collection(index, grl = grl, columns = c("A", "B", "NEW")), "not in the megafst")
+  expect_equal(colnames(res), c("A", "B"))
+  expect_error(suppressMessages(load_collection(index, grl = grl, columns = "NEW")), "None of the selected libraries")
+})

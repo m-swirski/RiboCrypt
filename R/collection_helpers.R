@@ -26,6 +26,19 @@ load_collection <- function(path, grl = attr(path, "range"), columns = NULL) {
   index_provided <- basename(path) == "coverage_index.fst"
   if (index_provided) {
     if (!subset_defined) stop("When path is index, grl must be a defined GRangesList")
+    # Hotfix (pre-v2 line): the collection experiment can list libraries that the megafst (built earlier) lacks.
+    # Read only the libraries present in the megafst pages instead of failing on missing columns.
+    if (!is.null(columns)) {
+      first_page <- fst::read_fst(path, columns = "file_forward", from = 1, to = 1)$file_forward
+      available <- fst::metadata_fst(file.path(dirname(path), basename(first_page)))$columnNames
+      missing_cols <- setdiff(columns, available)
+      if (length(missing_cols) > 0) {
+        message("Collection: ", length(missing_cols), " requested libraries are not in the megafst and are skipped (e.g. ",
+                paste(head(missing_cols, 3), collapse = ", "), ")")
+        columns <- intersect(columns, available)
+        if (!length(columns)) stop("None of the selected libraries are in this collection's megafst")
+      }
+    }
     avoid_lapply_speedup <- length(columns) > 3000 & widthPerGroup(grl) < 4e4
     if (avoid_lapply_speedup) {
       table <- coverageByTranscriptFST(grl, path, NULL)[[1]][, ..columns]

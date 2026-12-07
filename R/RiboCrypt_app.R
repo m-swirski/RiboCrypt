@@ -205,6 +205,13 @@ RiboCrypt_app <- function(
   cat("Done (UI setup):")
   print(round(Sys.time() - time_before, 2))
 
+  # Species pairing (species_pairing.R): collection all_samples-<Org> <-> merged track all_merged-<Org>,
+  # built once; off with browser_options["species_pairing"] = "FALSE" or options(RiboCrypt.species_pairing = FALSE)
+  species_pairing_on <- rc_species_pairing_enabled(browser_options)
+  species_pairings <- rc_species_pairings(data.table(
+    name = c(as.character(all_exp$name), as.character(all_exp_meta$name)),
+    libtypes = c(as.character(all_exp$libtypes %||% rep(NA_character_, nrow(all_exp))),
+                 rep(NA_character_, nrow(all_exp_meta)))), species_pairing_on)
   server <- function(input, output, session) {
     experimental_session_init(session, experimental_unlock)
     rc_plotly_session_load(session, isTRUE(nrow(all_exp_meta) > 0L) && !isTRUE(as.logical(browser_options[["plot_on_start"]])))
@@ -222,6 +229,9 @@ RiboCrypt_app <- function(
                        known_runs = selection_tracks_known_runs_fn(metadata))
     )
     rc_context_bar_server(input, output, session, v2, gene_index = gene_name_list)
+    # One species for all pages: wheel / Select / Tracks / Translons write v2$species, the others follow
+    if (species_pairing_on) rc_species_sync_server(session, v2, rv, df, species_pairings,
+                                                   default_collection = unname(browser_options["default_experiment_meta"]))
     rc_locus_mode_sync_server(input, session, v2, browser_genes = gene_name_list)  # phase 4: one locus across Tracks / Heatmap
     # phase 3 workflow (builder W, rc_flow.R): back-link, table row actions, onboarding, link notices
     rc_flow_server(input, output, session, v2, metadata = metadata, all_exp = all_exp,
@@ -260,13 +270,15 @@ RiboCrypt_app <- function(
       home_sel <- rc_home_server(input, output, session, all_exp, metadata, rv, collections = all_exp_meta$name)
       shiny::observeEvent(home_sel(), {
         t <- home_sel()
+        if (species_pairing_on) rc_species_set(v2, t$species, pending_collection = !is.null(t$collection))
         if (!is.null(t$collection)) return(rc_request_collection(v2, t$collection, session))
         rv$genome <- "ALL"; rv$exp <- t$experiment
         rc_switch_tab(session, "browser")
       })
     }
     # Navbar search box (gene / translon / study / Run -> view request)
-    rc_connect_level(v2, app_search_server("app_search", all_exp, metadata, gene_index = gene_name_list,
+    rc_connect_level(v2, app_search_server("app_search", all_exp, metadata,
+                                           gene_index = if (species_pairing_on) rc_species_search_index(v2, df, gene_name_list) else gene_name_list,
                                            collection = shiny::reactive(v2$collection())), session = session)
     rc_share_link_servers(input, v2)
     # phase 3 feature pages (F2): selection report, atlas in numbers, showcase (rc_select_request.R)
@@ -375,7 +387,8 @@ RiboCrypt_app <- function(
         on_first_tab(input, "Predicted Translons", function() {
           tr <- predicted_translons_server("predicted_translons", all_exp_full, browser_options,
                                            subset = v2$subset, collection = level_collection,
-                                           request = v2$request, metadata = metadata)
+                                           request = v2$request, metadata = metadata,
+                                           species = if (species_pairing_on) v2$species else NULL)
           rc_connect_level(v2, tr, session = session, level = "translons")
         }, prewarm = rc_translon_module_prewarm_delay())  # module servers built in idle time (~0.3 s of the first visit)
       }

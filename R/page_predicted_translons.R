@@ -111,11 +111,14 @@ predicted_translons_ui <- function(id, all_exp_translons, label = "predicted_tra
 #'  `organism` (else the selected one) and the card of `translon` (pep ID of the table)
 #' @param metadata sample metadata of the app (Run, BioProject, TISSUE, ...) for the card's "Usage across
 #'  libraries" block (translon_usage.R); NULL = the QC library table
+#' @param species reactiveVal shared species (v2$species, species_pairing.R) or NULL (pairing off): the
+#'  species select follows it, and "Load" / an atlas click sets it
 #' @return list(subset_out = reactive (libraries where a translon is seen, from the usage block), view_request = reactive, current_view = reactive
 #'  rc_view_request of the shown species / card, for share links)
 #' @keywords internal
 predicted_translons_server <- function(id, all_exp, browser_options, subset = reactive(NULL),
-                                       collection = reactive(NULL), request = reactive(NULL), metadata = NULL) {
+                                       collection = reactive(NULL), request = reactive(NULL), metadata = NULL,
+                                       species = NULL) {
   moduleServer(
     id,
     function(input, output, session) {
@@ -133,8 +136,21 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
         plot_triggered(TRUE)
         selected(NULL)
       }
+      tr_names <- predicted_translons_experiments(all_exp)$name
+      species_exp <- function() if (is.null(species)) NULL else
+        translon_request_experiment(isolate(species()), tr_names)
+      # species pairing: the select follows the shared species; a loaded table is reloaded
+      if (!is.null(species)) observeEvent(species(), {
+        exp <- species_exp()
+        if (is.null(exp)) return()
+        if (!identical(exp, isolate(input$dff)))
+          updateSelectizeInput(session, "dff", choices = tr_names, selected = exp, server = TRUE)
+        loaded <- tryCatch(name(isolate(md())$df), error = function(e) NULL)
+        if (!is.null(loaded) && !identical(loaded, exp)) load_species(exp)
+      }, ignoreInit = FALSE, ignoreNULL = TRUE)
       observeEvent(input$go, {
         req(isTruthy(input$dff))
+        if (!is.null(species)) rc_species_set(list(species = species), rc_species_of_name(isolate(input$dff)))
         load_species(isolate(input$dff))
         bslib::nav_select("view", "table")
       })
@@ -142,7 +158,7 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
       # empty waiting for "Load" (UI test 2026-12-02). "Load" still switches species later.
       observeEvent(input$view, {
         req(identical(input$view, "table"), is.null(md()), isTruthy(input$dff))
-        load_species(input$dff)
+        load_species(species_exp() %||% input$dff)  # the client select may still hold the old species
       })
       table_key <- reactive({
         req(md(), md()$df)
@@ -360,6 +376,7 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
           req(FALSE)
         }
         updateSelectizeInput(session, "dff", choices = predicted_translons_experiments(all_exp)$name, selected = exp, server = TRUE)
+        if (!is.null(species)) rc_species_set(list(species = species), rc_species_of_name(exp))
         load_species(exp)
         bslib::nav_select("view", "table")
       })

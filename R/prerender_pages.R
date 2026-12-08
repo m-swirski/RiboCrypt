@@ -98,6 +98,7 @@ qc_prerender <- function(collection, tabs = c("library", "collection")) {
     quiet(qc_motif_profile(dir, "TIS", study_runs, c(-30L, 60L)))
     quiet(qc_motif_band(dir, "TIS", c(-30L, 60L)))
     quiet(qc_read_lengths_raw(study$table[Run == run]$study_dir, run))
+    quiet(qc_prerender_outputs(df, run))
   } else {
     quiet(qc_collection_matrices(d, "unique"))
     quiet(qc_motif_profile(dir, "TTS", study_runs, c(-60L, 30L)))
@@ -105,4 +106,30 @@ qc_prerender <- function(collection, tabs = c("library", "collection")) {
     quiet(qc_gene_annotation(df))
   }
   invisible(nrow(d$table))
+}
+
+#' Fill the shared Shiny cache (bindCache) with the default QC library panels
+#'
+#' bindCache() fills only when a renderer runs, so the first visitor after a start paid ~1.5 s of plot building
+#' (frame usage, read lengths, start-codon profile, mapping, biotype) although the pre-render had read the data.
+#' This runs the QC module once in a mock session (shiny::testServer) on the app cache, with the page's default
+#' inputs and the example library, so the keys and values are those of a real first visit. Only effective when
+#' called from the running app (the cache of the app is found with getShinyOption("cache")); otherwise it does
+#' nothing. Switch off with `options(RiboCrypt.qc_prerender_outputs = FALSE)`.
+#' @param df ORFik experiment of the collection
+#' @param run character(1), library of the page default
+#' @return invisible(TRUE) when the module ran
+#' @keywords internal
+qc_prerender_outputs <- function(df, run) {
+  default_run <- run  # the module code below sees its own `run` reactive
+  cache <- shiny::getShinyOption("cache")
+  if (!isTRUE(getOption("RiboCrypt.qc_prerender_outputs", TRUE)) || is.null(cache)) return(invisible(FALSE))
+  suppressWarnings(shiny::testServer(qc_explorer_server, args = list(subset = shiny::reactive(NULL),
+                                                                    collection = shiny::reactive(df)), {
+    shiny::shinyOptions(cache = cache)  # the mock session has its own cache object: use the app's
+    session$flushReact()
+    session$setInputs(run = default_run, lib_mapper = "all", lib_anchor = "TIS")
+    for (o in c("lib_frames", "lib_lengths", "lib_profile", "lib_mapping", "lib_biotype", "lib_ends")) try(output[[o]], silent = TRUE)
+  }))
+  invisible(TRUE)
 }

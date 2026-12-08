@@ -17,12 +17,14 @@ rc_page_groups_enabled <- function() isTRUE(getOption("RiboCrypt.page_groups", T
 
 #' Pages shown as views of one page
 #'
-#' @return named list (group id) of list(label, switch_label, views = named character (view label -> tab
-#'  value; the first is the navbar entry), help = named character (tab value -> one line))
+#' @return named list (group id) of list(label, entry (label of the navbar entry when it differs from the page
+#'  label), switch_label, views = named character (view label -> tab value; the first is the navbar entry),
+#'  help = named character (tab value -> one line))
 #' @keywords internal
 rc_page_groups <- function() {
   list(
-    locus = list(label = "Single locus", switch_label = "Plot mode",
+    # entry: the item inside the "Single locus" menu is named after its two plot modes (Håkon 2026-12-08)
+    locus = list(label = "Single locus", entry = "Tracks / Heatmap", switch_label = "Plot mode",
                  views = c(Tracks = "browser", Heatmap = "MegaBrowser"),
                  icons = c("chart-line", "table-cells"),
                  help = c(browser = "One coverage track per selection group (or per library of one experiment when no selection is active), with sequence, ORFs and annotation tracks",
@@ -88,7 +90,7 @@ rc_page_group_member <- function(tab, group) {
     tab$children <- tab$children[-1]
   }
   tab$children <- c(list(bar), tab$children)
-  if (identical(value, unname(g$views[1]))) tab$attribs$title <- g$label  # the navbar entry names the page
+  if (identical(value, unname(g$views[1]))) tab$attribs$title <- g$entry %||% g$label  # the navbar entry names the page
   tab
 }
 

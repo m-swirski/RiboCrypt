@@ -25,7 +25,7 @@ rc_species_pairing_enabled <- function(browser_options = NULL) {
 rc_species_pairing_pages <- function() {
   p <- function(page, tab, source, note) data.frame(page = page, tab = tab, source = source, note = note)
   rbind(
-    p("Home species wheel", "home", "writer", "sets the species (collection opened in Select, Tracks on the merged track)"),
+    p("Home species wheel", "home", "writer", "sets the species and opens Tracks on the merged track (the collection follows for Select)"),
     p("Select (UMAP / table)", "Observatory", "collection", "writer too: its species dropdown sets the species"),
     p("Heatmap (MegaBrowser)", "MegaBrowser", "collection", "switches when opened"),
     p("Meta-loci", "metalocus", "collection", ""),

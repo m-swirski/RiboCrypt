@@ -22,7 +22,11 @@ test_that("group switch marks the current view and links every view by tab value
   expect_match(html, "Plot mode", fixed = TRUE)
   tab <- shiny::tabPanel("Tracks", value = "browser", shiny::div("body"))
   m <- rc_page_group_member(tab, "locus")
-  expect_identical(m$attribs$title, "Single locus")  # the navbar entry names the page
+  expect_identical(m$attribs$title, "Tracks / Heatmap")  # the entry inside the "Single locus" menu (Håkon 2026-12-08)
+  expect_identical(m$attribs[["data-value"]], "browser")  # label only: the tab value stays
+  expect_identical(rc_page_groups()$locus$label, "Single locus")
+  mm <- rc_page_group_member(shiny::tabPanel("Landmarks", value = "metalocus"), "metaloci")
+  expect_identical(mm$attribs$title, "Meta-loci")  # groups without an entry label keep the page label
   expect_match(as.character(m$children[[1]]), "rc-pg-bar", fixed = TRUE)
   m2 <- rc_page_group_member(shiny::tabPanel("Heatmap", value = "MegaBrowser"), "locus")
   expect_identical(m2$attribs$title, "Heatmap")

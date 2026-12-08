@@ -110,8 +110,13 @@
     const body = rows.length ? '<dl class="rc-home-info">' + rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('') + '</dl>' : '';
     return { head, body };
   }
+  // same rule as rc_home_click_target() (R/page_home.R): Tracks on the merged track; Select only without one
+  function opensSelect(target) {
+    const merged = 'all_merged-' + String(target.name || '').replace(/ /g, '_');
+    return !!target.collection && String(target.experiment || '').toLowerCase() !== merged.toLowerCase();
+  }
   function tipText(t, colour) {
-    const hint = !t.target ? 'not available in this session' : t.target.collection ? 'Click to open in Select' : 'Click to open the merged track';
+    const hint = !t.target ? 'not available in this session' : opensSelect(t.target) ? 'Click to open in Select' : 'Click to open its tracks (Single locus)';
     const h = infoHtml(t.info, t.species);
     return `${h.head}<br><span class="rc-home-dot" style="background:${colour}"></span>${esc(t.group)}` +
       `<br>${plural(t.libraries, 'library', 'libraries')} · ${plural(t.studies, 'study', 'studies')}${h.body}<br><small>${hint}</small>`;

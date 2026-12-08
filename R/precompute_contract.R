@@ -300,17 +300,20 @@ rc_product_tag <- function(value, info) {
 #' @param cache_key any R object identifying the live computation (default: id, dir, key, params, runs)
 #' @param allow_private logical, required TRUE for products registered as private
 #' @param on_fallback function(status) called before a live computation (progress, notification)
+#' @param accept_stale logical, also read a stale file of the current product version (rc_product_stored());
+#'  the provenance keeps status "stale" and its reason
 #' @return the value, with attribute "rc_product": list(id, key, source = "precomputed" |
 #'  "live" | "session cache", status, reason, built_at, path, seconds). Read with rc_product_info().
 #' @keywords internal
 rc_product_get <- function(id, dir, key = NULL, compute = NULL, runs = NULL, params = NULL, columns = NULL,
-                           rows = NULL, cache = TRUE, cache_key = NULL, allow_private = FALSE, on_fallback = NULL) {
+                           rows = NULL, cache = TRUE, cache_key = NULL, allow_private = FALSE, on_fallback = NULL,
+                           accept_stale = FALSE) {
   p <- rc_products(id)
   if (p$private && !isTRUE(allow_private)) stop("Product '", id, "' is restricted: custom access only")
   st <- rc_product_status(id, dir, key, runs, params)
   info <- list(id = id, key = key, source = "precomputed", status = st$status, reason = st$reason,
                built_at = st$built_at, path = st$path, seconds = NA_real_)
-  if (st$status == "hit") {
+  if (st$status == "hit" || (isTRUE(accept_stale) && rc_product_stored(st, p))) {
     t0 <- proc.time()[["elapsed"]]
     value <- tryCatch(rc_product_read_file(st$path, p$format, columns, rows), error = function(e) e)
     if (inherits(value, "error")) {
@@ -348,6 +351,21 @@ rc_product_get <- function(id, dir, key = NULL, compute = NULL, runs = NULL, par
   rc_product_tag(rc_product_rows(value, rows), info)
 }
 
+#' Is there a stored file the app can read: a hit, or a stale file of the current product version?
+#'
+#' Stale = built with other parameters, libraries or input files (the layout is the same). A file without a
+#' manifest or of another product version is not readable. Used where a stored result is shown instead of an
+#' expensive live computation (Differential page); the provenance then says "stored ..., not current".
+#' @param st list from rc_product_status()
+#' @param p product record (rc_products(id))
+#' @return logical(1)
+#' @keywords internal
+rc_product_stored <- function(st, p) {
+  identical(st$status, "hit") ||
+    (identical(st$status, "stale") && is.list(st$manifest) && identical(as.integer(st$manifest$version), p$version) &&
+       isTRUE(file.exists(st$path)))
+}
+
 #' Provenance of a value returned by rc_product_get()
 #' @keywords internal
 rc_product_info <- function(x) attr(x, "rc_product", exact = TRUE)
@@ -360,6 +378,8 @@ rc_product_label <- function(info) {
   if (is.null(info)) return("")
   if (identical(info$source, "precomputed")) {
     day <- substr(as.character(info$built_at), 1L, 10L)
+    if (identical(info$status, "stale"))  # read with accept_stale: shown, but not what a fit would give now
+      return(paste0("stored", if (!is.na(day) && nzchar(day)) paste0(" ", day), ", not current (", info$reason, ")"))
     return(if (is.na(day) || !nzchar(day)) "precomputed" else paste("precomputed", day))
   }
   why <- switch(info$status, miss = "no precomputed table", stale = paste0("precomputed table is stale (", info$reason, ")"),
@@ -376,7 +396,7 @@ rc_product_label <- function(info) {
 rc_product_badge <- function(info, prefix = NULL) {
   if (!is.null(attr(info, "rc_product", exact = TRUE))) info <- rc_product_info(info)
   if (is.null(info)) return(NULL)
-  pre <- identical(info$source, "precomputed")
+  pre <- identical(info$source, "precomputed") && !identical(info$status, "stale")
   col <- if (pre) "#2e7d5b" else "#a8641a"
   shiny::tags$span(
     class = paste("rc-product-badge", if (pre) "rc-product-precomputed" else "rc-product-live"),

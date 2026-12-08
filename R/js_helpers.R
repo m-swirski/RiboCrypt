@@ -517,3 +517,34 @@ helper_button_redirect_call <- function() {
                           };
         ')))))
 }
+
+
+#' Draw the sequence hook's startup state in the first plot
+#'
+#' inst/js/render_on_zoom.js, on its first run, styles the x axis (ticks outside, no zero line) and adds the
+#' "Click to copy sequence" placeholder when the view is wider than `distance`: two more full Plotly redraws
+#' right after the first draw (50 ms for a short gene, ~900 ms for TTN). The plot is sent with exactly that
+#' state, so the script finds nothing to change (it still handles every later zoom). When the view is
+#' narrow, or the placeholder is not what the script would add, the script does its work as before.
+#' @param plot built plotly (after browser_plot_final_layout_polish)
+#' @param nplots,distance as addJSrender (y axis of the nucleotide track is "y<nplots + 1>"; `distance` the
+#'  zoom width below which letters replace the placeholder)
+#' @return plot
+#' @keywords internal
+rc_sequence_startup_state <- function(plot, nplots, distance) {
+  layout <- plot$x$layout
+  range <- suppressWarnings(as.numeric(layout$xaxis$range))
+  if (is.null(plot$x$data) || length(range) != 2L || anyNA(range) || !isFALSE(layout$xaxis$autorange)) return(plot)
+  plot$x$layout$xaxis$ticks <- "outside"
+  plot$x$layout$xaxis$zeroline <- FALSE
+  start <- floor(range[1]); end <- ceiling(range[2])
+  if (end - start <= distance) return(plot)
+  plot$x$data[[length(plot$x$data) + 1L]] <- list(
+    x = list((start + end) / 2), y = list(0.5), text = "\u00A0\u00A0\u00A0Click to copy sequence\u00A0\u00A0\u00A0",
+    mode = "markers+text", type = "scatter", textposition = "middle center",
+    textfont = list(color = "gray", size = 18),
+    marker = list(size = 100, color = "rgba(0,0,0,0)", opacity = 0.01, line = list(width = 0)),
+    name = "sequence_placeholder", hoverinfo = "text", showlegend = FALSE,
+    xaxis = "x", yaxis = paste0("y", nplots + 1))
+  plot
+}

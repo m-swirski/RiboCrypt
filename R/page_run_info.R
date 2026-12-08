@@ -1,6 +1,6 @@
 sample_info_ui <- function(id, label = "sample_info") {
   ns <- NS(id)
-  tabPanel(title = "Samples", icon = icon("rectangle-list"),
+  tabPanel(title = "Samples", icon = icon("vials"),
            h2("All samples (processed subset)"),
            rc_row_actions_hint("library"),  # phase 3 T4: row click -> "Open in ..." (rc_open_in.R)
            mainPanel(

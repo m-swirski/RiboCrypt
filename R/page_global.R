@@ -97,7 +97,7 @@ global_ui <- function(id, label = "Global / differential") {
   ns <- shiny::NS(id)
   spin <- function(x) shinycssloaders::withSpinner(x, color = "#0dc5c1")
   metrics_tab <- shiny::tabPanel(
-    "Library metrics",
+    "Library metrics", icon = shiny::icon("gauge"),
     shiny::fluidRow(
       shiny::column(3, shiny::selectInput(ns("x"), "X metric", choices = NULL)),
       shiny::column(3, shiny::selectInput(ns("y"), "Y metric", choices = NULL)),
@@ -117,7 +117,7 @@ global_ui <- function(id, label = "Global / differential") {
     shiny::h4("Library metrics table"),
     spin(rc_table_output(ns("table"))))
   diff_tab <- shiny::tabPanel(
-    "Differential",
+    "Differential", icon = shiny::icon("scale-unbalanced"),
     shiny::uiOutput(ns("groups_ui")),
     shiny::h4("Genes: differential expression"),
     differential_ui(ns("de")),
@@ -126,7 +126,7 @@ global_ui <- function(id, label = "Global / differential") {
     shiny::p("Codon dwell times of the subset groups, with study-aware intervals, are on the ",
              shiny::tags$a(href = "#", onclick = "var a=document.querySelector('a[data-value=\"codon_atlas\"]');if(a)a.click();return false;",
                            "Codon atlas"), " page."))
-  shiny::tabPanel(label, value = id, shiny::tabsetPanel(id = ns("tabs"), metrics_tab, diff_tab))
+  shiny::tabPanel(label, value = id, icon = shiny::icon("magnifying-glass-chart"), shiny::tabsetPanel(id = ns("tabs"), metrics_tab, diff_tab))
 }
 
 #' Global / differential level: server

@@ -4,7 +4,7 @@
 metadata_ui <- function(id, all_exp, all_exp_meta, label = "metadata", extra_tabs = list(),
                         title = "Data") {
   do.call(navbarMenu, c(list(
-    title = title, icon = icon("layer-group"),
+    title = title, icon = icon("database"),
     sample_info_ui("sample_info"),
     study_info_ui("study_info")), extra_tabs))
 }

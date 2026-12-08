@@ -97,7 +97,7 @@ qc_explorer_ui <- function(id, label = "QC") {
   mapper <- function(id) shiny::radioButtons(ns(id), NULL, c(`All mappers` = "all", `Unique mappers` = "unique"),
                                              inline = TRUE)
   library_tab <- bslib::nav_panel(
-    "Library", value = "library",
+    "Library", value = "library", icon = shiny::icon("vials"),
     bslib::layout_columns(col_widths = c(6, 3, 3),
       shiny::selectizeInput(ns("run"), "Library (Run)", choices = NULL, width = "100%",
                             options = list(placeholder = "Run (SRR...), study or grade")),
@@ -127,7 +127,7 @@ qc_explorer_ui <- function(id, label = "QC") {
            help = "Share of reads by first (5') and last (3') base; enzyme and ligation biases show here.")),
     qc_gene_periodicity_ui(ns("gene")))
   study_tab <- bslib::nav_panel(
-    "Study", value = "study",
+    "Study", value = "study", icon = shiny::icon("book-open"),
     bslib::layout_columns(col_widths = c(6, 6),
       shiny::selectizeInput(ns("study"), "Study", choices = NULL, width = "100%"),
       shiny::uiOutput(ns("study_links"))),
@@ -138,7 +138,7 @@ qc_explorer_ui <- function(id, label = "QC") {
     card("Libraries (click a row to open it)", spin(rc_table_output(ns("study_table"))),
          help = "Sorted by grade, worst first. Reasons list every unmet grade-A criterion."))
   collection_tab <- bslib::nav_panel(
-    "Collection", value = "collection",
+    "Collection", value = "collection", icon = shiny::icon("layer-group"),
     shiny::uiOutput(ns("collection_note")),
     bslib::layout_columns(col_widths = c(3, 3, 3, 3),
       shiny::radioButtons(ns("scope"), "Libraries", c(`All in collection` = "all", `Active subset` = "subset"), inline = TRUE),
@@ -160,7 +160,7 @@ qc_explorer_ui <- function(id, label = "QC") {
     bslib::accordion(open = FALSE, bslib::accordion_panel("How grades are defined", shiny::uiOutput(ns("grade_help")))))
   bslib::nav_panel(label, value = id, icon = shiny::icon("clipboard-check"),
                    bslib::navset_card_underline(id = ns("tabs"), library_tab, study_tab, collection_tab,
-                     bslib::nav_panel("Read lengths", value = "readlengths", readlength_explorer_ui(ns("readlengths")))))  # phase 3 F3
+                     bslib::nav_panel("Read lengths", value = "readlengths", icon = shiny::icon("ruler-horizontal"), readlength_explorer_ui(ns("readlengths")))))  # phase 3 F3
 }
 
 #' Colour of the "Subset group" scatter colouring: the selection's groups in their order and colours,

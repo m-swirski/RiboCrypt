@@ -1,7 +1,7 @@
 #' Lazy coding-region comparison workspace.
 #' @noRd
 megabrowser_translon_ui <- function(ns) {
-  tabPanel("Translon enrichment", value = "Translon enrichment",
+  tabPanel("Translon enrichment", value = "Translon enrichment", icon = icon("arrow-up-right-dots"),
     div(class = "mega-layout-controls",
       selectizeInput(ns("translon_pair"), "Coverage ratio", choices = NULL),
       tags$span(icon("info-circle"), role = "img", `aria-label` = "Statistical interpretation",
@@ -9,9 +9,9 @@ megabrowser_translon_ui <- function(ns) {
       downloadButton(ns("translon_ratios_csv"), "Library ratios CSV"),
       downloadButton(ns("translon_stats_csv"), "Statistics CSV"),
       downloadButton(ns("translon_regions_csv"), "Regions CSV")),
-    tabsetPanel(tabPanel("Ratios", plotlyOutput(ns("translon_ratios_plot"))),
-      tabPanel("Cluster statistics", rc_table_output(ns("translon_statistics"))),
-      tabPanel("Regions",
+    tabsetPanel(tabPanel("Ratios", icon = icon("percent"), plotlyOutput(ns("translon_ratios_plot"))),
+      tabPanel("Cluster statistics", icon = icon("calculator"), rc_table_output(ns("translon_statistics"))),
+      tabPanel("Regions", icon = icon("location-dot"),
         actionButton(ns("translon_add_region"), label = NULL, icon = icon("plus"),
           title = "Add transcript region", `aria-label` = "Add transcript region"),
         rc_table_output(ns("translon_regions")))))

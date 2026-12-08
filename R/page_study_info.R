@@ -1,6 +1,6 @@
 study_info_ui <- function(id, label = "study_info") {
   ns <- NS(id)
-  tabPanel(title = "Studies", icon = icon("rectangle-list"),
+  tabPanel(title = "Studies", icon = icon("book-open"),
            h2("Supported studies overview"),
            # phase 3: study card of the clicked / requested study (R/study_card.R)
            study_card_ui(ns("card")),

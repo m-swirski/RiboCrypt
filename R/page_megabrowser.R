@@ -90,7 +90,7 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
     # ---- Full Width Main Panel ----
     fluidRow(
       tabsetPanel(id = ns("mb_tabs"), type = "tabs",
-                  tabPanel("Heatmap", fluidRow(
+                  tabPanel("Heatmap", icon = icon("table-cells"), fluidRow(
                     jqui_resizable(
                       div(
                         class = "mega-plot-grid",
@@ -107,23 +107,23 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
                       )
                     )
                   )),
-                  tabPanel("Factor enrichment", tabsetPanel(id = ns("factor_tabs"),
-                  tabPanel("Enrichment", plotlyOutput(outputId = ns("e"))),
-                  tabPanel("Group summary",
+                  tabPanel("Factor enrichment", icon = icon("scale-unbalanced"), tabsetPanel(id = ns("factor_tabs"),
+                  tabPanel("Enrichment", icon = icon("chart-bar"), plotlyOutput(outputId = ns("e"))),
+                  tabPanel("Group summary", icon = icon("layer-group"),
                            div(class = "mega-layout-controls",
                                downloadButton(ns("download_groups"), "Group summary CSV"),
                                downloadButton(ns("download_membership"), "Library membership CSV")),
                            rc_table_output(ns("group_summary"))),
-                  tabPanel("Subset groups",
+                  tabPanel("Subset groups", icon = icon("object-group"),
                            tags$p("CDS share = CDS / (leader + CDS) signal per library of the active subset; ",
                                   "difference of medians to the reference group (descriptive). P: per-study differences (studies with libraries in both groups), Wilcoxon signed-rank over studies, BH over groups; given only from 6 such studies."),
                            plotlyOutput(ns("cds_share_plot")),
                            tableOutput(ns("cds_share_stats")),
                            tags$p("Frame share inside the CDS per group (frame 0 = CDS frame; mean over libraries)."),
                            plotlyOutput(ns("group_frame_share"), height = "260px")),
-                  tabPanel("Statistics",
+                  tabPanel("Statistics", icon = icon("calculator"),
                            rc_table_output(ns("stats")) %>% shinycssloaders::withSpinner(color="#0dc5c1")),
-                  tabPanel("Result table",
+                  tabPanel("Result table", icon = icon("table"),
                            uiOutput(outputId = ns("result_table_controls")),
                            rc_table_output(ns("result_table")) %>%
                              shinycssloaders::withSpinner(color="#0dc5c1")))),

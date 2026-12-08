@@ -92,7 +92,7 @@ tutorial_help_intros <- function() {
 #' @noRd
 tutorial_ui <- function(id, showcase = NULL) {
   ns <- NS(id)
-  tabPanel(title = "Tutorial", value = "tutorial", icon = icon("question"),
+  tabPanel(title = "Tutorial", value = "tutorial", icon = icon("graduation-cap"),
            tags$style(HTML(".rc-tutorial{max-width:820px;margin:0 auto 60px auto;font-size:15px;line-height:1.55}
 .rc-tutorial h2{margin-top:1.6em;padding-top:.3em;border-top:1px solid #e5e5e5}
 .rc-tutorial ul{padding-left:1.2em}.rc-tutorial li a{font-weight:500}

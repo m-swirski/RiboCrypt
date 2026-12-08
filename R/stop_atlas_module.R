@@ -37,7 +37,7 @@ stop_atlas_ui <- function(id = "stop_atlas", label = "Stop codons") {
   ns <- shiny::NS(id)
   views <- shiny::tabsetPanel(
     id = ns("view"), type = "pills",
-    shiny::tabPanel("Contexts", value = "contexts",
+    shiny::tabPanel("Contexts", value = "contexts", icon = shiny::icon("font"),
       shiny::div(class = "ca-note", "Rows: stop codon. Columns: the nucleotide after it (+4). Each cell is the median over studies."),
       shiny::div(class = "sa-three",
         shiny::div(shiny::h5("Pause at the stop codon"),
@@ -49,22 +49,22 @@ stop_atlas_ui <- function(id = "stop_atlas", label = "Stop codons") {
         shiny::div(shiny::h5("In-frame leakage"),
                    shiny::div(class = "sa-cap", "Only the periodic, in-frame part: the strict readthrough estimate. Near zero is the rule."),
                    shiny::uiOutput(ns("grid_leak_ui"))))),
-    shiny::tabPanel("Ranked", value = "ranked",
+    shiny::tabPanel("Ranked", value = "ranked", icon = shiny::icon("arrow-down-wide-short"),
       shiny::div(class = "ca-row",
         shinyWidgets::radioGroupButtons(ns("measure"), "Measure", size = "sm",
           choices = c(Pause = "pause", `In-frame leakage` = "leak", `3' UTR footprints` = "trailer"), selected = "pause"),
         shiny::checkboxInput(ns("by_group"), "Selection groups side by side (first four)", TRUE)),
       shiny::div(class = "ca-note", "Dot: median over studies. Thick line: middle half of the studies. Thin line: 5 to 95 % of the studies."),
       shiny::uiOutput(ns("ranked_ui"))),
-    shiny::tabPanel("Profile", value = "profile",
+    shiny::tabPanel("Profile", value = "profile", icon = shiny::icon("chart-line"),
       shiny::div(class = "ca-note", "P-sites around the stop codon per stop codon, each gene scaled to its CDS level (codons -50 to -11),",
                  "median over studies. The peak 3 nt before the stop is the terminating ribosome (stop codon in the A site);",
                  "after the stop the level drops 20- to 50-fold. Log axis."),
       shiny::uiOutput(ns("profile_ui"))),
-    shiny::tabPanel("Species", value = "species", shiny::uiOutput(ns("species_ui"))),
-    shiny::tabPanel("Genes", value = "genes", shinycssloaders::withSpinner(shiny::uiOutput(ns("genes_ui")), color = "#2a78d6", type = 7, size = 0.6)))
+    shiny::tabPanel("Species", value = "species", icon = shiny::icon("earth-americas"), shiny::uiOutput(ns("species_ui"))),
+    shiny::tabPanel("Genes", value = "genes", icon = shiny::icon("dna"), shinycssloaders::withSpinner(shiny::uiOutput(ns("genes_ui")), color = "#2a78d6", type = 7, size = 0.6)))
   shiny::tabPanel(
-    label, value = id, site_atlas_css(),
+    label, value = id, icon = shiny::icon("hand"), site_atlas_css(),
     shiny::div(class = "ca-page sa-page",
       shiny::div(class = "ca-head", shiny::h2(shiny::textOutput(ns("title"), inline = TRUE)),
                  shiny::p(class = "ca-sub", "How long ribosomes wait at each stop codon and how often they read through it, by stop codon",

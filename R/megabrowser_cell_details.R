@@ -102,9 +102,9 @@ megabrowser_cell_modal <- function(ns, selection, regions, fields, field) {
       selectInput(ns("cell_reference"), "Reference region", setNames(references$Region, paste(references$Display_label, references$Region))),
       selectizeInput(ns("cell_metadata"), "Metadata field", fields, selected = field),
       tags$span(icon("info-circle"), title = "Scores are log2(region/reference density), without a pseudocount. Zero ratios have score -Inf and are counted but omitted from the finite distribution. Metadata quartiles are log2-transformed raw-ratio quartiles, including zeros. Support requires adequate numerator and reference coverage but does not filter rank tests. Coverage sums are not independent read counts. Quartiles and Rank_biserial describe libraries (no test). P compares each term with the other terms inside the same study (difference of log2 median ratios per study, Wilcoxon signed-rank over studies, BH within the field) and is given only when at least 6 studies contain both; otherwise effect sizes only.")),
-    tabsetPanel(id = ns("cell_tabs"), tabPanel("Distribution", plotlyOutput(ns("cell_distribution"), height = "260px")),
-      tabPanel("Libraries", rc_table_output(ns("cell_libraries"))),
-      tabPanel("Ratio by metadata", rc_table_output(ns("cell_ratio_metadata")))),
+    tabsetPanel(id = ns("cell_tabs"), tabPanel("Distribution", icon = icon("chart-area"), plotlyOutput(ns("cell_distribution"), height = "260px")),
+      tabPanel("Libraries", icon = icon("vials"), rc_table_output(ns("cell_libraries"))),
+      tabPanel("Ratio by metadata", icon = icon("percent"), rc_table_output(ns("cell_ratio_metadata")))),
     footer = tagList(downloadButton(ns("cell_download"), "Libraries CSV"), modalButton("Close")))
 }
 

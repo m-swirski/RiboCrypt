@@ -56,20 +56,20 @@ metalocus_ui <- function(id, label = "Meta-loci") {
             div(style = "pointer-events:auto;", rc_export_ui(ns("export"), label = "Download"))),
         tabsetPanel(
           id = ns("tabs"),
-          tabPanel("Libraries", plotly::plotlyOutput(ns("heatmap"), height = "750px") %>%
+          tabPanel("Libraries", icon = icon("table-cells"), plotly::plotlyOutput(ns("heatmap"), height = "750px") %>%
                      shinycssloaders::withSpinner(color = "#0dc5c1")),
-          tabPanel("Groups side by side",
+          tabPanel("Groups side by side", icon = icon("table-columns"),
                    fluidRow(column(3, selectInput(ns("group_a"), "Group A", choices = NULL)),
                             column(3, selectInput(ns("group_b"), "minus group B", choices = NULL)),
                             column(3, checkboxInput(ns("within_study"), "Within study (only studies with both groups)", FALSE)),
                             # are the groups comparable (shared studies) or confounded with study: builder F2's badge
                             column(3, div(style = "margin-top:26px;", uiOutput(ns("fairness"))))),
                    plotly::plotlyOutput(ns("overlay"), height = "600px") %>% shinycssloaders::withSpinner(color = "#0dc5c1")),
-          tabPanel("Merged per group", plotly::plotlyOutput(ns("profile"), height = "650px") %>%
+          tabPanel("Merged per group", icon = icon("chart-line"), plotly::plotlyOutput(ns("profile"), height = "650px") %>%
                      shinycssloaders::withSpinner(color = "#0dc5c1")),
-          tabPanel("Frame share", plotly::plotlyOutput(ns("frame_share"), height = "450px") %>%
+          tabPanel("Frame share", icon = icon("chart-pie"), plotly::plotlyOutput(ns("frame_share"), height = "450px") %>%
                      shinycssloaders::withSpinner(color = "#0dc5c1")),
-          tabPanel("Loci as rows",
+          tabPanel("Loci as rows", icon = icon("bars"),
                    fluidRow(column(3, selectInput(ns("loci_group"), "Libraries", choices = c("All groups" = ""))),
                             column(5, uiOutput(ns("loci_cost"))),
                             column(4, conditionalPanel(sprintf("input['%s'] == 'stored'", ns("source")),

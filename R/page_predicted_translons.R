@@ -51,10 +51,10 @@ predicted_translons_css <- function() {
 
 predicted_translons_ui <- function(id, all_exp_translons, label = "predicted_translons") {
   ns <- NS(id)
-  plot_tab <- function(title, output) bslib::nav_panel(title, plotlyOutput(ns(output), height = "360px") %>%
+  plot_tab <- function(title, output, icon_name) bslib::nav_panel(title, icon = icon(icon_name), plotlyOutput(ns(output), height = "360px") %>%
                                                          shinycssloaders::withSpinner(color = "#0dc5c1"))
   tabPanel(
-    title = "Translons", value = "Predicted Translons", icon = icon("rectangle-list"),
+    title = "Translons", value = "Predicted Translons", icon = icon("bars-staggered"),
     shinyjs::useShinyjs(), predicted_translons_css(),
     div(class = "rc-translon-toolbar",
       div(class = "rc-translon-study-group",
@@ -76,9 +76,9 @@ predicted_translons_ui <- function(id, all_exp_translons, label = "predicted_tra
           sidebar = bslib::sidebar(width = 300, open = "desktop", title = "Filters", uiOutput(ns("filters"))),
           uiOutput(ns("table_kpis")),
           bslib::navset_pill(id = ns("plot_view"),
-            plot_tab("Classes", "plot_classes"), plot_tab("Length", "plot_lengths"),
-            plot_tab("Start codon", "plot_starts"), plot_tab("Position vs CDS", "plot_position"),
-            plot_tab("Score vs length", "plot_score")),
+            plot_tab("Classes", "plot_classes", "shapes"), plot_tab("Length", "plot_lengths", "ruler-horizontal"),
+            plot_tab("Start codon", "plot_starts", "play"), plot_tab("Position vs CDS", "plot_position", "arrows-left-right"),
+            plot_tab("Score vs length", "plot_score", "braille")),
           tags$p(class = "rc-translon-note", "Click a row to open its card; click a pep ID to show its predicted structure."),
           rc_table_output(ns("translon_table")) %>% shinycssloaders::withSpinner(color = "#0dc5c1"))),
       bslib::nav_panel("Card", value = "card", icon = icon("id-card"),

@@ -134,7 +134,7 @@ rc_genomes_field_label <- function(x) {
 #' @keywords internal
 genomes_ui <- function(id) {
   ns <- shiny::NS(id)
-  shiny::tabPanel(title = "Genomes", value = "genomes", icon = shiny::icon("dna"),
+  shiny::tabPanel(title = "Genomes", value = "genomes", icon = shiny::icon("sitemap"),
     rc_pages_style(),
     shiny::tags$style(shiny::HTML("
       .rc-genomes .rc-genomes-bin { color: var(--rc-muted, #74888a); margin-left: 4px; }

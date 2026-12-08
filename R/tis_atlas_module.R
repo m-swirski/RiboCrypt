@@ -56,27 +56,27 @@ tis_atlas_ui <- function(id = "tis_atlas", label = "Start codons") {
   ns <- shiny::NS(id)
   views <- shiny::tabsetPanel(
     id = ns("view"), type = "pills",
-    shiny::tabPanel("Start codons", value = "codons",
+    shiny::tabPanel("Start codons", value = "codons", icon = shiny::icon("play"),
       shiny::div(class = "ca-row", shinyWidgets::radioGroupButtons(ns("kozak"), "Leader sites with", size = "sm",
         choices = c(`Any -3 nucleotide` = "any", `-3 A or G` = "R", `-3 C or U` = "Y"), selected = "any")),
       shiny::div(class = "ca-note", "Dot: median over studies. Thick line: middle half of the studies. Thin line: 5 to 95 %.",
                  "\"Other codons\" are the remaining 54 codons in leaders: the baseline of a codon that is not a start."),
       shiny::uiOutput(ns("codons_ui"))),
-    shiny::tabPanel("Context", value = "context",
+    shiny::tabPanel("Context", value = "context", icon = shiny::icon("font"),
       shiny::div(class = "ca-note", "Annotated CDS starts by Kozak strength (strong: -3 A/G and +4 G; medium: one of the two; weak: neither),",
                  "and leader AUG, CUG, GUG, UUG and ACG by the -3 nucleotide."),
       shiny::uiOutput(ns("context_ui"))),
-    shiny::tabPanel("Selection groups", value = "groups",
+    shiny::tabPanel("Selection groups", value = "groups", icon = shiny::icon("object-group"),
       shiny::div(class = "ca-row", shinyWidgets::radioGroupButtons(ns("group_protocol"), "Libraries", size = "sm",
         choices = c(Elongation = "elongation", `Initiation inhibitor` = "initiation"), selected = "elongation")),
       shiny::uiOutput(ns("groups_ui"))),
-    shiny::tabPanel("Profile", value = "profile",
+    shiny::tabPanel("Profile", value = "profile", icon = shiny::icon("chart-line"),
       shiny::div(class = "ca-note", "P-sites around leader AUG, CUG, GUG and UUG and around other codons, each leader scaled to its own mean,",
                  "relative to the upstream background, median over studies. Log axis."),
       shiny::uiOutput(ns("profile_ui"))),
-    shiny::tabPanel("Species", value = "species", shiny::uiOutput(ns("species_ui"))))
+    shiny::tabPanel("Species", value = "species", icon = shiny::icon("earth-americas"), shiny::uiOutput(ns("species_ui"))))
   shiny::tabPanel(
-    label, value = id, site_atlas_css(),
+    label, value = id, icon = shiny::icon("play"), site_atlas_css(),
     shiny::div(class = "ca-page sa-page",
       shiny::div(class = "ca-head", shiny::h2(shiny::textOutput(ns("title"), inline = TRUE)),
                  shiny::p(class = "ca-sub", "Where ribosomes start: the P-site peak on AUG and on near-cognate codons (CUG, GUG, UUG, ...), at annotated CDS",

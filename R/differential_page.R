@@ -318,10 +318,10 @@ differential_ui <- function(id) {
       spin(plotly::plotlyOutput(ns("plot"), height = "620px")),
       shiny::uiOutput(ns("gene_card")),
       shiny::tabsetPanel(
-        shiny::tabPanel("Genes", shiny::div(style = "margin:8px 0;", shiny::downloadButton(ns("download"), "Download table (csv)", class = "btn-sm"),
+        shiny::tabPanel("Genes", icon = shiny::icon("dna"), shiny::div(style = "margin:8px 0;", shiny::downloadButton(ns("download"), "Download table (csv)", class = "btn-sm"),
                                            shiny::downloadButton(ns("download_all"), "All measures of this contrast (csv)", class = "btn-sm")),
                         spin(rc_table_output(ns("table")))),
-        shiny::tabPanel("Samples and model",
+        shiny::tabPanel("Samples and model", icon = shiny::icon("sliders"),
           shiny::div(style = "display:flex; gap:10px; align-items:flex-start; justify-content:space-between;",
             shiny::helpText("Sanity checks of the study: the libraries the models used, their normalisation and whether replicates agree."),
             shiny::div(style = "flex:0 0 auto;", rc_export_ui(ns("export_qc"), label = "Download"))),
@@ -335,7 +335,7 @@ differential_ui <- function(id) {
             shiny::column(3, shiny::selectInput(ns("cor_modality"), "Sample correlation of", choices = NULL)),
             shiny::column(9, spin(plotly::plotlyOutput(ns("cor"), height = "420px")))),
           shiny::h5("Libraries"), rc_table_output(ns("samples"))),
-        shiny::tabPanel("Method", shiny::div(style = "max-width:900px; font-size:13px; margin-top:8px;", differential_method_text())))))
+        shiny::tabPanel("Method", icon = shiny::icon("book"), shiny::div(style = "max-width:900px; font-size:13px; margin-top:8px;", differential_method_text())))))
 }
 
 #' Method text of the page, for the active backend

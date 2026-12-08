@@ -125,6 +125,10 @@ rc_header_styling <- function() {
   .rc-locked-card > .fa, .rc-locked-card > svg { font-size: 28px; color: #9aaba8; margin-bottom: 10px; }
   .rc-locked-card h3 { font-size: 22px; margin: 4px 0 8px; color: #253f47; }
   .rc-locked-card p { font-size: 15px; margin: 0; }
+  /* design pass 2026-12-08: one top gap under the header. bslib adds a 20px navbar margin to every page and the
+     hidden pre-rendered Gene pane (speed_gene_card.R, height 0) kept its 2 x 10px padding: ~70px of blank space. */
+  .navbar + div > .tab-content > .tab-pane { margin-top: 6px !important; }
+  .tab-content > .tab-pane.rc-prerender:not(.active) { padding: 0 !important; margin: 0 !important; }
   /* app v2: long DataTables page lists wrap instead of widening the page (phones) */
   .dataTables_wrapper .pagination { flex-wrap: wrap; }
 

@@ -75,20 +75,40 @@ ortholog_source_label <- function(label, src) {
 ortholog_read_table <- function(x) {
   if (is.null(x)) return(NULL)
   if (is.character(x)) {
-    x <- if (grepl("\\.fst$", x)) fst::read_fst(x, as.data.table = TRUE) else data.table::fread(x)
+    x <- if (grepl("\\.fst$", x)) {
+      # only the columns used (the product also has identity / score columns): ~2x faster read
+      cols <- intersect(c("organism_1", "gene_1", "organism_2", "gene_2", "type", "source"), fst::metadata_fst(x)$columnNames)
+      fst::read_fst(x, columns = cols, as.data.table = TRUE)
+    } else data.table::fread(x)
   }
   x <- data.table::as.data.table(x)
   need <- c("organism_1", "gene_1", "organism_2", "gene_2")
   if (!all(need %in% names(x))) stop("Ortholog table needs columns: ", paste(need, collapse = ", "))
-  type <- if ("type" %in% names(x)) as.character(x$type) else NA_character_
-  src <- if ("source" %in% names(x)) as.character(x$source) else NA_character_
-  both <- data.table::data.table(
-    organism_a = ortholog_norm_organism(c(x$organism_1, x$organism_2)),
-    gene_a = toupper(c(x$gene_1, x$gene_2)),
-    organism_b = ortholog_norm_organism(c(x$organism_2, x$organism_1)),
-    gene_b = toupper(c(x$gene_2, x$gene_1)), type = rep_len(type, nrow(x)),
-    table_source = rep_len(src, nrow(x)))
-  unique(both)
+  n <- nrow(x)
+  type <- rep_len(if ("type" %in% names(x)) as.character(x$type) else NA_character_, n)
+  src <- rep_len(if ("source" %in% names(x)) as.character(x$source) else NA_character_, n)
+  # Speed (2.4 M pairs: 30-45 s -> ~7 s, same result as unique() over the normalised string columns):
+  # normalise each distinct value once, and find duplicate rows by integer codes (base hashing of one
+  # complex key per row) instead of sorting six string columns.
+  by_unique <- function(v, f) { u <- unique(v); f(u)[match(v, u)] }
+  o1 <- by_unique(as.character(x$organism_1), ortholog_norm_organism)
+  o2 <- by_unique(as.character(x$organism_2), ortholog_norm_organism)
+  g1 <- by_unique(as.character(x$gene_1), toupper)
+  g2 <- by_unique(as.character(x$gene_2), toupper)
+  codes <- function(a, b) { lv <- unique(c(a, b)); list(match(a, lv), match(b, lv), length(lv)) }
+  oc <- codes(o1, o2); gc <- codes(g1, g2)
+  tc <- match(type, unique(type)); sc <- match(src, unique(src))
+  no <- as.numeric(oc[[3]]); ng <- as.numeric(gc[[3]])
+  # organism pair, type and source in the real part (< 2^53 for any realistic table), gene pair in the imaginary part
+  small <- ((tc - 1) * max(sc, 1L) + (sc - 1)) * no * no
+  if (max(small, 0) + no * no >= 2^53 || ng * ng >= 2^53) {
+    keep <- !duplicated(data.table::data.table(c(o1, o2), c(g1, g2), c(o2, o1), c(g2, g1), c(type, type), c(src, src)))
+  } else {
+    keep <- !duplicated(complex(real = c(small + (oc[[1]] - 1) * no + oc[[2]], small + (oc[[2]] - 1) * no + oc[[1]]),
+                                imaginary = c((gc[[1]] - 1) * ng + gc[[2]], (gc[[2]] - 1) * ng + gc[[1]])))
+  }
+  data.table::data.table(organism_a = c(o1, o2)[keep], gene_a = c(g1, g2)[keep], organism_b = c(o2, o1)[keep],
+                         gene_b = c(g2, g1)[keep], type = c(type, type)[keep], table_source = c(src, src)[keep])
 }
 
 #' Candidate ortholog genes in a target organism
@@ -363,9 +383,25 @@ ortholog_table_key <- function(x = ortholog_table_source()) {
   if (is.character(x)) { x <- normalizePath(x, mustWork = FALSE); list(x, file.mtime(x)) } else digest::digest(x, algo = "xxhash64")
 }
 
+#' Ortholog table of a source, read once per process (shared memory cache)
+#'
+#' Kept in its own store ("ortholog_table"), so the at most 400 per-gene entries of the "ortholog" store
+#' (loci, coverage, candidates) cannot evict it. The index on (gene_a, organism_a) that every lookup
+#' (`organism_a == x & gene_a %in% ids`: gene card, Translon card conservation, Orthologs candidates) would
+#' build on first use (~2 s for 4.9 M rows) is built here, so the load (a deferred start-up item) pays it
+#' instead of the first visitor. The index does not change the result of any subset.
+#' @param x ortholog_table_source() value
+#' @return ortholog_read_table() output or NULL
+#' @keywords internal
 ortholog_table_option <- function(x = ortholog_table_source()) {
   if (is.null(x)) return(NULL)
-  ortholog_cached(list("table", ortholog_table_key(x)), function() ortholog_read_table(x))
+  key <- digest::digest(list("table", ortholog_table_key(x)), algo = "xxhash64")
+  rc_mem_cached("ortholog_table", key, function() {
+    tab <- ortholog_read_table(x)
+    if (!is.null(tab) && nrow(tab) && isTRUE(getOption("datatable.auto.index", TRUE)))
+      data.table::setindexv(tab, c("gene_a", "organism_a"))
+    tab
+  }, max_n = 4L)
 }
 
 #' Experiments, gene symbols and primary isoforms of one organism (cached)

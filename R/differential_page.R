@@ -315,6 +315,8 @@ differential_ui <- function(id) {
       shiny::div(class = "rc-diff-status", style = "display:flex; flex-wrap:wrap; gap:6px 10px; align-items:flex-start; justify-content:space-between;",
                  shiny::div(style = "flex:1 1 280px; min-width:0;", shiny::uiOutput(ns("status"))),
                  shiny::div(class = "rc-diff-export", style = "flex:0 0 auto;", rc_export_ui(ns("export"), label = "Download"))),
+      # shown only while the server works: a live model can take minutes, the plot area is otherwise blank
+      shiny::div(class = "rc-when-busy", rc_loading_note("Reading the contrast, or fitting it live when it is not stored (seconds to a few minutes).")),
       spin(plotly::plotlyOutput(ns("plot"), height = "620px")),
       shiny::uiOutput(ns("gene_card")),
       shiny::tabsetPanel(

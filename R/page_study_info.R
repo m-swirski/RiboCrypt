@@ -26,9 +26,13 @@ study_info_server <- function(id, all_exp, metadata = NULL, request = shiny::rea
         rc_study_search_key(r0$study, metadata, all_exp$name) else ""
       # Client-side (a few thousand short rows): the CSV / Excel buttons export every (filtered) study.
       # Server-side paging exported only the 15 rows of the current page (full test 2026-12-02).
+      # a pure function of the study list and the initial search (client-side table, no per-session state): the
+      # widget is built once and shared by all sessions (bindCache, 0.8 s per new session)
+      studies_key <- rlang::hash(all_exp)
       output$metadata <- rc_render_table(
         rc_table(all_exp, filter = "top", selection = "single", export = TRUE,
-                 options = list(search = list(search = init))), server = FALSE)
+                 options = list(search = list(search = init))), server = FALSE) |>
+        shiny::bindCache(studies_key, init)
       shiny::observeEvent(request(), {
         r <- request()
         shiny::req(is_rc_view_request(r), identical(r$level, "data"), !is.null(r$study), !identical(r, r0))

@@ -54,7 +54,7 @@ predicted_translons_ui <- function(id, all_exp_translons, label = "predicted_tra
   plot_tab <- function(title, output, icon_name) bslib::nav_panel(title, icon = icon(icon_name), plotlyOutput(ns(output), height = "360px") %>%
                                                          shinycssloaders::withSpinner(color = "#0dc5c1"))
   tabPanel(
-    title = "Translons", value = "Predicted Translons", icon = icon("bars-staggered"),
+    title = "Translons", value = "Predicted Translons", icon = icon("bars-progress"),
     shinyjs::useShinyjs(), predicted_translons_css(),
     div(class = "rc-translon-toolbar",
       div(class = "rc-translon-study-group",

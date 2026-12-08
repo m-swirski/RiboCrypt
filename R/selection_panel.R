@@ -26,26 +26,121 @@ rc_selection_recipe_name <- function(recipe) {
   if (nzchar(name)) substr(name, 1L, 60L) else "All libraries"
 }
 
-#' Selection panel UI
-#' @param id module id of rc_subset_builder_server()
-#' @param groups_ui UI of the selection groups (rc_selgroups_ui())
+# ---- Simple default view (Select simplification, 2026-12-08, design: SELECT_DESIGN.md) ----------------------------
+# The default Select page is one card: status line, "Compare" (one field, Group A, optional Group B), the primary
+# "Open in Single locus" button and one template. Everything else (rc_selection_panel_ui()) sits in "Advanced".
+
+#' Fields of the Compare row: label -> first existing metadata column (Tissue, Cell line, Inhibitor)
+#' @param columns character, column names of the collection's library table
+#' @return named character (label -> column); empty when the collection has none of them
 #' @keywords internal
-rc_selection_panel_ui <- function(id, groups_ui) {
+rc_simple_fields <- function(columns) {
+  labels <- c(tissue = "Tissue", cell_line = "Cell line", inhibitor = "Inhibitor")
+  quick <- rc_selection_quick_columns()
+  hit <- lapply(quick, function(candidates) intersect(candidates, columns)[1])
+  keep <- !vapply(hit, is.na, logical(1))
+  stats::setNames(as.character(unlist(hit[keep], use.names = FALSE)), unname(labels[names(quick)[keep]]))
+}
+
+#' Values of one field, most libraries first, labelled "kidney (1,129)"
+#' @param metadata data.frame of the collection's libraries
+#' @param column column name
+#' @return named character (label -> value); empty for an unknown column or one without annotation
+#' @keywords internal
+rc_simple_values <- function(metadata, column) {
+  column <- as.character(column %||% "")[1]
+  if (is.na(column) || !nzchar(column) || !column %in% names(metadata)) return(stats::setNames(character(), character()))
+  v <- as.character(metadata[[column]])
+  v <- v[!is.na(v) & nzchar(trimws(v))]
+  if (!length(v)) return(stats::setNames(character(), character()))
+  n <- table(v)
+  n <- n[order(-as.integer(n), names(n))]
+  stats::setNames(names(n), sprintf("%s (%s)", names(n), format(as.integer(n), big.mark = ",", trim = TRUE)))
+}
+
+#' Selection of the Compare row: Group A, or Group A and Group B, of one field (at most 2 groups, A first)
+#' @param metadata data.frame of the collection's libraries (Run + `column`)
+#' @param organism scientific name
+#' @param column metadata column
+#' @param a,b values ("" / NULL = not set; only `b` set = one group)
+#' @return rc_subset, or NULL when no value is set or no library matches
+#' @keywords internal
+rc_simple_subset <- function(metadata, organism, column, a = NULL, b = NULL) {
+  clean <- function(x) { x <- as.character(x %||% "")[1]; if (is.na(x)) "" else x }
+  column <- clean(column)
+  values <- unique(c(clean(a), clean(b)))
+  values <- values[nzchar(values)]
+  if (!length(values) || !nzchar(column) || !column %in% names(metadata)) return(NULL)
+  field <- as.character(metadata[[column]])
+  groups <- lapply(values, function(v) as.character(metadata$Run)[!is.na(field) & field == v])
+  names(groups) <- values
+  groups <- groups[lengths(groups) > 0L]
+  if (!length(groups)) return(NULL)
+  rc_subset(groups, organism, source = "metadata", label = paste(names(groups), collapse = " vs "),
+            recipe = list(filters = stats::setNames(list(names(groups)), column),
+                          split = if (length(groups) > 1L) column, min_libs = 1L, classes = "raw"))
+}
+
+#' Status line of the simple view: what every page will use
+#' @param groups data.frame(name, colour, libraries) of the selection groups (rc_selgroups_table())
+#' @param n_all libraries of the collection
+#' @param n_highlight highlighted libraries that are not a group yet
+#' @param n_union distinct libraries of all groups
+#' @param max_listed groups listed by name (more: a count)
+#' @return list(kind = "all" | "highlight" | "groups", text, groups (listed rows or NULL))
+#' @keywords internal
+rc_simple_status <- function(groups = NULL, n_all = 0L, n_highlight = 0L, n_union = NULL, max_listed = 4L) {
+  num <- function(x) format(x, big.mark = ",", trim = TRUE)
+  k <- if (is.null(groups)) 0L else nrow(groups)
+  if (k == 0L && n_highlight > 0L) return(list(kind = "highlight", groups = NULL,
+    text = sprintf("%s %s highlighted on the map", num(n_highlight), if (n_highlight == 1L) "library" else "libraries")))
+  if (k == 0L) return(list(kind = "all", text = sprintf("All %s libraries", num(n_all)), groups = NULL))
+  if (k > max_listed) return(list(kind = "groups", groups = NULL,
+    text = sprintf("%d groups, %s libraries (edit in Advanced)", k, num(n_union %||% sum(groups$libraries)))))
+  list(kind = "groups", text = if (k == 1L) "1 group:" else sprintf("%d groups:", k), groups = groups)
+}
+
+#' The simple card of the Select page
+#' @param id module id of rc_subset_builder_server()
+#' @param top,bottom UI above the status line (restore notice) and below the level buttons (the one template)
+#' @keywords internal
+rc_selection_simple_ui <- function(id, top = NULL, bottom = NULL) {
   ns <- shiny::NS(id)
-  tab <- function(title, ...) shiny::tabPanel(title, shiny::div(class = "rc-selection-tab", ...))
+  # the empty value is the placeholder ("all libraries" / "none"): choosing it again removes that group
+  pick <- function(input_id, label, placeholder) shiny::selectizeInput(ns(input_id), label, width = "100%",
+    choices = stats::setNames("", placeholder), options = list(placeholder = placeholder))
+  shiny::div(class = "rc-simple rc-card",
+    top,
+    shiny::uiOutput(ns("simple_status"), class = "rc-simple-status"),
+    shiny::div(class = "rc-simple-compare",
+      shiny::div(class = "rc-simple-title",
+        title = "Pick one value to look at only those libraries, or two values to compare them. More than 2 groups, other fields and Run lists: Advanced.",
+        shiny::tags$b("Compare"), shiny::tags$small(class = "text-muted", " optional"),
+        shiny::tags$span(class = "rc-simple-help", `aria-hidden` = "true", "?")),
+      shiny::div(class = "rc-simple-row",
+        shiny::div(class = "rc-simple-field", shiny::selectInput(ns("simple_field"), "By", choices = c("Tissue" = "TISSUE"), width = "100%", selectize = FALSE)),
+        shiny::div(class = "rc-simple-value", pick("simple_a", "Group A", "all libraries")),
+        shiny::div(class = "rc-simple-vs", "vs"),
+        shiny::div(class = "rc-simple-value", pick("simple_b", "Group B", "none")))),
+    shiny::uiOutput(ns("levels")),
+    bottom)
+}
+
+#' Selection panel UI ("Advanced" of the Select page): the sources that make groups, as tabs
+#' @param id module id of rc_subset_builder_server()
+#' @param groups_ui UI of the selection groups (rc_selgroups_ui()); NULL when rc_selection_groups_card() is placed
+#' elsewhere on the page (Select: next to the map)
+#' @param templates,map UI of the "Templates" and "Map" tabs (NULL = no such tab)
+#' @keywords internal
+rc_selection_panel_ui <- function(id, groups_ui, templates = NULL, map = NULL) {
+  ns <- shiny::NS(id)
+  tab <- function(title, ..., value = title) shiny::tabPanel(title, value = value, shiny::div(class = "rc-selection-tab", ...))
   quick <- function(key, label) shiny::actionButton(ns(paste0("quick_", key)), label, class = "btn-outline-secondary btn-sm")
-  shiny::div(class = "rc-selection-panel rc-card",
-    shiny::tags$script(shiny::HTML("if (window.Shiny && !window.rcSelectionFocus) { window.rcSelectionFocus = true;
-      Shiny.addCustomMessageHandler('rcSelectionFocus', function(m) { setTimeout(function() {
-        var e = document.getElementById(m.id); if (e && e.selectize) e.selectize.focus(); }, 150); }); }")),
-    shiny::div(class = "rc-selection-head",
-      shiny::tags$b("Selection"),
-      shiny::tags$small(class = "text-muted", " the libraries every analysis page uses, as one or more groups.")),
-    shiny::div(class = "rc-selection-quick", shiny::tags$small("Filter by"),
-      quick("tissue", "Tissue"), quick("cell_line", "Cell line"), quick("inhibitor", "Inhibitor")),
-    shiny::tabsetPanel(
-      id = ns("source"),
-      tab("Metadata",
+  tabs <- list(
+      if (!is.null(templates)) tab("Templates", templates),
+      tab("Filter", value = "Metadata",
+          shiny::div(class = "rc-selection-quick", shiny::tags$small("Filter by"),
+            quick("tissue", "Tissue"), quick("cell_line", "Cell line"), quick("inhibitor", "Inhibitor")),
           shiny::fluidRow(
             shiny::column(4, shiny::selectInput(ns("filter_column"), "Filter column", choices = c("None" = ""))),
             shiny::column(8, shiny::selectizeInput(ns("filter_values"), "Keep values", choices = NULL, multiple = TRUE, width = "100%"))),
@@ -64,21 +159,43 @@ rc_selection_panel_ui <- function(id, groups_ui) {
                                 title = "Keep the existing groups and add these")),
           rc_scroll_x(shiny::tableOutput(ns("metadata_preview"))),
           rc_selection_copy_link(ns("recipe_link"))),
-      tab("Clusters",
-          shiny::textOutput(ns("cluster_status")),
-          shiny::actionButton(ns("use_clusters"), "Use as selection", class = "btn-primary btn-sm")),
-      tab("Paste / upload",
+      tab("Run list", value = "Paste / upload",
           shiny::textAreaInput(ns("paste"), "Run ids, one per line; optional second column = group",
                                placeholder = "SRR1234567,control\nSRR1234568,stress", rows = 4, width = "100%"),
           shiny::actionButton(ns("use_paste"), "Use as selection", class = "btn-primary btn-sm"),
           shiny::fileInput(ns("upload"), "or upload a .csv / .tsv / .txt list or a saved .json selection",
                            accept = c(".csv", ".tsv", ".txt", ".json"))),
+      tab("Clusters", value = "Clusters",
+          shiny::textOutput(ns("cluster_status")),
+          shiny::actionButton(ns("use_clusters"), "Use as selection", class = "btn-primary btn-sm")),
       tab("Save",
-          shiny::tags$p("Download the selection and upload it later (Paste / upload)."),
+          shiny::tags$p("Download the selection and upload it later (Run list)."),
           shiny::downloadButton(ns("download_json"), "Selection (JSON)", class = "btn-outline-secondary btn-sm"),
-          shiny::downloadButton(ns("download_csv"), "Run / group table (CSV)", class = "btn-outline-secondary btn-sm"))),
+          shiny::downloadButton(ns("download_csv"), "Run / group table (CSV)", class = "btn-outline-secondary btn-sm")),
+      if (!is.null(map)) tab("Map", map))
+  tabs <- tabs[!vapply(tabs, is.null, logical(1))]
+  shiny::div(class = "rc-selection-panel",
+    shiny::tags$script(shiny::HTML("if (window.Shiny && !window.rcSelectionFocus) { window.rcSelectionFocus = true;
+      Shiny.addCustomMessageHandler('rcSelectionFocus', function(m) { setTimeout(function() {
+        var e = document.getElementById(m.id); if (e && e.selectize) e.selectize.focus(); }, 150); }); }")),
+    shiny::div(class = "rc-selection-sources rc-card",
+      shiny::div(class = "rc-selection-head", shiny::tags$b("Make groups from"),
+        shiny::tags$small(class = "text-muted", " a template, a metadata filter, a Run list or heatmap clusters; or highlight libraries on the map / in the table and press \"New group\".")),
+      do.call(shiny::tabsetPanel, c(list(id = ns("source"), selected = "Metadata"), tabs))),
+    if (!is.null(groups_ui)) rc_selection_groups_card(id, groups_ui))
+}
+
+#' "Groups" card of the Select page: new group from the highlight, the group list, set operations
+#' @param id module id of rc_subset_builder_server()
+#' @param groups_ui UI of the selection groups (rc_selgroups_ui())
+#' @keywords internal
+rc_selection_groups_card <- function(id, groups_ui) {
+  ns <- shiny::NS(id)
+  shiny::div(class = "rc-selection-groups rc-card",
+    shiny::div(class = "rc-selection-head", shiny::tags$b("Groups"),
+      shiny::tags$small(class = "text-muted", " the libraries every analysis page uses.")),
     groups_ui,
-    shiny::uiOutput(ns("levels")))
+    shiny::tags$small(class = "text-muted rc-level-coverage", shiny::textOutput(ns("level_coverage"), inline = TRUE)))
 }
 
 #' Compact "Copy link" button of the metadata filter (the link text is kept in a visually hidden

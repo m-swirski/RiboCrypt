@@ -264,10 +264,25 @@ rc_select_restore_dependency <- function() {
 #' Preset chips and the "restored" notice (above the Selection panel), static
 #' @param ns namespace function of the selector module
 #' @keywords internal
-observatory_presets_ui <- function(ns) {
-  shiny::tagList(rc_select_restore_dependency(),
-    shiny::uiOutput(ns("restore_notice")),
-    shiny::uiOutput(ns("presets")))
+observatory_presets_ui <- function(ns, part = c("all", "notice", "templates", "default")) {
+  part <- match.arg(part)
+  switch(part,
+    all = shiny::tagList(rc_select_restore_dependency(), shiny::uiOutput(ns("restore_notice")), shiny::uiOutput(ns("presets"))),
+    notice = shiny::tagList(rc_select_restore_dependency(), shiny::uiOutput(ns("restore_notice"))),
+    templates = shiny::uiOutput(ns("presets")),
+    default = shiny::uiOutput(ns("preset_default")))
+}
+
+#' The one template shown on the default Select view (the others: Advanced > Templates)
+#'
+#' "QC grade A only" exists for every species (species files and the generic set) and makes one group; a species
+#' whose grade A template selects nothing gets its first template.
+#' @param counted data.frame of rc_presets_counts() (templates that select libraries)
+#' @return template id, or NULL without templates
+#' @keywords internal
+rc_presets_default_id <- function(counted) {
+  if (is.null(counted) || !nrow(counted)) return(NULL)
+  if ("grade_a" %in% counted$id) "grade_a" else counted$id[1]
 }
 
 #' One preset chip
@@ -327,9 +342,17 @@ observatory_presets_controller <- function(input, output, session, libraries_df,
   output$presets <- shiny::renderUI({
     tab <- counted()
     if (is.null(tab) || !nrow(tab)) return(NULL)
-    shiny::div(class = "rc-presets", `aria-label` = "Preset selections",
-      shiny::tags$small(class = "rc-presets-title", "Start from a preset"),
+    shiny::div(class = "rc-presets", `aria-label` = "Templates",
+      shiny::tags$small(class = "rc-presets-title", "Start from a template (replaces the groups)"),
       shiny::div(class = "rc-presets-chips", lapply(seq_len(nrow(tab)), function(i) rc_presets_chip(session$ns("preset_click"), tab[i, ]))))
+  })
+  # default view: one template; all of them are in Advanced > Templates
+  output$preset_default <- shiny::renderUI({
+    tab <- counted(); id <- rc_presets_default_id(tab)
+    if (is.null(id)) return(NULL)
+    shiny::div(class = "rc-presets rc-presets-one", `aria-label` = "Shortcut",
+      shiny::tags$small(class = "rc-presets-title", "Shortcut"),
+      shiny::div(class = "rc-presets-chips", rc_presets_chip(session$ns("preset_click"), tab[tab$id == id, ])))
   })
   shiny::observeEvent(input$preset_click, {
     p <- presets(); id <- as.character(input$preset_click$id %||% "")[1]

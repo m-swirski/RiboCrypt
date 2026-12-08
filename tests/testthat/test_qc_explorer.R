@@ -87,3 +87,13 @@ test_that("QC UI has the three tabs, the grade help and the gene periodicity pan
   for (x in c("Library", "Study", "Collection", "Periodicity at a gene", "How grades are defined", "qc-scatter"))
     expect_match(html, x, fixed = TRUE)
 })
+
+test_that("qc_prerender_outputs needs the app cache and the option", {
+  shiny::shinyOptions(cache = NULL)
+  expect_false(qc_prerender_outputs(NULL, "SRR1"))
+  withr::with_options(list(RiboCrypt.qc_prerender_outputs = FALSE), {
+    shiny::shinyOptions(cache = cachem::cache_mem())
+    expect_false(qc_prerender_outputs(NULL, "SRR1"))
+    shiny::shinyOptions(cache = NULL)
+  })
+})

@@ -51,14 +51,14 @@ rc_subset_from_upload <- function(path, name, organism, known_runs) {
 #' @keywords internal
 rc_subset_builder_ui <- function(id) {
   ns <- shiny::NS(id)
-  tab <- function(title, ...) shiny::tabPanel(title, shiny::div(style = "padding-top:8px;", ...))
+  tab <- function(title, ..., icon = NULL) shiny::tabPanel(title, icon = if (!is.null(icon)) shiny::icon(icon), shiny::div(style = "padding-top:8px;", ...))
   shiny::wellPanel(
     style = "padding:10px;",
     shiny::h4("Library subset for analysis", style = "margin-top:0;"),
     shiny::tags$small("Optional. Without a subset every level uses all libraries of the organism as one group."),
     shiny::tabsetPanel(
       id = ns("source"),
-      tab("Metadata",
+      tab("Metadata", icon = "filter",
           shiny::fluidRow(
             shiny::column(3, shiny::selectInput(ns("filter_column"), "Filter column", choices = c("None" = ""))),
             shiny::column(5, shiny::selectizeInput(ns("filter_values"), "Keep values", choices = NULL, multiple = TRUE)),
@@ -72,20 +72,20 @@ rc_subset_builder_ui <- function(id) {
           # rc_share_link_servers()). Old "#Observatory?explorer_recipe=" links are still read.
           shiny::div(class = "rc-select-share", style = "margin-top:6px;", app_share_link_ui("share_select"),
             shiny::tags$small(class = "text-muted ms-2", "Copies the active selection (press \"Use as subset\" first)."))),
-      tab("Selections",
+      tab("Selections", icon = "object-group",
           shiny::checkboxGroupInput(ns("selection_ids"), "Named UMAP / table selections (each becomes a group)", choices = NULL),
           shiny::tags$small("A library in several selections is put in the smallest one."),
           shiny::br(), shiny::actionButton(ns("use_selections"), "Use as subset", class = "btn-primary")),
-      tab("Clusters",
+      tab("Clusters", icon = "circle-nodes",
           shiny::textOutput(ns("cluster_status")),
           shiny::actionButton(ns("use_clusters"), "Use megabrowser clusters as subset", class = "btn-primary")),
-      tab("Paste / upload",
+      tab("Paste / upload", icon = "paste",
           shiny::textAreaInput(ns("paste"), "Run ids, one per line; optional second column = group",
                                placeholder = "SRR1234567,control\nSRR1234568,stress", rows = 5, width = "100%"),
           shiny::fileInput(ns("upload"), "or upload a .csv / .tsv / .txt list or a saved .json subset",
                            accept = c(".csv", ".tsv", ".txt", ".json")),
           shiny::actionButton(ns("use_paste"), "Use pasted list", class = "btn-primary")),
-      tab("Saved",
+      tab("Saved", icon = "floppy-disk",
           shiny::tags$p("Download the active subset as JSON and upload it later (Paste / upload tab)."),
           shiny::downloadButton(ns("download_json"), "Download subset (JSON)"),
           shiny::downloadButton(ns("download_csv"), "Download Run / group table (CSV)"))

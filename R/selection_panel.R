@@ -134,11 +134,11 @@ rc_selection_simple_ui <- function(id, top = NULL, bottom = NULL) {
 #' @keywords internal
 rc_selection_panel_ui <- function(id, groups_ui, templates = NULL, map = NULL) {
   ns <- shiny::NS(id)
-  tab <- function(title, ..., value = title) shiny::tabPanel(title, value = value, shiny::div(class = "rc-selection-tab", ...))
+  tab <- function(title, ..., value = title, icon = NULL) shiny::tabPanel(title, value = value, icon = if (!is.null(icon)) shiny::icon(icon), shiny::div(class = "rc-selection-tab", ...))
   quick <- function(key, label) shiny::actionButton(ns(paste0("quick_", key)), label, class = "btn-outline-secondary btn-sm")
   tabs <- list(
-      if (!is.null(templates)) tab("Templates", templates),
-      tab("Filter", value = "Metadata",
+      if (!is.null(templates)) tab("Templates", templates, icon = "wand-magic-sparkles"),
+      tab("Filter", value = "Metadata", icon = "filter",
           shiny::div(class = "rc-selection-quick", shiny::tags$small("Filter by"),
             quick("tissue", "Tissue"), quick("cell_line", "Cell line"), quick("inhibitor", "Inhibitor")),
           shiny::fluidRow(
@@ -159,20 +159,20 @@ rc_selection_panel_ui <- function(id, groups_ui, templates = NULL, map = NULL) {
                                 title = "Keep the existing groups and add these")),
           rc_scroll_x(shiny::tableOutput(ns("metadata_preview"))),
           rc_selection_copy_link(ns("recipe_link"))),
-      tab("Run list", value = "Paste / upload",
+      tab("Run list", value = "Paste / upload", icon = "paste",
           shiny::textAreaInput(ns("paste"), "Run ids, one per line; optional second column = group",
                                placeholder = "SRR1234567,control\nSRR1234568,stress", rows = 4, width = "100%"),
           shiny::actionButton(ns("use_paste"), "Use as selection", class = "btn-primary btn-sm"),
           shiny::fileInput(ns("upload"), "or upload a .csv / .tsv / .txt list or a saved .json selection",
                            accept = c(".csv", ".tsv", ".txt", ".json"))),
-      tab("Clusters", value = "Clusters",
+      tab("Clusters", value = "Clusters", icon = "circle-nodes",
           shiny::textOutput(ns("cluster_status")),
           shiny::actionButton(ns("use_clusters"), "Use as selection", class = "btn-primary btn-sm")),
-      tab("Save",
+      tab("Save", icon = "floppy-disk",
           shiny::tags$p("Download the selection and upload it later (Run list)."),
           shiny::downloadButton(ns("download_json"), "Selection (JSON)", class = "btn-outline-secondary btn-sm"),
           shiny::downloadButton(ns("download_csv"), "Run / group table (CSV)", class = "btn-outline-secondary btn-sm")),
-      if (!is.null(map)) tab("Map", map))
+      if (!is.null(map)) tab("Map", map, icon = "map"))
   tabs <- tabs[!vapply(tabs, is.null, logical(1))]
   shiny::div(class = "rc-selection-panel",
     shiny::tags$script(shiny::HTML("if (window.Shiny && !window.rcSelectionFocus) { window.rcSelectionFocus = true;

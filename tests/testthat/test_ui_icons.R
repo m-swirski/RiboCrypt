@@ -12,10 +12,8 @@ pkg_r_dir <- function() {
 
 tab_funs <- c("tabPanel", "nav_panel", "navbarMenu", "nav_menu")
 
-# Files owned by the Select page work (branch feat/select-simple, rc_cleanup_20261208 agent B): their tabs get icons
-# there. Remove an entry when that branch is merged. js_helpers.R: a hidden script holder, not a tab.
-icon_exempt <- list(js_helpers.R = "tabPanel(\"a\"",
-                    selection_panel.R = "", rc_subset_module.R = "", observatory_selector_page.R = "")
+# js_helpers.R: a hidden script holder, not a tab.
+icon_exempt <- list(js_helpers.R = "tabPanel(\"a\"")
 
 calls_without_icon <- function(expr, file) {
   out <- character()

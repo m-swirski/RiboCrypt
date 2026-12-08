@@ -191,7 +191,10 @@ rc_home_ui <- function(home_html, all_exp, metadata = NULL) {
       shiny::div(class = "rc-home-search",
         app_search_ui("app_search", placeholder = "Search a gene, translon, study or Run: ATF4, pep1, SRR14421803",
                       instance = "home", class = "rc-home-search-box")),
-      shiny::fluidRow(
+      # phones: the species finder comes before the long species list (it was below ~15 screens of list)
+      shiny::tags$style(shiny::HTML("@media (max-width: 767px) { .rc-home-layout { display: flex; flex-direction: column; }
+        .rc-home-layout > .rc-home-side { order: -1; } }")),
+      shiny::fluidRow(class = "rc-home-layout",
         shiny::column(9, shiny::div(class = "rc-home-card",
           shiny::div(id = "rc-home-root", `data-base` = "rc-home/",
             shiny::tags$svg(id = "rc-home-atlas", role = "group", xmlns = "http://www.w3.org/2000/svg",
@@ -205,7 +208,7 @@ rc_home_ui <- function(home_html, all_exp, metadata = NULL) {
               shiny::p()),
             shiny::helpText("Tree: species tree of the RiboCrypt paper (Fig. 1A; Open Tree of Life, no branch lengths).",
               "Bar: Ribo-seq libraries on a log scale. Libraries = sequencing runs; studies = BioProjects.")))),
-        shiny::column(3, shiny::div(class = "rc-home-card",
+        shiny::column(3, class = "rc-home-side", shiny::div(class = "rc-home-card",
           shiny::h3("Find a species"),
           shiny::selectizeInput("home_species", NULL, choices = c("", species), selected = "", width = "100%",
             options = list(placeholder = "Type a species name")),

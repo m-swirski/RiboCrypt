@@ -1,11 +1,12 @@
 sample_info_ui <- function(id, label = "sample_info") {
   ns <- NS(id)
   tabPanel(title = "Samples", icon = icon("vials"),
-           h2("All samples (processed subset)"),
-           rc_row_actions_hint("library"),  # phase 3 T4: row click -> "Open in ..." (rc_open_in.R)
-           mainPanel(
-             rc_table_output(ns("sample_info")) %>% shinycssloaders::withSpinner(color="#0dc5c1")
-           )
+           rc_pages_style(), rc_data_page_css(),
+           div(class = "rc-page rc-data-page",
+             tags$h2(class = "rc-page-title", "Samples"),
+             rc_row_actions_hint("library"),  # phase 3 T4: row click -> "Open in ..." (rc_open_in.R)
+             div(class = "rc-card",
+               rc_table_output(ns("sample_info")) %>% shinycssloaders::withSpinner(color = "#218477")))
   )
 }
 

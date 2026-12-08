@@ -234,10 +234,14 @@ multiOmicsPlot_complete_plot <- function(track_panel, bottom_panel, display_rang
                                    aa_letter_code, input_id, bottom_panel$frame_colors)
   }
 
-  return(browser_plot_final_layout_polish(multiomics_plot, plot_name, display_range,
-                                          width, height, export.format, plot_title,
-                                          zoom_range, proportions,
-                                          apply_line_desimplify = identical(track_panel$track_type, "animate")))
+  multiomics_plot <- browser_plot_final_layout_polish(multiomics_plot, plot_name, display_range,
+                                                      width, height, export.format, plot_title,
+                                                      zoom_range, proportions,
+                                                      apply_line_desimplify = identical(track_panel$track_type, "animate"))
+  if (isTruthy(display_sequence)) {
+    multiomics_plot <- rc_sequence_startup_state(multiomics_plot, nt_seq_y_index, seq_render_dist)
+  }
+  return(multiomics_plot)
 }
 
 #' @importFrom Biostrings nchar translate

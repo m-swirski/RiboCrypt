@@ -44,8 +44,8 @@ test_that("client sidecar retains exact frame-specific smoothed profiles", {
   raw <- data.table::data.table(position = 1:30, frame = factor(rep(0:2, 10)), library = factor(rep(1, 30)), count = as.numeric(1:30))
   smooth <- RiboCrypt:::smoothenMultiSampCoverage(data.table::copy(raw), 9L, split_by_frame = TRUE)
   config <- RiboCrypt:::browser_dynamic_client_config(list(raw), list(smooth), "R", "mode", "status")
-  for (phase in 0:2) expect_equal(config$tracks[[1]][[as.character(phase)]]$y,
-                                  smooth[as.character(frame) == as.character(phase)]$count)
+  for (phase in 0:2) expect_equal(jsonlite::fromJSON(config$tracks[[1]][[as.character(phase)]]$y),
+                                  smooth[as.character(frame) == as.character(phase)]$count, tolerance = 1e-5)
   bad <- data.table::copy(smooth); bad$position[1] <- 99
   expect_error(RiboCrypt:::browser_dynamic_client_config(list(raw), list(bad), "R", "mode", "status"), "position mismatch")
 })
@@ -67,4 +67,14 @@ test_that("dynamic client uses the safe server path for unsupported track combin
   expect_false(f(TRUE, logical(), FALSE))
   expect_false(f(TRUE, NA, FALSE))
   expect_false(f(FALSE, TRUE, FALSE))
+})
+
+test_that("rc_json_numbers keeps 7 significant digits, NA as null, and is much smaller than the double array", {
+  x <- c(13.222222222222221, 0, 5, NA, 1e-5, 123456.789, 1/9)
+  txt <- RiboCrypt:::rc_json_numbers(x)
+  expect_identical(txt, "[13.22222,0,5,null,1e-05,123456.8,0.1111111]")
+  expect_equal(jsonlite::fromJSON(txt), x, tolerance = 1e-5)
+  big <- (seq_len(30000) %% 977) / 9
+  wide <- as.character(jsonlite::toJSON(big, digits = 50))
+  expect_lt(nchar(RiboCrypt:::rc_json_numbers(big)), 0.65 * nchar(wide))
 })

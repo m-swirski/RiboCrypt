@@ -12,7 +12,9 @@
   }
   const entries = Object.values(groups).filter(g => g.gl !== undefined && g.line !== undefined)
     .map(g => ({...g, x: elem.data[g.line].x, raw: elem.data[g.line].y,
-      smooth: config.tracks[g.track]?.[g.frame]}));
+      smooth: config.tracks[g.track]?.[g.frame]}))
+    // y arrives as a JSON string (7 significant digits, much smaller than the double array)
+    .map(g => { if (g.smooth && typeof g.smooth.y === 'string') g.smooth.y = JSON.parse(g.smooth.y); return g; });
   if (!entries.length || entries.some(g => !g.smooth)) {
     console.error('Dynamic browser profiles could not be matched to tracks');
     return;

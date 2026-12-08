@@ -35,6 +35,21 @@ browser_dynamic_settings <- function(input, display_region, zoom_range) {
   list(active = TRUE, type = style$type, kmer = style$kmer, range = range, context = context)
 }
 
+#' Numbers as a JSON array string with 7 significant digits
+#'
+#' The widget writer prints doubles with 15-17 digits (digits = 50): a smoothed count of 13.2222222222 costs 18
+#' characters, `13.2222` 7. The hover and the axis show far fewer digits. Used for the large dynamic-display
+#' sidecar (up to 1.8 MB for a 100 kb transcript).
+#' @param x numeric
+#' @return character(1), e.g. "[13.2222,0,null]" (`null` for NA); inst/js/browser_dynamic_client.js JSON.parse()s it
+#' @noRd
+rc_json_numbers <- function(x) {
+  x <- as.numeric(x)
+  txt <- as.character(signif(x, 7))
+  txt[!is.finite(x)] <- "null"
+  paste0("[", paste(txt, collapse = ","), "]")
+}
+
 # Compact sidecar: x coordinates and raw counts already exist in column traces.
 #' @noRd
 browser_dynamic_client_config <- function(raw, smooth, frame_colors, input_id, status_id) {
@@ -46,7 +61,7 @@ browser_dynamic_client_config <- function(raw, smooth, frame_colors, input_id, s
       r <- raw[[i]][as.character(frame) == level]
       s <- smooth[[i]][as.character(frame) == level]
       if (!identical(r$position, s$position)) stop("Dynamic coverage position mismatch")
-      list(y = unname(s$count), color = unname(colors[[level]]),
+      list(y = rc_json_numbers(s$count), color = unname(colors[[level]]),
            fill = grDevices::adjustcolor(fills[[level]], alpha.f = track_area_fill_alpha()))
     })
     names(frames) <- levels

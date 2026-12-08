@@ -31,14 +31,14 @@
 #' @param version integer, bumped when the content or its meaning changes (older files are stale)
 #' @param schema named character, column -> class ("character", "integer", "numeric" (integer or
 #'  double), "logical", "factor", "any"); for rds lists: element -> class. NULL = not checked.
-#' @param format "fst" (data.table) or "rds"
+#' @param format "fst" (data.table), "rds" or "qs2" (any R object, faster to read than a compressed rds)
 #' @param private logical, the product holds restricted data: `rc_product_get()` refuses to read
 #'  or compute it unless `allow_private = TRUE` (set from `experimental_feature_enabled()`)
 #' @param description character, one line for the catalog
 #' @return the registration, invisibly
 #' @keywords internal
 rc_product_register <- function(id, file, scope = c("collection", "study"), version = 1L, schema = NULL,
-                                format = c("fst", "rds"), private = FALSE, description = "") {
+                                format = c("fst", "rds", "qs2"), private = FALSE, description = "") {
   scope <- match.arg(scope); format <- match.arg(format)
   stopifnot(is.character(id), length(id) == 1L, nzchar(id), is.character(file), length(file) == 1L)
   if (!is.null(schema)) stopifnot(is.character(schema), !is.null(names(schema)))
@@ -54,7 +54,8 @@ rc_register_default_products <- function() {
   if (isTRUE(.rc_product_state$registered)) return(invisible())
   .rc_product_state$registered <- TRUE
   for (f in c("rc_register_differential_products", "rc_register_metaloci_products", "rc_register_stability_products",
-              "rc_register_te_atlas_products", "rc_register_adopted_products")) {
+              "rc_register_te_atlas_products", "rc_register_adopted_products",
+              "rc_register_ortholog_products")) {
     fn <- get0(f, mode = "function")
     if (!is.null(fn)) fn()
   }
@@ -177,7 +178,7 @@ rc_product_read_file <- function(path, format, columns = NULL, rows = NULL) {
     if (!is.null(columns)) columns <- intersect(columns, fst::metadata_fst(path)$columnNames)
     if (is.null(rows)) return(fst::read_fst(path, columns = columns, as.data.table = TRUE))
     fst::read_fst(path, columns = columns, from = rows[1], to = rows[2], as.data.table = TRUE)
-  } else readRDS(path)
+  } else if (format == "qs2") qs2::qs_read(path, nthreads = 1L) else readRDS(path)
 }
 
 rc_product_rows <- function(value, rows) {
@@ -415,7 +416,8 @@ rc_product_write <- function(id, value, out_dir, key = NULL, inputs = character(
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
   sig <- rc_product_input_sig(inputs)
   tmp <- paste0(path, ".tmp-", Sys.getpid())
-  if (p$format == "fst") fst::write_fst(value, tmp, compress = compress) else saveRDS(value, tmp)
+  if (p$format == "fst") fst::write_fst(value, tmp, compress = compress)
+  else if (p$format == "qs2") qs2::qs_save(value, tmp) else saveRDS(value, tmp)
   after <- rc_product_input_sig(inputs)
   if (!identical(sig$size, after$size) || !identical(sig$mtime, after$mtime)) {
     unlink(tmp)

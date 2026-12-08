@@ -385,23 +385,172 @@ ortholog_table_key <- function(x = ortholog_table_source()) {
 
 #' Ortholog table of a source, read once per process (shared memory cache)
 #'
+#' Uses the precomputed product "ortholog_table_ready" (build_ortholog_table_product()) when it is a hit
+#' (~2 s), else reads and prepares the source table (ortholog_read_table(), ~7-10 s for the human table).
 #' Kept in its own store ("ortholog_table"), so the at most 400 per-gene entries of the "ortholog" store
 #' (loci, coverage, candidates) cannot evict it. The index on (gene_a, organism_a) that every lookup
 #' (`organism_a == x & gene_a %in% ids`: gene card, Translon card conservation, Orthologs candidates) would
-#' build on first use (~2 s for 4.9 M rows) is built here, so the load (a deferred start-up item) pays it
-#' instead of the first visitor. The index does not change the result of any subset.
+#' build on first use (~2 s for 4.9 M rows) is part of the load (stored in the product), so the first
+#' visitor does not pay it. The index does not change the result of any subset.
 #' @param x ortholog_table_source() value
-#' @return ortholog_read_table() output or NULL
+#' @return ortholog_read_table() output or NULL (how it was loaded: ortholog_table_info())
 #' @keywords internal
 ortholog_table_option <- function(x = ortholog_table_source()) {
   if (is.null(x)) return(NULL)
-  key <- digest::digest(list("table", ortholog_table_key(x)), algo = "xxhash64")
-  rc_mem_cached("ortholog_table", key, function() {
-    tab <- ortholog_read_table(x)
-    if (!is.null(tab) && nrow(tab) && isTRUE(getOption("datatable.auto.index", TRUE)))
-      data.table::setindexv(tab, c("gene_a", "organism_a"))
-    tab
-  }, max_n = 4L)
+  key <- ortholog_table_cache_key(x)
+  rc_mem_cached("ortholog_table", key, function() ortholog_table_load(x, key), max_n = 4L,
+                bytes = function(v) .rc_ortholog_state[[key]]$bytes)  # stored in the product: object.size() takes ~1 s
+}
+
+.rc_ortholog_state <- new.env(parent = emptyenv())
+ortholog_table_cache_key <- function(x) digest::digest(list("table", ortholog_table_key(x)), algo = "xxhash64")
+
+#' How the ortholog table of a source was last loaded (kept outside the table: an attribute on it
+#' would be copied into every subset)
+#' @return list(id, source = "precomputed" | "live", status, reason, built_at, path, seconds, bytes) or NULL
+#' @keywords internal
+ortholog_table_info <- function(x = ortholog_table_source()) {
+  if (is.null(x)) return(NULL)
+  .rc_ortholog_state[[ortholog_table_cache_key(x)]]
+}
+
+# ---- Precomputed ortholog table (product "ortholog_table_ready") --------------------------------
+
+#' Register the precomputed ortholog table product (called from rc_register_default_products())
+#'
+#' Version = schema version of the stored value: bump it whenever ortholog_read_table()'s output or
+#' ortholog_ready_build()'s layout changes, so older files are stale.
+#' @keywords internal
+rc_register_ortholog_products <- function() {
+  rc_product_register("ortholog_table_ready", "ortholog_table_ready.qs2", version = 1L, format = "qs2",
+                      schema = c(table = "data.table", index = "any", datatable = "character", bytes = "numeric"),
+                      description = paste("Ortholog table as the app uses it (symmetric, normalised, deduplicated;",
+                                          "factor-encoded) with its (gene_a, organism_a) index"))
+  invisible()
+}
+
+# Source identity stored in the manifest: the same file seen from a processing container
+# (~/livemount/Bio_data) and from the live app (~/Bio_data) has one id
+ortholog_ready_params <- function(source) {
+  list(source = sub("/livemount/", "/", normalizePath(path.expand(source), mustWork = FALSE), fixed = TRUE))
+}
+
+#' Directories searched for the precomputed ortholog table: options(RiboCrypt.ortholog_product_dir),
+#' the source table's directory, the directory of options(RiboCrypt.ortholog_table) (staged products)
+#' @keywords internal
+ortholog_ready_dirs <- function(source) {
+  opt <- getOption("RiboCrypt.ortholog_table")
+  opt_dirs <- if (is.character(opt)) vapply(path.expand(opt), function(p) if (dir.exists(p)) p else dirname(p), "")
+  d <- c(getOption("RiboCrypt.ortholog_product_dir"), dirname(path.expand(source)), unname(opt_dirs))
+  d <- d[!is.na(d) & nzchar(d)]
+  unique(d)
+}
+
+#' State of the precomputed ortholog table for a source (first hit of ortholog_ready_dirs())
+#' @return list(status, reason, path, built_at, manifest), see rc_product_status()
+#' @keywords internal
+ortholog_ready_status <- function(source) {
+  params <- ortholog_ready_params(source)
+  first <- NULL
+  for (d in ortholog_ready_dirs(source)) {
+    st <- rc_product_status_dir("ortholog_table_ready", d, params = params)
+    if (st$status == "hit") return(st)
+    if (is.null(first) || (first$status == "miss" && st$status != "miss")) first <- st
+  }
+  first %||% list(status = "miss", reason = "not built", path = NA_character_, built_at = NA_character_, manifest = NULL)
+}
+
+#' Value of the precomputed ortholog table: list(table = factor-encoded ortholog_read_table() output,
+#' index = its data.table index on (gene_a, organism_a), datatable = data.table version that built it)
+#' @keywords internal
+ortholog_ready_build <- function(source) {
+  tab <- ortholog_read_table(source)
+  data.table::setindexv(tab, c("gene_a", "organism_a"))
+  idx <- attr(tab, "index", exact = TRUE)
+  enc <- data.table::as.data.table(lapply(tab, function(v) factor(v, levels = unique(v[!is.na(v)]))))
+  list(table = enc, index = idx, datatable = as.character(utils::packageVersion("data.table")),
+       bytes = as.numeric(utils::object.size(tab)))
+}
+
+#' Read the precomputed ortholog table: character columns again (identical to ortholog_read_table()),
+#' with the stored index when the running data.table version built it (else the index is rebuilt)
+#' @keywords internal
+ortholog_ready_load <- function(path) {
+  o <- rc_product_read_file(path, "qs2")  # qs2: 0.7-0.9 s for the human table (readRDS of the gzip rds: 1.8 s)
+  tab <- o$table
+  data.table::setalloccol(tab)
+  for (j in names(tab)) data.table::set(tab, j = j, value = as.character(tab[[j]]))
+  if (isTRUE(getOption("datatable.auto.index", TRUE)) && nrow(tab)) {
+    if (!is.null(o$index) && identical(o$datatable, as.character(utils::packageVersion("data.table")))) {
+      data.table::setattr(tab, "index", o$index)
+    } else data.table::setindexv(tab, c("gene_a", "organism_a"))
+  }
+  data.table::setattr(tab, "rc_bytes", o$bytes)
+  tab
+}
+
+#' Load the ortholog table of a source: the precomputed product when it is a hit, else the live path
+#' @param key NULL or the cache key under which the load information is kept (ortholog_table_info())
+#' @return ortholog_read_table() output
+#' @keywords internal
+ortholog_table_load <- function(x, key = NULL) {
+  keep <- function(info) if (!is.null(key)) assign(key, info, envir = .rc_ortholog_state)
+  t0 <- proc.time()[["elapsed"]]
+  st <- if (is.character(x)) ortholog_ready_status(x) else
+    list(status = "miss", reason = "table given as a data.frame", path = NA_character_, built_at = NA_character_)
+  info <- list(id = "ortholog_table_ready", key = NULL, source = "precomputed", status = st$status, reason = st$reason,
+               built_at = st$built_at, path = st$path, seconds = NA_real_)
+  if (st$status == "hit") {
+    tab <- tryCatch(ortholog_ready_load(st$path), error = function(e) e)
+    if (!inherits(tab, "error")) {
+      info$seconds <- proc.time()[["elapsed"]] - t0
+      info$bytes <- attr(tab, "rc_bytes", exact = TRUE)
+      data.table::setattr(tab, "rc_bytes", NULL)
+      keep(info)
+      return(tab)
+    }
+    info$status <- "corrupt"; info$reason <- conditionMessage(tab)
+  }
+  tab <- ortholog_read_table(x)
+  if (is.null(tab)) return(NULL)
+  if (nrow(tab) && isTRUE(getOption("datatable.auto.index", TRUE))) data.table::setindexv(tab, c("gene_a", "organism_a"))
+  info$source <- "live"; info$seconds <- proc.time()[["elapsed"]] - t0
+  keep(info)
+  tab
+}
+
+#' Build the precomputed ortholog table of the RiboCrypt app
+#'
+#' The app prepares the ortholog table (`ortholog_table.fst` of a collection's `app_products`, or
+#' `options(RiboCrypt.ortholog_table =)`) for its lookups: both directions, normalised organism names,
+#' upper-case genes, duplicates removed, plus a lookup index. For the human collection that takes
+#' 7-10 s at every app start; this builder stores the ready table, and the app then loads it in 1-2 s.
+#' The file (`ortholog_table_ready.qs2` with the manifest `.ortholog_table_ready.manifest.rds`)
+#' records the source path, size and modification time and a schema version: when the source table
+#' changes, or a new RiboCrypt version changes the layout, the app ignores the file (falls back to
+#' the slow path and says so in its init log) until the product is built again.
+#'
+#' The app looks for the file in `options(RiboCrypt.ortholog_product_dir)`, in the source table's
+#' directory, and in the directory of `options(RiboCrypt.ortholog_table)`. The app never writes it.
+#' @param source character, path of the ortholog table (fst, csv or tsv with columns organism_1,
+#'  gene_1, organism_2, gene_2, optional type and source)
+#' @param out_dir character, directory to write to (default: next to the source table)
+#' @param allow_bio_data logical, must be TRUE to write under a Bio_data directory (that data is
+#'  published: the collection build step)
+#' @return the path of the written file, invisibly
+#' @export
+#' @examples
+#' \dontrun{
+#' build_ortholog_table_product(
+#'   "~/livemount/Bio_data/processed_data/all_samples-Homo_sapiens/app_products/ortholog_table.fst",
+#'   allow_bio_data = TRUE)
+#' }
+build_ortholog_table_product <- function(source, out_dir = dirname(source), allow_bio_data = FALSE) {
+  stopifnot(is.character(source), length(source) == 1L, file.exists(source))
+  t0 <- proc.time()[["elapsed"]]
+  value <- ortholog_ready_build(source)
+  rc_product_write("ortholog_table_ready", value, out_dir, inputs = source, params = ortholog_ready_params(source),
+                   seconds = proc.time()[["elapsed"]] - t0, allow_bio_data = allow_bio_data)
 }
 
 #' Experiments, gene symbols and primary isoforms of one organism (cached)

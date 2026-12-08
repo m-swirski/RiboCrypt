@@ -142,7 +142,8 @@ rc_init_log_reset <- function() {
 rc_init_log_line <- function(label, status, seconds = NA_real_, detail = "", verb = "pre-rendered") {
   one <- function(x) gsub("\\s+", " ", trimws(paste(x, collapse = " ")))
   switch(status,
-    done = if (is.na(seconds)) paste(label, verb) else sprintf("%s %s (%.1f s)", label, verb, seconds),
+    done = if (is.na(seconds)) paste0(label, " ", verb, if (nzchar(one(detail))) paste0(" (", one(detail), ")"))
+           else sprintf("%s %s (%.1f s%s)", label, verb, seconds, if (nzchar(one(detail))) paste0("; ", one(detail)) else ""),
     session = paste0(label, " ", verb, " per session", if (nzchar(detail)) paste0(" (", one(detail), ")")),
     skipped = paste(label, "skipped (lazy)"),
     unavailable = paste0(label, " not available: ", one(detail)),
@@ -173,6 +174,14 @@ rc_init_log_table <- function() {
   if (!length(.rc_init$records)) return(data.table::data.table(item = character(), status = character(), seconds = numeric(),
                                                                detail = character(), id = character(), verb = character()))
   data.table::rbindlist(.rc_init$records)
+}
+
+#' Add a note to the line of the running init step ("<item> loaded (x s; <note>)")
+#' @param note character(1), e.g. "precomputed" or "not precomputed: run build_ortholog_table_product()"
+#' @keywords internal
+rc_init_note <- function(note) {
+  .rc_init$note <- as.character(note)
+  invisible(NULL)
 }
 
 #' Signal from inside an init step that there is nothing to pre-render
@@ -223,16 +232,18 @@ rc_init_step <- function(label = NULL, expr, item = NULL, verb = NULL, enabled =
   if (!is.null(unavailable)) { rc_init_log_add(label, "unavailable", detail = unavailable, verb = verb, item = key); return(invisible(NULL)) }
   run <- function() {
     mark <- rc_init_clock()
+    saved_note <- .rc_init$note; .rc_init$note <- NULL  # rc_init_note() of this step (nested steps keep theirs)
+    on.exit(.rc_init$note <- saved_note)
     if (critical) {
       value <- expr
-      rc_init_log_add(label, "done", rc_init_clock(mark), verb = verb, item = key)
+      rc_init_log_add(label, "done", rc_init_clock(mark), detail = .rc_init$note %||% "", verb = verb, item = key)
       return(invisible(value))
     }
     out <- tryCatch(list(value = expr),
       rc_init_unavailable = function(e) list(status = "unavailable", detail = conditionMessage(e)),
       error = function(e) list(status = "failed", detail = conditionMessage(e)))
     seconds <- rc_init_clock(mark)
-    if (is.null(out$status)) rc_init_log_add(label, "done", seconds, verb = verb, item = key)
+    if (is.null(out$status)) rc_init_log_add(label, "done", seconds, detail = .rc_init$note %||% "", verb = verb, item = key)
     else rc_init_log_add(label, out$status, seconds, out$detail, verb = verb, item = key)
     invisible(out$value)
   }

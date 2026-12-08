@@ -54,14 +54,17 @@ rc_mem_has <- function(store, key) exists(rc_mem_id(store, key), envir = .rc_mem
 #' @inheritParams rc_mem_get
 #' @param value the object
 #' @param max_n integer or NULL, most entries kept in this store (oldest of the store dropped first)
+#' @param bytes NULL (object.size), a number, or function(value) returning the size (NULL/NA = object.size):
+#'  object.size() of a table with millions of strings takes ~1 s
 #' @return value (invisibly)
 #' @keywords internal
-rc_mem_set <- function(store, key, value, max_n = NULL) {
+rc_mem_set <- function(store, key, value, max_n = NULL, bytes = NULL) {
   if (is.null(value)) return(invisible(value))
   id <- rc_mem_id(store, key)
   rc_mem_remove_ids(id, collect = FALSE)
   budget <- rc_mem_budget()
-  bytes <- as.numeric(utils::object.size(value))
+  if (is.function(bytes)) bytes <- bytes(value)
+  bytes <- if (is.numeric(bytes) && length(bytes) == 1L && !is.na(bytes)) as.numeric(bytes) else as.numeric(utils::object.size(value))
   if (bytes > budget) return(invisible(value))
   evicted <- 0
   if (!is.null(max_n)) {
@@ -91,10 +94,10 @@ rc_mem_set <- function(store, key, value, max_n = NULL) {
 #' @param compute function() returning the value
 #' @return the value
 #' @keywords internal
-rc_mem_cached <- function(store, key, compute, max_n = NULL) {
+rc_mem_cached <- function(store, key, compute, max_n = NULL, bytes = NULL) {
   hit <- rc_mem_get(store, key)
   if (!is.null(hit)) return(hit)
-  rc_mem_set(store, key, compute(), max_n = max_n)
+  rc_mem_set(store, key, compute(), max_n = max_n, bytes = bytes)
 }
 
 rc_mem_remove_ids <- function(ids, collect = TRUE) {

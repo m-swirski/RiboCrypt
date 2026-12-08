@@ -70,3 +70,84 @@ test_that("ortholog_table_option caches in its own store with a (gene_a, organis
   expect_true(rc_mem_has("ortholog_table", digest::digest(list("table", ortholog_table_key(f)), algo = "xxhash64")))
   rc_mem_clear("ortholog"); rc_mem_clear("ortholog_table")
 })
+
+test_that("precomputed ortholog table: hit loads the same table and index; stale / other source / missing fall back", {
+  d <- tempfile("orth_src"); dir.create(d); out <- tempfile("orth_out"); dir.create(out)
+  on.exit(unlink(c(d, out), recursive = TRUE), add = TRUE)
+  f <- file.path(d, "ortholog_table.fst")
+  fst::write_fst(ortholog_fixture(seed = 4L), f)
+  withr::local_options(list(RiboCrypt.ortholog_table = NULL, RiboCrypt.ortholog_product_dir = NULL))
+  ref <- ortholog_read_table_reference(f)
+  data.table::setindexv(ref, c("gene_a", "organism_a"))
+  # missing: live path, says so
+  expect_identical(ortholog_ready_status(f)$status, "miss")
+  rc_mem_clear("ortholog_table")
+  live <- ortholog_table_option(f)
+  expect_identical(ortholog_table_info(f)$source, "live")
+  expect_equal(live, ref)
+  # build next to a staged option directory (the source stays read-only); the app finds it there
+  path <- build_ortholog_table_product(f, out_dir = out)
+  expect_true(file.exists(path))
+  expect_identical(ortholog_ready_status(f)$status, "miss")  # not in the source directory
+  withr::local_options(list(RiboCrypt.ortholog_product_dir = out))
+  expect_identical(ortholog_ready_status(f)$status, "hit")
+  rc_mem_clear("ortholog_table")
+  tab <- ortholog_table_option(f)
+  info <- ortholog_table_info(f)
+  expect_identical(info$source, "precomputed")
+  expect_true(is.numeric(info$bytes) && info$bytes > 0)
+  for (j in names(ref)) expect_identical(tab[[j]], ref[[j]])
+  expect_identical(attr(tab, "index"), attr(ref, "index"))
+  expect_null(attr(tab, "rc_bytes")); expect_null(attr(tab, "rc_product"))
+  for (q in list(c("homo_sapiens", "ATF1"), c("mus_musculus", "ENSG7"), c("danio_rerio", "ATF3"))) {
+    plain <- ortholog_read_table_reference(f)
+    expect_identical(tab[organism_a == q[1] & gene_a %in% q[2]], plain[organism_a == q[1] & gene_a %in% q[2]])
+  }
+  # another data.table version built it: the stored index is not used, the index is rebuilt (same result)
+  o <- qs2::qs_read(path); o$datatable <- "0.0.1"; o$index <- NULL; qs2::qs_save(o, path)
+  Sys.setFileTime(path, Sys.time())
+  t2 <- ortholog_ready_load(path)
+  expect_identical(attr(t2, "index"), attr(ref, "index"))
+  # a manifest of another source is not a hit for this one
+  g <- file.path(d, "other.fst"); file.copy(f, g)
+  expect_identical(ortholog_ready_status(g)$status, "stale")
+  # the source changed since the build: stale, live path again
+  Sys.setFileTime(f, Sys.time() + 60)
+  expect_identical(ortholog_ready_status(f)$status, "stale")
+  rc_mem_clear("ortholog_table")
+  invisible(ortholog_table_option(f))
+  expect_identical(ortholog_table_info(f)$source, "live")
+  expect_match(ortholog_table_info(f)$reason, "changed")
+  rc_mem_clear("ortholog_table")
+})
+
+test_that("build_ortholog_table_product refuses Bio_data without allow_bio_data", {
+  d <- tempfile("orth_src"); dir.create(d); on.exit(unlink(d, recursive = TRUE), add = TRUE)
+  f <- file.path(d, "ortholog_table.fst"); fst::write_fst(ortholog_fixture(n = 50L), f)
+  expect_error(build_ortholog_table_product(f, out_dir = file.path(d, "Bio_data", "x")), "Bio_data")
+})
+
+test_that("rc_mem_set takes a given size instead of object.size()", {
+  rc_mem_clear("test_bytes")
+  rc_mem_set("test_bytes", "a", 1:10, bytes = 12345)
+  expect_identical(unname(.rc_mem$size[rc_mem_id("test_bytes", "a")]), 12345)
+  rc_mem_cached("test_bytes", "b", function() 1:10, bytes = function(v) NULL)  # NULL: object.size
+  expect_identical(unname(.rc_mem$size[rc_mem_id("test_bytes", "b")]), as.numeric(utils::object.size(1:10)))
+  rc_mem_clear("test_bytes")
+})
+
+test_that("init log: a step can add a note to its done line", {
+  expect_identical(rc_init_log_line("Ortholog table", "done", 1.04, "precomputed", verb = "loaded"),
+                   "Ortholog table loaded (1.0 s; precomputed)")
+  expect_identical(rc_init_log_line("Ortholog table", "done", NA, "precomputed", verb = "loaded"),
+                   "Ortholog table loaded (precomputed)")
+  rc_init_log_reset(); withr::defer(rc_init_log_reset())
+  suppressMessages(rc_init_log_start("default"))
+  expect_message(rc_init_step("Outer", verb = "loaded", expr = {
+    rc_init_step("Inner", expr = rc_init_note("inner note"))
+    rc_init_note("outer note")
+  }), "Outer loaded \\(.* s; outer note\\)")
+  tab <- rc_init_log_table()
+  expect_identical(tab[item == "Inner"]$detail, "inner note")
+  expect_identical(tab[item == "Outer"]$detail, "outer note")
+})

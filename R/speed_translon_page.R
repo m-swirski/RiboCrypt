@@ -181,6 +181,10 @@ rc_translon_ortholog_prerender <- function(df, browser_options) {
   src <- ortholog_table_source(if (!is.null(coll)) rc_collection_dir(coll))
   orth <- if (!is.null(src)) ortholog_table_option(src)
   if (is.null(orth) || !nrow(orth)) return(invisible(0L))
+  info <- ortholog_table_info(src)
+  if (!is.null(info)) rc_init_note(if (identical(info$source, "precomputed")) "precomputed" else
+    paste0("not precomputed", if (nzchar(info$reason %||% "")) paste0(" (", info$reason, ")"),
+           ": run build_ortholog_table_product()"))
   tables <- translon_atlas_tables(dirname(refFolder(df)))
   # plain vector scan (~0.2 s): a data.table subset on organism_a alone would build a second index (~2 s)
   targets <- unique(orth$organism_b[orth$organism_a == ortholog_norm_organism(organism)])

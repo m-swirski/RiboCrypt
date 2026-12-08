@@ -29,6 +29,7 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
     # ---- HEAD with floating settings style ----
     browser_ui_settings_style(),
     rc_settings_style(),
+    rc_locus_toolbar_page_css(),
     # ---- Locus toolbar + floating settings (sections, rc_settings_layout.R; ids unchanged) ----
     div(class = "rc-locus-toolbar",
       div(class = "rc-tool rc-settings-anchor",

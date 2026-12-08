@@ -53,8 +53,8 @@ rc_prerender_items <- function() {
     row("home", "Home atlas data", "start", "RiboCrypt.home_preload", TRUE, verb = "embedded in the page"),
     row("collection_leaders", "Default collection leaders", "start", "RiboCrypt.leaders_preload", TRUE, verb = "loaded"),
     row("plotly", "Plotly library", "page", "ribocrypt.observatory_plotly_preload", TRUE, verb = "preloaded with the page"),
-    row("translon_table", "Translons table (default species)", "start", "ribocrypt.translon_preload", TRUE),
-    row("gene_card", "Gene card (default gene)", "start", "ribocrypt.gene_card_preload", TRUE),
+    row("translon_table", "Translons table (default species)", "deferred", "ribocrypt.translon_preload", TRUE),
+    row("gene_card", "Gene card (default gene)", "deferred", "ribocrypt.gene_card_preload", TRUE),
     row("census", "Atlas in numbers", "deferred", "RiboCrypt.census_prerender", TRUE),
     row("translon_atlas", "Translons atlas", "deferred", c("RiboCrypt.translon_atlas_prerender", "ribocrypt.translon_preload"), TRUE),
     row("qc", "QC library page", "deferred", "RiboCrypt.qc_prerender", TRUE),
@@ -250,12 +250,47 @@ rc_init_step <- function(label = NULL, expr, item = NULL, verb = NULL, enabled =
   if (!isTRUE(defer)) return(run())
   .rc_init$pending <- (.rc_init$pending %||% 0L) + 1L
   generation <- .rc_init$generation
-  later::later(function() {
+  rc_init_defer(function() {
     if (!identical(generation, .rc_init$generation)) return(invisible(NULL))  # another app was built since
     run()
     .rc_init$pending <- max(0L, (.rc_init$pending %||% 1L) - 1L)
     rc_init_log_total()
-  }, delay = 0)
+  })
+  invisible(NULL)
+}
+
+# Queue of deferred start-up items, shared by all apps of the process (an item of a replaced app returns
+# at once: generation check in rc_init_step()).
+.rc_init_queue <- new.env(parent = emptyenv())
+
+#' Run a function after "Listening", one queued item per event-loop turn
+#'
+#' Items run in the order they were queued. The next item is scheduled only when the previous one has
+#' finished, with a small delay (`options(RiboCrypt.deferred_yield = 0.01)` seconds): a request that
+#' arrived meanwhile (page, websocket, session start) is served between two items instead of after all of
+#' them. With delay 0, later::run_now() runs the next item before the waiting request.
+#' @param fn function()
+#' @return invisible(NULL)
+#' @keywords internal
+rc_init_defer <- function(fn) {
+  .rc_init_queue$items <- c(.rc_init_queue$items, list(fn))
+  if (!isTRUE(.rc_init_queue$scheduled)) {
+    .rc_init_queue$scheduled <- TRUE
+    later::later(rc_init_run_queue, delay = 0)
+  }
+  invisible(NULL)
+}
+
+rc_init_run_queue <- function() {
+  items <- .rc_init_queue$items
+  if (!length(items)) { .rc_init_queue$scheduled <- FALSE; return(invisible(NULL)) }
+  .rc_init_queue$items <- items[-1L]
+  on.exit({
+    if (length(.rc_init_queue$items)) {
+      later::later(rc_init_run_queue, delay = as.numeric(getOption("RiboCrypt.deferred_yield", 0.01)))
+    } else .rc_init_queue$scheduled <- FALSE
+  })
+  items[[1L]]()
   invisible(NULL)
 }
 

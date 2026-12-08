@@ -6,6 +6,15 @@ clean <- function(env = parent.frame()) {
   withr::defer({ options(old); RiboCrypt:::rc_init_log_reset() }, envir = env)
 }
 
+# deferred items run one per event-loop turn (rc_init_defer()): turn the loop until it is empty
+run_deferred <- function(secs = 2) {
+  t0 <- Sys.time()
+  repeat {
+    later::run_now(0.05)
+    if (later::loop_empty() || as.numeric(difftime(Sys.time(), t0, units = "secs")) > secs) break
+  }
+}
+
 test_that("the three line types and the done line are formatted like 'Atlas in numbers pre-rendered (4.1 s)'", {
   expect_identical(rc_init_log_line("Atlas in numbers", "done", 4.06), "Atlas in numbers pre-rendered (4.1 s)")
   expect_identical(rc_init_log_line("Parameter setup", "done", 5.14, verb = "loaded"), "Parameter setup loaded (5.1 s)")
@@ -141,7 +150,7 @@ test_that("total line: printed once, after the last deferred item, with the coun
   suppressMessages(rc_init_step(item = "qc", expr = { ran <- TRUE; Sys.sleep(0.05) }, defer = TRUE))
   expect_null(suppressMessages(rc_init_log_finish()))                # a deferred item is pending: no total yet
   expect_false(ran)
-  msgs <- testthat::capture_messages(later::run_now(2))
+  msgs <- testthat::capture_messages(run_deferred(2))
   expect_true(ran)
   expect_match(msgs[1], "^QC library page pre-rendered \\(0\\.[01] s\\)")
   expect_match(msgs[2], paste0("^RiboCrypt init: 3 items pre-rendered, 4 prewarmed per session, 1 lazy, 1 not available, ",
@@ -157,7 +166,7 @@ test_that("a deferred item of a replaced app does not run or count in the new ap
   ran <- FALSE
   suppressMessages({ rc_init_log_start("default"); rc_init_step("Old", ran <- TRUE, defer = TRUE) })
   suppressMessages(rc_init_log_start("default"))
-  later::run_now(1)
+  run_deferred(1)
   expect_false(ran)
   expect_equal(nrow(rc_init_log_table()), 0L)
   total <- suppressMessages(rc_init_log_finish())
@@ -187,7 +196,7 @@ test_that("rc_app_prerender: 'none' runs nothing; missing inputs are 'not availa
   suppressMessages(rc_app_prerender(all_exp, none, NULL, c(default_experiment = "all_merged-Homo_sapiens")))
   tab <- rc_init_log_table()
   expect_true(nrow(tab) >= 7L && all(tab$status == "skipped"))
-  later::run_now(0.5)
+  run_deferred(0.5)
   expect_equal(nrow(rc_init_log_table()), nrow(tab))             # nothing was deferred
 
   suppressMessages(rc_init_log_start("default"))
@@ -199,7 +208,7 @@ test_that("rc_app_prerender: 'none' runs nothing; missing inputs are 'not availa
     rc_app_prerender(all_exp, none, NULL, c(default_experiment = "all_merged-Homo_sapiens"))
     rc_init_log_finish()
   })
-  msgs <- testthat::capture_messages(later::run_now(2))
+  msgs <- testthat::capture_messages(run_deferred(2))
   tab <- rc_init_log_table()
   status <- stats::setNames(tab$status, tab$id)
   expect_identical(status[["translon_table"]], "failed")
@@ -218,4 +227,43 @@ test_that("rc_app_prerender: 'none' runs nothing; missing inputs are 'not availa
 test_that("RiboCrypt_app checks the prerender argument before anything else", {
   expect_error(RiboCrypt_app(all_exp = NULL, prerender = "some"), "must be one of")
   expect_identical(eval(formals(RiboCrypt_app)$prerender), getOption("RiboCrypt.prerender", "default"))
+})
+
+test_that("deferred items run in order, one per event-loop turn, so a waiting callback runs between two items", {
+  clean()
+  suppressMessages(rc_init_log_start("default"))
+  order <- character()
+  suppressMessages({
+    rc_init_step("A", { order <- c(order, "A"); later::later(function() order <<- c(order, "request"), 0) }, defer = TRUE)
+    rc_init_step("B", order <- c(order, "B"), defer = TRUE)
+    rc_init_step("C", order <- c(order, "C"), defer = TRUE)
+  })
+  suppressMessages(run_deferred(2))
+  expect_identical(order, c("A", "request", "B", "C"))
+  expect_true(later::loop_empty())
+})
+
+test_that("rc_app_prerender: deferred items are queued shortest first; translon table and gene card after Listening", {
+  items <- rc_prerender_items()
+  expect_identical(items[item %in% c("translon_table", "gene_card")]$when, c("deferred", "deferred"))
+  clean()
+  suppressMessages(rc_init_log_start("all"))
+  seen <- character()
+  testthat::local_mocked_bindings(
+    rc_translon_atlas_prerender = function(all_exp, browser_options, views = "default") seen <<- c(seen, paste0("atlas_", views)),
+    qc_prerender = function(collection, tabs = "library") seen <<- c(seen, paste0("qc_", tabs[1])),
+    translon_request_experiment = function(...) { seen <<- c(seen, "orthologs"); NULL },
+    census_prerender = function(...) seen <<- c(seen, "census"),
+    rc_translon_preload = function(...) { seen <<- c(seen, "translon_table"); 1 },
+    rc_gene_card_preload = function(...) { seen <<- c(seen, "gene_card"); 1 })
+  all_exp <- data.table::data.table(name = "all_merged-Homo_sapiens", organism = "Homo sapiens")
+  meta <- data.table::data.table(name = "all_samples-Homo_sapiens", organism = "Homo sapiens")
+  suppressMessages({
+    rc_app_prerender(all_exp, meta, data.table::data.table(Run = "x"), c(default_experiment = "all_merged-Homo_sapiens",
+                                                                         default_experiment_meta = "all_samples-Homo_sapiens"))
+    expect_length(seen, 0L)  # nothing before "Listening"
+    run_deferred(3)
+  })
+  expect_identical(seen, c("atlas_default", "atlas_extra", "qc_library", "qc_collection", "orthologs", "census",
+                           "translon_table", "gene_card"))
 })

@@ -217,15 +217,21 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
       agg$counts[, keep, drop = FALSE]
     })
     anchor_kind <- reactive(if (input$source == "stored") input$motif else if (input$anchor == "stop") "TTS" else "TIS")
-    result <- reactive({
+    result_body <- function() {
       req(nrow(groups()) > 0)
       cnt <- counts()
       res <- metalocus_view(cnt, groups(), input$normalise, input$order_by, anchor_kind(), input$min_psites %||% 0)
       res$product <- rc_product_info(cnt)  # provenance badge (NULL for on-demand sources)
       res
-    }) %>% bindCache(collection_key(), input$source, input$motif, input$class, input$codons, region_lines(),
-                     input$anchor, input$max_loci, input$aggregate, subset_hash(), input$window, input$normalise,
-                     input$order_by, input$min_psites, cache = "session")
+    }
+    result_key <- function() list(collection_key(), input$source, input$motif, input$class, input$codons, region_lines(),
+                                  input$anchor, input$max_loci, input$aggregate, subset_hash(), input$window, input$normalise,
+                                  input$order_by, input$min_psites)
+    # stored tables: the view is a pure function of the key, so all sessions share it (the app cache; the 19k-library
+    # read + view took ~2 s in every new session); on-demand sets hold per-session aggregates: session cache
+    result_stored <- reactive(result_body()) %>% bindCache(result_key(), "stored")
+    result_demand <- reactive(result_body()) %>% bindCache(result_key(), cache = "session")
+    result <- reactive(if (identical(input$source, "stored")) result_stored() else result_demand())
     set_label <- reactive(switch(input$source, stored = input$motif, annotation = paste(input$class, input$anchor),
                                  codon = input$codons, upload = paste("upload", input$anchor)))
 

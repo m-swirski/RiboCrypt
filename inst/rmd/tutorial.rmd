@@ -707,7 +707,7 @@ Switch groups to inspect or modify each comparison group separately.
 ## Compare the groups in Single locus
 
 Choose **Single locus** in the level chooser (or open **Single locus >
-Tracks** / **Heatmap**): the selection groups are shown there, one merged
+Tracks / Heatmap** in the menu): the selection groups are shown there, one merged
 coverage track per group in Tracks and one row group per selection in the
 Heatmap. Select is for choosing libraries only; the former Select > Browse
 page is removed, and old Browse links open Single locus > Tracks with the

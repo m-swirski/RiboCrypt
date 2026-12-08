@@ -38,8 +38,8 @@ On the Home page, clicking a species in the tree opens it here.
 
 ## Single locus
 
-One gene, transcript or region, on one page with two plot modes (the switch on top; the gene and isoform stay
-when you switch). The **Heatmap** (MegaBrowser) draws every library of the selection as a row (read
+One gene, transcript or region, on one page (menu **Single locus > Tracks / Heatmap**) with two plot modes (the
+switch on top; the gene and isoform stay when you switch). The **Heatmap** (MegaBrowser) draws every library of the selection as a row (read
 position on x), clustered or grouped by your selection, with the mean profile per group on top and the gene model
 below. Settings: normalisation (max per library, share of region, CPM, z-score), bin width, frame colours. Click a
 row to open that library in **Tracks** (the track browser), which shows P-site coverage in three frame colours

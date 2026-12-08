@@ -53,8 +53,8 @@ rc_prerender_items <- function() {
     row("home", "Home atlas data", "start", "RiboCrypt.home_preload", TRUE, verb = "embedded in the page"),
     row("collection_leaders", "Default collection leaders", "start", "RiboCrypt.leaders_preload", TRUE, verb = "loaded"),
     row("plotly", "Plotly library", "page", "ribocrypt.observatory_plotly_preload", TRUE, verb = "preloaded with the page"),
-    row("translon_table", "Translons table (default species)", "start", "ribocrypt.translon_preload", TRUE),
-    row("gene_card", "Gene card (default gene)", "start", "ribocrypt.gene_card_preload", TRUE),
+    row("translon_table", "Translons table (default species)", "deferred", "ribocrypt.translon_preload", TRUE),
+    row("gene_card", "Gene card (default gene)", "deferred", "ribocrypt.gene_card_preload", TRUE),
     row("census", "Atlas in numbers", "deferred", "RiboCrypt.census_prerender", TRUE),
     row("translon_atlas", "Translons atlas", "deferred", c("RiboCrypt.translon_atlas_prerender", "ribocrypt.translon_preload"), TRUE),
     row("qc", "QC library page", "deferred", "RiboCrypt.qc_prerender", TRUE),
@@ -142,7 +142,8 @@ rc_init_log_reset <- function() {
 rc_init_log_line <- function(label, status, seconds = NA_real_, detail = "", verb = "pre-rendered") {
   one <- function(x) gsub("\\s+", " ", trimws(paste(x, collapse = " ")))
   switch(status,
-    done = if (is.na(seconds)) paste(label, verb) else sprintf("%s %s (%.1f s)", label, verb, seconds),
+    done = if (is.na(seconds)) paste0(label, " ", verb, if (nzchar(one(detail))) paste0(" (", one(detail), ")"))
+           else sprintf("%s %s (%.1f s%s)", label, verb, seconds, if (nzchar(one(detail))) paste0("; ", one(detail)) else ""),
     session = paste0(label, " ", verb, " per session", if (nzchar(detail)) paste0(" (", one(detail), ")")),
     skipped = paste(label, "skipped (lazy)"),
     unavailable = paste0(label, " not available: ", one(detail)),
@@ -173,6 +174,14 @@ rc_init_log_table <- function() {
   if (!length(.rc_init$records)) return(data.table::data.table(item = character(), status = character(), seconds = numeric(),
                                                                detail = character(), id = character(), verb = character()))
   data.table::rbindlist(.rc_init$records)
+}
+
+#' Add a note to the line of the running init step ("<item> loaded (x s; <note>)")
+#' @param note character(1), e.g. "precomputed" or "not precomputed: run build_ortholog_table_product()"
+#' @keywords internal
+rc_init_note <- function(note) {
+  .rc_init$note <- as.character(note)
+  invisible(NULL)
 }
 
 #' Signal from inside an init step that there is nothing to pre-render
@@ -223,28 +232,65 @@ rc_init_step <- function(label = NULL, expr, item = NULL, verb = NULL, enabled =
   if (!is.null(unavailable)) { rc_init_log_add(label, "unavailable", detail = unavailable, verb = verb, item = key); return(invisible(NULL)) }
   run <- function() {
     mark <- rc_init_clock()
+    saved_note <- .rc_init$note; .rc_init$note <- NULL  # rc_init_note() of this step (nested steps keep theirs)
+    on.exit(.rc_init$note <- saved_note)
     if (critical) {
       value <- expr
-      rc_init_log_add(label, "done", rc_init_clock(mark), verb = verb, item = key)
+      rc_init_log_add(label, "done", rc_init_clock(mark), detail = .rc_init$note %||% "", verb = verb, item = key)
       return(invisible(value))
     }
     out <- tryCatch(list(value = expr),
       rc_init_unavailable = function(e) list(status = "unavailable", detail = conditionMessage(e)),
       error = function(e) list(status = "failed", detail = conditionMessage(e)))
     seconds <- rc_init_clock(mark)
-    if (is.null(out$status)) rc_init_log_add(label, "done", seconds, verb = verb, item = key)
+    if (is.null(out$status)) rc_init_log_add(label, "done", seconds, detail = .rc_init$note %||% "", verb = verb, item = key)
     else rc_init_log_add(label, out$status, seconds, out$detail, verb = verb, item = key)
     invisible(out$value)
   }
   if (!isTRUE(defer)) return(run())
   .rc_init$pending <- (.rc_init$pending %||% 0L) + 1L
   generation <- .rc_init$generation
-  later::later(function() {
+  rc_init_defer(function() {
     if (!identical(generation, .rc_init$generation)) return(invisible(NULL))  # another app was built since
     run()
     .rc_init$pending <- max(0L, (.rc_init$pending %||% 1L) - 1L)
     rc_init_log_total()
-  }, delay = 0)
+  })
+  invisible(NULL)
+}
+
+# Queue of deferred start-up items, shared by all apps of the process (an item of a replaced app returns
+# at once: generation check in rc_init_step()).
+.rc_init_queue <- new.env(parent = emptyenv())
+
+#' Run a function after "Listening", one queued item per event-loop turn
+#'
+#' Items run in the order they were queued. The next item is scheduled only when the previous one has
+#' finished, with a small delay (`options(RiboCrypt.deferred_yield = 0.01)` seconds): a request that
+#' arrived meanwhile (page, websocket, session start) is served between two items instead of after all of
+#' them. With delay 0, later::run_now() runs the next item before the waiting request.
+#' @param fn function()
+#' @return invisible(NULL)
+#' @keywords internal
+rc_init_defer <- function(fn) {
+  .rc_init_queue$items <- c(.rc_init_queue$items, list(fn))
+  if (!isTRUE(.rc_init_queue$scheduled)) {
+    .rc_init_queue$scheduled <- TRUE
+    later::later(rc_init_run_queue, delay = 0)
+  }
+  invisible(NULL)
+}
+
+rc_init_run_queue <- function() {
+  items <- .rc_init_queue$items
+  if (!length(items)) { .rc_init_queue$scheduled <- FALSE; return(invisible(NULL)) }
+  .rc_init_queue$items <- items[-1L]
+  on.exit({
+    if (length(.rc_init_queue$items)) {
+      later::later(rc_init_run_queue, delay = as.numeric(getOption("RiboCrypt.deferred_yield", 0.01)))
+    } else .rc_init_queue$scheduled <- FALSE
+  })
+  items[[1L]]()
   invisible(NULL)
 }
 

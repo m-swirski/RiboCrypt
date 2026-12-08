@@ -4,8 +4,12 @@
 
 #' Run the process-wide pre-renders of an app
 #'
-#' "start" items run now (before the app listens), "deferred" items when the event loop starts (later::later),
-#' in this order: Atlas in numbers, Translons atlas, QC library page, ortholog table, then the extras of level "all".
+#' "start" items run now (before the app listens), "deferred" items after "Listening", one per event-loop
+#' turn (rc_init_defer(): a waiting request is served between two items), shortest first so more pages are
+#' warm sooner (seconds measured on the human collection, 2026-12-08): Translons atlas (0.4), its extra
+#' figures ("all", 0.6), QC library page (1-3), QC collection tabs ("all", 1.3), ortholog table (1-3
+#' precomputed, 7-10 live), Atlas in numbers (3-4), Translons table (5-8), gene card (10-14; reuses the
+#' ortholog table). The Translons table and the gene card ran before "Listening" until 2026-12-08.
 #' @param all_exp,all_exp_meta,metadata,browser_options as prepared by RiboCrypt_app() (rc_parameter_setup())
 #' @return invisible(NULL)
 #' @keywords internal
@@ -13,32 +17,33 @@ rc_app_prerender <- function(all_exp, all_exp_meta, metadata, browser_options) {
   collection <- if (!is.null(all_exp_meta) && nrow(all_exp_meta) > 0L) browser_options[["default_experiment_meta"]]
   no_collection <- if (is.null(collection) || is.na(collection) || !nzchar(collection)) "no collection in the app"
   no_metadata <- if (is.null(metadata)) "no metadata"
-  # Translons page data of the default species (prepared table, default filter set, card conservation)
-  rc_init_step(item = "translon_table", expr = {
-    if (is.null(rc_translon_preload(all_exp, browser_options, atlas = FALSE, orthologs = FALSE, catch = FALSE)))
-      rc_init_unavailable("no translon table of the default species")
-  })
-  # Gene card (Single locus > Gene) of the default collection and gene
-  rc_init_step(item = "gene_card", unavailable = no_collection %||% no_metadata, expr = {
-    if (is.null(rc_gene_card_preload(browser_options, metadata, catch = FALSE)))
-      rc_init_unavailable(paste(collection, "is a local collection"))
-  })
-  # Atlas in numbers: tables and default plots (desktop and phone), shared by all sessions
-  rc_init_step(item = "census", unavailable = no_metadata, defer = TRUE,
-               expr = census_prerender(metadata, all_exp, all_exp_meta$name))
+  # Translons > Atlas: species summary and default figure
   rc_init_step(item = "translon_atlas", defer = TRUE, expr = rc_translon_atlas_prerender(all_exp, browser_options))
+  rc_init_step(item = "translon_atlas_views", defer = TRUE,
+               expr = rc_translon_atlas_prerender(all_exp, browser_options, views = "extra"))
   rc_init_step(item = "qc", unavailable = no_collection, defer = TRUE, expr = qc_prerender(collection))
-  # Ortholog table + gene classes of the ortholog species (Translon card conservation, Orthologs page): slow, last
+  rc_init_step(item = "qc_collection", unavailable = no_collection, defer = TRUE,
+               expr = qc_prerender(collection, tabs = "collection"))
+  # Ortholog table + gene classes of the ortholog species (Translon card conservation, Orthologs page, gene card)
   rc_init_step(item = "translon_orthologs", defer = TRUE, expr = {
     sp <- translon_request_experiment(NULL, predicted_translons_experiments(all_exp)$name)
     if (is.null(sp)) rc_init_unavailable("no species with a translon table")
     if (!rc_translon_ortholog_prerender(rc_read_experiment(sp, validate = FALSE), browser_options))
       rc_init_unavailable("no ortholog table (<collection>/app_products/ortholog_table.fst or options(RiboCrypt.ortholog_table))")
   })
-  rc_init_step(item = "qc_collection", unavailable = no_collection, defer = TRUE,
-               expr = qc_prerender(collection, tabs = "collection"))
-  rc_init_step(item = "translon_atlas_views", defer = TRUE,
-               expr = rc_translon_atlas_prerender(all_exp, browser_options, views = "extra"))
+  # Atlas in numbers: tables and default plots (desktop and phone), shared by all sessions
+  rc_init_step(item = "census", unavailable = no_metadata, defer = TRUE,
+               expr = census_prerender(metadata, all_exp, all_exp_meta$name))
+  # Translons page data of the default species (prepared table, default filter set, card conservation)
+  rc_init_step(item = "translon_table", defer = TRUE, expr = {
+    if (is.null(rc_translon_preload(all_exp, browser_options, atlas = FALSE, orthologs = FALSE, catch = FALSE)))
+      rc_init_unavailable("no translon table of the default species")
+  })
+  # Gene card (Single locus > Gene) of the default collection and gene
+  rc_init_step(item = "gene_card", unavailable = no_collection %||% no_metadata, defer = TRUE, expr = {
+    if (is.null(rc_gene_card_preload(browser_options, metadata, catch = FALSE)))
+      rc_init_unavailable(paste(collection, "is a local collection"))
+  })
   invisible(NULL)
 }
 

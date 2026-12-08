@@ -8,7 +8,10 @@
   function differs(value, def) {
     if (value === undefined || value === null) return false;
     if (Array.isArray(value)) value = value.join(',');
-    return String(value) !== String(def);
+    if (value === '') return false;  // selectize / select without choices yet (still loading), not a user setting
+    var v = String(value), d = String(def);
+    if (/^(true|false)$/i.test(v) && /^(true|false)$/i.test(d)) return v.toLowerCase() !== d.toLowerCase();  // R TRUE vs JS true
+    return v !== d;
   }
   function check(id, value) {
     document.querySelectorAll('details.rc-advanced').forEach(function (d) {
@@ -21,7 +24,9 @@
       var defs = defaultsOf(d);
       Object.keys(defs).forEach(function (id) {
         var e = document.getElementById(id);
-        if (e && 'value' in e && differs(e.value, defs[id])) d.open = true;
+        if (!e) return;
+        var v = e.type === 'checkbox' ? e.checked : ('value' in e ? e.value : undefined);  // checkbox value is always 'on'
+        if (differs(v, defs[id])) d.open = true;
       });
     });
   }

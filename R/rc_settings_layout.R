@@ -45,7 +45,7 @@ rc_settings_button <- function(ns) {
 #' CSS of the settings panel and the locus toolbar (shared by Browser and MegaBrowser)
 #' @noRd
 rc_settings_style <- function() {
-  tags$style(HTML("
+  htmltools::singleton(tags$style(HTML("
   .rc-locus-toolbar { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; margin-bottom: 6px; }
   .rc-locus-toolbar > .rc-tool { flex: 0 0 auto; }
   .rc-locus-toolbar > .rc-tool-select { flex: 1 1 220px; max-width: 320px; min-width: 180px; }
@@ -80,7 +80,7 @@ rc_settings_style <- function() {
   .rc-settings-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .rc-settings-body .btn { font-size: 13px; }
   @media (max-width: 600px) { .rc-settings-pair { grid-template-columns: 1fr; } .rc-settings-panel { left: -8px !important; } }
-  "))
+  ")))
 }
 
 #' Script + style of the "Advanced" drawers (inst/js/rc_advanced.js / .css)

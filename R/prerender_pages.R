@@ -124,12 +124,27 @@ qc_prerender_outputs <- function(df, run) {
   default_run <- run  # the module code below sees its own `run` reactive
   cache <- shiny::getShinyOption("cache")
   if (!isTRUE(getOption("RiboCrypt.qc_prerender_outputs", TRUE)) || is.null(cache)) return(invisible(FALSE))
-  suppressWarnings(shiny::testServer(qc_explorer_server, args = list(subset = shiny::reactive(NULL),
+  rc_isolated_test_server(suppressWarnings(shiny::testServer(qc_explorer_server, args = list(subset = shiny::reactive(NULL),
                                                                     collection = shiny::reactive(df)), {
     shiny::shinyOptions(cache = cache)  # the mock session has its own cache object: use the app's
     session$flushReact()
     session$setInputs(run = default_run, lib_mapper = "all", lib_anchor = "TIS")
     for (o in c("lib_frames", "lib_lengths", "lib_profile", "lib_mapping", "lib_biotype", "lib_ends")) try(output[[o]], silent = TRUE)
-  }))
+  })))
   invisible(TRUE)
+}
+
+#' Run shiny::testServer() inside a running app without touching the app's event loop
+#'
+#' MockShinySession$flushReact() (and setInputs()) end with later::run_now() on the current loop while the mock
+#' session is the default reactive domain. In a running app that loop is the global loop httpuv uses, so a browser
+#' connecting meanwhile got its ShinySession built inside the mock domain: its `input` reactiveValues registered
+#' with the mock session's onDestroy, testServer() closed the mock session, and every later input message of that
+#' browser failed with "Can't access reactive `input`; its module session has been destroyed". A private loop
+#' keeps httpuv callbacks, other deferred start-up items and session callbacks on the global loop.
+#' @param expr expression that calls shiny::testServer()
+#' @return the value of expr
+#' @keywords internal
+rc_isolated_test_server <- function(expr) {
+  later::with_temp_loop(expr)
 }

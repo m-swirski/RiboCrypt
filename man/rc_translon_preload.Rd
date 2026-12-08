@@ -4,12 +4,25 @@
 \alias{rc_translon_preload}
 \title{Translons page data of the default species, without the app URL (app start)}
 \usage{
-rc_translon_preload(all_exp, browser_options)
+rc_translon_preload(
+  all_exp,
+  browser_options,
+  atlas = TRUE,
+  orthologs = TRUE,
+  catch = TRUE
+)
 }
 \arguments{
 \item{all_exp}{experiments of the app}
 
 \item{browser_options}{app browser options}
+
+\item{atlas}{logical, also the Atlas subtab (FALSE in the app: its own start-up item, rc_translon_atlas_prerender())}
+
+\item{orthologs}{logical, also the ortholog table and the gene classes of the ortholog species (FALSE in the
+app: its own start-up item, rc_translon_ortholog_prerender())}
+
+\item{catch}{logical, return NULL on an error (FALSE: the error is raised, for the init log)}
 }
 \value{
 list(x = prepared table, filters, key = plot_key of the page) or NULL

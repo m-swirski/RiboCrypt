@@ -60,19 +60,16 @@ on_first_tab <- function(input, tabs, initialize, prewarm = NULL,
 #' showcase cards open the MegaBrowser: module start + first input round trips, ~0.5-0.7 s of the click to
 #' heatmap time), or NULL to disable: `options(ribocrypt.megabrowser_prewarm = FALSE)`.
 #' @noRd
-rc_megabrowser_prewarm_delay <- function() {
-  delay <- getOption("ribocrypt.megabrowser_prewarm", 0.25)
-  if (is.null(delay) || isFALSE(delay)) return(NULL)
-  as.numeric(delay)
-}
+rc_megabrowser_prewarm_delay <- function() rc_prewarm_delay("prewarm_megabrowser", "ribocrypt.megabrowser_prewarm", 0.25)
+
+#' Tabs whose visit starts the MegaBrowser prewarm: the Tutorial, or NULL (every session, 0.25 s after its first
+#' flush) with pre-render level "all" / `options(ribocrypt.megabrowser_prewarm_all = TRUE)`
+#' @noRd
+rc_megabrowser_prewarm_on <- function() if (rc_prerender_on("prewarm_megabrowser_all")) NULL else "tutorial"
 
 #' Delay (s) after the first page flush before collection pages are prepared in the background, or NULL to disable.
 #' @noRd
-rc_observatory_prewarm_delay <- function() {
-  delay <- getOption("ribocrypt.observatory_prewarm", 1)
-  if (is.null(delay) || isFALSE(delay)) return(NULL)
-  as.numeric(delay)
-}
+rc_observatory_prewarm_delay <- function() rc_prewarm_delay("prewarm_observatory", "ribocrypt.observatory_prewarm", 1)
 
 #' Load the normal Plotly dependencies before an automatic startup plot arrives.
 #' @noRd
@@ -289,7 +286,8 @@ rc_selectize_type_replace_script <- function() {
 #' @return character(1)
 #' @noRd
 rc_plotly_preload_mode <- function() {
-  mode <- getOption("ribocrypt.observatory_plotly_preload", "session_cached")
+  # pre-render level "none": no preload unless the option is set (rc_prerender_items())
+  mode <- getOption("ribocrypt.observatory_plotly_preload", if (rc_prerender_on("plotly")) "session_cached" else "none")
   if (!is.character(mode) || length(mode) != 1L || !mode %in% c("cached", "session_cached", "session", "defer", "eager", "prefetch", "none"))
     stop("Invalid ribocrypt.observatory_plotly_preload option")
   mode

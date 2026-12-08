@@ -18,7 +18,8 @@ RiboCrypt_app(
     "Cell_type", "Organ_system", "Sex", "Life_stage"),
   access_control = NULL,
   home_html = NULL,
-  experimental_unlock = NULL
+  experimental_unlock = NULL,
+  prerender = getOption("RiboCrypt.prerender", "default")
 )
 }
 \arguments{
@@ -91,6 +92,21 @@ NULL, read from \code{options(RiboCrypt.experimental_unlock_file = path)},
 Only a salted HMAC-SHA256 of the code is kept (the plain option / environment
 value is cleared); users type the code in the browser or observatory settings
 to unlock the features for their session only.}
+
+\item{prerender}{character, pre-render level of the app, default
+\code{getOption("RiboCrypt.prerender", "default")}:\cr
+- "default" : pre-render the pages most visitors open, once per process: Home atlas data,
+Atlas in numbers, the Translons atlas and the table of the default species, the gene card of the
+default gene and the QC library page of the default collection; module servers of Select, Gene card
+and Translons are built in idle time of every session.\cr
+- "none" : nothing is pre-rendered or preloaded, at process start or in idle time: the fastest start,
+every page computes on its first visit.\cr
+- "all" : "default" plus the QC collection and study tabs, the other Translons atlas figures
+(counts, phone) and the Heatmap module in every session.\cr
+Each item reports one line at start ("Atlas in numbers pre-rendered (4.1 s)", "... skipped (lazy)",
+"... not available: <reason>") and a total line follows the last one. The per-item options
+(e.g. \code{options(RiboCrypt.census_prerender = FALSE)}, \code{ribocrypt.translon_preload},
+\code{ribocrypt.gene_card_preload}, \code{RiboCrypt.qc_prerender}) win over the level when set.}
 }
 \value{
 RiboCrypt shiny app

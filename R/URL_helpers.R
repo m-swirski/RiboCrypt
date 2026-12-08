@@ -393,7 +393,6 @@ rc_history_note_request <- function(state, r, session, tab = rc_view_request_tab
 #' @noRd
 reactive_url <- function(home_enabled = FALSE) {
   with(rlang::caller_env(), {
-    cat("Server startup: "); print(round(Sys.time() - time_before, 2))
     this_time_before <- Sys.time()
 
     # Page routing API. History (phase 3, T3): every tab switch is ONE pushed entry "?<query>#<tab>"

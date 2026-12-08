@@ -1,7 +1,7 @@
 rc_parameter_setup <- function() {
   with(rlang::caller_env(), {
     time_before <- Sys.time()
-    print(paste("- Starting app instance at time:", format(Sys.time(), "%Y-%m-%d %H:%M")))
+    parameter_clock <- rc_init_clock()
     stopifnot(is(all_exp, "data.table"))
     stopifnot(!is.null(all_exp$name))
     stopifnot(nrow(all_exp) > 0)
@@ -148,7 +148,7 @@ rc_parameter_setup <- function() {
       }
       # leaders of the default collection into the memory cache (MegaBrowser leader+CDS view, first plot
       # of the process 0.3-0.5 s faster; rc_load_region_cached())
-      tryCatch(invisible(rc_load_region_cached(exp_init_meta, "leaders")), error = function(e) NULL)
+      rc_init_step(expr = rc_load_region_cached(exp_init_meta, "leaders"), item = "collection_leaders")
 
 
       if (!isTruthy(browser_options["default_gene_meta"])) {
@@ -197,7 +197,7 @@ rc_parameter_setup <- function() {
       )
     }
 
-    cat("Done (Parameter setup):"); print(round(Sys.time() - time_before, 2))
+    rc_init_log_add("Parameter setup (experiments, default annotation)", "done", rc_init_clock(parameter_clock), verb = "loaded")
   }
   )
 }

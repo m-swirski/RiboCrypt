@@ -59,6 +59,20 @@
 #'   The app-level Shiny cache (bindCache, shared by sessions) holds
 #'   `options(RiboCrypt.app_cache_mb = 1024)` MB (Shiny's default of 200 MB evicted the megabrowser
 #'   table and heatmap of one human gene, so a second session recomputed them).
+#' @param prerender character, pre-render level of the app, default
+#'   \code{getOption("RiboCrypt.prerender", "default")}:\cr
+#'   - "default" : pre-render the pages most visitors open, once per process: Home atlas data,
+#'   Atlas in numbers, the Translons atlas and the table of the default species, the gene card of the
+#'   default gene and the QC library page of the default collection; module servers of Select, Gene card
+#'   and Translons are built in idle time of every session.\cr
+#'   - "none" : nothing is pre-rendered or preloaded, at process start or in idle time: the fastest start,
+#'   every page computes on its first visit.\cr
+#'   - "all" : "default" plus the QC collection and study tabs, the other Translons atlas figures
+#'   (counts, phone) and the Heatmap module in every session.\cr
+#'   Each item reports one line at start ("Atlas in numbers pre-rendered (4.1 s)", "... skipped (lazy)",
+#'   "... not available: <reason>") and a total line follows the last one. The per-item options
+#'   (e.g. \code{options(RiboCrypt.census_prerender = FALSE)}, \code{ribocrypt.translon_preload},
+#'   \code{ribocrypt.gene_card_preload}, \code{RiboCrypt.qc_prerender}) win over the level when set.
 #' @param access_control NULL for legacy public operation, or configuration from
 #'   `ribocrypt_access_control()` for gateway-authenticated, permission-filtered sessions.
 #' @param experimental_unlock NULL (default) or the shared unlock code for private /
@@ -123,29 +137,27 @@ RiboCrypt_app <- function(
                        "BATCH", "TIMEPOINT", "TISSUE", "CELL_LINE", "GENE", "FRACTION",
                        "Cancer_type", "Cell_model", "Cell_type",
                        "Organ_system", "Sex", "Life_stage"),
-  access_control = NULL, home_html = NULL, experimental_unlock = NULL
+  access_control = NULL, home_html = NULL, experimental_unlock = NULL,
+  prerender = getOption("RiboCrypt.prerender", "default")
 ) {
+  prerender <- rc_prerender_check(prerender)
   experimental_unlock <- experimental_unlock_setup(experimental_unlock)
   if (!is.null(access_control)) {
     return(rc_access_app(access_control, list(options = options, metadata = metadata,
       all_exp_meta = if (missing(all_exp_meta)) NULL else all_exp_meta,
       browser_options = browser_options, init_tab_focus = init_tab_focus,
       columns_to_show = columns_to_show, validate.experiments = validate.experiments,
-      home_html = home_html, experimental_unlock = experimental_unlock)))
+      home_html = home_html, experimental_unlock = experimental_unlock, prerender = prerender)))
   }
   .rc_experimental_env$configured <- !is.null(experimental_unlock)
   home_enabled <- is.character(home_html) && length(home_html)==1L && !is.na(home_html) && file.exists(home_html)
   if (!home_enabled && identical(init_tab_focus,"home")) init_tab_focus <- "browser"
   .rc_experimental_env$unlock_on_home <- home_enabled
+  # Init log + pre-render level (rc_init_log.R): one line per start-up item, level -> items in rc_prerender_items()
+  rc_init_log_start(prerender, quiet = !is.null(rc_access_context()))
   rc_parameter_setup()
   rc_app_cache_setup()
-  # Atlas in numbers: tables and default plots built once per process when the app's event loop starts
-  # (census_prerender(), shared by all sessions); options(RiboCrypt.census_prerender = FALSE) turns it off
-  if (!is.null(metadata) && isTRUE(getOption("RiboCrypt.census_prerender", TRUE))) later::later(function() {
-    sec <- tryCatch(census_prerender(metadata, all_exp, all_exp_meta$name), error = function(e) {
-      message("Atlas in numbers pre-render failed: ", conditionMessage(e)); NA })
-    if (!is.na(sec)) message("Atlas in numbers pre-rendered (", round(sec, 1), " s)")
-  }, delay = 0)
+  ui_clock <- rc_init_clock()
   if (home_enabled) shiny::addResourcePath("rc-home",system.file("home",package="RiboCrypt"))
   analysis_tabs <- analysis_ui("Analysis", all_exp, browser_options, libs, metadata)
   # User interface
@@ -202,8 +214,8 @@ RiboCrypt_app <- function(
       rc_access_account_tab()
     )
   )
-  cat("Done (UI setup):")
-  print(round(Sys.time() - time_before, 2))
+  rc_init_log_add("App UI", "done", rc_init_clock(ui_clock), verb = "built")
+  rc_init_log_passive()
 
   # Species pairing (species_pairing.R): collection all_samples-<Org> <-> merged track all_merged-<Org>,
   # built once; off with browser_options["species_pairing"] = "FALSE" or options(RiboCrypt.species_pairing = FALSE)
@@ -321,7 +333,7 @@ RiboCrypt_app <- function(
             subset = v2$subset, request = v2$request
           )
           rc_connect_level(v2, mb, subset_to = "clusters", session = session)
-        }, prewarm = rc_megabrowser_prewarm_delay(), prewarm_on = "tutorial")
+        }, prewarm = rc_megabrowser_prewarm_delay(), prewarm_on = rc_megabrowser_prewarm_on())
         on_first_tab(input, "Observatory", function() {
           obs <- observatory_server(
             "observatory", all_exp, df, experiments,
@@ -423,23 +435,16 @@ RiboCrypt_app <- function(
         "metadata", all_exp, metadata, all_exp_meta, browser_options, request = v2$request
       ), session))
 
-    cat("Server this: ")
-    print(round(Sys.time() - this_time_before, 2))
-    cat("Server total: ")
-    print(round(Sys.time() - time_before, 2))
+    rc_session_log(this_time_before)
   }
-  # Translons page data of the default species (atlas, prepared table, card conservation) once at app start,
-  # so the first visit only reads caches (speed_translon_page.R; options(ribocrypt.translon_preload = FALSE) skips)
-  if (!isFALSE(getOption("ribocrypt.translon_preload", TRUE))) rc_translon_preload(all_exp, browser_options)
-  # Gene card (Single locus > Gene) of the default collection and gene (speed_gene_card.R; ribocrypt.gene_card_preload = FALSE skips)
-  if (!isFALSE(getOption("ribocrypt.gene_card_preload", TRUE)) && !is.null(all_exp_meta) && nrow(all_exp_meta) > 0L &&
-      !is.null(metadata) && !is.null(browser_options[["default_experiment_meta"]]))
-    rc_gene_card_preload(browser_options, metadata)
+  # Process-wide pre-renders (prerender_pages.R): each logs one line; the level / item options decide which run
+  rc_app_prerender(all_exp, all_exp_meta, metadata, browser_options)
   app <- shinyApp(ui, server, options = options)
   attr(app, "ribocrypt_ui") <- ui
   # The UI is a static tag list (Home included: its selectize inputs get their choices from the server),
   # so the rendered page is cached: rendering takes ~1.4 s of the single R process per page load.
   app <- rc_static_asset_route(app)  # Plotly under a content-versioned URL with a 1-year Cache-Control ("cached" preload mode)
   if (is.null(rc_access_context())) app <- rc_blob_route(app)  # binary heatmap matrices over HTTP (speed_blob_route.R)
+  rc_init_log_finish()
   if (is.null(rc_access_context()) && rc_static_ui_cache_enabled()) cache_static_app_ui(app) else app
 }

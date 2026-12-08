@@ -358,11 +358,7 @@ gene_card_render_hidden_once <- function(output, session, card) {
 #' Seconds after the first page flush at which a session builds the gene card module in idle time
 #' (`options(ribocrypt.gene_card_prewarm = FALSE)` builds it on the first visit instead)
 #' @keywords internal
-rc_gene_card_prewarm_delay <- function() {
-  delay <- getOption("ribocrypt.gene_card_prewarm", 3)
-  if (is.null(delay) || isFALSE(delay)) return(NULL)
-  as.numeric(delay)
-}
+rc_gene_card_prewarm_delay <- function() rc_prewarm_delay("prewarm_gene_card", "ribocrypt.gene_card_prewarm", 3)
 
 #' Gene card of the default collection and gene, computed at app start
 #'
@@ -371,9 +367,10 @@ rc_gene_card_prewarm_delay <- function() {
 #' skips it (the first visit computes them).
 #' @param browser_options app browser options (default_experiment_meta, default_gene_meta)
 #' @param metadata app metadata (the object given to the server)
+#' @param catch logical, return NULL on an error (FALSE: the error is raised, for the init log)
 #' @return the card (gene_card_gene_data()) or NULL
 #' @keywords internal
-rc_gene_card_preload <- function(browser_options, metadata) {
+rc_gene_card_preload <- function(browser_options, metadata, catch = TRUE) {
   t0 <- Sys.time()
   out <- tryCatch({
     df <- rc_read_experiment(browser_options[["default_experiment_meta"]], validate = FALSE)
@@ -391,7 +388,7 @@ rc_gene_card_preload <- function(browser_options, metadata) {
       }
       card
     }
-  }, error = function(e) NULL)
+  }, error = function(e) if (catch) NULL else stop(e))
   if (isTRUE(getOption("ribocrypt.verbose_prewarm", FALSE)))
     message(sprintf("gene card preload %.2f s (%s)", as.numeric(difftime(Sys.time(), t0, units = "secs")), !is.null(out)))
   out

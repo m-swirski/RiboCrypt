@@ -50,3 +50,8 @@
 .rc-home-search .form-control { font-size: 1.05rem; padding: .6rem .9rem; border-radius: var(--rc-radius, 14px) 0 0 var(--rc-radius, 14px); }
 .rc-home-search .btn { border-radius: 0 var(--rc-radius, 14px) var(--rc-radius, 14px) 0; padding: .6rem 1rem; }
 .rc-home-search .rc-app-search-suggest { left: 0 !important; right: auto !important; }
+/* species_info.csv details in the hover (rc_home_species_info()) */
+.rc-home-tooltip{max-width:320px}
+.rc-home-common{color:#bfe0da;font-style:normal}.rc-home-row .rc-home-common{color:#74888a;font-size:12px}
+.rc-home-info{display:grid;grid-template-columns:auto 1fr;gap:1px 8px;margin:6px 0 2px;font-size:11.5px}
+.rc-home-info dt{color:#bfe0da;font-weight:400}.rc-home-info dd{margin:0;overflow-wrap:anywhere}

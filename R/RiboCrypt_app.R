@@ -196,7 +196,7 @@ RiboCrypt_app <- function(
       rc_with_share_link(predicted_translons_ui("predicted_translons", predicted_translons_experiments(all_exp)),
                          "share_translons"),
       rc_with_share_link(qc_explorer_ui("qc"), "share_qc"),
-      metadata_ui("metadata", all_exp, all_exp_meta, title = "Data", extra_tabs = list(census_ui("census"))),
+      metadata_ui("metadata", all_exp, all_exp_meta, title = "Data", extra_tabs = list(census_ui("census"), genomes_ui("genomes"))),
       tutorial_ui("tutorial", showcase = showcase_section_ui("showcase")),  # phase 4: the Showcase is a section of the Tutorial
       bslib::nav_spacer(),
       rc_access_account_tab()
@@ -283,6 +283,8 @@ RiboCrypt_app <- function(
     rc_share_link_servers(input, v2)
     # phase 3 feature pages (F2): selection report, atlas in numbers, showcase (rc_select_request.R)
     rc_connect_feature(v2, rc_subset_report_server("subset_report", v2$subset, metadata, v2$collection), session)
+    on_first_tab(input, "genomes", function() rc_connect_feature(v2, genomes_server(  # Data > Genomes (species_info.csv)
+      "genomes", all_exp, metadata, all_exp_meta$name), session))
     if (!is.null(metadata)) {
       on_first_tab(input, "census", function() rc_connect_feature(v2, census_server(
         "census", metadata, all_exp, all_exp_meta$name, collection = v2$collection), session))

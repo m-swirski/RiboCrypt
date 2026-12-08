@@ -13,6 +13,12 @@
   const fmt = n => Number(n || 0).toLocaleString('en-US');
   const plural = (n, one, many) => `${fmt(n)} ${Number(n) === 1 ? one : many}`;
   const short = s => /^\S+ \S/.test(s) ? s.replace(/^(\S)\S* /, '$1. ') : s;
+  const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const has = v => v !== null && v !== undefined && v !== '' && v !== 'NA';
+  // species_info fields of a catalog row (R: rc_home_species_info(); NA without species_info.csv)
+  const INFO = ['display', 'binomial', 'common_name', 'taxid', 'kingdom', 'lineage', 'strain', 'assembly', 'annotation',
+    'genetic_code', 'mito_genetic_code'];
+  const dispName = r => (r && has(r.display)) ? r.display : r.name;
 
   // ---- geometry (pure) ----
   function angle(y, n, gap) { return -Math.PI / 2 + 2 * Math.PI * (y + 0.5) / (n + gap); }
@@ -54,16 +60,23 @@
   // Session catalog (columns or rows) -> map species -> record; tips joined by name and aliases
   function catalogRows(c) {
     if (Array.isArray(c)) return c;
-    return (c.name || []).map((name, i) => ({ name, clade: c.clade[i], libraries: c.libraries[i], studies: c.studies[i],
-      collection: c.collection[i], experiment: c.experiment[i] }));
+    return (c.name || []).map((name, i) => {
+      const r = { name, clade: c.clade[i], libraries: c.libraries[i], studies: c.studies[i],
+        collection: c.collection[i], experiment: c.experiment[i] };
+      INFO.forEach(k => { if (c[k] && has(c[k][i])) r[k] = c[k][i]; });
+      return r;
+    });
   }
   function joinTips(tree, rows) {
     const by = new Map(rows.map(r => [r.name, r])), used = new Set();
+    // renamed species (SARS-CoV-2 -> Betacoronavirus pandemicum): the tree tip still finds its row by binomial / display name
+    rows.forEach(r => ['binomial', 'display'].forEach(k => { if (has(r[k]) && !by.has(r[k])) by.set(r[k], r); }));
     const tips = tree.tips.map(t => {
       const names = [t.species].concat(t.aliases || []), hits = names.map(n => by.get(n)).filter(Boolean);
       hits.forEach(h => used.add(h.name));
       const target = hits.find(h => h.collection) || hits.find(h => h.experiment) || null;
-      return Object.assign({}, t, { libraries: hits.reduce((s, h) => s + Number(h.libraries || 0), 0),
+      const info = hits.find(h => has(h.taxid) || has(h.display)) || null;
+      return Object.assign({}, t, { info, libraries: hits.reduce((s, h) => s + Number(h.libraries || 0), 0),
         studies: hits.reduce((s, h) => s + Number(h.studies || 0), 0), target });
     });
     const extra = rows.filter(r => !used.has(r.name) && Number(r.libraries) > 0);
@@ -85,10 +98,23 @@
     if (!rec || !window.Shiny) return;
     window.Shiny.setInputValue('home_select_species', selection(rec), { priority: 'event' });
   }
+  // Species details of the hover (species_info.csv): name lines, then a compact field list
+  function infoHtml(info, species) {
+    if (!info) return { head: `<b><i>${esc(species)}</i></b>`, body: '' };
+    const bin = has(info.binomial) ? info.binomial : species, disp = has(info.display) ? info.display : bin;
+    let head = disp !== bin ? `<b>${esc(disp)}</b> <i>${esc(bin)}</i>` : `<b><i>${esc(bin)}</i></b>`;
+    if (has(info.common_name) && info.common_name !== disp) head += `<br><span class="rc-home-common">${esc(info.common_name)}</span>`;
+    const gc = has(info.genetic_code) ? info.genetic_code + (has(info.mito_genetic_code) ? ` (mito ${info.mito_genetic_code})` : '') : null;
+    const rows = [['Taxid', info.taxid], ['Lineage', info.lineage], ['Strain', info.strain], ['Assembly', info.assembly],
+      ['Annotation', info.annotation], ['Genetic code', gc]].filter(r => has(r[1]));
+    const body = rows.length ? '<dl class="rc-home-info">' + rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('') + '</dl>' : '';
+    return { head, body };
+  }
   function tipText(t, colour) {
     const hint = !t.target ? 'not available in this session' : t.target.collection ? 'Click to open in Select' : 'Click to open the merged track';
-    return `<b><i>${t.species}</i></b><br><span class="rc-home-dot" style="background:${colour}"></span>${t.group}` +
-      `<br>${plural(t.libraries, 'library', 'libraries')} · ${plural(t.studies, 'study', 'studies')}<br><small>${hint}</small>`;
+    const h = infoHtml(t.info, t.species);
+    return `${h.head}<br><span class="rc-home-dot" style="background:${colour}"></span>${esc(t.group)}` +
+      `<br>${plural(t.libraries, 'library', 'libraries')} · ${plural(t.studies, 'study', 'studies')}${h.body}<br><small>${hint}</small>`;
   }
 
   function drawTree(root, tree, joined, totals) {
@@ -146,7 +172,7 @@
         tip.innerHTML = tipText(t, colour); tip.style.display = 'block'; lab.classList.add('rc-home-hover'); iconHover(t, true);
         const box = root.getBoundingClientRect(), r = ev && ev.clientX !== undefined ? { x: ev.clientX, y: ev.clientY } :
           (b => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 }))(lab.getBoundingClientRect());
-        const x = Math.min(r.x - box.left + 14, box.width - 200);
+        const x = Math.min(r.x - box.left + 14, box.width - 300);
         tip.style.left = `${Math.max(4, x)}px`; tip.style.top = `${r.y - box.top + 14}px`;
       };
       const hide = () => { tip.style.display = 'none'; lab.classList.remove('rc-home-hover'); iconHover(t, false); };
@@ -195,13 +221,15 @@
     box.replaceChildren();
     if (!joined.extra.length) return;
     box.append(document.createTextNode('Also available: '));
-    joined.extra.forEach(r => box.append(button(r, `${r.name} (${fmt(r.libraries)})`)));
+    joined.extra.forEach(r => { const b = button(r, `${dispName(r)} (${fmt(r.libraries)})`);
+      if (has(r.binomial) || has(r.common_name)) b.setAttribute('title', [r.binomial, r.common_name, has(r.taxid) ? `taxid ${r.taxid}` : null].filter(has).join(' · '));
+      box.append(b); });
   }
 
   function button(rec, label) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'rc-home-chip'; b.textContent = label;
-    b.setAttribute('aria-label', `${rec.name}: ${plural(rec.libraries, 'library', 'libraries')}, ${plural(rec.studies, 'study', 'studies')}`);
+    b.setAttribute('aria-label', `${dispName(rec)}: ${plural(rec.libraries, 'library', 'libraries')}, ${plural(rec.studies, 'study', 'studies')}`);
     b.addEventListener('click', () => choose(rec));
     return b;
   }
@@ -212,7 +240,7 @@
     list.replaceChildren();
     const colours = Object.assign({}, EXTRA, Object.fromEntries(tree.groups.map(g => [g.name, g.colour])));
     const recs = joined.tips.filter(t => t.target && t.libraries > 0)
-      .map(t => Object.assign({}, t.target, { name: t.species, clade: t.group, libraries: t.libraries, studies: t.studies }))
+      .map(t => Object.assign({}, t.info || {}, t.target, { name: t.species, clade: t.group, libraries: t.libraries, studies: t.studies }))
       .concat(joined.extra);
     const order = tree.groups.map(g => g.name).concat(Object.keys(EXTRA));
     order.forEach(g => {
@@ -226,7 +254,9 @@
         const b = button(r, '');
         b.className = 'rc-home-row';
         const name = document.createElement('i'), count = document.createElement('span');
-        name.textContent = r.name; count.textContent = `${plural(r.libraries, 'library', 'libraries')} · ${plural(r.studies, 'study', 'studies')}`;
+        name.textContent = dispName(r);
+        if (has(r.common_name) && r.common_name !== dispName(r)) { const c = document.createElement('small'); c.className = 'rc-home-common'; c.textContent = ` ${r.common_name}`; name.append(c); }
+        count.textContent = `${plural(r.libraries, 'library', 'libraries')} · ${plural(r.studies, 'study', 'studies')}`;
         b.append(name, count); sec.append(b);
       });
       list.append(sec);
@@ -268,7 +298,7 @@
     }).catch(e => { root.querySelector('#rc-home-legend').textContent = 'The atlas tree could not be loaded.'; console.error(e); });
   }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { angle, pt, arc, sector, branchPaths, barTop, iconLayout, catalogRows, joinTips, selection, drawTree, drawList, G };
+    module.exports = { angle, pt, arc, sector, branchPaths, barTop, iconLayout, catalogRows, joinTips, selection, tipText, infoHtml, drawTree, drawList, G };
     return;
   }
   let resizeTimer = null;

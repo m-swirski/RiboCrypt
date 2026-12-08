@@ -5,7 +5,8 @@
 # for the Select level, or a fallback merged track); the app server switches the tab.
 
 # Display names on the home page: host of "host x pathogen" genomes; organism names of custom references that
-# are not species names (reference folder names kept as they are)
+# are not species names (reference folder names kept as they are). Fallback only: names, clades and the hover
+# details come from species_info.csv of the reference folder where it exists (rc_species_info(), species_info.R).
 rc_home_display_names <- c("Sars rozman2016" = "Murine coronavirus")
 
 #' Home page species name of an organism
@@ -59,17 +60,25 @@ rc_home_select_target <- function(species, all_exp, collections = all_exp$name) 
 #' Species catalog of the home page
 #'
 #' One row per species of the experiment catalog: clade, libraries and studies in the session metadata
-#' (studies = distinct BioProject, else study_accession) and the click target.
+#' (studies = distinct BioProject, else study_accession) and the click target. Species with a
+#' species_info.csv get its display name, binomial, common name, taxid, lineage, strain, assembly,
+#' annotation and genetic codes (shown on hover); the clade is its `group`, else inst/home/species_clades.csv.
 #' @param all_exp data.table of experiments (columns name, organism)
 #' @param metadata data.table of sample metadata (ScientificName, Run, BioProject / study_accession) or NULL
 #' @param collections character, experiment names usable as Select collections
-#' @return data.frame name, clade, libraries, studies, collection, experiment
+#' @param species_info rc_species_info() table or NULL (no species info: old names and clades)
+#' @return data.frame name, clade, libraries, studies, collection, experiment, then the species info
+#'  columns display, binomial, common_name, taxid, kingdom, lineage, strain, assembly, annotation,
+#'  genetic_code, mito_genetic_code (NA without species info)
 #' @keywords internal
-rc_home_catalog <- function(all_exp, metadata, collections = all_exp$name) {
+rc_home_catalog <- function(all_exp, metadata, collections = all_exp$name, species_info = rc_species_info(all_exp)) {
   sp <- unique(rc_home_host(all_exp$organism)); sp <- sort(sp[!is.na(sp) & nzchar(sp)])
   taxonomy <- utils::read.csv(system.file("home", "species_clades.csv", package = "RiboCrypt"), stringsAsFactors = FALSE)
   out <- data.frame(name = sp, clade = taxonomy$clade[match(sp, taxonomy$species)], libraries = 0L, studies = 0L,
                     stringsAsFactors = FALSE)
+  info <- rc_home_species_info(sp, all_exp, species_info)
+  has_group <- !is.na(info$group) & nzchar(info$group)
+  out$clade[has_group] <- info$group[has_group]
   out$clade[is.na(out$clade)] <- "Unclassified"
   stats <- rc_home_counts(metadata)
   i <- match(out$name, stats$species); ok <- !is.na(i)
@@ -77,6 +86,50 @@ rc_home_catalog <- function(all_exp, metadata, collections = all_exp$name) {
   targets <- lapply(out$name, rc_home_select_target, all_exp = all_exp, collections = collections)
   out$collection <- vapply(targets, function(t) t$collection %||% NA_character_, character(1))
   out$experiment <- vapply(targets, function(t) t$experiment %||% NA_character_, character(1))
+  cbind(out, info[, setdiff(names(info), "group"), drop = FALSE])
+}
+
+#' Species info of home page species (the row of the species' own, non-composite reference)
+#' @param species character, home page species names (rc_home_host())
+#' @param all_exp data.table of experiments (columns name, organism)
+#' @param species_info rc_species_info() table or NULL
+#' @return data.frame, one row per species: display, binomial, common_name, taxid, kingdom, lineage,
+#'  strain, assembly, annotation, genetic_code, mito_genetic_code, group (NA where unknown)
+#' @keywords internal
+rc_home_species_info <- function(species, all_exp, species_info = NULL) {
+  cols <- c("display", "binomial", "common_name", "taxid", "kingdom", "lineage", "strain", "assembly",
+            "annotation", "genetic_code", "mito_genetic_code", "group")
+  out <- as.data.frame(stats::setNames(rep(list(rep(NA_character_, length(species))), length(cols)), cols),
+                       stringsAsFactors = FALSE)
+  if (is.null(species_info) || !nrow(species_info) || !length(species)) return(out)
+  si <- data.table::as.data.table(species_info)[info_found %in% TRUE & !(kingdom %in% c("Composite", "Construct"))]
+  if (!nrow(si)) return(out)
+  si <- si[order(rc_home_host(organism) != organism)]  # the species' own reference before a renamed folder
+  i <- match(species, rc_home_host(si$organism))
+  ok <- !is.na(i); r <- si[i[ok]]
+  paste_na <- function(...) {
+    x <- vapply(seq_len(nrow(r)), function(k) {
+      v <- unlist(lapply(list(...), `[`, k)); v <- v[!is.na(v) & nzchar(v)]
+      if (length(v)) paste(unique(v), collapse = " ") else NA_character_
+    }, character(1))
+    x
+  }
+  lineage <- vapply(seq_len(nrow(r)), function(k) {
+    v <- c(r$phylum[k], r$class[k], r$order[k], r$family[k]); v <- v[!is.na(v) & nzchar(v)]
+    if (length(v)) paste(v, collapse = " \u203a ") else NA_character_
+  }, character(1))
+  out$display[ok] <- r$display_name
+  out$binomial[ok] <- r$scientific_name
+  out$common_name[ok] <- r$common_name
+  out$taxid[ok] <- r$species_taxid
+  out$kingdom[ok] <- r$kingdom
+  out$lineage[ok] <- lineage
+  out$strain[ok] <- r$strain
+  out$assembly[ok] <- paste_na(r$assembly_name, r$assembly_accession)
+  out$annotation[ok] <- paste_na(r$annotation_source, r$annotation_release)
+  out$genetic_code[ok] <- r$genetic_code
+  out$mito_genetic_code[ok] <- ifelse(r$mito_genetic_code %in% c("0", ""), NA_character_, r$mito_genetic_code)
+  out$group[ok] <- r$group
   out
 }
 
@@ -107,6 +160,21 @@ rc_home_asset <- function(file) {
   paste0("rc-home/", file, "?v=", v)
 }
 
+#' Species choices of the "Find a species" box: value = home page species, label = display name
+#' (with the binomial when they differ, e.g. "SARS-CoV-2 (Betacoronavirus pandemicum)")
+#' @param species character, home page species
+#' @inheritParams rc_home_catalog
+#' @return named character (names are labels)
+#' @keywords internal
+rc_home_species_choices <- function(species, all_exp, species_info = rc_species_info(all_exp)) {
+  info <- rc_home_species_info(species, all_exp, species_info)
+  label <- ifelse(is.na(info$display), species, info$display)
+  extra <- ifelse(!is.na(info$binomial) & info$binomial != label, info$binomial,
+                  ifelse(!is.na(info$common_name) & nzchar(info$common_name), info$common_name, NA_character_))
+  label <- ifelse(is.na(extra), label, paste0(label, " (", extra, ")"))
+  stats::setNames(species, label)
+}
+
 #' Home page UI
 #' @param home_html path to a trusted HTML fragment shown as the page heading
 #' @param all_exp data.table of experiments
@@ -114,6 +182,7 @@ rc_home_asset <- function(file) {
 #' @keywords internal
 rc_home_ui <- function(home_html, all_exp, metadata = NULL) {
   species <- sort(unique(rc_home_host(all_exp$organism)))
+  species <- rc_home_species_choices(species, all_exp)
   shiny::tabPanel("Home", value = "home", icon = shiny::icon("house"),
     shiny::tags$head(shiny::tags$link(rel = "stylesheet", href = rc_home_asset("home.css")),
                      shiny::tags$script(src = rc_home_asset("home.js"))),

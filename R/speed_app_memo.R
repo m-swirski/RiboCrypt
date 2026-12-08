@@ -47,7 +47,8 @@ rc_app_memo_clear <- function(store = NULL) {
 rc_home_data_cached <- function(all_exp, metadata, collections = all_exp$name) {
   cols <- intersect(c("ScientificName", "Run", "BioProject", "study_accession"), names(metadata))
   key <- rlang::hash(list(all_exp$name, all_exp$organism, collections,
-                          if (!is.null(metadata)) lapply(cols, function(col) metadata[[col]])))
+                          if (!is.null(metadata)) lapply(cols, function(col) metadata[[col]]),
+                          getOption("RiboCrypt.species_info", TRUE), getOption("RiboCrypt.species_info_dir")))
   rc_app_memo(key, {
     catalog <- rc_home_catalog(all_exp, metadata, collections)
     list(catalog = catalog, totals = rc_home_counts(metadata, total = TRUE, species = catalog$name))

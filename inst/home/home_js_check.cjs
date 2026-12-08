@@ -83,3 +83,17 @@ console.log(`OK tips ${tree.n_tips} segments ${tree.segments.length} icons ${tre
 const lay = H.iconLayout(tree);
 assert.strictEqual(lay.length, tree.icons.length);
 assert.ok(lay.every(p => p.r - p.size / 2 > H.G.LAB + 20 && isFinite(p.r)), 'icons outside the label ring');
+// species_info hover: columns -> rows keep the info fields, a renamed species joins its tip by binomial, text is escaped
+{
+  const tip0 = tree.tips[0].species;
+  const cat = { name: ['Old name'], clade: ['Mammals'], libraries: [3], studies: [1], collection: ['all_samples-X'], experiment: [null],
+    display: ['Shown <b>'], binomial: [tip0], common_name: ['human'], taxid: ['9606'], lineage: ['Chordata'], strain: ['NA'] };
+  const rs = H.catalogRows(cat);
+  assert.strictEqual(rs[0].taxid, '9606'); assert.ok(!('strain' in rs[0]), 'NA fields dropped');
+  const jj = H.joinTips(tree, rs);
+  assert.strictEqual(jj.tips[0].libraries, 3, 'joined by binomial'); assert.strictEqual(jj.extra.length, 0);
+  const txt = H.tipText(jj.tips[0], '#000');
+  assert.match(txt, /Shown &lt;b&gt;/); assert.match(txt, /<dt>Taxid<\/dt><dd>9606<\/dd>/); assert.match(txt, /human/);
+  assert.match(H.tipText(Object.assign({}, jj.tips[0], { info: null }), '#000'), new RegExp(`<b><i>${tip0}</i></b>`));
+  console.log('OK species_info hover');
+}

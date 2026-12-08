@@ -183,7 +183,8 @@ showcase_section_ui <- function(id) {
              "with its libraries selected; the claim is the cited paper's, the view lets you check it. The selection report of the opened view ",
              "shows which studies are compared."),
     shiny::tags$script(shiny::HTML(showcase_open_js(ns("open")))),
-    shiny::uiOutput(ns("cards")))
+    # placeholder until the cards are built (replaced by the first render)
+    htmltools::tagAppendChild(shiny::uiOutput(ns("cards")), rc_loading_note("Loading the showcase cards...")))
 }
 
 #' Client: a plain left click on "Open view" opens the card in this session (speed 2026-12-02)
@@ -248,7 +249,8 @@ showcase_server <- function(id, metadata, collections = NULL, collection = shiny
     })
     output$cards <- shiny::renderUI({
       cards <- data.table::rbindlist(list(public, private()), fill = TRUE)
-      if (!nrow(cards)) return(shiny::p(class = "rc-card-note", "No showcase card fits the data of this app."))
+      if (!nrow(cards)) return(rc_empty_state("No showcase card fits the data of this app. The tutorial above has example links that work here.",
+                                              icon = "star"))
       shiny::div(class = "rc-showcase-grid", lapply(seq_len(nrow(cards)), function(i) showcase_card_ui(as.list(cards[i]))))
     })
     # "Open view" clicked (showcase_open_js): open the card in this session when possible

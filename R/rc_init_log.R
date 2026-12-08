@@ -65,8 +65,7 @@ rc_prerender_items <- function() {
     row("prewarm_observatory", "Select page modules", "session", "ribocrypt.observatory_prewarm", TRUE, verb = "prewarmed"),
     row("prewarm_gene_card", "Gene card module", "session", "ribocrypt.gene_card_prewarm", TRUE, verb = "prewarmed"),
     row("prewarm_translons", "Translons modules", "session", "ribocrypt.translon_module_prewarm", TRUE, verb = "prewarmed"),
-    row("prewarm_megabrowser", "Heatmap (MegaBrowser) module after a Tutorial visit", "session", "ribocrypt.megabrowser_prewarm", TRUE, verb = "prewarmed"),
-    row("prewarm_megabrowser_all", "Heatmap (MegaBrowser) module in every session", "session", "ribocrypt.megabrowser_prewarm_all", FALSE, verb = "prewarmed")))
+    row("prewarm_megabrowser", "Heatmap (MegaBrowser) module after a Tutorial visit", "session", "ribocrypt.megabrowser_prewarm", TRUE, verb = "prewarmed")))
 }
 
 #' Is a start-up item on? (its explicitly set option, else the pre-render level)

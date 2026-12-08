@@ -102,7 +102,7 @@ and Translons are built in idle time of every session.\cr
 - "none" : nothing is pre-rendered or preloaded, at process start or in idle time: the fastest start,
 every page computes on its first visit.\cr
 - "all" : "default" plus the QC collection and study tabs, the other Translons atlas figures
-(counts, phone) and the Heatmap module in every session.\cr
+(counts, phone).\cr
 Each item reports one line at start ("Atlas in numbers pre-rendered (4.1 s)", "... skipped (lazy)",
 "... not available: <reason>") and a total line follows the last one. The per-item options
 (e.g. \code{options(RiboCrypt.census_prerender = FALSE)}, \code{ribocrypt.translon_preload},

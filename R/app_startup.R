@@ -62,11 +62,6 @@ on_first_tab <- function(input, tabs, initialize, prewarm = NULL,
 #' @noRd
 rc_megabrowser_prewarm_delay <- function() rc_prewarm_delay("prewarm_megabrowser", "ribocrypt.megabrowser_prewarm", 0.25)
 
-#' Tabs whose visit starts the MegaBrowser prewarm: the Tutorial, or NULL (every session, 0.25 s after its first
-#' flush) with pre-render level "all" / `options(ribocrypt.megabrowser_prewarm_all = TRUE)`
-#' @noRd
-rc_megabrowser_prewarm_on <- function() if (rc_prerender_on("prewarm_megabrowser_all")) NULL else "tutorial"
-
 #' Delay (s) after the first page flush before collection pages are prepared in the background, or NULL to disable.
 #' @noRd
 rc_observatory_prewarm_delay <- function() rc_prewarm_delay("prewarm_observatory", "ribocrypt.observatory_prewarm", 1)

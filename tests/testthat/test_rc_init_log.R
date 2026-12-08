@@ -78,18 +78,16 @@ test_that("'none' turns every item off: process items, per-session prewarms, Plo
   })
 })
 
-test_that("'default' keeps the earlier delays and Plotly mode; 'all' adds the MegaBrowser prewarm in every session", {
+test_that("'default' keeps the earlier delays and Plotly mode; 'all' turns every item on", {
   clean()
   expect_equal(rc_observatory_prewarm_delay(), 1)
   expect_equal(rc_megabrowser_prewarm_delay(), 0.25)
   expect_equal(rc_gene_card_prewarm_delay(), 3)
   expect_equal(rc_translon_module_prewarm_delay(), 2)
   expect_identical(rc_plotly_preload_mode(), "session_cached")
-  expect_identical(rc_megabrowser_prewarm_on(), "tutorial")
   withr::with_options(list(ribocrypt.observatory_prewarm = FALSE), expect_null(rc_observatory_prewarm_delay()))
   withr::with_options(list(ribocrypt.translon_module_prewarm = 0.5), expect_equal(rc_translon_module_prewarm_delay(), 0.5))
   suppressMessages(rc_init_log_start("all"))
-  expect_null(rc_megabrowser_prewarm_on())
   expect_true(all(vapply(rc_prerender_items()$item, rc_prerender_on, NA)))
 })
 
@@ -146,7 +144,7 @@ test_that("total line: printed once, after the last deferred item, with the coun
   msgs <- testthat::capture_messages(later::run_now(2))
   expect_true(ran)
   expect_match(msgs[1], "^QC library page pre-rendered \\(0\\.[01] s\\)")
-  expect_match(msgs[2], paste0("^RiboCrypt init: 3 items pre-rendered, 4 prewarmed per session, 2 lazy, 1 not available, ",
+  expect_match(msgs[2], paste0("^RiboCrypt init: 3 items pre-rendered, 4 prewarmed per session, 1 lazy, 1 not available, ",
                                "1 failed; total 0\\.[0-9] s"))
   expect_length(msgs, 2L)
   expect_null(rc_init_log_total())                                   # printed once

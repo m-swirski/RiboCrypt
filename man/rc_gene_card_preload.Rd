@@ -4,12 +4,14 @@
 \alias{rc_gene_card_preload}
 \title{Gene card of the default collection and gene, computed at app start}
 \usage{
-rc_gene_card_preload(browser_options, metadata)
+rc_gene_card_preload(browser_options, metadata, catch = TRUE)
 }
 \arguments{
 \item{browser_options}{app browser options (default_experiment_meta, default_gene_meta)}
 
 \item{metadata}{app metadata (the object given to the server)}
+
+\item{catch}{logical, return NULL on an error (FALSE: the error is raised, for the init log)}
 }
 \value{
 the card (gene_card_gene_data()) or NULL

@@ -60,37 +60,63 @@ observatory_selector_ui <- function(id, meta_experiment_list, browser_options, m
   )
   ns <- shiny::NS(id)
 
+  # Simple by default (SELECT_DESIGN.md, 2026-12-08): species, one card (status, Compare A vs B, "Open in Single
+  # locus", one template) and the map with "Colour by" only. Every other control keeps its id and server code and
+  # is shown by the "Advanced" toggle (groups next to the map; templates, filters, Run lists, map options, library table below).
+  umap_dims <- shiny::div(class = "rc-select-dims-box",
+    # Higher-dimensional UMAPs are a power-user view (design 2026-12-04): same inputs and defaults; the drawer opens
+    # by itself when a link / bookmark sets a non-default dimensionality or axis.
+    rc_advanced_drawer(class = "rc-select-advanced", label = "UMAP dimensions", open = TRUE,
+      defaults = stats::setNames(list("2d", 1, 2), ns(c("umap_embedding", "umap_x", "umap_y"))),
+      hint = "Each dimensionality is a separately optimised UMAP fit; components are not ordered like principal components. Human axis descriptions are exploratory associations ((+) / (-): correlation direction).",
+      shiny::div(class = "rc-select-dims", shiny::selectInput(ns("umap_embedding"), "UMAP dimensions", choices=setNames(paste0(2:6, "d"), 2:6), selected="2d", width = "130px")),
+      shiny::conditionalPanel(condition="input.umap_embedding != '2d'", ns=ns, class = "rc-select-axes",
+        shiny::selectInput(ns("umap_x"), "X axis", choices=1:6, selected=1, width = "80px"),
+        shiny::selectInput(ns("umap_y"), "Y axis", choices=1:6, selected=2, width = "80px"))),
+    shiny::tags$small(class = "text-muted", "Colour by gene, Lasso / Box / Zoom, Labels and Reset are in the bar above the map while Advanced is open."))
   shiny::tabPanel(
     "Select libraries",
     observatory_selector_dt_style(),
     rc_umap_view_dependency(),
-    # One species state: this switch sets the collection every level and the context bar read.
-    shiny::div(class = "rc-select-head",
-      shiny::div(class = "rc-select-species",
-        experiment_input_select(meta_experiment_list$name, ns, browser_options, "default_experiment_meta", label = "Species",
-                                render = rc_collection_select_render(meta_experiment_list$name, meta_experiment_list$samples))),
-      shiny::tags$small(class = "text-muted rc-select-note", "One point = one library, placed by its gene-level counts."),
-      # Higher-dimensional UMAPs are a power-user view (design 2026-12-04): same inputs and defaults, in a closed
-      # drawer that opens by itself when a link / bookmark sets a non-default dimensionality or axis.
-      rc_advanced_drawer(class = "rc-select-advanced", label = "Advanced: UMAP dimensions",
-        defaults = stats::setNames(list("2d", 1, 2), ns(c("umap_embedding", "umap_x", "umap_y"))),
-        hint = "Each dimensionality is a separately optimised UMAP fit; components are not ordered like principal components. Human axis descriptions are exploratory associations ((+) / (-): correlation direction).",
-        shiny::div(class = "rc-select-dims", shiny::selectInput(ns("umap_embedding"), "UMAP dimensions", choices=setNames(paste0(2:6, "d"), 2:6), selected="2d", width = "130px")),
-        shiny::conditionalPanel(condition="input.umap_embedding != '2d'", ns=ns, class = "rc-select-axes",
-          shiny::selectInput(ns("umap_x"), "X axis", choices=1:6, selected=1, width = "80px"),
-          shiny::selectInput(ns("umap_y"), "Y axis", choices=1:6, selected=2, width = "80px"))),
-      # The colour column is chosen in the UMAP toolbar (client side, inst/js/umap_canvas.js); this hidden
-      # input keeps the `color_by` of Observatory URLs and share links.
-      shiny::div(style = "display:none;",
-        shiny::selectInput(ns("color_by"), "Color by", umap_column_names, selected = umap_column_names[1:2], multiple = TRUE))),
-    shiny::div(class = "rc-select-layout",
-      shiny::div(class = "rc-select-main", observatory_colour_by_ui(ns("umap_view")), rc_umap_view_ui(ns("umap_view"),
-        manifest = tryCatch(rc_umap_view_manifest(as.character(browser_options["default_experiment_meta"]), metadata, qc_library_table()),
-                            error = function(e) NULL),
-        collection = as.character(browser_options["default_experiment_meta"]))),
-      shiny::div(class = "rc-select-side", observatory_presets_ui(ns), rc_selection_panel_ui(ns("subset_builder"), rc_selgroups_ui(ns("groups"))))),
-    rc_scroll_x(rc_table_output(ns("libraries_data_table")))
-  )
+    rc_select_simple_dependency(),
+    shiny::div(class = "rc-select-page", id = ns("page"),
+      # One species state: this switch sets the collection every level and the context bar read.
+      shiny::div(class = "rc-select-head",
+        shiny::div(class = "rc-select-species",
+          experiment_input_select(meta_experiment_list$name, ns, browser_options, "default_experiment_meta", label = "Species",
+                                  render = rc_collection_select_render(meta_experiment_list$name, meta_experiment_list$samples))),
+        # The colour column is chosen in the UMAP toolbar (client side, inst/js/umap_canvas.js); this hidden
+        # input keeps the `color_by` of Observatory URLs and share links.
+        shiny::div(style = "display:none;",
+          shiny::selectInput(ns("color_by"), "Color by", umap_column_names, selected = umap_column_names[1:2], multiple = TRUE))),
+      shiny::div(class = "rc-select-layout",
+        shiny::div(class = "rc-select-side",
+          rc_selection_simple_ui(ns("subset_builder"), top = observatory_presets_ui(ns, "notice"), bottom = observatory_presets_ui(ns, "default")),
+          shiny::tags$button(type = "button", class = "rc-select-more-toggle", id = ns("advanced"), `aria-expanded` = "false",
+            `aria-controls` = ns("advanced_body"),
+            shiny::tags$b("Advanced"),
+            shiny::tags$span(class = "rc-select-more-hint", "templates, filters, more groups, Run lists, map tools, library table")),
+          shiny::div(class = "rc-select-adv-only", rc_selection_groups_card(ns("subset_builder"), rc_selgroups_ui(ns("groups"))))),
+        shiny::div(class = "rc-select-main", observatory_colour_by_ui(ns("umap_view")), rc_umap_view_ui(ns("umap_view"),
+          manifest = tryCatch(rc_umap_view_manifest(as.character(browser_options["default_experiment_meta"]), metadata, qc_library_table()),
+                              error = function(e) NULL),
+          collection = as.character(browser_options["default_experiment_meta"])),
+          shiny::tags$small(class = "text-muted rc-select-note", "One point = one library, placed by its gene-level counts. Click a legend entry to highlight its libraries."))),
+      shiny::div(class = "rc-select-more-body rc-select-adv-only", id = ns("advanced_body"),
+        rc_selection_panel_ui(ns("subset_builder"), groups_ui = NULL,
+                              templates = observatory_presets_ui(ns, "templates"), map = umap_dims),
+        shiny::div(class = "rc-select-table",
+          shiny::div(class = "rc-selection-head", shiny::tags$b("Library table"),
+            shiny::tags$small(class = "text-muted", " filter the columns or click rows to highlight libraries, then \"New group\".")),
+          rc_scroll_x(rc_table_output(ns("libraries_data_table")))))))
+}
+
+#' Script + style of the simple Select page (inst/js/rc_select_simple.js / .css)
+#' @keywords internal
+rc_select_simple_dependency <- function() {
+  htmltools::htmlDependency("rc-select-simple", as.character(utils::packageVersion("RiboCrypt")),
+    src = c(file = system.file("js", package = "RiboCrypt")), script = "rc_select_simple.js",
+    stylesheet = "rc_select_simple.css", all_files = FALSE)
 }
 
 #' Name, description and source of a group made from the highlighted libraries
@@ -1178,7 +1204,7 @@ observatory_selector_server <- function(
       source <- tryCatch(suppressWarnings(rc_umap_source_file(meta_experiment_df())), error = function(e) NA_character_)
       if (!isTRUE(file.exists(source))) {
         session$sendCustomMessage("rcUmap", list(id = session$ns("umap_view"), op = "error",
-          message = "This species has no UMAP yet. Use the Selection panel or the table to choose libraries."))
+          message = "This species has no UMAP yet. Use Compare, or Advanced (filters, library table), to choose libraries."))
         umap_last <<- NULL; umap_runs(character())
         return()
       }
@@ -1414,6 +1440,9 @@ observatory_selector_server <- function(
         data_table_selection_val = data_table_selection_val
       )
     )
+
+    # "Clear" of the simple status line also removes the map highlight (the groups are cleared by the builder)
+    shiny::observeEvent(input[["subset_builder-clear"]], current_plot_selection(NULL))
 
     subset_builder <- rc_subset_builder_server(
       "subset_builder", libraries_df,

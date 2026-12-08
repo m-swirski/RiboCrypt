@@ -1,23 +1,34 @@
 #' Compact, display-only controls for MegaBrowser.
+#'
+#' Design pass 2026-12-08: the display options live in a closed "View options" drawer
+#' (rc_advanced_drawer(), opens itself when a restored value differs from its default); the plot
+#' legends and the library / row counts stay visible under it. Ids and classes read by
+#' megabrowser_layout.js are unchanged.
 #' @noRd
 megabrowser_view_controls <- function(ns) {
-  div(class = "mega-view-toolbar", div(class = "mega-view-controls",
-      checkboxInput(ns("collapsed_clusters"), "Collapsed clusters", FALSE),
-      checkboxInput(ns("collapsed_translons"), "Collapse translons", FALSE),
-      selectizeInput(ns("visible_groups"), "Visible groups", choices = NULL, multiple = TRUE,
-                     options = list(placeholder = "All groups")),
-      selectizeInput(ns("enrichment_metadata"), "Enrichment metadata", choices = c("Grouping" = "grouping"))),
-      megabrowser_subset_controls(ns),
-      div(class = "mega-layout-controls",
-      tags$label(class = "mega-display-option", tags$input(type = "checkbox", checked = "checked",
-        class = "mega-sidebar-control"), " Metadata sidebar"),
-      tags$label(class = "mega-display-option", tags$input(id = ns("heatmap_only"), type = "checkbox",
-        class = "mega-focus-control"), " Heatmap only"),
-      tags$label(class = "mega-height-option", "Plot height",
-        tags$input(type = "range", class = "mega-height-control", min = 400, max = 1200,
-                   step = 100, value = 700, `aria-label` = "Plot height")),
-      tags$button(id = ns("reset_view"), type = "button", class = "btn btn-outline-secondary mega-reset-view", title = "Reset zoom",
-                  `aria-label` = "Reset zoom", icon("expand")),
+  div(class = "mega-view-toolbar",
+    rc_advanced_drawer(class = "mega-view-advanced", label = "View options",
+      # no auto-open defaults: none of these is restored from a link, the checkboxes would be read as "on" by
+      # rc_advanced.js and enrichment_metadata is briefly empty while its choices arrive
+      defaults = list(),
+      div(class = "mega-view-controls",
+        checkboxInput(ns("collapsed_clusters"), "Collapsed clusters", FALSE),
+        checkboxInput(ns("collapsed_translons"), "Collapse translons", FALSE),
+        selectizeInput(ns("visible_groups"), "Visible groups", choices = NULL, multiple = TRUE,
+                       options = list(placeholder = "All groups")),
+        selectizeInput(ns("enrichment_metadata"), "Enrichment metadata", choices = c("Grouping" = "grouping"))),
+      div(class = "mega-layout-controls mega-display-controls",
+        tags$label(class = "mega-display-option", tags$input(type = "checkbox", checked = "checked",
+          class = "mega-sidebar-control"), " Metadata sidebar"),
+        tags$label(class = "mega-display-option", tags$input(id = ns("heatmap_only"), type = "checkbox",
+          class = "mega-focus-control"), " Heatmap only"),
+        tags$label(class = "mega-height-option", "Plot height",
+          tags$input(type = "range", class = "mega-height-control", min = 400, max = 1200,
+                     step = 100, value = 700, `aria-label` = "Plot height")),
+        tags$button(id = ns("reset_view"), type = "button", class = "btn btn-sm btn-outline-secondary mega-reset-view",
+                    title = "Reset zoom", `aria-label` = "Reset zoom", icon("expand"), " Reset zoom"))),
+    megabrowser_subset_controls(ns),
+    div(class = "mega-layout-controls mega-plot-info",
       uiOutput(ns("region_score_legend"), inline = TRUE, class = "mega-region-legend"),
       uiOutput(ns("frame_legend"), inline = TRUE, class = "mega-frame-legend"),
       tags$span(class = "mega-support-key", title = "Below the configured supporting-library or per-library coverage-sum threshold.", "x Low support"),
@@ -52,9 +63,17 @@ megabrowser_layout_assets <- function() {
     ".mega-view-controls,.mega-layout-controls {display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:6px 0;}",
     ".mega-view-controls .form-group {margin:0;}",
     ".mega-view-controls .shiny-input-container {width:auto;}",
-    ".mega-view-controls > .shiny-input-container:nth-child(3) {width:320px;}",
+    ".mega-view-controls > .shiny-input-container:nth-child(3) {width:320px;max-width:100%;}",
     ".mega-view-controls .checkbox {margin:0;}",
-    ".mega-view-controls > .shiny-input-container:last-child {width:240px;margin-left:auto;}",
+    ".mega-view-controls > .shiny-input-container:last-child {width:240px;max-width:100%;}",
+    ".mega-view-toolbar {margin:2px 0 4px;}",
+    "details.mega-view-advanced > .rc-advanced-body {display:block;padding:4px 0 6px;}",
+    ".mega-plot-info {padding:2px 0;min-height:0;}",
+    # validate(need()) messages read as a next-step note, not as a red error (real errors stay red)
+    ".mega-workspace .shiny-output-error-validation {color:var(--rc-ink,#253f47);background:var(--rc-surface,#f6faf8);",
+    "border:1px solid var(--rc-border,#e2ebe8);border-left:4px solid var(--rc-accent,#218477);border-radius:10px;",
+    "padding:14px 18px;margin:10px 0;max-width:720px;font-size:15px;height:auto!important;min-height:0!important;}",
+    ".mega-workspace .shiny-output-error-validation::before {content:none;}",
     ".mega-display-option,.mega-height-option {font-weight:normal;margin:0;}",
     ".mega-height-option {display:flex;align-items:center;gap:10px;}",
     ".mega-height-control {width:120px!important;}",
@@ -75,7 +94,7 @@ megabrowser_layout_assets <- function() {
     ".mega-workspace.mega-hide-sidebar .mega-plot-sidebar {display:none;}",
     ".mega-workspace .selectize-input {min-height:36px;height:auto;}",
     ".mega-workspace .selectize-input .item {overflow-wrap:anywhere;white-space:normal;}",
-    "@media(max-width:767px){.mega-view-controls,.mega-layout-controls {gap:12px;}.mega-view-controls > .shiny-input-container:nth-child(3),.mega-view-controls > .shiny-input-container:last-child {margin-left:0;width:100%;}.mega-layout-controls .shiny-text-output {margin-left:0;}}"
+    "@media(max-width:767px){.mega-view-controls,.mega-layout-controls {gap:12px;}.mega-view-controls > .shiny-input-container:nth-child(3),.mega-view-controls > .shiny-input-container:last-child {margin-left:0;width:100%;}.mega-height-control {width:100px!important;}.mega-layout-controls .shiny-text-output {margin-left:0;}}"
   ))), tags$script(HTML(fetchJS("megabrowser_layout.js"))))
 }
 

@@ -9,8 +9,16 @@
 #' @keywords internal
 ortholog_ui <- function(id, label = "Ortholog") {
   ns <- NS(id)
-  tabPanel(label, value = id, icon = icon("code-branch"), sidebarLayout(
-    sidebarPanel(width = 3,
+  tabPanel(label, value = id, icon = icon("code-branch"),
+    ortholog_page_css(),
+    div(class = "rc-ortholog-head",
+      tags$h2(class = "rc-page-title", "Orthologs"),
+      tags$p(class = "rc-page-sub", "Signal per codon of a gene and its orthologs in other species, on the codon axis of the reference.",
+             tags$span(class = "rc-ortholog-help", icon("circle-info"), role = "img", `aria-label` = "About this view",
+                       title = paste("Merged tracks of all public libraries per species (the library selection is not applied).",
+                                     "Orthologs come from the ortholog table of the reference collection, else from the same gene symbol.")))),
+    sidebarLayout(
+    sidebarPanel(width = 3, class = "rc-ortholog-side",
       selectizeInput(ns("ref_organism"), "Reference organism", choices = NULL),
       selectizeInput(ns("gene"), "Gene", choices = NULL,
                      options = list(placeholder = "Type a gene symbol or id")),
@@ -20,19 +28,39 @@ ortholog_ui <- function(id, label = "Ortholog") {
       checkboxGroupInput(ns("modalities"), "Tracks", inline = TRUE,
                          choices = names(ortholog_modality_suffix),
                          selected = c("disome", "RFP", "RNA")),
-      numericInput(ns("flank"), "Leader / trailer codons", value = 20, min = 0, max = 200, step = 5),
-      numericInput(ns("retain_introns"), "Retain introns up to (nt; 0 = annotation)", value = 0,
-                   min = 0, max = 100, step = 1),
-      checkboxInput(ns("frames"), "Frame-coloured RFP tracks", value = FALSE),
+      rc_advanced_drawer(class = "rc-ortholog-advanced",
+        # the checkbox is not listed: rc_advanced.js reads input.value ("on") when it scans checkboxes
+        defaults = stats::setNames(list(20, 0), ns(c("flank", "retain_introns"))),
+        numericInput(ns("flank"), "Leader / trailer codons", value = 20, min = 0, max = 200, step = 5),
+        numericInput(ns("retain_introns"), "Retain introns up to (nt; 0 = annotation)", value = 0,
+                     min = 0, max = 100, step = 1),
+        checkboxInput(ns("frames"), "Frame-coloured RFP tracks", value = FALSE)),
       actionButton(ns("go"), "Update plot", class = "btn-primary")
     ),
     mainPanel(width = 9,
       uiOutput(ns("notice")),
       shinycssloaders::withSpinner(uiOutput(ns("plot_ui"))),
-      div(style = "overflow-x: auto; max-width: 100%;", tableOutput(ns("summary"))),  # wide table scrolls inside the page
-      downloadButton(ns("download"), "Codon table (csv)")
+      rc_scroll_x(tableOutput(ns("summary"))),  # wide table scrolls inside the page
+      conditionalPanel("output.has_view", ns = ns,
+        downloadButton(ns("download"), "Codon table (csv)", class = "btn-outline-secondary btn-sm"))
     )
   ))
+}
+
+#' Page-local CSS of the ortholog view (design pass 2026-12-08)
+#' @noRd
+ortholog_page_css <- function() {
+  htmltools::singleton(tags$style(HTML("
+  .rc-ortholog-head { color: var(--rc-ink, #253f47); }
+  .rc-ortholog-head h2.rc-page-title { font-size: 24px; font-weight: 650; margin: 10px 0 2px 0; letter-spacing: -.01em; }
+  .rc-ortholog-head .rc-page-sub { color: var(--rc-muted, #74888a); font-size: 14px; margin: 0 0 14px 0; max-width: 78ch; }
+  .rc-ortholog-help { margin-left: 6px; cursor: help; color: var(--rc-accent, #218477); }
+  .rc-ortholog-side .selectize-input { min-height: 38px; height: auto; }
+  .rc-ortholog-side .selectize-input .item, .rc-ortholog-side .selectize-dropdown .option { white-space: normal; overflow-wrap: anywhere; }
+  .rc-ortholog-side .rc-advanced { margin: 0 0 12px 0; }
+  .rc-ortholog-side .rc-advanced-body { display: block; }
+  .rc-ortholog-side .rc-advanced-body .form-group { width: 100%; }
+  ")))
 }
 
 #' Ortholog view server
@@ -193,14 +221,20 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       msgs <- c(
         if (blocked) "The ortholog view uses pooled merged tracks, which are disabled in authenticated sessions.",
         if (!is.null(subset())) "The ortholog view shows the merged tracks of all libraries per organism; the library subset is not applied.",
-        if (is.null(table_source())) paste("No ortholog table (product 'ortholog_table' or options(RiboCrypt.ortholog_table)):",
-                                           "orthologs are matched by gene symbol."),
+        if (is.null(table_source())) "No ortholog table for this reference species: orthologs are matched by gene symbol.",
         if (!requireNamespace("pwalign", quietly = TRUE)) "The ortholog view needs the Bioconductor package 'pwalign'."
       )
       if (length(msgs)) div(class = "alert alert-info", lapply(msgs, p))
     })
     plot_obj <- reactive(ortholog_plot(view_data(), frames = isTRUE(input$frames), is_cellphone = is_cellphone))
-    output$plot_ui <- renderUI(plotly::plotlyOutput(session$ns("plot"), height = paste0(plot_obj()$height, "px")))
+    output$plot_ui <- renderUI({
+      if (plot_trigger() == 0L) return(rc_empty_state(
+        "Choose a gene on the left: its tracks are drawn next to its orthologs in the species under 'Compare with'.",
+        icon = "code-branch"))
+      plotly::plotlyOutput(session$ns("plot"), height = paste0(plot_obj()$height, "px"))
+    })
+    output$has_view <- reactive(plot_trigger() > 0L)
+    outputOptions(output, "has_view", suspendWhenHidden = FALSE)
     output$plot <- rc_render_plotly(plot_obj())
     output$summary <- renderTable({
       a <- view_data()$alignments

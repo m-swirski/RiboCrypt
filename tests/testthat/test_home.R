@@ -108,3 +108,27 @@ test_that("Home holds the app search (same module as the context bar, second pla
   css <- readLines(system.file("home", "home.css", package = "RiboCrypt"), warn = FALSE)
   expect_true(any(grepl(".rc-home-search", css, fixed = TRUE)))
 })
+
+test_that("a species click opens Tracks on the merged track, not Select (Håkon 2026-12-08)", {
+  tgt <- function(species, collection, experiment) list(species = species, collection = collection, experiment = experiment)
+  # species with a collection and a merged track: Tracks, the collection still follows
+  h <- rc_home_click_target(tgt("Homo sapiens", "all_samples-Homo_sapiens", "all_merged-Homo_sapiens"))
+  expect_identical(h, list(tab = "browser", collection = "all_samples-Homo_sapiens", experiment = "all_merged-Homo_sapiens"))
+  # no collection: fallback experiment in Tracks (unchanged)
+  j <- rc_home_click_target(tgt("Saccharomyces jurei", NULL, "all_merged-Saccharomyces_jurei"))
+  expect_identical(j$tab, "browser"); expect_null(j$collection)
+  expect_identical(rc_home_click_target(tgt("Oryza x", NULL, "PRJ3-oryza_x"))$experiment, "PRJ3-oryza_x")
+  # a collection without its merged track (only an inhibitor split or the collection itself): Select as before
+  for (e in list("all_merged-Mus_musculus_CHX", "all_samples-Mus_musculus", NULL)) {
+    m <- rc_home_click_target(tgt("Mus musculus", "all_samples-Mus_musculus", e))
+    expect_identical(m$tab, "Observatory"); expect_null(m$experiment)
+    expect_identical(m$collection, "all_samples-Mus_musculus")
+  }
+  # the Home texts no longer promise Select for a species click
+  html <- tempfile(fileext = ".html"); writeLines("<div>x</div>", html); on.exit(unlink(html))
+  ui <- paste(as.character(rc_home_ui(html, exp_fixture())), collapse = "")
+  expect_match(ui, "Single locus &gt; Tracks / Heatmap", fixed = TRUE)
+  expect_false(grepl("Opens its libraries in Select", ui, fixed = TRUE))
+  js <- paste(readLines(system.file("home", "home.js", package = "RiboCrypt")), collapse = "\n")
+  expect_match(js, "Click to open its tracks (Single locus)", fixed = TRUE)
+})

@@ -438,7 +438,7 @@ rc_selgroups_server <- function(id, known_runs, organism, selection = shiny::rea
     output$list <- shiny::renderUI({
       st <- state()
       if (!length(st$groups)) return(shiny::tags$p(class = "text-muted rc-selgroups-empty",
-        "No groups yet: every page uses all libraries as one group. Use a filter above, or highlight libraries on the UMAP (lasso, box, legend click) or with the table filter and press \"New group\"."))
+        "No groups yet: every page uses all libraries as one group. Use a template or filter below, or highlight libraries on the map (lasso, box, legend click) or with the table filter and press \"New group\"."))
       tab <- rc_selgroups_table(st, metadata())
       shared <- rc_selgroups_n_shared(st)
       shiny::tagList(

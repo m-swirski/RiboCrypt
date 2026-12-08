@@ -197,6 +197,58 @@ rc_subset_builder_server <- function(id, libraries_df, organism,
       session$sendCustomMessage("rcSelectionFocus", list(id = session$ns("filter_values")))
     }))
 
+    # ---- simple view of the Select page (rc_selection_simple_ui()): Compare = one field, Group A, optional Group B.
+    # Choosing a value applies at once; nothing happens while both are empty (a restored selection is kept).
+    simple_placeholders <- c(a = "all libraries", b = "none")
+    simple_applied <- NULL   # group names the Compare row made last (emptying both pickers removes only those)
+    simple_reset <- function() {
+      column <- shiny::isolate(input$simple_field)
+      values <- rc_simple_values(libraries_df(), column)
+      for (k in names(simple_placeholders)) shiny::updateSelectizeInput(session, paste0("simple_", k),
+        choices = c(stats::setNames("", simple_placeholders[[k]]), values), selected = "")
+    }
+    if (!is.null(groups)) {
+      shiny::observe({
+        fields <- rc_simple_fields(names(libraries_df()))
+        fields <- fields[vapply(fields, function(f) length(rc_simple_values(libraries_df(), f)) > 0L, logical(1))]
+        keep <- shiny::isolate(input$simple_field)
+        shiny::updateSelectInput(session, "simple_field", choices = if (length(fields)) fields else c("No annotation" = ""),
+                                 selected = if (length(keep) && keep %in% fields) keep else if (length(fields)) fields[[1]] else "")
+      }) |> shiny::bindEvent(libraries_df())
+      shiny::observe(simple_reset()) |> shiny::bindEvent(input$simple_field, libraries_df())
+      shiny::observeEvent(list(input$simple_a, input$simple_b), {
+        a <- input$simple_a %||% ""; b <- input$simple_b %||% ""
+        if (!nzchar(a) && !nzchar(b)) {
+          if (!is.null(simple_applied) && identical(rc_selgroups_names(groups$state()), simple_applied)) active(NULL)
+          simple_applied <<- NULL
+          return()
+        }
+        x <- guarded(rc_simple_subset(libraries_df(), organism(), input$simple_field, a, b))
+        if (is.null(x)) return(shiny::showNotification("No library has this annotation.", type = "warning", duration = 3))
+        active(x)
+        simple_applied <<- rc_selgroups_names(groups$state())
+      }, ignoreInit = TRUE)
+      output$simple_status <- shiny::renderUI({
+        ns <- session$ns
+        st <- groups$state()
+        n_all <- length(known_runs()); n_target <- length(groups$target_runs())
+        s <- rc_simple_status(if (length(st$groups)) rc_selgroups_table(st) else NULL, n_all = n_all,
+                              n_highlight = if (!length(st$groups) && n_target < n_all) n_target else 0L, n_union = n_target)
+        clear <- function(label, title) shiny::actionLink(ns("clear"), label, title = title, class = "rc-simple-clear")
+        shiny::tagList(
+          shiny::span(class = "rc-simple-status-text", s$text),
+          if (!is.null(s$groups)) lapply(seq_len(nrow(s$groups)), function(i) shiny::span(class = "rc-simple-group",
+            shiny::span(class = "rc-simple-dot", style = paste0("background:", s$groups$colour[i], ";")),
+            shiny::span(class = "rc-simple-group-name", s$groups$name[i]),
+            shiny::span(class = "rc-simple-group-n", format(s$groups$libraries[i], big.mark = ",", trim = TRUE)))),
+          switch(s$kind,
+            all = shiny::tags$small(class = "text-muted", "every page uses them as one group"),
+            highlight = clear("Clear", "Remove the highlight: use all libraries"),
+            groups = clear("Use all libraries", "Remove the groups: every page uses all libraries again")))
+      })
+      shiny::outputOptions(output, "simple_status", suspendWhenHidden = FALSE)
+    }
+
     shiny::observe({
       s <- selections()
       choices <- as.character(names(s)[lengths(s) > 0L])
@@ -240,7 +292,10 @@ rc_subset_builder_server <- function(id, libraries_df, organism,
         shiny::showNotification(rc_subset_replaced_text(x), type = "message", duration = 2)
       }
     }, ignoreNULL = TRUE)
-    shiny::observeEvent(input$clear, active(NULL))
+    shiny::observeEvent(input$clear, {
+      active(NULL)
+      if (!is.null(groups)) { simple_applied <<- NULL; simple_reset() }
+    })
     # A subset belongs to one organism: drop it when the collection changes.
     shiny::observeEvent(organism(), {
       if (!is.null(active()) && !identical(active()$organism, organism())) active(NULL)
@@ -258,19 +313,22 @@ rc_subset_builder_server <- function(id, libraries_df, organism,
     output$levels <- shiny::renderUI({
       ns <- session$ns
       if (!is.null(groups)) {
+        # Select page: one primary action, the other levels as quiet links; what is opened is the status line above
         n_target <- length(groups$target_runs())
-        what <- if (!is.null(active())) sprintf("Open the selection (%s libraries, %d %s) in:", format(n_target, big.mark = ","),
+        what <- if (!is.null(active())) sprintf("the selection (%s libraries, %d %s)", format(n_target, big.mark = ","),
                                                 length(active()$groups), if (length(active()$groups) == 1L) "group" else "groups") else
-          if (n_target < length(known_runs())) sprintf("Open the %s highlighted libraries in:", format(n_target, big.mark = ",")) else
-            "Open all libraries in:"
-        return(shiny::div(class = "rc-level-chooser",
-          shiny::tags$b(what),
-          shiny::div(class = "rc-level-buttons",
-            shiny::actionButton(ns("level_single"), "Single locus", icon = shiny::icon("dna"), class = "btn-outline-secondary btn-sm"),
-            shiny::actionButton(ns("level_meta"), "Meta-loci", icon = shiny::icon("layer-group"), class = "btn-outline-secondary btn-sm"),
-            shiny::actionButton(ns("level_global"), "Global", icon = shiny::icon("globe"), class = "btn-outline-secondary btn-sm"),
-            shiny::actionButton(ns("level_qc"), "QC", icon = shiny::icon("clipboard-check"), class = "btn-outline-secondary btn-sm")),
-          shiny::tags$small(shiny::textOutput(ns("level_coverage"), inline = TRUE), style = "color:#6c757d;")))
+          if (n_target < length(known_runs())) sprintf("the %s highlighted libraries", format(n_target, big.mark = ",")) else "all libraries"
+        coverage <- tryCatch(rc_subset_level_coverage(subset_index(), groups$target_runs()), error = function(e) NULL)
+        quiet <- function(input_id, label, icon_name, title) shiny::actionButton(ns(input_id), label, icon = shiny::icon(icon_name),
+          class = "btn-link btn-sm rc-level-quiet", title = title)
+        return(shiny::div(class = "rc-level-chooser", `data-rc-target` = what,
+          shiny::actionButton(ns("level_single"), "Open in Single locus", icon = shiny::icon("dna"), class = "btn-primary rc-level-primary",
+                              title = sprintf("Coverage tracks of a gene for %s: one track per group", what)),
+          shiny::div(class = "rc-level-buttons", title = coverage,
+            shiny::tags$small(class = "text-muted", "Other views:"),
+            quiet("level_meta", "Meta-loci", "layer-group", "Average profile over many genes"),
+            quiet("level_global", "Global", "globe", "Gene-level counts and differential expression"),
+            quiet("level_qc", "QC", "clipboard-check", "Quality of these libraries"))))
       }
       shiny::div(class = "rc-level-chooser", style = "display:flex;gap:10px;flex-wrap:wrap;",
         shiny::tags$b(if (is.null(active())) "Analyse all libraries:" else "Analyse this subset:",

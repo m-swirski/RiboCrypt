@@ -275,16 +275,19 @@ RiboCrypt_app <- function(
         } else rc_switch_tab(session, "Observatory")
       }) |> shiny::bindEvent(input$navbarID, once = TRUE, ignoreNULL = TRUE)
     }
-    # Home: a species click opens its collection in Select (UMAP drawn); species without a
-    # collection open their merged track in the Browser.
+    # Home: a species click opens Single locus > Tracks on its merged track (default gene drawn on arrival) and
+    # sets its collection for Select and the collection pages (Håkon 2026-12-08; before: Select was opened).
     if (home_enabled) {
       experimental_unlock_server(input, output, session, settings = FALSE)
       home_sel <- rc_home_server(input, output, session, all_exp, metadata, rv, collections = all_exp_meta$name)
       shiny::observeEvent(home_sel(), {
         t <- home_sel()
+        go <- rc_home_click_target(t)  # Tracks on the merged track; Select only for a collection without one
         if (species_pairing_on) rc_species_set(v2, t$species, pending_collection = !is.null(t$collection))
-        if (!is.null(t$collection)) return(rc_request_collection(v2, t$collection, session))
-        rv$genome <- "ALL"; rv$exp <- t$experiment
+        # the collection follows without opening Select: Select, context bar and collection pages show the species
+        if (!is.null(t$collection)) rc_request_collection(v2, t$collection, session, switch_tab = identical(go$tab, "Observatory"))
+        if (!identical(go$tab, "browser")) return()
+        rv$genome <- "ALL"; rv$exp <- go$experiment
         rc_switch_tab(session, "browser")
       })
     }

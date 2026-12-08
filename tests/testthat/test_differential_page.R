@@ -136,3 +136,109 @@ test_that("study select update always carries a value (no client error when ther
   expect_identical(differential_selected_one("b", c(`Study A` = "a", `Study B` = "b")), "b")
   expect_identical(differential_selected_one("zz", list(Group = c("a", "b"))), "a")
 })
+
+test_that("default study: the first choice with a stored contrast, never decided by a fit (Håkon 2026-12-08)", {
+  ch <- c(`A | not precomputed (live)` = "a", `B | RNA + Ribo | 3 contrasts` = "b", `C | RNA | 1 contrast` = "c")
+  asked <- character()
+  stored <- function(s) { asked <<- c(asked, s); s %in% c("b", "c") }
+  expect_identical(differential_default_study(ch, stored), "b")
+  expect_identical(asked, c("a", "b"))  # stops at the first stored study
+  expect_identical(differential_default_study(ch, function(s) FALSE), "a")  # none stored: first choice, page shows the empty state
+  expect_identical(differential_default_study(ch, function(s) stop("unreadable")), "a")
+  expect_identical(differential_default_study(character(), function(s) TRUE), "")
+  n <- 0L
+  expect_identical(differential_default_study(stats::setNames(letters, LETTERS), function(s) { n <<- n + 1L; FALSE }, max_check = 5L), "a")
+  expect_identical(n, 5L)
+})
+
+# One study ("s1") with stored index + results products in <root>/all_samples-Test/app_products
+stored_fixture <- function(root) {
+  coll <- file.path(root, "all_samples-Test"); od <- file.path(coll, "app_products"); dir.create(od, recursive = TRUE)
+  index <- data.table::data.table(study = "s1", contrast_id = "CONDITION:a_vs_b", measure = c("rna", "ribo"), kind = "modality",
+    label = "a vs b (condition)", factor = "CONDITION", cmp = "a", ref = "b", stratum = "", n_cmp = 2L, n_ref = 2L, tested = TRUE,
+    n_genes = 2L, n_sig = 1L, row_from = c(1L, 3L), row_to = c(2L, 4L), design = "~0 + group", batch = FALSE,
+    fit_type = "edger4:edger4", shrink = "ashr", stat_scale = 1, note = "")
+  results <- data.table::data.table(contrast_id = "CONDITION:a_vs_b", measure = rep(c("rna", "ribo"), each = 2L), id = rep(c("t1", "t2"), 2L),
+    gene = rep(c("G1", "G2"), 2L), mean = 10, lfc = c(1, -1, 2, -2), se = 0.1, shrunk = c(1, -1, 2, -2), stat = 1, pvalue = 0.01, padj = 0.02,
+    class = NA_character_)
+  schema <- function(p, x) { s <- rc_products(p)$schema; if (is.null(s)) x else x[, intersect(names(s), names(x)), with = FALSE] }
+  list(coll = coll, index = index, write = function(params) {
+    rc_product_write("differential_index", schema("differential_index", index), od, key = "s1", params = params)
+    rc_product_write("differential_results", schema("differential_results", results), od, key = "s1", params = params)
+  })
+}
+
+test_that("stored-only read: stale products are shown, a missing study raises 'not stored', nothing is fitted", {
+  withr::local_options(list(RiboCrypt.differential_method = NULL, RiboCrypt.product_root = NULL, RiboCrypt.product_cache_mb = runif(1, 100, 200)))
+  fx <- stored_fixture(withr::local_tempdir()); coll <- fx$coll; write <- fx$write
+  old <- differential_params(); old$design <- "older rules"
+  skip_if(inherits(try(write(old), silent = TRUE), "try-error"), "product schema differs from the test fixture")
+  # products built with other parameters: stale for the app, but stored -> shown without a fit
+  expect_identical(rc_product_status("differential_index", coll, "s1", params = differential_params())$status, "stale")
+  expect_true(differential_study_stored(coll, "s1"))
+  expect_false(differential_study_stored(coll, "s2"))
+  local_mocked_bindings(differential_study_inputs = function(...) stop("a live fit was started"),
+                        differential_study_run = function(...) stop("a live fit was started"))
+  st <- differential_study_get(coll, "s1", live = FALSE)
+  info <- rc_product_info(st$index)
+  expect_identical(c(info$source, info$status), c("precomputed", "stale"))
+  expect_match(rc_product_label(info), "^stored .*not current \\(parameters changed\\)")
+  r <- st$results("CONDITION:a_vs_b", "ribo")
+  expect_identical(r$id, c("t1", "t2")); expect_equal(r$lfc, c(2, -2))
+  # a study without stored products: classed condition, still no fit
+  e <- tryCatch(differential_study_get(coll, "s2", live = FALSE), rc_differential_not_stored = function(e) e)
+  expect_s3_class(e, "rc_differential_not_stored")
+  expect_match(conditionMessage(e), "No stored contrast for s2 (not precomputed).", fixed = TRUE)
+  # only live = TRUE (the "Update plot" button) reaches the fit
+  expect_error(differential_study_get(coll, "s2", live = TRUE), "a live fit was started")
+  expect_error(differential_study_get(coll, "s1", live = TRUE), "a live fit was started")  # stale + live asked = refit
+  # current products are a plain hit either way
+  write(differential_params())
+  expect_identical(rc_product_info(differential_study_get(coll, "s1", live = FALSE)$index)$status, "hit")
+  expect_identical(rc_product_info(differential_study_get(coll, "s1")$index)$source, "precomputed")
+})
+
+test_that("the page fits live only behind the 'Update plot' button", {
+  src <- paste(deparse(body(differential_server)), collapse = "\n")
+  expect_match(src, "observeEvent(input$fit_live", fixed = TRUE)
+  expect_match(src, "live = live", fixed = TRUE)
+  expect_length(gregexpr("differential_study_get(", src, fixed = TRUE)[[1]], 1L)  # one call site, gated by live_ok
+  ui <- as.character(differential_ui("de"))
+  expect_match(ui, 'id="de-stored_state"', fixed = TRUE)
+})
+
+test_that("page server: stored contrast on open, 'not stored' state with the button, fit only after the click", {
+  withr::local_options(list(RiboCrypt.differential_method = NULL, RiboCrypt.product_root = NULL, RiboCrypt.product_cache_mb = runif(1, 100, 200)))
+  fx <- stored_fixture(withr::local_tempdir())
+  old <- differential_params(); old$design <- "older rules"
+  skip_if(inherits(try(fx$write(old), silent = TRUE), "try-error"), "product schema differs from the test fixture")
+  df <- ORFik::ORFik.template.experiment()
+  fits <- 0L
+  local_mocked_bindings(rc_collection_dir = function(df) fx$coll,
+                        differential_study_inputs = function(...) { fits <<- fits + 1L; stop("fit reached") })
+  meta <- data.table::data.table(Run = c("r1", "r2"), study = c("s2", "s1"), ScientificName = BiocGenerics::organism(df))
+  shiny::testServer(differential_server, args = list(subset = shiny::reactive(NULL), collection = shiny::reactive(df), metadata = meta), {
+    # a study with a stored (here: stale) product is shown without a fit
+    session$setInputs(source = "study", fdr_mode = "edger4", view = "2d", study = "s1", contrast = "CONDITION:a_vs_b")
+    expect_identical(rc_product_info(study()$index)$status, "stale")
+    expect_null(output$stored_state$html)
+    expect_identical(fits, 0L)
+    # a study without one: empty state with the button, still no fit
+    session$setInputs(study = "s2")
+    html <- as.character(output$stored_state$html)
+    expect_match(html, "No stored contrast for s2 (not precomputed)", fixed = TRUE)
+    expect_match(html, "rc-empty", fixed = TRUE)
+    expect_match(html, 'id="de-fit_live"|id="[^"]*fit_live"')
+    expect_match(html, "Update plot", fixed = TRUE)
+    expect_error(study())  # silent req: nothing to draw
+    expect_identical(fits, 0L)
+    # "Update plot" is the only way into the fit
+    session$setInputs(fit_live = 1L)
+    expect_identical(study_state()$error, "fit reached")
+    expect_identical(fits, 1L)
+    # ... and only for that study: s1 stays the stored table
+    session$setInputs(study = "s1")
+    expect_identical(rc_product_info(study()$index)$source, "precomputed")
+    expect_identical(fits, 1L)
+  })
+})

@@ -11,6 +11,10 @@ Every species has (up to) two app-level data sources:
 `enabled`, and the `pages` table below). `rc_species_pairings()` builds the table for all organisms once at app start
 (`RiboCrypt_app()`, from `all_exp` + `all_exp_meta`).
 
+**Home wheel (2026-12-08).** A species click opens Single locus > Tracks on the merged track (default gene drawn on
+arrival) and requests the collection without opening Select (`rc_home_click_target()`); a collection without a merged
+track opens Select.
+
 **One species state.** `v2$species` (rc_app_v2_state) is the app's species. Writers: Home wheel, Select's collection
 (dropdown / share link `collection=`), Tracks' experiment (`browser-dff`, any experiment of another organism), Translons
 ("Load" or atlas click). Followers (`rc_species_sync_server()`): Select opens the paired collection without switching
@@ -21,7 +25,7 @@ collection's when the species has no merged track). Loops are cut by equality gu
 side keeps its current species and a notification says so.
 
 **Off switch.** On by default. `RiboCrypt_app(browser_options = c(species_pairing = "FALSE"))` (wins) or
-`options(RiboCrypt.species_pairing = FALSE)`: the old behaviour (wheel only opens the collection).
+`options(RiboCrypt.species_pairing = FALSE)`: no shared species state (the wheel still opens Tracks on the merged track and requests the collection).
 
 | Page | Source |
 | --- | --- |

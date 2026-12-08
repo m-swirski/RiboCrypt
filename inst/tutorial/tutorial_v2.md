@@ -31,15 +31,16 @@ coloured by tissue, cell line, inhibitor or study) next to a table. Build a subs
 filtering the table, by pasting Runs, or by splitting on a metadata column (for example control / stress). The
 summary shows libraries and studies per group and warns when a group comes from one study only. Press a level
 button (Single locus, Meta-loci, Global) to open it with this subset; without a subset all libraries are used.
-On the Home page, clicking a species in the tree opens it here.
+On the Home page, clicking a species in the tree opens its merged track in Single locus (Tracks / Heatmap) and
+sets the species here, so Select shows its libraries when you open it.
 
 - [Human libraries](?collection=all_samples-Homo_sapiens)
 - [Yeast libraries](?collection=all_samples-Saccharomyces_cerevisiae)
 
 ## Single locus
 
-One gene, transcript or region, on one page with two plot modes (the switch on top; the gene and isoform stay
-when you switch). The **Heatmap** (MegaBrowser) draws every library of the selection as a row (read
+One gene, transcript or region, on one page (menu **Single locus > Tracks / Heatmap**) with two plot modes (the
+switch on top; the gene and isoform stay when you switch). The **Heatmap** (MegaBrowser) draws every library of the selection as a row (read
 position on x), clustered or grouped by your selection, with the mean profile per group on top and the gene model
 below. Settings: normalisation (max per library, share of region, CPM, z-score), bin width, frame colours. Click a
 row to open that library in **Tracks** (the track browser), which shows P-site coverage in three frame colours

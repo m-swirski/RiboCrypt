@@ -138,3 +138,29 @@ test_that("manifests written in a processing container are checked in the live c
   expect_identical(rc_product_local_paths(f), f)
   expect_identical(rc_product_local_paths("/home/nobody/livemount/Bio_data/none.txt"), "/home/nobody/livemount/Bio_data/none.txt")
 })
+
+test_that("accept_stale reads a stale file of the current version instead of computing (stored view, no fit)", {
+  coll <- local_product()
+  out <- file.path(coll, "app_products")
+  rc_product_write("test_tab", value, out, params = list(k = 1))
+  p <- rc_products("test_tab")
+  st <- rc_product_status("test_tab", coll, params = list(k = 2))
+  expect_identical(st$status, "stale"); expect_true(rc_product_stored(st, p))
+  x <- rc_product_get("test_tab", coll, params = list(k = 2), accept_stale = TRUE, compute = function() stop("must not compute"))
+  expect_equal(x$value, c(1.5, 2))
+  info <- rc_product_info(x)
+  expect_identical(c(info$source, info$status, info$reason), c("precomputed", "stale", "parameters changed"))
+  expect_match(rc_product_label(x), "^stored 20[0-9]{2}-[0-9-]+, not current \\(parameters changed\\)$")
+  expect_match(as.character(rc_product_badge(x)), "rc-product-live")  # amber, not the green "precomputed" badge
+  # default: a stale file is never read
+  expect_equal(rc_product_get("test_tab", coll, params = list(k = 2), compute = live, cache = FALSE)$value, c(10, 20))
+  # not readable: a missing file, a file without manifest, another product version
+  expect_false(rc_product_stored(rc_product_status("test_tab", file.path(coll, "nowhere")), p))
+  file.remove(rc_product_manifest_path(st$path, "test_tab", NULL))
+  expect_false(rc_product_stored(rc_product_status("test_tab", coll), p))
+  expect_null(rc_product_get("test_tab", coll, accept_stale = TRUE))
+  rc_product_write("test_tab", value, out)
+  rc_product_register("test_tab", "test_tab.fst", version = 3L, schema = c(Run = "character", value = "numeric"))
+  st3 <- rc_product_status("test_tab", coll)
+  expect_identical(st3$status, "stale"); expect_false(rc_product_stored(st3, rc_products("test_tab")))
+})

@@ -50,6 +50,19 @@ differential_study_choices <- function(studies, catalog = NULL) {
   stats::setNames(d$study, d$label)
 }
 
+#' Study the page opens with: the first choice that has a stored contrast (never a live fit on open)
+#' @param choices named character from differential_study_choices() (precomputed studies first)
+#' @param is_stored function(study) -> logical, differential_study_stored() for the collection
+#' @param max_check integer, choices tested at most (one manifest read each)
+#' @return character(1): the first stored study, else the first choice (the page then shows the "not stored"
+#'  state with the "Update plot" button), "" without choices
+#' @keywords internal
+differential_default_study <- function(choices, is_stored, max_check = 50L) {
+  ch <- unname(as.character(unlist(choices)))
+  for (s in utils::head(ch, max_check)) if (isTRUE(tryCatch(is_stored(s), error = function(e) FALSE))) return(s)
+  if (length(ch)) ch[[1]] else ""
+}
+
 #' Contrast choices of a study index
 #' @keywords internal
 differential_contrast_choices <- function(index) {
@@ -316,7 +329,8 @@ differential_ui <- function(id) {
                  shiny::div(style = "flex:1 1 280px; min-width:0;", shiny::uiOutput(ns("status"))),
                  shiny::div(class = "rc-diff-export", style = "flex:0 0 auto;", rc_export_ui(ns("export"), label = "Download"))),
       # shown only while the server works: a live model can take minutes, the plot area is otherwise blank
-      shiny::div(class = "rc-when-busy", rc_loading_note("Reading the contrast, or fitting it live when it is not stored (seconds to a few minutes).")),
+      shiny::div(class = "rc-when-busy", rc_loading_note("Reading the stored contrast, or fitting it live after 'Update plot' (seconds to a few minutes).")),
+      shiny::uiOutput(ns("stored_state")),
       spin(plotly::plotlyOutput(ns("plot"), height = "620px")),
       shiny::uiOutput(ns("gene_card")),
       shiny::tabsetPanel(
@@ -443,18 +457,44 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
     shiny::observe({
       ch <- differential_study_choices(study_names(), catalog())
       sel <- shiny::isolate(pending$study %||% input$study)
+      # default: the first study with a stored contrast, so opening the tab never fits a model (Håkon 2026-12-08)
+      if (!isTRUE(length(sel) == 1L && sel %in% ch)) {
+        dir <- cdir(); m <- fdr_method()
+        sel <- differential_default_study(ch, function(s) differential_study_stored(dir, s, m))
+      }
       shiny::updateSelectizeInput(session, "study", choices = ch, selected = differential_selected_one(sel, ch), server = TRUE)
       pending$study <- NULL
     })
 
-    study <- shiny::reactive({
+    # A model is fitted live only for the studies the user pressed "Update plot" on (this session); everything
+    # else (opening the tab, the default study, share links, changing the study) reads the stored products.
+    live_ok <- shiny::reactiveVal(character())
+    live_key <- function() paste(ORFik::name(collection()), input$study, fdr_method(), sep = "\r")
+    shiny::observeEvent(input$fit_live, live_ok(union(live_ok(), live_key())))
+    study_state <- shiny::reactive({
       shiny::req(input$source == "study", input$study)
       st <- input$study
-      shiny::withProgress(message = "Differential expression", value = 0, {
-        tryCatch(differential_study_get(cdir(), st, exp_dir = exp_dir, method = fdr_method(),
-                                        progress = function(f, msg) shiny::setProgress(f, detail = paste(msg, "(live)"))),
-                 error = function(e) shiny::validate(shiny::need(FALSE, conditionMessage(e))))
-      })
+      live <- live_key() %in% live_ok()
+      get <- function() differential_study_get(cdir(), st, exp_dir = exp_dir, method = fdr_method(), live = live,
+                                               progress = if (live) function(f, msg) shiny::setProgress(f, detail = paste(msg, "(live)")))
+      tryCatch(list(value = if (live) shiny::withProgress(message = "Differential expression", value = 0, get()) else get()),
+               rc_differential_not_stored = function(e) list(not_stored = conditionMessage(e)),
+               error = function(e) list(error = conditionMessage(e)))
+    })
+    study <- shiny::reactive({
+      s <- study_state()
+      shiny::validate(shiny::need(is.null(s$error), s$error %||% ""))
+      shiny::req(!is.null(s$value))  # not stored: output$stored_state explains and offers the button
+      s$value
+    })
+    output$stored_state <- shiny::renderUI({
+      if (!identical(input$source, "study") || !shiny::isTruthy(input$study)) return(NULL)
+      s <- study_state()
+      if (is.null(s$not_stored)) return(NULL)
+      shiny::updateSelectizeInput(session, "contrast", choices = character(), selected = character())
+      rc_empty_state(paste(s$not_stored, "Nothing is fitted until you ask: 'Update plot' fits the model of this study live",
+                           "(seconds to a few minutes), or choose a study that lists its contrasts."),
+                     icon = "scale-unbalanced", button = shiny::actionButton(ns("fit_live"), "Update plot", class = "btn-primary btn-sm"))
     })
     shiny::observe({
       ch <- differential_contrast_choices(study()$index)
@@ -695,7 +735,12 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
         rc_product_badge(list(id = "te_atlas_contrasts", source = "live", status = "private", reason = paste0("TE atlas release ", basename(normalizePath(te_atlas_dir)), " (private, not a stable product)"),
                               built_at = NA, path = NA, seconds = NA_real_)) else
         rc_product_badge(study()$index, prefix = paste0(differential_method_info(differential_index_method(i))$short, " · "))
-      shiny::tagList(badge, shiny::tags$span(style = "margin-left:10px;"), differential_summary_tags(rows),
+      # a stored table that is not current is shown as it is; the fit with today's parameters is one explicit click away
+      refit <- if (input$source == "study" && identical(rc_product_info(study()$index)$status, "stale") &&
+                   identical(rc_product_info(study()$index)$source, "precomputed"))
+        shiny::actionButton(ns("fit_live"), "Update plot", class = "btn-outline-secondary btn-sm", style = "margin-left:8px; padding:0 8px; font-size:12px;",
+                            title = "Fit the model of this study live with the current parameters and inputs (seconds to a few minutes)")
+      shiny::tagList(badge, refit, shiny::tags$span(style = "margin-left:10px;"), differential_summary_tags(rows),
                      if (input$source == "groups" && isTRUE(custom()$confounded)) shiny::tags$div(class = "rc-diff-confounded", style = "color:#a8641a; font-size:12px;",
                        "Across-study comparison: group and study are confounded and libraries of one study are not independent replicates. P-values and FDR are too small by an unknown factor: use the ranking, do not claim regulation from this plot."))
     })

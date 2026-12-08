@@ -565,19 +565,24 @@ differential_live_cost_coef <- function() {
 
 #' The differential products of a study through the contract
 #'
-#' The index is read first; results are read per contrast x measure block. When the products are
-#' missing or stale the whole study is computed live once (session cache) under the size guard.
+#' The index is read first; results are read per contrast x measure block. With `live = TRUE`, when the
+#' products are missing or stale the whole study is computed live once (session cache) under the size guard.
+#' With `live = FALSE` nothing is ever fitted: the stored products are read, also when they are stale (built
+#' with other parameters or inputs; the provenance says so), and a study without stored products raises a
+#' condition of class "rc_differential_not_stored" (the Differential page then offers "Update plot").
 #' @param collection_dir character, collection directory
 #' @param study character
 #' @param exp_dir,available,metadata_sources see differential_study_inputs()
 #' @param progress function(fraction, message) or NULL
 #' @param method backend whose products are read or computed (default: the active one); the page's
 #'  "conservative" FDR mode passes "limma"
+#' @param live logical, allow the live fit (default TRUE); FALSE = stored products only
 #' @return list(index, qc(), results(contrast_id, measures)) with provenance in attribute "rc_product" of index
 #' @keywords internal
 differential_study_get <- function(collection_dir, study, exp_dir = NULL, available = NULL,
                                    metadata_sources = getOption("RiboCrypt.differential_metadata"), progress = NULL,
-                                   method = differential_method()) {
+                                   method = differential_method(), live = TRUE) {
+  live_allowed <- isTRUE(live)
   with_method <- function(expr) { op <- options(RiboCrypt.differential_method = method); on.exit(options(op)); force(expr) }
   live <- NULL
   live_all <- function() {
@@ -601,16 +606,39 @@ differential_study_get <- function(collection_dir, study, exp_dir = NULL, availa
   # the parameters (thresholds, backend, regions) must be the app's: a product built otherwise is stale
   params <- differential_params(method = method)
   id <- function(base) differential_product_id(base, method)
-  index <- rc_product_get(id("differential_index"), collection_dir, study, compute = function() live_all()$index, cache = FALSE, params = params)
+  get <- function(base, part, ...) rc_product_get(id(base), collection_dir, study, compute = if (live_allowed) function() live_all()[[part]],
+                                                  cache = FALSE, params = params, accept_stale = !live_allowed, ...)
+  index <- get("differential_index", "index")
+  if (is.null(index)) {
+    st <- rc_product_status(id("differential_index"), collection_dir, study, params = params)
+    why <- if (identical(st$status, "miss")) "not precomputed" else paste0("the stored table cannot be used: ", st$reason)
+    stop(structure(class = c("rc_differential_not_stored", "error", "condition"),
+                   list(message = sprintf("No stored contrast for %s (%s).", sub("-[a-z_]+$", "", study), why), call = NULL)))
+  }
   list(index = index,
-       qc = function() rc_product_get(id("differential_qc"), collection_dir, study, compute = function() live_all()$qc, cache = FALSE, params = params),
+       qc = function() get("differential_qc", "qc"),
        results = function(contrast, measures) {
          rows <- index[index$contrast_id %in% contrast & index$measure %in% measures]
          data.table::rbindlist(lapply(seq_len(nrow(rows)), function(i) {
-           rc_product_get(id("differential_results"), collection_dir, study, compute = function() live_all()$results,
-                          rows = c(rows$row_from[i], rows$row_to[i]), cache = FALSE, params = params)
+           get("differential_results", "results", rows = c(rows$row_from[i], rows$row_to[i]))
          }))
        })
+}
+
+#' Does a study have stored differential products the page can show without a fit?
+#'
+#' A hit or a stale table of the current product version (differential_study_get(live = FALSE) reads both).
+#' Input files are not re-checked here (one manifest read per study; the read itself reports staleness).
+#' @param collection_dir character, collection directory
+#' @param study character(1)
+#' @param method backend
+#' @return logical(1)
+#' @keywords internal
+differential_study_stored <- function(collection_dir, study, method = differential_method()) {
+  id <- differential_product_id("differential_index", method)
+  st <- tryCatch(rc_product_status(id, collection_dir, study, params = differential_params(method = method), check_inputs = FALSE),
+                 error = function(e) NULL)
+  !is.null(st) && rc_product_stored(st, rc_products(id))
 }
 
 #' Catalog of the precomputed study contrasts of a collection (NULL when not built)

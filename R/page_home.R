@@ -2,7 +2,8 @@
 # silhouettes are static (inst/home/atlas_tree.json, built by inst/scripts/build_home_atlas_tree.R); library
 # and study counts come from the session's experiment catalog and metadata, so access control filters them.
 # Click a species -> input$home_select_species -> rc_home_server() returns the resolved target (collection
-# for the Select level, or a fallback merged track); the app server switches the tab.
+# and merged track); the app server sets the species and opens Single locus > Tracks on the merged track
+# (rc_home_click_target(); Håkon 2026-12-08: not Select).
 
 # Display names on the home page: host of "host x pathogen" genomes; organism names of custom references that
 # are not species names (reference folder names kept as they are). Fallback only: names, clades and the hover
@@ -55,6 +56,22 @@ rc_home_select_target <- function(species, all_exp, collections = all_exp$name) 
     e[order(g, e)][1]
   } else NULL
   list(species = species, collection = collection, experiment = experiment)
+}
+
+#' Page a species click opens (pure)
+#'
+#' Single locus > Tracks (tab "browser") on the species' merged track `all_merged-<Genus_species>`; the
+#' collection is still set, so Select, the context bar and the collection pages show the species when
+#' visited. Species without a collection open their fallback experiment in Tracks (as before); a species
+#' with a collection but no merged track opens Select (Tracks has nothing paired to draw).
+#' @param t list from rc_home_select_target()
+#' @return list(tab = "browser" or "Observatory", collection = name or NULL, experiment = name or NULL
+#'  (the experiment Tracks shows; NULL when the tab is Select))
+#' @keywords internal
+rc_home_click_target <- function(t) {
+  merged <- paste0("all_merged-", gsub(" ", "_", t$species, fixed = TRUE))
+  tracks <- !is.null(t$experiment) && (is.null(t$collection) || identical(tolower(t$experiment), tolower(merged)))
+  list(tab = if (tracks) "browser" else "Observatory", collection = t$collection, experiment = if (tracks) t$experiment)
 }
 
 #' Species catalog of the home page
@@ -212,7 +229,7 @@ rc_home_ui <- function(home_html, all_exp, metadata = NULL) {
           shiny::h3("Find a species"),
           shiny::selectizeInput("home_species", NULL, choices = c("", species), selected = "", width = "100%",
             options = list(placeholder = "Type a species name")),
-          shiny::helpText("Opens its libraries in Select (or its merged track when it has no collection)."),
+          shiny::helpText("Opens its merged track in Single locus > Tracks / Heatmap."),
           shiny::tags$hr(),
           shiny::h3("Open an experiment directly"),
           shiny::selectizeInput("home_experiment", NULL, choices = NULL, width = "100%",
@@ -231,7 +248,7 @@ rc_home_ui <- function(home_html, all_exp, metadata = NULL) {
 #' @param rv browser reactiveValues (genome, exp) for "open an experiment directly"
 #' @param collections character, experiment names usable as Select collections (e.g. all_exp_meta$name)
 #' @return reactive: NULL or list(species, collection, experiment, n); n counts selections so a repeated
-#'  click on the same species still fires. Use `collection` for the Select level, else `experiment` in the Browser.
+#'  click on the same species still fires. rc_home_click_target() turns it into the page to open.
 #' @keywords internal
 rc_home_server <- function(input, output, session, all_exp, metadata, rv, collections = all_exp$name) {
   home_data <- rc_home_data_cached(all_exp, metadata, collections)  # app-level: 0.5 s per session otherwise

@@ -3,7 +3,7 @@
 # data is read, rendered or downloadable (translation_server()).
 translation_ui <- function(id) {
   ns<-shiny::NS(id)
-  shiny::tabPanel('Translation',icon=shiny::icon('layer-group'),
+  shiny::tabPanel('Translation',icon=shiny::icon('diagram-project'),
     shiny::uiOutput(ns('gate')))
 }
 
@@ -44,18 +44,18 @@ translation_body_ui <- function(id) {
         shiny::checkboxInput(ns('broad'),'Include broader exploratory GO candidates',FALSE))),
       width=3),
     shiny::mainPanel(shiny::tabsetPanel(id=ns('mode'),
-      shiny::tabPanel('Species overview',shiny::uiOutput(ns('overview_summary')),
+      shiny::tabPanel('Species overview',icon=shiny::icon('earth-americas'),shiny::uiOutput(ns('overview_summary')),
         shiny::fluidRow(shiny::column(6,plotly::plotlyOutput(ns('overview_qc'),height='340px')),shiny::column(6,plotly::plotlyOutput(ns('overview_coverage'),height='340px'))),
         rc_table_output(ns('overview_exclusions'))),
-      shiny::tabPanel('What changed?',
+      shiny::tabPanel('What changed?',icon=shiny::icon('code-compare'),
         shiny::uiOutput(ns('match_summary')),rc_table_output(ns('pairs')),
         shiny::uiOutput(ns('fit_status')),plotly::plotlyOutput(ns('differential'),height='480px'),
         shiny::uiOutput(ns('selected_effect')),plotly::plotlyOutput(ns('replicates'),height='300px'),
         rc_table_output(ns('differential_table'))),
-      shiny::tabPanel('Which genes move together?',shiny::uiOutput(ns('atlas_note')),
+      shiny::tabPanel('Which genes move together?',icon=shiny::icon('circle-nodes'),shiny::uiOutput(ns('atlas_note')),
         plotly::plotlyOutput(ns('profiles'),height='350px'),
         plotly::plotlyOutput(ns('network'),height='420px'),rc_table_output(ns('neighbours'))),
-      shiny::tabPanel('What functions are suggested?',
+      shiny::tabPanel('What functions are suggested?',icon=shiny::icon('lightbulb'),
         shiny::p('Candidate ranks are hypotheses, not probabilities or candidate-level significance. Negative coordination can support a regulatory relationship.'),
         shiny::selectizeInput(ns('pathway'),'Pathway (optional; clears gene filtering)',choices=NULL),
         rc_table_output(ns('candidates')),plotly::plotlyOutput(ns('term_performance'),height='400px'),

@@ -83,6 +83,28 @@ qc_library_flags <- function(row, reshifts = NULL, cell_notes = character()) {
   out
 }
 
+#' Page-local CSS of the QC section: picker + action row, quiet "not stored" messages
+#' @keywords internal
+qc_explorer_css <- function() {
+  shiny::tags$style(shiny::HTML("
+  .rc-qc-pick { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; margin-bottom: 6px; }
+  .rc-qc-pick > .shiny-input-container { flex: 1 1 320px; max-width: 640px; margin-bottom: 0; }
+  .rc-qc-pick .selectize-control, .rc-qc-pick .form-group { margin-bottom: 0 !important; }
+  .rc-qc-pick > .rc-actions { padding-bottom: 0; }
+  .rc-qc-pick > .rc-qc-links .rc-note { margin: 0 0 10px 0; }
+  .rc-qc-ends:has(.rc-empty) .shiny-spinner-output-container { display: none; }
+  .rc-qc .datatables.rc-table-wrap { max-height: none; overflow-y: visible; }
+  .rc-qc .shiny-output-error-validation { color: var(--rc-muted, #74888a); font-size: .95rem; padding: 28px 16px;
+    text-align: center; background: var(--rc-surface, #f6faf8); border-radius: 10px; }"))
+}
+
+#' Empty state of the QC Library tab before a library is chosen
+#' @keywords internal
+qc_pick_library_state <- function() {
+  rc_empty_state("Pick a library (Run) above to see its QC: grade, frame usage, read lengths and mapping. You can also search a study or a grade.",
+                 icon = "vials")
+}
+
 #' QC section: UI
 #' @param id module id
 #' @param label tab title
@@ -97,14 +119,17 @@ qc_explorer_ui <- function(id, label = "QC") {
   mapper <- function(id) shiny::radioButtons(ns(id), NULL, c(`All mappers` = "all", `Unique mappers` = "unique"),
                                              inline = TRUE)
   library_tab <- bslib::nav_panel(
-    "Library", value = "library",
-    bslib::layout_columns(col_widths = c(6, 3, 3),
+    "Library", value = "library", icon = shiny::icon("vials"),
+    shiny::div(class = "rc-qc-pick",
       shiny::selectizeInput(ns("run"), "Library (Run)", choices = NULL, width = "100%",
                             options = list(placeholder = "Run (SRR...), study or grade")),
-      shiny::div(shiny::br(), shiny::actionButton(ns("open_browser"), "Open in Tracks", icon = shiny::icon("chart-line"))),
-      shiny::div(shiny::br(), shiny::actionButton(ns("show_study"), "Open study", icon = shiny::icon("table"))),
-      shiny::div(shiny::br(), shiny::actionButton(ns("open_codon_atlas"), "Codon dwell", icon = shiny::icon("layer-group")))),
-    shiny::uiOutput(ns("example_note")),  # phase 3 T1: "Example library ..." while the default library is shown
+      shiny::div(class = "rc-actions",
+        shiny::actionButton(ns("open_browser"), "Open in Tracks", icon = shiny::icon("chart-line")),
+        shiny::actionButton(ns("show_study"), "Open study", icon = shiny::icon("table")),
+        shiny::actionButton(ns("open_codon_atlas"), "Codon dwell", icon = shiny::icon("layer-group")))),
+    # phase 3 T1: "Example library ..." while the default library is shown; the empty state until the server draws it
+    htmltools::tagAppendChild(shiny::uiOutput(ns("example_note")), qc_pick_library_state()),
+    shiny::conditionalPanel("input.run && input.run.length > 0", ns = ns,
     shiny::uiOutput(ns("library_card")),
     bslib::layout_columns(col_widths = c(6, 6),
       card("Frame usage per read length", mapper("lib_mapper"), spin(plotly::plotlyOutput(ns("lib_frames"), height = "340px")),
@@ -123,29 +148,35 @@ qc_explorer_ui <- function(id, label = "QC") {
     bslib::layout_columns(col_widths = c(6, 6),
       card("Composition", spin(plotly::plotlyOutput(ns("lib_biotype"), height = "330px")),
            help = "% of reads per biotype and % of mRNA reads in leader / CDS / trailer."),
-      card("End bias", spin(plotly::plotlyOutput(ns("lib_ends"), height = "330px")),
+      card("End bias", shiny::div(class = "rc-qc-ends", shiny::uiOutput(ns("lib_ends_note")),
+                                  spin(plotly::plotlyOutput(ns("lib_ends"), height = "330px"))),
            help = "Share of reads by first (5') and last (3') base; enzyme and ligation biases show here.")),
-    qc_gene_periodicity_ui(ns("gene")))
+    qc_gene_periodicity_ui(ns("gene"))))
   study_tab <- bslib::nav_panel(
-    "Study", value = "study",
-    bslib::layout_columns(col_widths = c(6, 6),
-      shiny::selectizeInput(ns("study"), "Study", choices = NULL, width = "100%"),
-      shiny::uiOutput(ns("study_links"))),
+    "Study", value = "study", icon = shiny::icon("book-open"),
+    shiny::div(class = "rc-qc-pick",
+      shiny::selectizeInput(ns("study"), "Study", choices = NULL, width = "100%",
+                            options = list(placeholder = "Study (GSE..., PRJNA...)")),
+      shiny::uiOutput(ns("study_links"), class = "rc-qc-links")),
+    shiny::conditionalPanel("!(input.study && input.study.length > 0)", ns = ns,
+      rc_empty_state("Pick a study above to compare its libraries: frame and read-length strips and one graded row per library.",
+                     icon = "book-open")),
+    shiny::conditionalPanel("input.study && input.study.length > 0", ns = ns,
     shiny::uiOutput(ns("study_tiles")),
     bslib::layout_columns(col_widths = c(6, 6),
       card("Frame-0 share per read length", spin(plotly::plotlyOutput(ns("study_frame_strip"), height = "420px"))),
       card("P-site share per read length", spin(plotly::plotlyOutput(ns("study_length_strip"), height = "420px")))),
     card("Libraries (click a row to open it)", spin(rc_table_output(ns("study_table"))),
-         help = "Sorted by grade, worst first. Reasons list every unmet grade-A criterion."))
+         help = "Sorted by grade, worst first. Reasons list every unmet grade-A criterion.")))
   collection_tab <- bslib::nav_panel(
-    "Collection", value = "collection",
+    "Collection", value = "collection", icon = shiny::icon("layer-group"),
     shiny::uiOutput(ns("collection_note")),
-    bslib::layout_columns(col_widths = c(3, 3, 3, 3),
+    bslib::layout_columns(col_widths = c(4, 4, 4),
       shiny::radioButtons(ns("scope"), "Libraries", c(`All in collection` = "all", `Active subset` = "subset"), inline = TRUE),
       shiny::selectInput(ns("grade_by"), "Grades by", c(Year = "YEAR", Inhibitor = "INHIBITOR", Study = "study",
                                                          `Cell line` = "CELL_LINE", Tissue = "TISSUE")),
-      shiny::selectInput(ns("hist_metric"), "Distribution of", choices = NULL),
-      shiny::uiOutput(ns("collection_tiles"))),
+      shiny::selectInput(ns("hist_metric"), "Distribution of", choices = NULL)),
+    shiny::uiOutput(ns("collection_tiles")),
     bslib::layout_columns(col_widths = c(6, 6),
       card("Grades", spin(plotly::plotlyOutput(ns("grade_bars"), height = "380px"))),
       card("Distribution", spin(plotly::plotlyOutput(ns("histogram"), height = "380px")),
@@ -158,9 +189,9 @@ qc_explorer_ui <- function(id, label = "QC") {
                       shiny::textOutput(ns("lasso_info")))),
          spin(plotly::plotlyOutput(ns("scatter"), height = "520px"))),
     bslib::accordion(open = FALSE, bslib::accordion_panel("How grades are defined", shiny::uiOutput(ns("grade_help")))))
-  bslib::nav_panel(label, value = id, icon = shiny::icon("clipboard-check"),
-                   bslib::navset_card_underline(id = ns("tabs"), library_tab, study_tab, collection_tab,
-                     bslib::nav_panel("Read lengths", value = "readlengths", readlength_explorer_ui(ns("readlengths")))))  # phase 3 F3
+  bslib::nav_panel(label, value = id, icon = shiny::icon("clipboard-check"), qc_explorer_css(),
+                   shiny::div(class = "rc-qc", bslib::navset_card_underline(id = ns("tabs"), library_tab, study_tab, collection_tab,
+                     bslib::nav_panel("Read lengths", value = "readlengths", icon = shiny::icon("ruler-horizontal"), readlength_explorer_ui(ns("readlengths"))))))  # phase 3 F3
 }
 
 #' Colour of the "Subset group" scatter colouring: the selection's groups in their order and colours,
@@ -227,7 +258,7 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
     example_run <- shiny::reactiveVal(NULL)
     output$example_note <- shiny::renderUI({
       if (!is.null(example_run()) && identical(input$run, example_run())) return(rc_qc_example_note())
-      if (!isTRUE(input$run %in% tab()$Run)) rc_empty_state("No library chosen. Search a Run or study above.", icon = "magnifying-glass")
+      if (!isTRUE(input$run %in% tab()$Run)) qc_pick_library_state()
     })
     # Arrivals: rc_view_request(level = "qc", run = / study =)
     shiny::observeEvent(request(), {
@@ -292,7 +323,7 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
       len <- lib_mapper_len()
       lib <- len[Run == run()]
       shiny::validate(shiny::need(nrow(lib) && any(!is.na(lib$frame0)),
-                                  "No stored frame table for this library (collection frame table or per-sample QC)."))
+                                  "Frame usage is not stored for this library yet. Pick another library of the study to compare."))
       m <- input$lib_mapper %||% "all"
       study_m <- 100 * qc_frame0_matrix(len, m)
       coll <- qc_collection_matrices(data(), m)$frame0
@@ -304,7 +335,7 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
     output$lib_lengths <- rc_render_plotly({
       len <- study_data()$lengths
       share <- qc_length_share_matrix(len, "all")
-      shiny::validate(shiny::need(run() %in% rownames(share), "No stored read length table for this library."))
+      shiny::validate(shiny::need(run() %in% rownames(share), "Read lengths are not stored for this library yet."))
       lengths <- sort(as.integer(colnames(share)))
       coll <- qc_collection_matrices(data(), "all")$share
       lengths <- sort(unique(c(lengths, as.integer(colnames(coll)[colSums(coll > 0.5) > 0]))))
@@ -318,7 +349,7 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
       window <- if (anchor == "TTS") c(-60L, 30L) else c(-30L, 60L)
       study_runs <- tab()[study == lib_study()]$Run
       m <- qc_motif_profile(dir, anchor, study_runs, window)
-      shiny::validate(shiny::need(!is.null(m) && run() %in% rownames(m), "This library is not in the stored motif tables."))
+      shiny::validate(shiny::need(!is.null(m) && run() %in% rownames(m), "No start / stop profile is stored for this library yet."))
       coll <- qc_motif_band(dir, anchor, window)
       qc_profile_plot(m[run(), ], qc_peer_band(m), coll, anchor)
     }) |> shiny::bindCache(data()$key, run(), input$lib_anchor)
@@ -326,25 +357,34 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
     output$lib_funnel <- rc_render_plotly({
       r <- lib_row()
       cols <- qc_library_columns()$mapping
-      shiny::validate(shiny::need(all(cols[1:3] %in% names(r)) && !is.na(r[[cols[[1]]]]), "No STAR statistics for this library."))
+      shiny::validate(shiny::need(all(cols[1:3] %in% names(r)) && !is.na(r[[cols[[1]]]]), "No mapping statistics are stored for this library."))
       qc_funnel_plot(r[[cols[[1]]]], r[[cols[[2]]]], r[[cols[[3]]]])
     })
     compare <- function(columns, scale = 1, xtitle = "%") {
       tabc <- qc_compare_table(lib_row(), peers()$study, peers()$collection, columns, scale)
-      shiny::validate(shiny::need(!is.null(tabc) && any(is.finite(tabc$value)), "Not in the QC table."))
+      shiny::validate(shiny::need(!is.null(tabc) && any(is.finite(tabc$value)), "Not measured for this library."))
       qc_compare_plot(tabc, xtitle)
     }
     output$lib_mapping <- rc_render_plotly(compare(qc_library_columns()$mapping_pct, xtitle = "% of input reads")) |>
       shiny::bindCache(data()$key, run(), "mapping")
     output$lib_biotype <- rc_render_plotly(compare(c(qc_library_columns()$biotype, qc_library_columns()$region))) |>
       shiny::bindCache(data()$key, run(), "biotype")
-    output$lib_ends <- rc_render_plotly({
+    ends_table <- shiny::reactive({  # NULL when the QC table has no end-bias values for this library
       ends <- qc_library_columns()$end_bias
       qc <- qc_library_table()
-      shiny::validate(shiny::need(!is.null(qc) && all(ends %in% names(qc)), "No end-bias columns in the QC table."))
+      if (is.null(qc) || !all(ends %in% names(qc))) return(NULL)
       lib <- qc[Run == run()]
+      if (nrow(lib) != 1L) return(NULL)
       tabc <- qc_compare_table(lib, qc[Run %in% study_data()$table$Run], qc[Run %in% tab()$Run], ends, 100)
-      shiny::validate(shiny::need(nrow(lib) == 1L && any(is.finite(tabc$value)), "No end-bias values for this library."))
+      if (is.null(tabc) || !any(is.finite(tabc$value))) NULL else tabc
+    })
+    output$lib_ends_note <- shiny::renderUI({
+      if (is.null(ends_table())) rc_empty_state("End bias was not measured for this library. Pick another library to compare its read ends.",
+                                                icon = "scissors")
+    })
+    output$lib_ends <- rc_render_plotly({
+      tabc <- ends_table()
+      shiny::validate(shiny::need(!is.null(tabc), message = FALSE))  # the note above explains it
       qc_compare_plot(tabc, "% of reads")
     }) |> shiny::bindCache(data()$key, run(), "ends")
     qc_gene_periodicity_server("gene", collection, run)
@@ -375,7 +415,7 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
       shiny::bindCache(data()$key, study_id())
     output$study_links <- shiny::renderUI({
       r <- sdata()$table[1]
-      shiny::div(shiny::br(), qc_source_links(r$BioProject, study = r$study),
+      shiny::div(class = "rc-note", qc_source_links(r$BioProject, study = r$study),
                  sprintf(" | %d libraries | frame source: %s", nrow(sdata()$table), sdata()$source))
     })
     output$study_tiles <- shiny::renderUI({
@@ -395,14 +435,14 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
     }
     output$study_frame_strip <- rc_render_plotly({
       m <- qc_frame0_matrix(sdata()$lengths, "all")
-      shiny::validate(shiny::need(length(m) > 0, "No stored frame table for this study."))
+      shiny::validate(shiny::need(length(m) > 0, "Frame usage is not stored for this study yet."))
       m <- strip_rows(m[, order(as.integer(colnames(m))), drop = FALSE])
       qc_heat_strip_plot(m, "Frame 0", c(0, 1), strip_labels(rownames(m)),
                          colours = list(c(0, "#F7F7F7"), c(0.33, "#FDDBC7"), c(0.6, "#F4A582"), c(1, "#B2182B")))
     }) |> shiny::bindCache(data()$key, study_id(), is_phone)
     output$study_length_strip <- rc_render_plotly({
       m <- qc_length_share_matrix(sdata()$lengths, "all")
-      shiny::validate(shiny::need(length(m) > 0, "No stored read length table for this study."))
+      shiny::validate(shiny::need(length(m) > 0, "Read lengths are not stored for this study yet."))
       m <- strip_rows(m[, order(as.integer(colnames(m))), drop = FALSE])
       qc_heat_strip_plot(m, "% P-sites", NULL, strip_labels(rownames(m)))
     }) |> shiny::bindCache(data()$key, study_id(), is_phone)

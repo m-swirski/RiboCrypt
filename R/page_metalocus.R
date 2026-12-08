@@ -20,7 +20,9 @@ metalocus_ui <- function(id, label = "Meta-loci") {
         radioButtons(ns("source"), "Locus set",
                      choices = c("Stored motif table" = "stored", "Annotation class" = "annotation",
                                  "Codon motif" = "codon", "Uploaded regions" = "upload"), selected = "stored"),
-        conditionalPanel(sprintf("input['%s'] == 'stored'", ns("source")), selectInput(ns("motif"), "Anchor", choices = NULL)),
+        # selectize placeholder: the anchor list arrives from the server a moment after the page opens
+        conditionalPanel(sprintf("input['%s'] == 'stored'", ns("source")),
+                         selectizeInput(ns("motif"), "Anchor", choices = NULL, options = list(placeholder = "Loading anchors..."))),
         conditionalPanel(sprintf("input['%s'] == 'annotation'", ns("source")), selectInput(ns("class"), "Class", choices = NULL)),
         conditionalPanel(sprintf("input['%s'] == 'codon'", ns("source")),
                          textInput(ns("codons"), "Codons (any of, comma separated)", "CCA,CCG,CCT,CCC")),
@@ -35,47 +37,57 @@ metalocus_ui <- function(id, label = "Meta-loci") {
                          uiOutput(ns("cost")),
                          actionButton(ns("aggregate"), "Update plot", icon = icon("play"))),
         sliderInput(ns("window"), "Window (nt from anchor)", min = -300, max = 299, value = c(-60, 90), step = 3),
-        radioButtons(ns("normalise"), "Normalisation per library",
-                     choices = c("Share of window P-sites" = "share", "z-score" = "z", "P-sites" = "raw"), selected = "share"),
-        radioButtons(ns("heatmap_mode"), "Heatmap colour",
-                     choices = c("P-sites per codon, green = frame excess" = "frame", "Normalised value" = "value"),
-                     selected = "frame"),
-        numericInput(ns("min_psites"), "Minimum P-sites in window per library", value = 500, min = 0, step = 100),
-        radioButtons(ns("order_by"), "Order libraries in group by",
-                     choices = c("Peak score" = "anchor", "Depth" = "depth"), inline = TRUE),
         uiOutput(ns("summary")),
-        downloadButton(ns("download_libraries"), "Libraries (csv)"),
-        downloadButton(ns("download_profiles"), "Group profiles (csv)"),
-        downloadButton(ns("download_peaks"), "Peak scores (csv)")
+        # power-user controls: closed drawer, opens itself when a link restores a non-default value
+        rc_advanced_drawer(class = "rc-metaloci-adv",
+          defaults = stats::setNames(list("share", "frame", 500, "anchor"),
+                                     ns(c("normalise", "heatmap_mode", "min_psites", "order_by"))),
+          radioButtons(ns("normalise"), "Normalisation per library",
+                       choices = c("Share of window P-sites" = "share", "z-score" = "z", "P-sites" = "raw"), selected = "share"),
+          radioButtons(ns("heatmap_mode"), "Heatmap colour",
+                       choices = c("P-sites per codon, green = frame excess" = "frame", "Normalised value" = "value"),
+                       selected = "frame"),
+          numericInput(ns("min_psites"), "Minimum P-sites in window per library", value = 500, min = 0, step = 100),
+          radioButtons(ns("order_by"), "Order libraries in group by",
+                       choices = c("Peak score" = "anchor", "Depth" = "depth"), inline = TRUE)),
+        rc_advanced_drawer(label = "Tables (csv)", class = "rc-metaloci-csv",
+          downloadButton(ns("download_libraries"), "Libraries (csv)", class = "btn-sm"),
+          downloadButton(ns("download_profiles"), "Group profiles (csv)", class = "btn-sm"),
+          downloadButton(ns("download_peaks"), "Peak scores (csv)", class = "btn-sm"))
       ),
       mainPanel(
         width = 9,
+        metalocus_css(),
         # Export menu (R/rc_export.R): figure of the open tab + its plotted table with provenance
         # the row overlays the subtab strip (negative margin): only the menu itself takes clicks, not the empty row
         div(class = "rc-metaloci-export", style = "display:flex; justify-content:flex-end; margin-bottom:-34px; position:relative; z-index:2; pointer-events:none;",
             div(style = "pointer-events:auto;", rc_export_ui(ns("export"), label = "Download"))),
         tabsetPanel(
           id = ns("tabs"),
-          tabPanel("Libraries", plotly::plotlyOutput(ns("heatmap"), height = "750px") %>%
+          header = tagList(uiOutput(ns("status")),
+                           div(class = "rc-when-busy", rc_loading_note("Reading the P-sites of the libraries over the locus set (a few seconds; up to a minute the first time)."))),
+          tabPanel("Libraries", icon = icon("table-cells"), plotly::plotlyOutput(ns("heatmap"), height = "750px") %>%
                      shinycssloaders::withSpinner(color = "#0dc5c1")),
-          tabPanel("Groups side by side",
+          tabPanel("Groups side by side", icon = icon("table-columns"),
                    fluidRow(column(3, selectInput(ns("group_a"), "Group A", choices = NULL)),
                             column(3, selectInput(ns("group_b"), "minus group B", choices = NULL)),
                             column(3, checkboxInput(ns("within_study"), "Within study (only studies with both groups)", FALSE)),
                             # are the groups comparable (shared studies) or confounded with study: builder F2's badge
                             column(3, div(style = "margin-top:26px;", uiOutput(ns("fairness"))))),
+                   uiOutput(ns("groups_note")),
                    plotly::plotlyOutput(ns("overlay"), height = "600px") %>% shinycssloaders::withSpinner(color = "#0dc5c1")),
-          tabPanel("Merged per group", plotly::plotlyOutput(ns("profile"), height = "650px") %>%
+          tabPanel("Merged per group", icon = icon("chart-line"), plotly::plotlyOutput(ns("profile"), height = "650px") %>%
                      shinycssloaders::withSpinner(color = "#0dc5c1")),
-          tabPanel("Frame share", plotly::plotlyOutput(ns("frame_share"), height = "450px") %>%
+          tabPanel("Frame share", icon = icon("chart-pie"), plotly::plotlyOutput(ns("frame_share"), height = "450px") %>%
                      shinycssloaders::withSpinner(color = "#0dc5c1")),
-          tabPanel("Loci as rows",
+          tabPanel("Loci as rows", icon = icon("bars"),
                    fluidRow(column(3, selectInput(ns("loci_group"), "Libraries", choices = c("All groups" = ""))),
                             column(5, uiOutput(ns("loci_cost"))),
                             column(4, conditionalPanel(sprintf("input['%s'] == 'stored'", ns("source")),
                                                        actionButton(ns("load_loci"), "Load loci", icon = icon("play"))))),
-                   tags$small("Each row is one locus of the set (sum over the chosen libraries), sorted by peak score. ",
-                              "Click a row to open that locus in the single-locus megabrowser with the same subset."),
+                   tags$p(class = "rc-note", "Each row is one locus of the set (sum over the chosen libraries), sorted by peak score. ",
+                          "Click a row to open that locus in the single-locus megabrowser with the same subset."),
+                   uiOutput(ns("loci_empty")),
                    plotly::plotlyOutput(ns("loci"), height = "700px") %>% shinycssloaders::withSpinner(color = "#0dc5c1"))
         )
       )
@@ -227,14 +239,38 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
     output$summary <- shiny::renderUI({
       res <- result()
       missing <- attr(groups(), "missing")
-      shiny::tags$p(sprintf(paste("%d libraries in %d group(s)%s%s. Position 0 = first nt of the anchor codon.",
-                                  "Peak score = mean P-sites per nt at %d to %d / mean of the plotted window",
-                                  "(1 = no peak; changes with the window)."),
-                            nrow(res$counts), nlevels(droplevels(res$groups$group)),
+      # one short line; how position 0 and the peak score are defined sits behind the info icon
+      help <- sprintf(paste("Position 0 = first nt of the anchor codon. Peak score = mean P-sites per nt at %d to %d",
+                            "/ mean of the plotted window (1 = no peak; changes with the window)."),
+                      min(res$peak_at), max(res$peak_at))
+      shiny::tags$p(class = "rc-note rc-metaloci-summary",
+                    sprintf("%s libraries in %d group(s)%s%s.", format(nrow(res$counts), big.mark = ","),
+                            nlevels(droplevels(res$groups$group)),
                             if (res$n_low) sprintf("; %d below the P-site minimum", res$n_low) else "",
-                            if (length(missing)) sprintf("; %d without collection data", length(missing)) else "",
-                            min(res$peak_at), max(res$peak_at)),
+                            if (length(missing)) sprintf("; %d without collection data", length(missing)) else ""),
+                    " ", shiny::tags$span(class = "rc-help-icon", title = help, `aria-label` = help, role = "img",
+                                          shiny::icon("circle-info")),
                     if (!is.null(res$product)) shiny::tagList(shiny::tags$br(), rc_product_badge(res$product)))
+    })
+    # Empty states above the plots: nothing to read yet (on-demand set not aggregated) or no stored table
+    output$status <- shiny::renderUI({
+      n_files <- tryCatch(length(files()), error = function(e) NA_integer_)
+      if (identical(input$source, "stored") && identical(n_files, 0L))
+        return(rc_empty_state("No stored motif table for this species yet: choose Annotation class, Codon motif or Uploaded regions.",
+                              icon = "table-list"))
+      if (!identical(input$source, "stored") && !isTruthy(input$aggregate))
+        return(rc_empty_state("Choose the loci on the left, then press 'Update plot'.", icon = "play"))
+      NULL
+    })
+    output$groups_note <- shiny::renderUI({
+      n <- tryCatch(nlevels(droplevels(result()$groups$group)), error = function(e) NA_integer_)
+      if (is.na(n) || n >= 2L) return(NULL)
+      shiny::tags$p(class = "rc-note", shiny::icon("circle-info"),
+                    "One group: make two groups in Select (or split by a column there) to see a difference track.")
+    })
+    output$loci_empty <- shiny::renderUI({
+      if (!identical(input$source, "stored") || isTruthy(input$load_loci)) return(NULL)
+      rc_empty_state("Press 'Load loci' to read one row per locus of this set.", icon = "bars")
     })
     output$heatmap <- rc_render_plotly(metalocus_heatmap_plot(result(), input$heatmap_mode, row_cap))
     output$profile <- rc_render_plotly(libmatrix_frame_profile_plot(result()$profile, metalocus_value_label(result()$normalise)))
@@ -357,4 +393,17 @@ metalocus_clicked_locus <- function(event, rows, cap) {
   hit <- which(bins == round(y[1]))
   if (!length(hit)) return(NULL)
   rownames(rows$values)[hit[1]]
+}
+
+#' Page-local styles of the Meta-loci page (sidebar spacing, help icon, csv drawer)
+#' @keywords internal
+metalocus_css <- function() {
+  shiny::tags$style(shiny::HTML("
+.rc-metaloci-summary { margin: 6px 0 8px 0; }
+.rc-help-icon { color: var(--rc-accent, #218477); cursor: help; }
+.rc-metaloci-adv > .rc-advanced-body { display: block; }
+.rc-metaloci-csv { margin-top: 4px; }
+@media (max-width: 760px) { .rc-metaloci-export { margin-bottom: 4px !important; }
+  #metalocus-tabs { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+  #metalocus-tabs > li > a { white-space: nowrap; padding: 8px 10px; } }"))
 }

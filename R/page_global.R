@@ -96,37 +96,62 @@ global_colour_columns <- function(metadata) {
 global_ui <- function(id, label = "Global / differential") {
   ns <- shiny::NS(id)
   spin <- function(x) shinycssloaders::withSpinner(x, color = "#0dc5c1")
+  card <- function(title, ..., help = NULL) shiny::div(class = "rc-card",
+    shiny::div(class = "rc-card-head", shiny::tags$h3(class = "rc-card-title", title),
+               if (!is.null(help)) shiny::tags$details(class = "rc-global-help", shiny::tags$summary(shiny::icon("circle-info"), "About these metrics"),
+                                                       shiny::div(class = "rc-note", help))),
+    ...)
+  pause_help <- shiny::tagList(
+    "Pause scores: log2 mean P-sites per nt at Pro-Pro motifs (0 to 5 nt from the first Pro nt) and before",
+    "stop codons (the last two sense codons, -6 to 0 nt from the first stop-codon nt) relative to a CDS flank",
+    "(Pro-Pro: 90 to 300 nt downstream; stop: 58 to 148 nt upstream), pseudocount 0.5, from the collection",
+    "motif tables. Libraries with few P-sites there are noisy (see the depth metric). Raw pause scores",
+    "reflect the arrest protocol: compare libraries within studies (Differential tab).",
+    "Gene-set scores are mean log2(CPM + 1) of the set, minus the mean of the library's study.")
   metrics_tab <- shiny::tabPanel(
-    "Library metrics",
-    shiny::fluidRow(
-      shiny::column(3, shiny::selectInput(ns("x"), "X metric", choices = NULL)),
-      shiny::column(3, shiny::selectInput(ns("y"), "Y metric", choices = NULL)),
-      shiny::column(3, shiny::selectInput(ns("colour"), "Colour by", choices = c(`Subset group` = "group"))),
-      shiny::column(3, shiny::br(), shiny::actionButton(ns("send_lasso"), "Send lasso selection to selector"),
-                    shiny::textOutput(ns("lasso_info")))),
+    "Library metrics", icon = shiny::icon("gauge"),
+    shiny::div(class = "rc-global-controls",
+      shiny::div(shiny::selectInput(ns("x"), "X metric", choices = NULL)),
+      shiny::div(shiny::selectInput(ns("y"), "Y metric", choices = NULL)),
+      shiny::div(shiny::selectInput(ns("colour"), "Colour by", choices = c(`Subset group` = "group"))),
+      shiny::div(class = "rc-global-lasso", shiny::actionButton(ns("send_lasso"), "Send lasso selection to selector", icon = shiny::icon("share")),
+                 shiny::div(class = "rc-note", shiny::textOutput(ns("lasso_info"), inline = TRUE)))),
     shiny::uiOutput(ns("product_note")),
-    spin(plotly::plotlyOutput(ns("scatter"), height = "560px")),
-    shiny::helpText("Pause scores: log2 mean P-sites per nt at Pro-Pro motifs (0 to 5 nt from the first Pro nt) and before",
-                    "stop codons (the last two sense codons, -6 to 0 nt from the first stop-codon nt) relative to a CDS flank",
-                    "(Pro-Pro: 90 to 300 nt downstream; stop: 58 to 148 nt upstream), pseudocount 0.5, from the collection",
-                    "motif tables. Libraries with few P-sites there are noisy (see the depth metric). Raw pause scores",
-                    "reflect the arrest protocol: compare libraries within studies (Differential tab).",
-                    "Gene-set scores are mean log2(CPM + 1) of the set, minus the mean of the library's study."),
-    shiny::h4("Distribution of the Y metric"),
-    spin(plotly::plotlyOutput(ns("box"), height = "380px")),
-    shiny::h4("Library metrics table"),
-    spin(rc_table_output(ns("table"))))
+    card("One point per library", help = pause_help,
+         spin(plotly::plotlyOutput(ns("scatter"), height = "560px"))),
+    card("Distribution of the Y metric", spin(plotly::plotlyOutput(ns("box"), height = "380px"))),
+    card("Library metrics table", spin(rc_table_output(ns("table")))))
   diff_tab <- shiny::tabPanel(
-    "Differential",
+    "Differential", icon = shiny::icon("scale-unbalanced"),
     shiny::uiOutput(ns("groups_ui")),
-    shiny::h4("Genes: differential expression"),
+    shiny::tags$h3(class = "rc-global-h", "Genes: differential expression"),
     differential_ui(ns("de")),
     shiny::uiOutput(ns("metric_diff_ui")),
-    shiny::h4("Codon dwell time"),
-    shiny::p("Codon dwell times of the subset groups, with study-aware intervals, are on the ",
+    shiny::p(class = "rc-note", shiny::icon("table-cells-large"), "Codon dwell times of the subset groups, with study-aware intervals, are on the ",
              shiny::tags$a(href = "#", onclick = "var a=document.querySelector('a[data-value=\"codon_atlas\"]');if(a)a.click();return false;",
                            "Codon atlas"), " page."))
-  shiny::tabPanel(label, value = id, shiny::tabsetPanel(id = ns("tabs"), metrics_tab, diff_tab))
+  shiny::tabPanel(label, value = id, icon = shiny::icon("magnifying-glass-chart"), global_css(),
+                  shiny::tabsetPanel(id = ns("tabs"), metrics_tab, diff_tab))
+}
+
+#' Page-local styles of the Global / differential page
+#' @keywords internal
+global_css <- function() {
+  shiny::tagList(rc_pages_style(), rc_states_css(), shiny::tags$style(shiny::HTML("
+.rc-global-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 4px 16px; align-items: end; margin: 12px 0 4px; }
+.rc-global-controls .shiny-input-container { width: 100% !important; }
+.rc-global-lasso { margin-bottom: 15px; }
+.rc-global-lasso .rc-note { margin: 4px 0 0 0; }
+.tab-pane[data-value='Library metrics'] > .rc-card, .tab-pane[data-value='Differential'] > .rc-card { margin-bottom: 16px; }
+.rc-global-help > summary { cursor: pointer; font-size: 13px; color: var(--rc-muted, #74888a); list-style: none; }
+.rc-global-help > summary::-webkit-details-marker { display: none; }
+.rc-global-help > summary .fa, .rc-global-help > summary svg { margin-right: 5px; color: var(--rc-accent, #218477); }
+.rc-global-help[open] { flex-basis: 100%; }
+.rc-global-help .rc-note { max-width: 90ch; }
+h3.rc-global-h { font-size: 18px; font-weight: 650; margin: 18px 0 8px 0; }
+.rc-global-groups { margin-top: 8px; }
+.rc-global-groups .rc-actions { margin-top: 6px; align-items: flex-end; }
+.rc-global-groups .rc-actions .form-group { margin-bottom: 0; }")))
 }
 
 #' Global / differential level: server
@@ -155,8 +180,9 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
     output$product_note <- shiny::renderUI({
       shiny::req(collection())
       if (!is.null(global_metrics_path(ORFik::name(collection()), collection_dir = rc_collection_dir(collection())))) return(NULL)
-      shiny::div(class = "alert alert-secondary", "Library metrics are computed on the fly (no 5'TOP / ISR scores).",
-                 rc_missing_product_message("library_metrics", "RiboCrypt.library_metrics"))
+      shiny::div(class = "rc-note", shiny::icon("hourglass-half"), "Library metrics are computed live for this collection (no 5'TOP / ISR scores).",
+                 shiny::tags$details(shiny::tags$summary("For administrators"),
+                                     rc_missing_product_message("library_metrics", "RiboCrypt.library_metrics")))
     })
     # libraries + group names, order and colours ("All" without a selection)
     subset_hash <- shiny::reactive(rc_subset_display_key(subset()))
@@ -227,11 +253,14 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
     # Fewer than two groups: a card with an in-place split (workflow spec T13) instead of empty selects.
     output$groups_ui <- shiny::renderUI({
       g <- group_names()
-      if (length(g) < 2L) return(shiny::div(class = "rc-card alert alert-light", style = "border:1px solid #e3e2dd; margin-top:8px;",
-        shiny::tags$b("Comparisons need two groups."), " Study contrasts below work without them.",
-        shiny::div(style = "display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; margin-top:6px;",
-          shiny::selectInput(ns("split_by"), "Split the selection by", choices = c(`Choose a column` = "", split_columns()), width = "220px"),
-          shiny::div(style = "margin-bottom:15px;", shiny::actionButton(ns("edit_selection"), "Edit selection", class = "btn-outline-secondary btn-sm")))))
+      if (length(g) < 2L) return(shiny::div(class = "rc-card rc-empty rc-global-groups", role = "status",
+        shiny::div(class = "rc-empty-icon", `aria-hidden` = "true", shiny::icon("object-group")),
+        shiny::div(
+          shiny::tags$p(class = "rc-empty-text", shiny::tags$b("Comparisons need two groups."),
+                        " Split the selection here, or use a study contrast below (they work without groups)."),
+          shiny::div(class = "rc-actions",
+            shiny::selectInput(ns("split_by"), "Split the selection by", choices = c(`Choose a column` = "", split_columns()), width = "220px"),
+            shiny::actionButton(ns("edit_selection"), "Edit selection", icon = shiny::icon("filter"), class = "btn-outline-secondary btn-sm")))))
       shiny::fluidRow(
         shiny::column(3, shiny::selectInput(ns("ref"), "Reference group", choices = g, selected = g[1])),
         shiny::column(3, shiny::selectInput(ns("cmp"), "Comparison group", choices = g[-1], selected = g[2])),
@@ -264,7 +293,7 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
     pair_ready <- shiny::reactive(shiny::req(length(group_names()) >= 2L, input$ref, input$cmp, input$ref != input$cmp))
     output$metric_diff_ui <- shiny::renderUI({
       if (length(group_names()) < 2L) return(NULL)
-      shiny::tagList(shiny::h4("Library metrics: comparison minus reference"),
+      shiny::tagList(shiny::tags$h3(class = "rc-global-h", "Library metrics: comparison minus reference"),
                      shinycssloaders::withSpinner(rc_table_output(ns("metric_diff")), color = "#0dc5c1"),
                      shinycssloaders::withSpinner(plotly::plotlyOutput(ns("metric_diff_box"), height = "360px"), color = "#0dc5c1"))
     })

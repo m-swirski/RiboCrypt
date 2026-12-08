@@ -10,7 +10,8 @@ site_atlas_css <- function() {
 .sa-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 18px}
 .sa-two h5,.sa-three h5,.sa-h5{font-size:0.98rem;font-weight:650;margin:10px 0 0}
 .sa-three .sa-cap{font-size:0.78rem;color:#5d5c58;line-height:1.3;min-height:2.6em}
-.sa-estimator{background:#f6f5f2;border-left:3px solid #2a78d6;padding:8px 12px;font-size:0.84rem;margin:0 0 10px;max-width:980px;line-height:1.4;color:#3b3a37}
+.sa-estimator{background:#f6f5f2;border-left:3px solid #2a78d6;padding:6px 12px;font-size:0.84rem;margin:0 0 10px;max-width:980px;line-height:1.4;color:#3b3a37}
+.sa-estimator[open] summary{margin-bottom:4px}
 .sa-headline{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 12px}
 .sa-headline .ca-tile{flex:1 1 210px;max-width:340px}
 .sa-headline .ca-tile .v{font-size:1.05rem}
@@ -37,39 +38,39 @@ stop_atlas_ui <- function(id = "stop_atlas", label = "Stop codons") {
   ns <- shiny::NS(id)
   views <- shiny::tabsetPanel(
     id = ns("view"), type = "pills",
-    shiny::tabPanel("Contexts", value = "contexts",
+    shiny::tabPanel("Contexts", value = "contexts", icon = shiny::icon("font"),
       shiny::div(class = "ca-note", "Rows: stop codon. Columns: the nucleotide after it (+4). Each cell is the median over studies."),
       shiny::div(class = "sa-three",
         shiny::div(shiny::h5("Pause at the stop codon"),
                    shiny::div(class = "sa-cap", shiny::textOutput(ns("pause_caption"), inline = TRUE)),
-                   shiny::uiOutput(ns("grid_pause_ui"))),
+                   codon_atlas_ui_output(ns("grid_pause_ui"), "Loading...")),
         shiny::div(shiny::h5("Footprints after the stop"),
                    shiny::div(class = "sa-cap", "All frames: readthrough, but also unrecycled and re-initiating ribosomes."),
-                   shiny::uiOutput(ns("grid_trailer_ui"))),
+                   codon_atlas_ui_output(ns("grid_trailer_ui"), "Loading...")),
         shiny::div(shiny::h5("In-frame leakage"),
                    shiny::div(class = "sa-cap", "Only the periodic, in-frame part: the strict readthrough estimate. Near zero is the rule."),
-                   shiny::uiOutput(ns("grid_leak_ui"))))),
-    shiny::tabPanel("Ranked", value = "ranked",
+                   codon_atlas_ui_output(ns("grid_leak_ui"), "Loading...")))),
+    shiny::tabPanel("Ranked", value = "ranked", icon = shiny::icon("arrow-down-wide-short"),
       shiny::div(class = "ca-row",
         shinyWidgets::radioGroupButtons(ns("measure"), "Measure", size = "sm",
           choices = c(Pause = "pause", `In-frame leakage` = "leak", `3' UTR footprints` = "trailer"), selected = "pause"),
         shiny::checkboxInput(ns("by_group"), "Selection groups side by side (first four)", TRUE)),
       shiny::div(class = "ca-note", "Dot: median over studies. Thick line: middle half of the studies. Thin line: 5 to 95 % of the studies."),
-      shiny::uiOutput(ns("ranked_ui"))),
-    shiny::tabPanel("Profile", value = "profile",
+      codon_atlas_ui_output(ns("ranked_ui"), "Loading the ranked contexts...")),
+    shiny::tabPanel("Profile", value = "profile", icon = shiny::icon("chart-line"),
       shiny::div(class = "ca-note", "P-sites around the stop codon per stop codon, each gene scaled to its CDS level (codons -50 to -11),",
                  "median over studies. The peak 3 nt before the stop is the terminating ribosome (stop codon in the A site);",
                  "after the stop the level drops 20- to 50-fold. Log axis."),
-      shiny::uiOutput(ns("profile_ui"))),
-    shiny::tabPanel("Species", value = "species", shiny::uiOutput(ns("species_ui"))),
-    shiny::tabPanel("Genes", value = "genes", shinycssloaders::withSpinner(shiny::uiOutput(ns("genes_ui")), color = "#2a78d6", type = 7, size = 0.6)))
+      codon_atlas_ui_output(ns("profile_ui"), "Loading the profile...")),
+    shiny::tabPanel("Species", value = "species", icon = shiny::icon("earth-americas"), codon_atlas_ui_output(ns("species_ui"), "Loading the species comparison...")),
+    shiny::tabPanel("Genes", value = "genes", icon = shiny::icon("dna"), shinycssloaders::withSpinner(shiny::uiOutput(ns("genes_ui")), color = "#2a78d6", type = 7, size = 0.6)))
   shiny::tabPanel(
-    label, value = id, site_atlas_css(),
+    label, value = id, icon = shiny::icon("hand"), site_atlas_css(),
     shiny::div(class = "ca-page sa-page",
-      shiny::div(class = "ca-head", shiny::h2(shiny::textOutput(ns("title"), inline = TRUE)),
+      shiny::div(class = "ca-head", shiny::h2(codon_atlas_title_output(ns("title"), "Stop codons and readthrough")),
                  shiny::p(class = "ca-sub", "How long ribosomes wait at each stop codon and how often they read through it, by stop codon",
                           "and the nucleotide that follows, in the selected libraries.")),
-      shiny::div(class = "sa-estimator", stop_atlas_estimator_text()),
+      shiny::tags$details(class = "sa-estimator", shiny::tags$summary("How is this computed?"), stop_atlas_estimator_text()),
       shiny::uiOutput(ns("status")),
       shiny::uiOutput(ns("headline")),
       shiny::div(class = "ca-controls",
@@ -145,8 +146,10 @@ stop_atlas_server <- function(id = "stop_atlas", subset = shiny::reactive(NULL),
     split_ok <- shiny::reactive(identical(have()$source, "product"))
     output$status <- shiny::renderUI({
       if (is.null(collection())) return(NULL)
-      if (is.null(atlas())) return(shiny::div(class = "alert alert-secondary", "No stop codon atlas for ", shiny::tags$i(organism()), ". ",
-        "Build it with inst/scripts/build_site_atlas.R into <collection>/app_products/ or point options(RiboCrypt.site_atlas = <dir>) at a staged build."))
+      if (is.null(atlas())) return(shiny::tagList(
+        rc_empty_state(paste0("No stop codon data for ", organism(), " yet. Choose another species on Home."), icon = "hand"),
+        shiny::tags$details(class = "ca-foot", shiny::tags$summary("For administrators"),
+          "Build it with inst/scripts/build_site_atlas.R into <collection>/app_products/ or point options(RiboCrypt.site_atlas = <dir>) at a staged build.")))
       n_sel <- if (is.null(subset())) nrow(selection()) else length(unique(rc_subset_runs(subset())))
       counts <- site_atlas_selection_counts(selection(), n_sel)
       warn_meta <- if (!is.null(meta())) data.table::as.data.table(meta())[Run %in% used()$Run]
@@ -263,7 +266,7 @@ stop_atlas_server <- function(id = "stop_atlas", subset = shiny::reactive(NULL),
     cons <- shiny::reactive(site_atlas_consensus("stop"))
     output$species_ui <- shiny::renderUI({
       x <- cons()
-      if (is.null(x) || !nrow(x)) return(shiny::div(class = "alert alert-secondary", "The cross-species table of the stop codon atlas is not available."))
+      if (is.null(x) || !nrow(x)) return(rc_empty_state("The cross-species comparison of stop codons is not available yet.", icon = "earth-americas"))
       n <- data.table::uniqueN(x$organism)
       shiny::tagList(
         shiny::div(class = "ca-note", "Collection-wide values of each organism with a stop codon atlas (median over studies of elongation libraries",
@@ -283,7 +286,7 @@ stop_atlas_server <- function(id = "stop_atlas", subset = shiny::reactive(NULL),
     genes <- shiny::reactive(stop_atlas_gene_table(have()))
     output$genes_ui <- shiny::renderUI({
       g <- genes()
-      if (is.null(g)) return(shiny::div(class = "alert alert-secondary", "The gene table needs the stop codon atlas product of this collection."))
+      if (is.null(g)) return(rc_empty_state("The readthrough gene table is not built for this species yet.", icon = "dna"))
       shiny::tagList(
         shiny::div(class = "ca-note", sprintf("%s genes are readthrough candidates out of %s with a testable 3' UTR window.",
                                                 format(sum(g$candidate), big.mark = ","), format(nrow(g), big.mark = ",")),

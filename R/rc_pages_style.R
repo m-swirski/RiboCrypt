@@ -77,7 +77,8 @@ rc_pages_style <- function() {
     color: var(--rc-muted, #74888a); }
   .rc-legend span.rc-leg { display: inline-flex; align-items: center; gap: 5px; }
   .rc-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .rc-table-wrap { max-width: 100%; overflow-x: auto; max-height: 320px; overflow-y: auto; }
+  /* small HTML tables only: rc_table_output() DataTables carry the same class and must show their pager */
+  .rc-table-wrap:not(.datatables) { max-width: 100%; overflow-x: auto; max-height: 320px; overflow-y: auto; }
   table.rc-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
   table.rc-table th { position: sticky; top: 0; background: #fff; text-align: left; font-weight: 650; font-size: 12px;
     color: var(--rc-muted, #74888a); border-bottom: 1px solid var(--rc-border, #e2ebe8); padding: 5px 10px 5px 0; white-space: nowrap; }

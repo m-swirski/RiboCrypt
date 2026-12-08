@@ -52,6 +52,7 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
     # ---- HEAD with floating settings style ----
     browser_ui_settings_style(),
     rc_settings_style(),
+    rc_locus_toolbar_page_css(),
     # ---- Locus toolbar + floating settings (sections, rc_settings_layout.R; ids unchanged) ----
     div(class = "rc-locus-toolbar",
       div(class = "rc-tool rc-settings-anchor",
@@ -135,7 +136,6 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
     # Colour of selection-group tracks (Håkon 2026-12-03): reading frames (default) or the group colour;
     # shown only while a selection is drawn (browser_selection_server())
     if (include_library_controls) shinyjs::hidden(div(id = ns("colour_mode_wrap"), class = "rc-colour-mode",
-      style = "display:flex;align-items:center;gap:6px;font-size:0.85em;margin:2px 0 0 4px;",
       tags$span("Colour:"),
       shinyWidgets::radioGroupButtons(ns("colour_mode"), NULL, choices = c(Frame = "frame", Group = "group"),
                                       selected = "frame", size = "xs", individual = FALSE))),
@@ -150,6 +150,26 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
     )
   )
   do.call(tabPanel, c(list(title = title, value = value, icon = icon(icon_name)), browser_tab_children))
+}
+
+#' Page-local layout of the locus toolbar on Tracks and Heatmap (design pass 2026-12-08)
+#'
+#' Phones: the gene box shares its row with the settings toggle and the transcript box takes a
+#' full row (the shared rule caps both at 320 px); the switches sit in one wrapped row. The selectors
+#' are more specific than rc_settings_style(), which is emitted once per page (not a singleton).
+#' Requested as a shared rule for rc_settings_style() (rc_settings_layout.R).
+#' @noRd
+rc_locus_toolbar_page_css <- function() {
+  htmltools::singleton(tags$style(HTML("
+  .rc-colour-mode { display: flex; align-items: center; gap: 6px; font-size: .85em; margin: 2px 0 0 4px; }
+  @media (max-width: 600px) {
+    div.rc-locus-toolbar { gap: 10px; }
+    div.rc-locus-toolbar > div.rc-tool-select { max-width: none; min-width: 0; flex: 1 1 200px; }
+    div.rc-locus-toolbar > div.rc-tool-select .shiny-input-container { width: 100%; }
+    div.rc-locus-toolbar > div.rc-tool-switches { flex: 1 1 100%; min-width: 0; flex-direction: row; flex-wrap: wrap; gap: 2px 14px; }
+    div.rc-locus-toolbar > div.rc-tool-wide { flex: 1 1 100%; }
+    div.rc-locus-toolbar > div.rc-tool-end { margin-left: 0; }
+  }")))
 }
 
 browser_ui <- function(id, all_exp, browser_options, gene_names_init,

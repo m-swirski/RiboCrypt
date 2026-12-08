@@ -19,8 +19,15 @@ predicted_translons_css <- function() {
     .rc-translon-study { display: flex; align-items: center; gap: 8px; min-width: 0; }
     .rc-translon-study .shiny-input-container { flex: 1; min-width: 0; width: auto !important; margin: 0 !important; }
     .rc-translon-toolbar .selectize-control { margin-bottom: 0; }
+    .rc-translon-simplified { display: flex; align-items: center; min-height: 38px; }
     .rc-translon-simplified .shiny-input-container { width: auto; margin: 0 !important; }
     .rc-translon-toolbar .checkbox { margin: 0; }
+    .rc-translon-toolbar .checkbox label { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+    .rc-translon-toolbar .checkbox input[type=checkbox] { margin: 0; position: static; }
+    .rc-translon-toolbar > .rc-translon-study-group > label { font-weight: 500; margin-bottom: 4px; }
+    .rc-translon-toolbar .text-muted { line-height: 1.4; }
+    .datatables.rc-table-wrap[id$='-translon_table'], .datatables.rc-table-wrap[id$='-atlas_table'] { max-height: none; overflow-y: visible; }
+    @media (max-width: 600px) { .rc-translon-toolbar { gap: 8px 16px; } .rc-translon-kpi { min-width: 0; flex: 1 1 40%; } }
     .rc-translon-downloads { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
     .rc-translon-downloads .rc-translon-excel { background-color: #217346 !important; border-color: #217346 !important; color: white !important; }
     .rc-translon-downloads .rc-translon-excel:hover, .rc-translon-downloads .rc-translon-excel:focus { background-color: #185c37 !important; border-color: #185c37 !important; }
@@ -51,10 +58,10 @@ predicted_translons_css <- function() {
 
 predicted_translons_ui <- function(id, all_exp_translons, label = "predicted_translons") {
   ns <- NS(id)
-  plot_tab <- function(title, output) bslib::nav_panel(title, plotlyOutput(ns(output), height = "360px") %>%
+  plot_tab <- function(title, output, icon_name) bslib::nav_panel(title, icon = icon(icon_name), plotlyOutput(ns(output), height = "360px") %>%
                                                          shinycssloaders::withSpinner(color = "#0dc5c1"))
   tabPanel(
-    title = "Translons", value = "Predicted Translons", icon = icon("rectangle-list"),
+    title = "Translons", value = "Predicted Translons", icon = icon("bars-progress"),
     shinyjs::useShinyjs(), predicted_translons_css(),
     div(class = "rc-translon-toolbar",
       div(class = "rc-translon-study-group",
@@ -62,7 +69,7 @@ predicted_translons_ui <- function(id, all_exp_translons, label = "predicted_tra
         div(class = "rc-translon-study",
           experiment_input_select(all_exp_translons$name, ns, label = NULL),
           actionButton(ns("go"), "Load", icon = icon("magnifying-glass")))),
-      div(class = "rc-translon-simplified", checkboxInput(ns("simplified"), "simplified columns", FALSE))),
+      div(class = "rc-translon-simplified", checkboxInput(ns("simplified"), "Simplified columns", FALSE))),
     bslib::navset_card_underline(id = ns("view"), selected = "atlas",
       bslib::nav_panel("Atlas", value = "atlas", icon = icon("earth-europe"),
         div(class = "rc-translon-toolbar",
@@ -76,9 +83,9 @@ predicted_translons_ui <- function(id, all_exp_translons, label = "predicted_tra
           sidebar = bslib::sidebar(width = 300, open = "desktop", title = "Filters", uiOutput(ns("filters"))),
           uiOutput(ns("table_kpis")),
           bslib::navset_pill(id = ns("plot_view"),
-            plot_tab("Classes", "plot_classes"), plot_tab("Length", "plot_lengths"),
-            plot_tab("Start codon", "plot_starts"), plot_tab("Position vs CDS", "plot_position"),
-            plot_tab("Score vs length", "plot_score")),
+            plot_tab("Classes", "plot_classes", "shapes"), plot_tab("Length", "plot_lengths", "ruler-horizontal"),
+            plot_tab("Start codon", "plot_starts", "play"), plot_tab("Position vs CDS", "plot_position", "arrows-left-right"),
+            plot_tab("Score vs length", "plot_score", "braille")),
           tags$p(class = "rc-translon-note", "Click a row to open its card; click a pep ID to show its predicted structure."),
           rc_table_output(ns("translon_table")) %>% shinycssloaders::withSpinner(color = "#0dc5c1"))),
       bslib::nav_panel("Card", value = "card", icon = icon("id-card"),

@@ -134,8 +134,8 @@ rc_genomes_field_label <- function(x) {
 #' @keywords internal
 genomes_ui <- function(id) {
   ns <- shiny::NS(id)
-  shiny::tabPanel(title = "Genomes", value = "genomes", icon = shiny::icon("dna"),
-    rc_pages_style(),
+  shiny::tabPanel(title = "Genomes", value = "genomes", icon = shiny::icon("sitemap"),
+    rc_pages_style(), rc_data_page_css(),
     shiny::tags$style(shiny::HTML("
       .rc-genomes .rc-genomes-bin { color: var(--rc-muted, #74888a); margin-left: 4px; }
       .rc-genomes-card h3.rc-genomes-name { font-size: 20px; margin: 0; font-weight: 650; }
@@ -147,7 +147,7 @@ genomes_ui <- function(id) {
       .rc-genomes-fields dt { color: var(--rc-muted, #74888a); font-weight: 500; }
       .rc-genomes-fields dd { margin: 0; overflow-wrap: anywhere; }
       @media (max-width: 640px) { .rc-genomes-fields { grid-template-columns: 1fr; } .rc-genomes-fields dd { margin-bottom: 6px; } }")),
-    shiny::div(class = "rc-page rc-genomes",
+    shiny::div(class = "rc-page rc-genomes rc-data-page",
       shiny::tags$h2(class = "rc-page-title", "Genomes"),
       shiny::p(class = "rc-page-sub", "The reference genomes of the atlas: one row per genome with its taxonomy, assembly ",
                "and annotation, and the studies and libraries available here. Click a row for all fields."),

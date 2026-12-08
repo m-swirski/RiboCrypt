@@ -54,6 +54,9 @@ codon_atlas_css <- function() {
 .ca-foot summary{cursor:pointer;color:#3b3a37;font-weight:600}
 .ca-grid-narrow{max-width:760px}
 .ca-dl{margin-top:10px}
+.ca-help{color:var(--rc-accent,#218477);cursor:help;margin-left:2px}
+.sa-estimator summary,.ca-howto summary{cursor:pointer;color:#3b3a37;font-weight:600;font-size:0.84rem}
+.ca-page .rc-loading-note{margin:14px 0}
 .ca-head-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px}
 @media (max-width: 760px){
  .ca-page{padding:2px 16px 32px}.ca-split{grid-template-columns:minmax(0,1fr)}
@@ -71,37 +74,39 @@ codon_atlas_ui <- function(id = "codon_atlas", label = "Codon atlas") {
   ns <- shiny::NS(id)
   views <- shiny::tabsetPanel(
     id = ns("view"), type = "pills",
-    shiny::tabPanel("Genetic code", value = "code",
+    shiny::tabPanel("Genetic code", value = "code", icon = shiny::icon("table-cells-large"),
       shiny::div(class = "ca-row", shiny::checkboxInput(ns("all_sites"), "E, P and A sites side by side", TRUE)),
-      shiny::uiOutput(ns("grid_ui"))),
-    shiny::tabPanel("Synonymous codons", value = "synonymous",
+      codon_atlas_ui_output(ns("grid_ui"), "Loading the genetic code grid...")),
+    shiny::tabPanel("Synonymous codons", value = "synonymous", icon = shiny::icon("equals"),
       shiny::div(class = "ca-row", shiny::checkboxInput(ns("by_group"), "Subset groups side by side (first four)", TRUE)),
       shiny::div(class = "ca-note", "Dot: median over studies. Thick line: middle half of the studies. Thin line: 5 to 95 % of the studies.",
                  "Codons of one amino acid sit together; differences inside an amino acid are free of amino acid effects."),
-      shiny::uiOutput(ns("syn_ui"))),
-    shiny::tabPanel("Compare groups", value = "compare",
-      shiny::uiOutput(ns("compare_ui"))),
-    shiny::tabPanel("Species", value = "species",
-      shiny::uiOutput(ns("species_ui"))),
-    shiny::tabPanel("Positions", value = "positions",
+      codon_atlas_ui_output(ns("syn_ui"), "Loading the synonymous codons...")),
+    shiny::tabPanel("Compare groups", value = "compare", icon = shiny::icon("code-compare"),
+      codon_atlas_ui_output(ns("compare_ui"), "Loading the selection groups...")),
+    shiny::tabPanel("Species", value = "species", icon = shiny::icon("earth-americas"),
+      codon_atlas_ui_output(ns("species_ui"), "Loading the species comparison...")),
+    shiny::tabPanel("Positions", value = "positions", icon = shiny::icon("location-dot"),
       shiny::div(class = "ca-note", "A second model per library with the codons at 10 positions upstream to 5 downstream of the A site, fitted jointly.",
                  "Bars: spread of the codon effects at each position, i.e. where codon identity matters. Effects far from E / P / A",
                  "include footprint-end sequence bias of the library protocol, not only dwell."),
-      shiny::uiOutput(ns("pos_ui"))),
-    shiny::tabPanel("Library", value = "library",
+      codon_atlas_ui_output(ns("pos_ui"), "Loading the position profile...")),
+    shiny::tabPanel("Library", value = "library", icon = shiny::icon("vials"),
       shiny::div(class = "ca-row", shiny::selectizeInput(ns("run"), "Library (Run)", choices = NULL, width = "260px",
                                                          options = list(placeholder = "type a Run accession"))),
-      shiny::uiOutput(ns("library_ui"))),
-    shiny::tabPanel("Heatmap", value = "heatmap",
+      codon_atlas_ui_output(ns("library_ui"), "Loading the library view...")),
+    shiny::tabPanel("Heatmap", value = "heatmap", icon = shiny::icon("table-cells"),
       shiny::uiOutput(ns("heat_note")),
-      shiny::uiOutput(ns("heat_ui"))))
+      codon_atlas_ui_output(ns("heat_ui"), "Loading the heatmap...")))
   shiny::tabPanel(
-    label, value = id, codon_atlas_css(),
+    label, value = id, icon = shiny::icon("table-cells-large"), codon_atlas_css(),
     shiny::div(class = "ca-page",
       shiny::div(class = "ca-head",
-                 shiny::div(class = "ca-head-row", shiny::h2(shiny::textOutput(ns("title"), inline = TRUE)),
+                 shiny::div(class = "ca-head-row", shiny::h2(codon_atlas_title_output(ns("title"), "Codon atlas")),
                             rc_export_ui(ns("export"))),  # figure, plotted table and methods text of the shown view
-                 shiny::p(class = "ca-sub", codon_atlas_what_text())),
+                 shiny::p(class = "ca-sub", "Log2 relative dwell time per codon: how long ribosomes wait with the codon in the A, P or E site,",
+                          "relative to the average sense codon of the same library (0 = average, +1 = twice as long). ",
+                          codon_atlas_help_icon(codon_atlas_what_text()))),
       shiny::uiOutput(ns("status")),
       shiny::div(class = "ca-controls",
         shinyWidgets::radioGroupButtons(ns("site"), "Ribosome site", choices = c("A", "P", "E"), selected = "A", size = "sm"),
@@ -119,6 +124,27 @@ codon_atlas_ui <- function(id = "codon_atlas", label = "Codon atlas") {
         shiny::p("The study is the unit: libraries of one study share protocol, nuclease and inhibitor, which shape these estimates more",
                  "than most biology. Cycloheximide pre-treatment distorts A-site dwell: compare within a study or within an inhibitor class.",
                  "A codon effect is not a tRNA effect without tRNA data."))))
+}
+
+#' Output that shows a loading line until the server first renders it
+#'
+#' The note is the output's initial content, so a busy server (another page computing) shows
+#' "Loading ..." instead of a blank area; Shiny replaces it with the rendered UI or message.
+#' @param id namespaced output id
+#' @param text character, what is being loaded
+#' @keywords internal
+codon_atlas_ui_output <- function(id, text = "Loading the plot...") {
+  shiny::tagAppendChild(shiny::uiOutput(id), rc_loading_note(text))
+}
+
+#' Title output with its static text until the server fills in the organism
+#' @keywords internal
+codon_atlas_title_output <- function(id, text) shiny::tagAppendChild(shiny::textOutput(id, inline = TRUE), text)
+
+#' Help icon with the text as tooltip (hover / long press)
+#' @keywords internal
+codon_atlas_help_icon <- function(text) {
+  shiny::tags$span(class = "ca-help", title = text, `aria-label` = text, role = "img", tabindex = "0", shiny::icon("circle-info"))
 }
 
 #' Plot output with a height that depends on the device
@@ -186,9 +212,11 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
     output$status <- shiny::renderUI({
       if (is.null(collection())) return(NULL)
       if (is.null(atlas())) {
-        return(shiny::div(class = "alert alert-secondary", "No codon dwell atlas for ", shiny::tags$i(organism()), ". ",
-                          "Point options(RiboCrypt.codon_atlas = <directory>) at the codon atlas product or build it into ",
-                          "<collection>/app_products/ (codon_atlas_*.fst)."))
+        return(shiny::tagList(
+          rc_empty_state(paste0("No codon dwell times for ", organism(), " yet. Choose another species on Home."), icon = "table-cells-large"),
+          shiny::tags$details(class = "ca-foot", shiny::tags$summary("For administrators"),
+            "Point options(RiboCrypt.codon_atlas = <directory>) at the codon atlas product or build it into",
+            "<collection>/app_products/ (codon_atlas_*.fst).")))
       }
       n_sub <- if (is.null(subset())) NA_integer_ else length(unique(unlist(subset()$groups)))
       shiny::tagList(
@@ -230,8 +258,8 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
     output$compare_ui <- shiny::renderUI({
       g <- groups()
       if (length(g) < 2L) {
-        return(shiny::div(class = "alert alert-info", "Comparisons need a subset with at least two groups that have usable libraries:",
-                          "build one in Select (for example split by INHIBITOR, CONDITION or TISSUE)."))
+        return(rc_empty_state(paste("Comparisons need a selection with at least two groups that have usable libraries:",
+                                    "build one in Select (for example split by INHIBITOR, CONDITION or TISSUE)."), icon = "object-group"))
       }
       keep <- function(x, default) if (isTRUE(x %in% g)) x else default
       shiny::tagList(
@@ -275,7 +303,7 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
     })
     output$species_ui <- shiny::renderUI({
       if (is.null(cons()) || is.null(shiny::isolate(species_cor())) || !nrow(shiny::isolate(species_cor()))) {
-        return(shiny::div(class = "alert alert-secondary", "The cross-species consensus table is not available."))
+        return(rc_empty_state("The cross-species comparison is not available yet.", icon = "earth-americas"))
       }
       ct <- shiny::isolate(species_cor())
       ch <- stats::setNames(ct$organism, ct$label)

@@ -75,7 +75,7 @@ observatory_selector_ui <- function(id, meta_experiment_list, browser_options, m
         shiny::selectInput(ns("umap_y"), "Y axis", choices=1:6, selected=2, width = "80px"))),
     shiny::tags$small(class = "text-muted", "Colour by gene, Lasso / Box / Zoom, Labels and Reset are in the bar above the map while Advanced is open."))
   shiny::tabPanel(
-    "Select libraries",
+    "Select libraries", icon = shiny::icon("filter"),
     observatory_selector_dt_style(),
     rc_umap_view_dependency(),
     rc_select_simple_dependency(),

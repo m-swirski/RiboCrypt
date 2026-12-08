@@ -56,37 +56,38 @@ tis_atlas_ui <- function(id = "tis_atlas", label = "Start codons") {
   ns <- shiny::NS(id)
   views <- shiny::tabsetPanel(
     id = ns("view"), type = "pills",
-    shiny::tabPanel("Start codons", value = "codons",
+    shiny::tabPanel("Start codons", value = "codons", icon = shiny::icon("play"),
       shiny::div(class = "ca-row", shinyWidgets::radioGroupButtons(ns("kozak"), "Leader sites with", size = "sm",
         choices = c(`Any -3 nucleotide` = "any", `-3 A or G` = "R", `-3 C or U` = "Y"), selected = "any")),
       shiny::div(class = "ca-note", "Dot: median over studies. Thick line: middle half of the studies. Thin line: 5 to 95 %.",
                  "\"Other codons\" are the remaining 54 codons in leaders: the baseline of a codon that is not a start."),
-      shiny::uiOutput(ns("codons_ui"))),
-    shiny::tabPanel("Context", value = "context",
+      codon_atlas_ui_output(ns("codons_ui"), "Loading the start codons...")),
+    shiny::tabPanel("Context", value = "context", icon = shiny::icon("font"),
       shiny::div(class = "ca-note", "Annotated CDS starts by Kozak strength (strong: -3 A/G and +4 G; medium: one of the two; weak: neither),",
                  "and leader AUG, CUG, GUG, UUG and ACG by the -3 nucleotide."),
-      shiny::uiOutput(ns("context_ui"))),
-    shiny::tabPanel("Selection groups", value = "groups",
+      codon_atlas_ui_output(ns("context_ui"), "Loading the contexts...")),
+    shiny::tabPanel("Selection groups", value = "groups", icon = shiny::icon("object-group"),
       shiny::div(class = "ca-row", shinyWidgets::radioGroupButtons(ns("group_protocol"), "Libraries", size = "sm",
         choices = c(Elongation = "elongation", `Initiation inhibitor` = "initiation"), selected = "elongation")),
-      shiny::uiOutput(ns("groups_ui"))),
-    shiny::tabPanel("Profile", value = "profile",
+      codon_atlas_ui_output(ns("groups_ui"), "Loading the selection groups...")),
+    shiny::tabPanel("Profile", value = "profile", icon = shiny::icon("chart-line"),
       shiny::div(class = "ca-note", "P-sites around leader AUG, CUG, GUG and UUG and around other codons, each leader scaled to its own mean,",
                  "relative to the upstream background, median over studies. Log axis."),
-      shiny::uiOutput(ns("profile_ui"))),
-    shiny::tabPanel("Species", value = "species", shiny::uiOutput(ns("species_ui"))))
+      codon_atlas_ui_output(ns("profile_ui"), "Loading the profile...")),
+    shiny::tabPanel("Species", value = "species", icon = shiny::icon("earth-americas"), codon_atlas_ui_output(ns("species_ui"), "Loading the species comparison...")))
   shiny::tabPanel(
-    label, value = id, site_atlas_css(),
+    label, value = id, icon = shiny::icon("play"), site_atlas_css(),
     shiny::div(class = "ca-page sa-page",
-      shiny::div(class = "ca-head", shiny::h2(shiny::textOutput(ns("title"), inline = TRUE)),
+      shiny::div(class = "ca-head", shiny::h2(codon_atlas_title_output(ns("title"), "Start codons")),
                  shiny::p(class = "ca-sub", "Where ribosomes start: the P-site peak on AUG and on near-cognate codons (CUG, GUG, UUG, ...), at annotated CDS",
                           "starts and in 5' leaders, by sequence context, in the selected libraries.")),
-      shiny::div(class = "sa-estimator", tis_atlas_estimator_text()),
-      shiny::div(class = "alert alert-warning", style = "font-size:0.86rem;padding:8px 12px;margin:0 0 10px;max-width:980px",
+      shiny::div(class = "alert alert-warning", style = "font-size:0.86rem;padding:6px 12px;margin:0 0 8px;max-width:980px",
         shiny::tags$b("The start peak depends on the protocol. "),
-        "Harringtonine and lactimidomycin hold initiating ribosomes at the start codon and let elongating ones run off: only those",
-        "libraries measure initiation. In cycloheximide and no-drug libraries the peak at a start mixes initiation, the first slow",
-        "elongation steps and drug artefacts. The two classes are never pooled here."),
+        "Only harringtonine and lactimidomycin libraries measure initiation; the two classes are never pooled here."),
+      shiny::tags$details(class = "sa-estimator", shiny::tags$summary("How is this computed?"),
+        shiny::p(style = "margin:0 0 6px", tis_atlas_estimator_text()),
+        shiny::p(style = "margin:0", "Harringtonine and lactimidomycin hold initiating ribosomes at the start codon and let elongating ones run off.",
+                 "In cycloheximide and no-drug libraries the peak at a start mixes initiation, the first slow elongation steps and drug artefacts.")),
       shiny::uiOutput(ns("status")),
       shiny::uiOutput(ns("headline")),
       shiny::div(class = "ca-controls",
@@ -159,8 +160,10 @@ tis_atlas_server <- function(id = "tis_atlas", subset = shiny::reactive(NULL), c
     })
     output$status <- shiny::renderUI({
       if (is.null(collection())) return(NULL)
-      if (is.null(atlas())) return(shiny::div(class = "alert alert-secondary", "No start codon atlas for ", shiny::tags$i(organism()), ". ",
-        "Build it with inst/scripts/build_site_atlas.R into <collection>/app_products/ or point options(RiboCrypt.site_atlas = <dir>) at a staged build."))
+      if (is.null(atlas())) return(shiny::tagList(
+        rc_empty_state(paste0("No start codon data for ", organism(), " yet. Choose another species on Home."), icon = "play"),
+        shiny::tags$details(class = "ca-foot", shiny::tags$summary("For administrators"),
+          "Build it with inst/scripts/build_site_atlas.R into <collection>/app_products/ or point options(RiboCrypt.site_atlas = <dir>) at a staged build.")))
       el <- selections()$elongation; ini <- selections()$initiation
       n_sel <- if (is.null(subset())) nrow(el) else length(unique(rc_subset_runs(subset())))
       counts <- site_atlas_selection_counts(el, n_sel)
@@ -230,9 +233,11 @@ tis_atlas_server <- function(id = "tis_atlas", subset = shiny::reactive(NULL), c
       out[vapply(out, function(x) any(x$n_studies > 0), logical(1))]
     })
     output$groups_ui <- shiny::renderUI({
-      if (length(groups()) < 2L) return(shiny::div(class = "alert alert-info", "This view needs a selection with at least two groups that have usable",
-        "libraries: build one in Select (for example split by TISSUE, CELL_LINE or CONDITION). Splitting by INHIBITOR is already done on this page."))
-      if (!length(group_summaries())) return(shiny::div(class = "alert alert-secondary", "No usable library of this protocol class in the selection groups."))
+      if (length(groups()) < 2L) return(rc_empty_state(paste("This view needs a selection with at least two groups that have usable",
+        "libraries: build one in Select (for example split by TISSUE, CELL_LINE or CONDITION). Splitting by INHIBITOR is already done on this page."),
+        icon = "object-group"))
+      if (!length(group_summaries())) return(rc_empty_state("No usable library of this protocol class in the selection groups: switch the Libraries buttons above.",
+                                                            icon = "filter"))
       codon_atlas_plot_output(ns("groups"), if (is_phone) 600 else 440)
     })
     output$groups <- plotly::renderPlotly(site_atlas_dot_plot(group_summaries(), codon_classes(), axis = axis_title, zero = 0, is_phone = is_phone,
@@ -263,7 +268,7 @@ tis_atlas_server <- function(id = "tis_atlas", subset = shiny::reactive(NULL), c
     })
     output$species_ui <- shiny::renderUI({
       x <- cons()
-      if (is.null(x) || !nrow(x)) return(shiny::div(class = "alert alert-secondary", "The cross-species table of the start codon atlas is not available."))
+      if (is.null(x) || !nrow(x)) return(rc_empty_state("The cross-species comparison of start codons is not available yet.", icon = "earth-americas"))
       n <- data.table::uniqueN(x[measure == "peak_elongation"]$organism)
       shiny::tagList(
         shiny::div(class = "ca-note", "Collection-wide values of each organism with annotated 5' leaders (elongation libraries passing the filters, median",

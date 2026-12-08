@@ -55,6 +55,9 @@ gene_card_css <- function() {
   .rc-gene-picked { border-left: 3px solid var(--g-accent); background: var(--g-surface); border-radius: 8px; padding: 8px 12px; margin-top: 8px;
     font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
   .rc-gene-page .nav-underline .nav-link { font-weight: 600; }
+  .rc-gene-about { margin-top: 8px; }
+  .rc-gene-about > summary { cursor: pointer; font-size: 12.5px; color: var(--g-muted); display: inline-flex; gap: 6px; align-items: center; }
+  .rc-gene-about > summary:hover { color: var(--g-accent); }
   .rc-gene-page details.rc-gene-settings > summary { cursor: pointer; font-size: 13px; color: var(--g-muted); list-style: none; display: inline-flex;
     gap: 6px; align-items: center; padding: 3px 10px; border: 1px solid var(--g-border); border-radius: 999px; }
   .rc-gene-page details.rc-gene-settings[open] > summary { color: var(--g-accent); border-color: var(--g-accent); }
@@ -113,9 +116,10 @@ gene_card_ui <- function(id = "gene_card", label = "Gene", gene_input = TRUE) {
           shiny::uiOutput(ns("chips")),
           shinycssloaders::withSpinner(rc_plotly_react_output(ns("expression")), type = 8, size = 0.5, color = "#218477"),
           shiny::uiOutput(ns("picked")),
-          tags$p(class = "rc-gene-note", "CPM = P-sites in the CDS of the gene's primary isoform per million gene-level mRNA P-sites of the library (all mappers).",
+          tags$details(class = "rc-gene-about", tags$summary(shiny::icon("circle-info"), "About CPM"),
+            tags$p(class = "rc-gene-note", "CPM = P-sites in the CDS of the gene's primary isoform per million gene-level mRNA P-sites of the library (all mappers).",
                  "Ribo-seq CDS counts = mRNA level x translation: this plot cannot separate them (use Global / differential for RNA-matched comparisons).",
-                 "CPM compares one gene across libraries; do not rank different genes by it (no length normalisation). Descriptive, no test.")),
+                 "CPM compares one gene across libraries; do not rank different genes by it (no length normalisation). Descriptive, no test."))),
         bslib::nav_panel("Best libraries", value = "libraries", icon = shiny::icon("ranking-star"),
           library_recommender_ui(ns("reco")))),
       tags$div(class = "rc-gene-two",
@@ -273,7 +277,10 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
     # ---- header ----
     output$title <- shiny::renderUI({
       if (!public()) return(tags$h2(class = "rc-gene-title", "Not available for this collection"))
-      g <- gene_row()
+      g <- tryCatch(gene_row(), error = function(e) NULL)
+      if (is.null(g)) return(tagList(  # no gene yet (or no data for this species): never an empty header card
+        tags$h2(class = "rc-gene-title", "Gene"),
+        tags$p(class = "rc-gene-sub", "Where and how much a gene is translated across the public libraries. Type a gene symbol or id.")))
       tagList(
         tags$h2(class = "rc-gene-title", g$symbol),
         tags$p(class = "rc-gene-sub", tags$em(organism()), " · ", tags$code(g$gene_id), " · primary isoform ", tags$code(g$tx_name),
@@ -297,8 +304,10 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
                   if (identical(info$source, "live")) "computed live: product not built" else "precomputed"))
     }) |> shiny::bindCache(gck(), public())  # speed_gene_card.R: rendered once per card
     output$notice <- shiny::renderUI({
-      if (!public()) return(tags$div(class = "rc-card", "The gene card shows public collections only."))
-      if (is.null(lib_sizes())) return(tags$div(class = "rc-card", "This collection has no Run-keyed library sizes (QC_STATS/libSizes_gene_mrna.rds): CPM is not available."))
+      if (!public()) return(rc_empty_state("The gene card shows public collections only. Open the gene in Tracks or Heatmap instead.",
+                                           icon = "lock"))
+      if (is.null(lib_sizes())) return(rc_empty_state(paste("Expression across libraries is not available for this species yet",
+        "(library sizes for CPM have not been computed). Open the gene in Tracks or Heatmap instead."), icon = "chart-simple"))
       NULL
     })
 
@@ -390,7 +399,7 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
     # ---- translons + orthologs ----
     translons <- shiny::reactive(card()$translons)
     output$translon_title <- shiny::renderText({
-      t <- translons()
+      t <- tryCatch(translons(), error = function(e) NULL)  # no gene yet: the plain title, not an empty card
       if (is.null(t)) "Translons in this gene" else sprintf("Translons in this gene (n = %d)", nrow(t))
     })
     output$translons <- shiny::renderUI({

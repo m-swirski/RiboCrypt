@@ -570,7 +570,6 @@ org_and_study_changed_checker <- function(input, output, session) {
       bindCache(rv$curval) %>%
       bindEvent(rv$changed, ignoreNULL = TRUE)
 
-    cat("Pre server modules: "); print(round(Sys.time() - time_before, 2))
   }
   )
 }

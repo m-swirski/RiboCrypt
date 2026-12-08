@@ -76,11 +76,14 @@ rc_access_memo_scope <- function() {
 #' @keywords internal
 rc_home_preload_ui <- function(home_enabled, all_exp, metadata, collections = all_exp$name) {
   if (!isTRUE(home_enabled) || !is.null(rc_access_context())) return(NULL)
-  data <- rc_home_data_cached(all_exp, metadata, collections)
-  json <- jsonlite::toJSON(rc_home_message(data), dataframe = "columns", null = "null", na = "null",
-                           auto_unbox = TRUE, digits = NA)
-  shiny::tags$script(type = "application/json", id = "rc-home-preload",
-                     shiny::HTML(gsub("</", "<\\/", json, fixed = TRUE)))
+  # pre-render level "none" / options(RiboCrypt.home_preload = FALSE): the session sends the catalog (rc_home_server())
+  rc_init_step(item = "home", expr = {
+    data <- rc_home_data_cached(all_exp, metadata, collections)
+    json <- jsonlite::toJSON(rc_home_message(data), dataframe = "columns", null = "null", na = "null",
+                             auto_unbox = TRUE, digits = NA)
+    shiny::tags$script(type = "application/json", id = "rc-home-preload",
+                       shiny::HTML(gsub("</", "<\\/", json, fixed = TRUE)))
+  }, critical = TRUE)
 }
 
 #' Home message (catalog and totals) from rc_home_data_cached()

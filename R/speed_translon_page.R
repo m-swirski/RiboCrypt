@@ -126,11 +126,7 @@ translon_atlas_cached <- function(root, progress = FALSE) {
 #' Building them took ~0.3 s of the first click on Translons (closures compiled per session, observers'
 #' first run); outputs stay suspended until the page is shown.
 #' @noRd
-rc_translon_module_prewarm_delay <- function() {
-  delay <- getOption("ribocrypt.translon_module_prewarm", 2)
-  if (is.null(delay) || isFALSE(delay)) return(NULL)
-  as.numeric(delay)
-}
+rc_translon_module_prewarm_delay <- function() rc_prewarm_delay("prewarm_translons", "ribocrypt.translon_module_prewarm", 2)
 
 #' Translons page data of the default species, without the app URL (app start)
 #'
@@ -140,12 +136,16 @@ rc_translon_module_prewarm_delay <- function() {
 #' `options(ribocrypt.translon_preload = FALSE)` skips it at app start (then the first visit computes it).
 #' @param all_exp experiments of the app
 #' @param browser_options app browser options
+#' @param atlas logical, also the Atlas subtab (FALSE in the app: its own start-up item, rc_translon_atlas_prerender())
+#' @param orthologs logical, also the ortholog table and the gene classes of the ortholog species (FALSE in the
+#'  app: its own start-up item, rc_translon_ortholog_prerender())
+#' @param catch logical, return NULL on an error (FALSE: the error is raised, for the init log)
 #' @return list(x = prepared table, filters, key = plot_key of the page) or NULL
 #' @keywords internal
-rc_translon_preload <- function(all_exp, browser_options) {
+rc_translon_preload <- function(all_exp, browser_options, atlas = TRUE, orthologs = TRUE, catch = TRUE) {
   t0 <- Sys.time()
   out <- tryCatch({
-    try(translon_atlas_plot_cached(translon_atlas_cached(translon_atlas_root(all_exp, browser_options)), "share", FALSE,
+    if (atlas) try(translon_atlas_plot_cached(translon_atlas_cached(translon_atlas_root(all_exp, browser_options)), "share", FALSE,
                                    source = shiny::NS("predicted_translons")("atlas")), silent = TRUE)
     sp <- translon_request_experiment(NULL, predicted_translons_experiments(all_exp)$name)
     d <- if (!is.null(sp)) load_data_internal(sp)
@@ -154,14 +154,7 @@ rc_translon_preload <- function(all_exp, browser_options) {
       x <- translon_page_table(d$df, d$translon_table, translon_ti_product_path(refFolder(d$df), organism))
       f <- translon_filter_values(list(), translon_filter_spec(x))
       path <- translon_table_file(refFolder(d$df))
-      coll <- tryCatch(rc_read_experiment(browser_options[["default_experiment_meta"]], validate = FALSE), error = function(e) NULL)
-      src <- ortholog_table_source(if (!is.null(coll)) rc_collection_dir(coll))
-      orth <- if (!is.null(src)) ortholog_table_option(src)
-      if (!is.null(orth) && nrow(orth)) {
-        tables <- translon_atlas_tables(dirname(refFolder(d$df)))
-        targets <- unique(orth[organism_a == ortholog_norm_organism(organism)]$organism_b)
-        for (p in tables$path[ortholog_norm_organism(tables$organism) %in% targets]) try(translon_species_gene_classes(p), silent = TRUE)
-      }
+      if (orthologs) rc_translon_ortholog_prerender(d$df, browser_options)
       key <- list(list(path, as.numeric(file.mtime(path))), f)  # plot_key of the page
       # the widget's DataTables style follows the bslib theme ("auto" -> bootstrap5 in a session): use the app's
       # theme here too, so the widget equals the one a session builds
@@ -170,8 +163,26 @@ rc_translon_preload <- function(all_exp, browser_options) {
                finally = bslib::bs_global_set(old_theme))
       list(x = x, filters = f, key = key)
     }
-  }, error = function(e) NULL)
+  }, error = function(e) if (catch) NULL else stop(e))
   if (isTRUE(getOption("ribocrypt.verbose_prewarm", FALSE)))
     message(sprintf("translon preload %.2f s (%s)", as.numeric(difftime(Sys.time(), t0, units = "secs")), !is.null(out)))
   out
+}
+
+#' Ortholog table of the default collection and the gene classes of the ortholog species' translon tables
+#' (Translon card "Conservation"; the table is also what Single locus > Orthologs reads), in the shared caches
+#' @param df ORFik experiment of the translon species (the default one: translon_request_experiment())
+#' @param browser_options app browser options (default_experiment_meta: the collection holding the ortholog table)
+#' @return invisible(number of ortholog pairs), 0 without an ortholog table
+#' @keywords internal
+rc_translon_ortholog_prerender <- function(df, browser_options) {
+  organism <- as.character(BiocGenerics::organism(df))
+  coll <- tryCatch(rc_read_experiment(browser_options[["default_experiment_meta"]], validate = FALSE), error = function(e) NULL)
+  src <- ortholog_table_source(if (!is.null(coll)) rc_collection_dir(coll))
+  orth <- if (!is.null(src)) ortholog_table_option(src)
+  if (is.null(orth) || !nrow(orth)) return(invisible(0L))
+  tables <- translon_atlas_tables(dirname(refFolder(df)))
+  targets <- unique(orth[organism_a == ortholog_norm_organism(organism)]$organism_b)
+  for (p in tables$path[ortholog_norm_organism(tables$organism) %in% targets]) try(translon_species_gene_classes(p), silent = TRUE)
+  invisible(nrow(orth))
 }

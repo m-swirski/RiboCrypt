@@ -242,6 +242,8 @@ megabrowser_clicked_library <- function(event, table) {
   y <- suppressWarnings(as.numeric(event$y))
   if (length(y) != 1L || !is.finite(y)) return(NULL)
   orders <- unlist(attr(table, "row_order_list"), use.names = FALSE)
+  stretch <- megabrowser_table_stretch(table)   # stretched rank axis: axis coordinate -> row
+  if (!is.null(stretch)) y <- stretch$inverse(y)
   row <- floor(y + 0.5)
   if (row < 1L || row > length(orders)) return(NULL)
   colnames(table)[orders[row]]

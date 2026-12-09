@@ -261,12 +261,14 @@ megabrowser_table_ratio <- function(table) {
 #' limits come from the full matrix, so the colours of a bin are those of its mean value.
 #' @param max_rows integer, most rows sent to the client (megabrowser_heatmap_max_rows())
 #' @noRd
-megabrowser_plotly_heatmap_data <- function(table, color_mult = 3, max_rows = megabrowser_heatmap_max_rows()) {
+megabrowser_plotly_heatmap_data <- function(table, color_mult = 3, max_rows = megabrowser_heatmap_max_rows(),
+                                            transform = TRUE) {
   orders <- megabrowser_row_clusters(table)$row_clusters
   mat <- t(table)[unlist(orders, use.names = FALSE), , drop = FALSE]
   ratio <- megabrowser_table_ratio(table)
   scored <- isTRUE(attr(table, "translon_score"))
   frame_view <- isTRUE(attr(table, "split_by_frame"))
+  stretch <- megabrowser_table_stretch(table)
   encoded <- if (frame_view) megabrowser_frame_encode(mat, color_mult,
     if (scored) c(-1, 1) else NULL,
     if (isTRUE(attr(table, "collapsed_translons"))) NULL else attr(table, "frame_phase")) else NULL
@@ -277,8 +279,10 @@ megabrowser_plotly_heatmap_data <- function(table, color_mult = 3, max_rows = me
   if (scored) labels[] <- paste(labels, "<br>Fold change:", signif(t(attr(table, "translon_fold_change"))[unlist(orders, use.names = FALSE), , drop = FALSE], 3))
   if (scored && frame_view) labels[] <- paste(labels, "<br>log2 fold change (clipped):", signif(mat, 3))
   data <- list(
-    x = ((seq_len(ncol(mat)) - 1L) * ratio) + 1L,
-    y = seq_len(nrow(mat)),
+    # rank view (megabrowser_rank_view.R): bin centres of the fold-change table, rows on the stretched axis
+    x = if (length(attr(table, "x_values")) == ncol(mat)) attr(table, "x_values") else ((seq_len(ncol(mat)) - 1L) * ratio) + 1L,
+    y = if (is.null(stretch)) seq_len(nrow(mat)) else stretch$forward(seq_len(nrow(mat))),
+    stretched = !is.null(stretch),
     z = if (frame_view) encoded else mat,
     zlim = megabrowser_finite_range(if (frame_view) encoded else mat),
     frame_view = frame_view,
@@ -296,12 +300,16 @@ megabrowser_plotly_heatmap_data <- function(table, color_mult = 3, max_rows = me
     n_rows = nrow(mat),
     relative_cap = attr(table, "relative_log2"),
     relative_reference = attr(table, "relative_reference"),
-    zscore_cap = megabrowser_zscore_cap(table, mat, frame_view || scored),
+    zscore_cap = megabrowser_zscore_cap(table, mat, frame_view || scored || !is.null(attr(table, "anchor_fc"))),
     normalization = attr(table, "normalization"),
     bin_nt = ratio
   )
-  data <- megabrowser_bin_heatmap_rows(data, rep(seq_along(orders), lengths(orders)), max_rows)
-  data$type <- megabrowser_heatmap_renderer(length(data$z), isTRUE(attr(table, "collapsed_clusters")))
+  data <- megabrowser_bin_heatmap_rows(data, rep(seq_along(orders), lengths(orders)), max_rows,
+    bins = if (is.null(stretch)) NULL else megabrowser_block_bins(lengths(orders), max_rows, equal = TRUE))
+  if (transform) data <- megabrowser_anchor_fc_data(data, megabrowser_table_anchor_fc(table))
+  data$rank_axis <- megabrowser_rank_axis(table)
+  # a stretched row axis has rows of unequal height: canvas heatmap (WebGL heatmaps need a regular grid)
+  data$type <- megabrowser_heatmap_renderer(length(data$z), isTRUE(attr(table, "collapsed_clusters")) || !is.null(stretch))
   data
 }
 
@@ -331,10 +339,11 @@ megabrowser_finite_range <- function(z) {
 #' @param max_rows integer
 #' @return data with binned z / customdata / text / y and `rows_binned` (TRUE when binned)
 #' @noRd
-megabrowser_bin_heatmap_rows <- function(data, groups, max_rows) {
+megabrowser_bin_heatmap_rows <- function(data, groups, max_rows, bins = NULL) {
   data$rows_binned <- FALSE
   if (!is.finite(max_rows) || nrow(data$z) <= max_rows) return(data)
-  bins <- libmatrix_row_bins(factor(groups, levels = unique(groups)), max_rows)
+  # bins: display row of every row when the caller allots them (stretched rank axis), else by group size
+  if (is.null(bins) || length(bins) != nrow(data$z)) bins <- libmatrix_row_bins(factor(groups, levels = unique(groups)), max_rows)
   data$z <- libmatrix_bin_rows(data$z, bins)
   if (is.matrix(data$customdata) && is.numeric(data$customdata)) data$customdata <- libmatrix_bin_rows(data$customdata, bins)
   if (is.matrix(data$text)) data$text <- data$text[!duplicated(bins), , drop = FALSE]
@@ -408,14 +417,23 @@ megabrowser_heatmap_layout <- function(heatmap_data) {
   yaxis <- list(range = heatmap_data$y_range, autorange = FALSE)
   if (isTRUE(heatmap_data$collapsed_translons)) yaxis$automargin <- FALSE
   if (heatmap_data$n_rows <= 20L) yaxis$dtick <- 1
-  list(
+  rank <- heatmap_data$rank_axis
+  shapes <- NULL
+  if (!is.null(rank)) {  # rank view: percentile ticks, white lines between the percentile blocks
+    yaxis <- c(yaxis, list(tickmode = "array", tickvals = rank$tickvals, ticktext = rank$ticktext, ticks = "outside",
+                           ticklen = 3, tickfont = list(size = 10), automargin = FALSE, showgrid = FALSE, zeroline = FALSE))
+    yaxis$dtick <- NULL
+    shapes <- lapply(rank$borders, function(b) list(type = "line", xref = "paper", x0 = 0, x1 = 1, yref = "y", y0 = b, y1 = b,
+      line = list(color = "#ffffff", width = if (isTRUE(heatmap_data$stretched)) 4 else 1), layer = "above"))
+  }
+  c(if (!is.null(shapes)) list(shapes = shapes), if (!is.null(heatmap_data$anchor_fc)) list(plot_bgcolor = "#08060F"), list(
     margin = if (isTRUE(heatmap_data$collapsed_translons)) megabrowser_translon_margins() else megabrowser_heatmap_margins(),
     xaxis = list(range = heatmap_data$x_range, autorange = FALSE,
                  showticklabels = FALSE, ticks = "", showgrid = FALSE,
                  zeroline = FALSE, showline = FALSE, title = "", automargin = FALSE),
     yaxis = yaxis,
     dragmode = "zoom"
-  )
+  ))
 }
 
 #' Reuse a plotly heatmap template with new megabrowser data.
@@ -439,8 +457,9 @@ megabrowser_heatmap_from_template <- function(template, heatmap_data, colorscale
 #' @noRd
 megabrowser_heatmap_trace_fields <- function(heatmap_data, colorscale) {
   binned <- isTRUE(heatmap_data$rows_binned)
-  list(x = heatmap_data$x, y = if (binned) heatmap_data$y else NULL,
-       y0 = if (binned) NULL else 1, dy = if (binned) NULL else 1,
+  explicit_y <- binned || isTRUE(heatmap_data$stretched)   # stretched rank axis: rows of unequal height
+  list(x = heatmap_data$x, y = if (explicit_y) heatmap_data$y else NULL,
+       y0 = if (explicit_y) NULL else 1, dy = if (explicit_y) NULL else 1,
        type = heatmap_data$type, z = heatmap_data$z, text = heatmap_data$text,
        hovertemplate = heatmap_data$hovertemplate, customdata = heatmap_data$customdata,
        colorscale = colorscale, zmin = heatmap_data$zlim[1], zmax = heatmap_data$zlim[2],
@@ -508,15 +527,18 @@ megabrowser_matrix_base64 <- function(m) {
 megabrowser_zoom_rows <- function(table, range, color_mult = 3, max_rows = megabrowser_heatmap_max_rows()) {
   y <- suppressWarnings(as.numeric(unlist(range[c("y0", "y1")], use.names = FALSE)))
   if (length(y) != 2L || !all(is.finite(y))) return(NULL)
-  data <- megabrowser_plotly_heatmap_data(table, color_mult, max_rows = Inf)
+  stretch <- megabrowser_table_stretch(table)
+  if (!is.null(stretch)) y <- stretch$inverse(y)   # stretched rank axis: axis coordinate -> row
+  data <- megabrowser_plotly_heatmap_data(table, color_mult, max_rows = Inf, transform = FALSE)
   rows <- seq.int(max(1L, floor(min(y))), min(data$n_rows, ceiling(max(y))))
   if (!length(rows) || rows[1] > data$n_rows) return(NULL)
   groups <- rep(seq_along(attr(table, "row_order_list")), lengths(attr(table, "row_order_list")))[rows]
   data$z <- data$z[rows, , drop = FALSE]
   if (is.matrix(data$customdata)) data$customdata <- data$customdata[rows, , drop = FALSE]
   if (is.matrix(data$text)) data$text <- data$text[rows, , drop = FALSE]
-  data$y <- rows
+  data$y <- if (is.null(stretch)) rows else stretch$forward(rows)
   data <- megabrowser_bin_heatmap_rows(data, groups, max_rows)
+  data <- megabrowser_anchor_fc_data(data, megabrowser_table_anchor_fc(table))
   list(rows = nrow(data$z), cols = ncol(data$z), z = megabrowser_matrix_base64(data$z), y = data$y,
        customdata = if (is.matrix(data$customdata) && is.numeric(data$customdata)) megabrowser_matrix_base64(data$customdata),
        text = data$text)
@@ -580,6 +602,15 @@ megabrowser_configure_plotly_heatmap <- function(plot, heatmap_data) {
     plot <- plotly::style(plot, colorscale = megabrowser_relative_colorscale(), zmin = -cap, zmax = cap, zmid = 0,
       showscale = TRUE, colorbar = list(title = list(text = "z-score", font = list(size = 10)),
         x = 1.01, xpad = 0, thickness = 14, tickfont = list(size = 10)))
+  }
+  if (!is.null(heatmap_data$anchor_fc)) {  # fold change against anchors (megabrowser_rank_view.R)
+    fc <- heatmap_data$anchor_fc
+    cap <- log2(fc$clip)
+    plot <- plotly::style(plot, colorscale = megabrowser_anchor_fc_colorscale(), zmin = -cap, zmax = cap, zmid = 0,
+      hovertemplate = heatmap_data$hovertemplate, hoverinfo = NULL, showscale = TRUE,
+      colorbar = list(title = list(text = paste0("Fold change<br>vs median of<br>", fc$label, " rows"), font = list(size = 10)),
+        x = 1.01, xpad = 0, thickness = 14, tickfont = list(size = 10), tickvals = c(-cap, 0, cap),
+        ticktext = c(paste0("\u2264 1/", format(fc$clip, trim = TRUE)), "1", paste0("\u2265 ", format(fc$clip, trim = TRUE)))))
   }
   # Plain modes: a colour bar in the unit of the normalisation (megabrowser_value_scale.R)
   colorbar <- megabrowser_colorbar_spec(heatmap_data)

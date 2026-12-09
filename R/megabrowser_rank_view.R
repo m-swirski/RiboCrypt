@@ -1,0 +1,705 @@
+# Rank view of the megabrowser heatmap (Single locus > Heatmap > View options), 2026-12-09.
+# General display options that together reproduce paper Fig. 6C (ATF4 footprints of every human
+# library ranked by an ISR score; paper scripts 06h_fig6_atf4_heatmap_data.R / 06j_fig6_atf4_panel.R):
+#  - rank libraries by a numeric metadata or score column (highest on top), split into percentile blocks,
+#  - stretched percentile axis: every block gets the same height (breakpoints 50, 90: the top 10% of the
+#    libraries get a third of the plot),
+#  - fold change against anchors: each library is divided by its own signal in an anchor region, and the
+#    colour is the log2 fold change over the per-position median of the reference libraries,
+#  - metadata sidebar on the left or right; in the rank view it shows the score, one categorical
+#    metadata column (the "Enrichment metadata" choice) and the running median of a region ratio.
+# All options are off by default: without them every function here returns its input unchanged.
+
+# ---- option parsing ----------------------------------------------------------------------------
+
+#' Percentile breakpoints of the rank axis: "50,90" -> c(0.5, 0.9)
+#' @param x character (numbers in percent separated by comma, semicolon or space) or numeric
+#' @return numeric, sorted unique fractions inside (0, 1); numeric(0) for no breakpoint
+#' @keywords internal
+megabrowser_rank_breaks <- function(x) {
+  if (is.null(x) || !length(x)) return(numeric())
+  v <- suppressWarnings(as.numeric(unlist(strsplit(paste(x, collapse = ","), "[,; ]+"))))
+  sort(unique(v[is.finite(v) & v > 0 & v < 100])) / 100
+}
+
+#' Position intervals: "27:282" -> list(c(27, 282)); "186:282;366:582" -> two intervals
+#' @param x character, intervals "a:b" (or "a-b") separated by ";"
+#' @param n integer, number of intervals required (NULL: any)
+#' @return list of integer(2) (start <= end, start >= 1), or NULL when empty or malformed
+#' @keywords internal
+megabrowser_parse_intervals <- function(x, n = NULL) {
+  if (is.null(x) || length(x) != 1L || is.na(x) || !nzchar(trimws(x))) return(NULL)
+  parts <- strsplit(trimws(unlist(strsplit(x, ";"))), "[:-]")
+  out <- lapply(parts, function(p) suppressWarnings(as.integer(round(as.numeric(trimws(p))))))
+  ok <- vapply(out, function(p) length(p) == 2L && !anyNA(p) && p[1] >= 1L && p[2] >= p[1], logical(1))
+  if (!length(out) || !all(ok) || (!is.null(n) && length(out) != n)) return(NULL)
+  out
+}
+
+#' Percentile range of the reference libraries: "0-50" -> c(0, 0.5)
+#' @return numeric(2) fractions (lo < hi) or NULL when empty or malformed
+#' @keywords internal
+megabrowser_parse_percent_range <- function(x) {
+  if (is.null(x) || length(x) != 1L || is.na(x) || !nzchar(trimws(x))) return(NULL)
+  v <- suppressWarnings(as.numeric(unlist(strsplit(trimws(x), "[:-]"))))
+  if (length(v) != 2L || anyNA(v) || v[1] < 0 || v[2] > 100 || v[1] >= v[2]) return(NULL)
+  v / 100
+}
+
+#' Rank view options from the View options inputs
+#'
+#' @param input shiny input (or a list with the same names)
+#' @return list(rank_by, breaks, stretch, fc, anchor, reference, clip, bin, smooth, ratio, window,
+#' table_key, fc_key, side_key): rank_by NULL = ranking off, fc FALSE = fold change off. The keys are
+#' "" when the respective part is off (cache keys of the default view stay as they were).
+#' @keywords internal
+megabrowser_rank_options <- function(input) {
+  num <- function(x, default, lo, hi) {
+    x <- suppressWarnings(as.numeric(x))
+    if (length(x) != 1L || !is.finite(x)) default else min(max(x, lo), hi)
+  }
+  rank_by <- input$rank_by
+  if (is.null(rank_by) || length(rank_by) != 1L || !nzchar(rank_by)) rank_by <- NULL
+  stretch <- !is.null(rank_by) && isTRUE(input$rank_stretch)
+  o <- list(rank_by = rank_by,
+            breaks = if (is.null(rank_by)) numeric() else megabrowser_rank_breaks(input$rank_breaks),
+            stretch = stretch,
+            fc = isTRUE(input$anchor_fc),
+            anchor = megabrowser_parse_intervals(input$anchor_region, 1L)[[1]],
+            reference = megabrowser_parse_percent_range(input$anchor_rows) %||% c(0, 1),
+            clip = num(input$anchor_clip, 4, 1.1, 1024),
+            bin = as.integer(num(input$anchor_bin, 1, 1, 300)),
+            smooth = num(input$rank_smooth, 0, 0, 50) / 100,
+            ratio = megabrowser_parse_intervals(input$rank_ratio, 2L),
+            window = megabrowser_parse_intervals(input$view_window, 1L)[[1]])
+  flat <- function(...) paste(vapply(list(...), function(v) paste(unlist(v), collapse = ","), ""), collapse = "/")
+  o$window_key <- if (is.null(o$window)) "" else flat(o$window)
+  o$table_key <- if (is.null(rank_by)) "" else flat("rank", rank_by, o$breaks, o$stretch, o$window)
+  o$fc_key <- if (!o$fc) "" else flat("fc", o$anchor, o$reference, o$clip, o$bin, o$smooth, o$window)
+  o$side_key <- if (is.null(rank_by)) "" else flat("side", o$ratio)
+  o
+}
+
+# ---- per-library score columns --------------------------------------------------------------------
+
+#' Display labels of known score columns (others are shown by their column name)
+#' @keywords internal
+megabrowser_score_label <- function(column) {
+  known <- c(ISR_noATF4 = "ISR score", ISR_stressor = "Known stress", score_ISR = "ISR score (with ATF4)",
+             score_TOP = "5'TOP score")
+  if (is.null(column) || !length(column)) return("")
+  if (column %in% names(known)) known[[column]] else gsub("_", " ", column)
+}
+
+#' Per-library columns of the collection's stored products
+#'
+#' `library_rank_scores.fst` (`<collection>/app_products/`, else `options(RiboCrypt.library_scores =)`:
+#' a file, a directory or a vector named by collection; any columns, keyed by Run; built by
+#' inst/scripts/build_library_rank_scores.R) and the numeric columns of the library metrics product.
+#' Read once per file version.
+#' @param df ORFik experiment of the collection
+#' @return data.table(Run, ...) or NULL when the collection has no such product
+#' @keywords internal
+megabrowser_library_columns <- local({
+  cache <- new.env(parent = emptyenv())
+  function(df) {
+    dir <- rc_collection_dir(df)
+    name <- tryCatch(ORFik::name(df), error = function(e) NULL)
+    if (is.null(name)) return(NULL)
+    files <- c(rc_collection_product_path(dir, "library_rank_scores.fst", getOption("RiboCrypt.library_scores"), name),
+               global_metrics_path(name, collection_dir = dir))
+    if (!length(files)) return(NULL)
+    key <- paste(files, file.mtime(files), collapse = "|")
+    if (is.null(cache[[key]])) {
+      out <- NULL
+      for (f in files) {
+        x <- tryCatch(fst::read_fst(f, as.data.table = TRUE), error = function(e) NULL)
+        if (is.null(x) || !"Run" %in% names(x)) next
+        x <- unique(x, by = "Run")
+        if (is.null(out)) { out <- x; next }
+        new <- setdiff(names(x), names(out))
+        runs <- union(out$Run, x$Run)
+        out <- out[match(runs, out$Run)][, Run := runs]
+        for (column in new) data.table::set(out, j = column, value = x[[column]][match(runs, x$Run)])
+      }
+      cache[[key]] <- out
+    }
+    cache[[key]]
+  }
+})
+
+#' Metadata with the collection's per-library product columns joined by Run
+#' @param metadata data.table with a Run column
+#' @param columns data.table(Run, ...) from megabrowser_library_columns() or NULL
+#' @return metadata (unchanged when there is nothing to add), else a copy with the new columns
+#' @keywords internal
+megabrowser_metadata_plus <- function(metadata, columns) {
+  if (is.null(metadata) || is.null(columns)) return(metadata)
+  new <- setdiff(names(columns), names(metadata))
+  if (!length(new)) return(metadata)
+  out <- data.table::copy(metadata)
+  hit <- match(out$Run, columns$Run)
+  for (column in new) data.table::set(out, j = column, value = columns[[column]][hit])
+  attr(out, "product_columns") <- new
+  out
+}
+
+#' Columns a heatmap can be ranked by: numeric, with more than one value; product scores first
+#' @param metadata data.table from megabrowser_metadata_plus()
+#' @return named character (label = column)
+#' @keywords internal
+megabrowser_rank_choices <- function(metadata) {
+  if (is.null(metadata)) return(character())
+  numeric <- names(metadata)[vapply(metadata, function(v) is.numeric(v) && !all(is.na(v)), logical(1))]
+  first <- intersect(c(attr(metadata, "product_columns"), "YEAR"), numeric)
+  columns <- c(first, setdiff(numeric, first))
+  stats::setNames(columns, vapply(columns, function(column) {
+    label <- megabrowser_score_label(column)
+    if (identical(label, gsub("_", " ", column))) column else sprintf("%s (%s)", label, column)
+  }, ""))
+}
+
+# ---- ranking ----------------------------------------------------------------------------------
+
+#' Rank the libraries of a megabrowser table by a score and group them into percentile blocks
+#'
+#' Rows of the heatmap are drawn bottom-up, so the table is ordered by ascending score: the highest
+#' score is the top row. Libraries without a finite score are dropped. The blocks replace the k-means
+#' clusters / selection groups (row_order_list), so the visible-group filter, the collapsed view and
+#' the enrichment statistics work on the blocks.
+#' @param table_obj list(table, metadata_field) from compute_collection_table(as_list = TRUE)
+#' @param score named numeric (names = Run)
+#' @param label character, name of the score
+#' @param breaks numeric, percentile breakpoints as fractions (megabrowser_rank_breaks())
+#' @param stretch logical, draw every block with the same height
+#' @param keep character, Runs allowed (NULL: all), e.g. libraries with enough reads in the view window
+#' @return table_obj with the ranked table (attributes row_order_list, km, clusters, subset_groups,
+#' rank_view = list(label, column, breaks, stretch, dropped)) and the score as ordering vector
+#' @keywords internal
+megabrowser_rank_table <- function(table_obj, score, label = "Score", breaks = numeric(), stretch = FALSE,
+                                   keep = NULL, column = label) {
+  tab <- table_obj$table
+  s <- unname(score[colnames(tab)])
+  ok <- which(is.finite(s) & (if (is.null(keep)) TRUE else colnames(tab) %in% keep))
+  if (length(ok) < 2L) stop("Fewer than two displayed libraries have a value of '", label, "'")
+  o <- ok[order(s[ok], colnames(tab)[ok])]
+  runs <- colnames(tab)[o]
+  out <- subset_collection_columns(tab, runs)
+  n <- length(runs)
+  edges <- c(0, breaks, 1)
+  block <- findInterval((seq_len(n) - 0.5) / n, breaks) + 1L
+  names <- sprintf("%s-%s%%", format(100 * edges[-length(edges)], trim = TRUE), format(100 * edges[-1], trim = TRUE))
+  orders <- split(seq_len(n), factor(names[block], levels = names))
+  orders <- orders[lengths(orders) > 0L]
+  attr(out, "row_order_list") <- orders
+  attr(out, "km") <- list(cluster = match(names[block], names(orders)))
+  attr(out, "clusters") <- length(orders)
+  attr(out, "subset_groups") <- rev(names(orders))
+  attr(out, "subset_colours") <- NULL
+  attr(out, "rank_view") <- list(label = label, column = column, breaks = breaks, stretch = isTRUE(stretch),
+                                 dropped = ncol(tab) - n)
+  table_obj$table <- out
+  old <- table_obj$metadata_field
+  values <- megabrowser_subset_values(old, runs)
+  other <- attr(values, "other_columns")
+  if (!is.null(other) && !is.null(attr(old, "xlab")) && !attr(old, "xlab") %in% names(other)) {
+    other <- data.table::copy(other)
+    data.table::set(other, j = attr(old, "xlab"), value = unname(as.vector(values)))
+  }
+  ranked <- stats::setNames(s[o], runs)
+  attr(ranked, "other_columns") <- other
+  attr(ranked, "runIDs") <- attr(values, "runIDs")
+  attr(ranked, "xlab") <- label
+  table_obj$metadata_field <- ranked
+  table_obj
+}
+
+#' Apply the rank view to a megabrowser table object (unchanged when ranking is off)
+#' @param table_obj list(table, metadata_field)
+#' @param options list from megabrowser_rank_options()
+#' @param metadata data.table with Run and the rank column
+#' @param counts raw counts (display nt x libraries) or NULL; with a view window, libraries need
+#' `min_count` reads inside the window
+#' @keywords internal
+megabrowser_rank_apply <- function(table_obj, options, metadata, counts = NULL, min_count = 0) {
+  if (is.null(options$rank_by)) return(table_obj)
+  shiny::validate(shiny::need(options$rank_by %in% names(metadata),
+                              paste0("Rank column '", options$rank_by, "' is not available for this collection.")))
+  score <- stats::setNames(suppressWarnings(as.numeric(metadata[[options$rank_by]])), metadata$Run)
+  keep <- NULL
+  if (!is.null(counts) && !is.null(options$window) && isTRUE(min_count > 0)) {
+    rows <- seq.int(min(options$window[1], nrow(counts)), min(options$window[2], nrow(counts)))
+    keep <- colnames(counts)[colSums(counts[rows, , drop = FALSE]) >= min_count]
+  }
+  tryCatch(megabrowser_rank_table(table_obj, score, megabrowser_score_label(options$rank_by), options$breaks,
+                                  options$stretch, keep, column = options$rank_by),
+           error = function(e) shiny::validate(shiny::need(FALSE, conditionMessage(e))))
+}
+
+# ---- stretched percentile axis --------------------------------------------------------------------
+
+#' Piecewise-linear row axis giving every block the same height
+#'
+#' Row coordinates stay in [0.5, n + 0.5] (n libraries), so axis ranges, zoom reset and the sidebar
+#' keep their coordinates; inside, block b of `sizes[b]` rows covers n / k units.
+#' @param sizes integer, rows per block, bottom-up
+#' @return list(n, sizes, forward(row) -> y, inverse(y) -> row, borders = y of the inner block borders)
+#' @keywords internal
+megabrowser_stretch_map <- function(sizes) {
+  sizes <- as.numeric(sizes)
+  n <- sum(sizes); k <- length(sizes)
+  rows <- 0.5 + c(0, cumsum(sizes)); ys <- 0.5 + (0:k) * n / k
+  list(n = n, sizes = sizes,
+       forward = function(row) stats::approx(rows, ys, row, rule = 2)$y,
+       inverse = function(y) stats::approx(ys, rows, y, rule = 2)$y,
+       borders = ys[-c(1L, k + 1L)])
+}
+
+#' Stretch map of a display table, NULL when its rows are drawn on the plain row axis
+#' @keywords internal
+megabrowser_table_stretch <- function(table) {
+  view <- attr(table, "rank_view")
+  sizes <- unname(lengths(attr(table, "row_order_list")))
+  if (is.null(view) || !isTRUE(view$stretch) || length(sizes) < 2L || isTRUE(attr(table, "collapsed_clusters")) ||
+      isTRUE(attr(table, "collapsed_translons"))) return(NULL)
+  megabrowser_stretch_map(sizes)
+}
+
+#' Display bin of every row when a heatmap has more rows than the screen
+#'
+#' `equal = TRUE` (stretched axis): every block gets the same number of display rows, as it gets the
+#' same height; else rows in proportion to the block size (libmatrix_row_bins()).
+#' @param sizes integer, rows per block (bottom-up)
+#' @param cap integer, most display rows
+#' @return integer bin per row, or NULL when no binning is needed
+#' @keywords internal
+megabrowser_block_bins <- function(sizes, cap, equal = FALSE) {
+  n <- sum(sizes)
+  if (!is.finite(cap) || n <= cap) return(NULL)
+  if (!equal) return(libmatrix_row_bins(factor(rep(seq_along(sizes), sizes), levels = seq_along(sizes)), cap))
+  bins <- pmin(sizes, max(1L, floor(cap / length(sizes))))
+  offset <- c(0L, cumsum(bins))[seq_along(bins)]
+  unlist(lapply(seq_along(sizes), function(b) offset[b] + ceiling(seq_len(sizes[b]) * bins[b] / sizes[b])), use.names = FALSE)
+}
+
+#' Percentile ticks of the rank axis and the block borders
+#' @param table display table with attribute rank_view
+#' @return list(tickvals, ticktext, borders, title) in heatmap row coordinates, or NULL
+#' @keywords internal
+megabrowser_rank_axis <- function(table) {
+  view <- attr(table, "rank_view")
+  if (is.null(view) || isTRUE(attr(table, "collapsed_clusters")) || isTRUE(attr(table, "collapsed_translons"))) return(NULL)
+  sizes <- unname(lengths(attr(table, "row_order_list")))
+  n <- sum(sizes)
+  full <- isTRUE(all.equal(cumsum(sizes)[-length(sizes)] / n, view$breaks, tolerance = 1.5 / n))
+  if (!full && length(view$breaks)) {   # some blocks are hidden (visible-group filter): no percentile scale
+    map <- megabrowser_table_stretch(table)
+    return(list(tickvals = numeric(), ticktext = character(), borders = if (is.null(map)) 0.5 + cumsum(sizes)[-length(sizes)] else map$borders,
+                title = view$label))
+  }
+  edges <- c(0, view$breaks, 1)
+  ticks <- c(view$breaks, (edges[-1] + edges[-length(edges)]) / 2)
+  if (edges[length(edges) - 1L] >= 0.5 || !length(view$breaks)) ticks <- c(ticks, 0.99)
+  ticks <- sort(unique(round(ticks, 4)))
+  map <- megabrowser_table_stretch(table)
+  rows <- 0.5 + ticks * n
+  list(tickvals = if (is.null(map)) rows else map$forward(rows), ticktext = format(100 * ticks, trim = TRUE),
+       borders = if (is.null(map)) 0.5 + view$breaks * n else map$borders,
+       title = paste(view$label, "percentile"))
+}
+
+# ---- fold change against anchors ------------------------------------------------------------------
+
+#' Running mean of the rows of a matrix over k neighbouring rows (the window shrinks at the edges)
+#' @keywords internal
+megabrowser_run_rows <- function(m, k) {
+  n <- nrow(m); h <- k %/% 2L
+  cs <- rbind(0, apply(m, 2, cumsum))
+  lo <- pmax(seq_len(n) - h, 1L); hi <- pmin(seq_len(n) + h, n)
+  (cs[hi + 1L, , drop = FALSE] - cs[lo, , drop = FALSE]) / (hi - lo + 1L)
+}
+
+#' Running quantiles of a vector over k neighbours
+#' @return matrix, one row per value, one column per probability
+#' @keywords internal
+megabrowser_run_quantiles <- function(v, k, probs = c(0.25, 0.5, 0.75)) {
+  n <- length(v); h <- k %/% 2L
+  t(vapply(seq_len(n), function(i) stats::quantile(v[max(1L, i - h):min(n, i + h)], probs, names = FALSE, na.rm = TRUE),
+           numeric(length(probs))))
+}
+
+#' Anchor-normalised signal of every library, prepared for the fold-change colour
+#'
+#' Definition of paper Fig. 6C, from raw P-site counts:
+#' 1. share of each library's reads per nt (reads of the view window, else of the displayed region);
+#' 2. divided by the library's share in the anchor region (e.g. the leader: "leader normalisation");
+#'    with `smooth` > 0 libraries are pooled over neighbouring ranks inside a block (running mean of
+#'    the shares over the running mean of the anchor shares, window = `smooth` of the block's libraries,
+#'    at least 5), so shallow libraries do not blow up;
+#' 3. mean per nt in bins of `bin` nt (bins start at the view window);
+#' 4. reference = per position the median of the reference rows (percentile range of the row order,
+#'    0 = bottom row) as drawn (after averaging rows to the screen); pseudo-count = the `pseudo_q`
+#'    quantile of the non-zero drawn cells of the view window.
+#' The returned table holds step 3 (linear); megabrowser_anchor_fc_data() turns the drawn rows into
+#' log2((value + pseudo) / (reference + pseudo)) clipped at +- log2(clip), so averaged rows show the
+#' fold change of their mean. Frame-split and collapsed-translon tables are returned unchanged.
+#' @param table display table (positions x libraries, row_order_list)
+#' @param counts raw counts, one row per displayed nt, columns = Run
+#' @param anchor integer(2) display nt of the anchor region, NULL = no anchor (share of the window)
+#' @param reference numeric(2), percentile range (fractions) of the reference rows
+#' @param bin integer, nt per position bin
+#' @param smooth numeric, fraction of a block's libraries pooled (0 = none)
+#' @param clip numeric, largest fold change shown (both directions)
+#' @param window integer(2) display nt of the view window or NULL
+#' @return table (bins x libraries, same columns and row attributes) with attributes ratio, x_values,
+#' anchor_fc = list(ref, floor, clip, label) and anchor_profiles (mean profile of the top 5% rows and
+#' of the reference rows: data.table(position, group, value))
+#' @keywords internal
+megabrowser_anchor_fold_change <- function(table, counts, anchor = NULL, reference = c(0, 1), bin = 1L,
+                                           smooth = 0, clip = 4, window = NULL, pseudo_q = 0.01,
+                                           max_rows = megabrowser_heatmap_max_rows()) {
+  orders <- attr(table, "row_order_list")
+  if (isTRUE(attr(table, "split_by_frame")) || isTRUE(attr(table, "collapsed_translons")) || is.null(orders) ||
+      is.null(counts) || !all(colnames(table) %in% colnames(counts))) return(table)
+  ord <- unlist(orders, use.names = FALSE)
+  m <- t(counts[, colnames(table)[ord], drop = FALSE])
+  storage.mode(m) <- "double"
+  n <- nrow(m); npos <- ncol(m); pos <- seq_len(npos)
+  win <- if (is.null(window)) c(1L, npos) else c(min(window[1], npos), min(window[2], npos))
+  in_window <- pos >= win[1] & pos <= win[2]
+  total <- rowSums(m[, in_window, drop = FALSE])
+  share <- m / ifelse(total > 0, total, NA_real_)
+  share[!is.finite(share)] <- 0
+  den <- rep(1, n)
+  if (!is.null(anchor)) {
+    anchor <- c(min(anchor[1], npos), min(anchor[2], npos))
+    den <- rowSums(share[, anchor[1]:anchor[2], drop = FALSE])
+  }
+  sizes <- lengths(orders)
+  block <- rep(seq_along(sizes), sizes)
+  value <- matrix(NA_real_, n, npos)
+  for (b in seq_along(sizes)) {
+    ix <- which(block == b)
+    if (smooth > 0 && length(ix) > 1L) {
+      k <- max(5L, as.integer(round(smooth * length(ix)))); k <- k + (k %% 2L == 0L)
+      value[ix, ] <- megabrowser_run_rows(share[ix, , drop = FALSE], k) / as.vector(megabrowser_run_rows(matrix(den[ix]), k))
+    } else value[ix, ] <- share[ix, , drop = FALSE] / den[ix]
+  }
+  value[!is.finite(value)] <- NA_real_
+  bin <- max(1L, as.integer(bin))
+  g <- (pos - win[1]) %/% bin
+  if (bin > 1L) value <- t(rowsum(t(value), g, reorder = TRUE, na.rm = FALSE) / as.vector(table(g)))
+  x_values <- as.vector(tapply(pos, g, mean))
+  bin_in_window <- as.vector(tapply(in_window, g, all))
+  # reference row and pseudo-count from the rows as drawn in the overview
+  stretch <- megabrowser_table_stretch(table)
+  bins <- megabrowser_block_bins(sizes, max_rows, equal = !is.null(stretch))
+  drawn <- if (is.null(bins)) value else libmatrix_bin_rows(value, bins)
+  q <- (seq_len(n) - 0.5) / n
+  if (!is.null(bins)) q <- as.vector(libmatrix_bin_rows(q, bins))
+  ref_rows <- q >= reference[1] & (q < reference[2] | reference[2] >= 1)
+  if (!any(ref_rows)) ref_rows[] <- TRUE
+  ref <- apply(drawn[ref_rows, , drop = FALSE], 2, stats::median, na.rm = TRUE)
+  cells <- drawn[, bin_in_window, drop = FALSE]
+  floor <- suppressWarnings(stats::quantile(cells[is.finite(cells) & cells > 0], pseudo_q, names = FALSE))
+  if (!is.finite(floor)) floor <- 1e-9
+  out <- matrix(NA_real_, ncol(value), n, dimnames = list(NULL, colnames(table)))
+  out[, ord] <- t(value)
+  out <- set_collection_user_attributes(out, collection_user_attributes(table))
+  attr(out, "ratio") <- bin
+  attr(out, "x_values") <- x_values
+  ref_label <- sprintf("%s-%s%%", format(100 * reference[1], trim = TRUE), format(100 * reference[2], trim = TRUE))
+  attr(out, "anchor_fc") <- list(ref = ref, floor = floor, clip = clip, label = ref_label)
+  # mean profiles per nt (3-nt running mean): top 5% of the rows and the reference rows
+  qn <- (seq_len(n) - 0.5) / n
+  groups <- list(top = which(seq_len(n) > n - ceiling(0.05 * n)),
+                 ref = which(qn >= reference[1] & (qn < reference[2] | reference[2] >= 1)))
+  names(groups) <- c("Top 5%", paste("Reference", ref_label))
+  f3 <- function(v) { s <- as.numeric(stats::filter(v, rep(1 / 3, 3), sides = 2)); ifelse(is.na(s), v, s) }
+  attr(out, "anchor_profiles") <- data.table::rbindlist(lapply(names(groups), function(name) {
+    rows <- groups[[name]]
+    value <- f3(colMeans(share[rows, , drop = FALSE]) / mean(den[rows]))
+    value[!in_window] <- NA_real_   # the shares are those of the view window: nothing to show outside it
+    data.table::data.table(position = pos, group = name, value = value)
+  }))
+  out
+}
+
+#' Fold-change specification of a display table (NULL: plain colours)
+#' @keywords internal
+megabrowser_table_anchor_fc <- function(table) {
+  if (isTRUE(attr(table, "split_by_frame")) || isTRUE(attr(table, "collapsed_translons"))) return(NULL)
+  attr(table, "anchor_fc")
+}
+
+#' Turn drawn rows of anchor-normalised signal into the clipped log2 fold change over the reference
+#' @param data heatmap data (z = rows x position bins, linear)
+#' @param fc list(ref, floor, clip, label) or NULL (data returned unchanged)
+#' @keywords internal
+megabrowser_anchor_fc_data <- function(data, fc) {
+  if (is.null(fc) || !is.matrix(data$z) || ncol(data$z) != length(fc$ref)) return(data)
+  limit <- log2(fc$clip)
+  z <- log2((data$z + fc$floor) / (rep(fc$ref, each = nrow(data$z)) + fc$floor))
+  data$z <- matrix(pmin(pmax(z, -limit), limit), nrow(z), ncol(z))
+  data$zlim <- c(-limit, limit)
+  data$anchor_fc <- fc[c("clip", "label")]
+  data$hovertemplate <- paste0("Position %{x:.0f}<br>log2 fold change vs median of the ", fc$label,
+                               " rows: %{z:.2f}<extra></extra>")
+  data
+}
+
+#' Diverging colour scale of the fold change (paper Fig. 6C: loss blue, no change black, gain orange)
+#' @keywords internal
+megabrowser_anchor_fc_colorscale <- function() {
+  colours <- c("#BDEBFF", "#2FA4E7", "#103A5C", "#08060F", "#6E2A12", "#E8752A", "#FFE08A")
+  cbind(seq(0, 1, length.out = length(colours)), colours)
+}
+
+#' log2 P-site density ratio of two regions per library (pseudo-count 0.5 reads per region)
+#' @param counts raw counts, display nt x libraries
+#' @param a,b integer(2) display nt of numerator and denominator region
+#' @return named numeric (Run)
+#' @keywords internal
+megabrowser_region_ratio <- function(counts, a, b) {
+  clampi <- function(r) seq.int(min(r[1], nrow(counts)), min(r[2], nrow(counts)))
+  ra <- clampi(a); rb <- clampi(b)
+  log2((colSums(counts[ra, , drop = FALSE]) + 0.5) / length(ra)) - log2((colSums(counts[rb, , drop = FALSE]) + 0.5) / length(rb))
+}
+
+# ---- plots ------------------------------------------------------------------------------------
+
+#' Set the first x range of a megabrowser plot to the view window (zoom reset shows the whole region)
+#' @keywords internal
+megabrowser_window_plot <- function(plot, window) {
+  if (is.null(window) || !inherits(plot, "plotly")) return(plot)
+  range <- c(window[1] - 0.5, window[2] + 0.5)
+  plot <- plotly::layout(plot, xaxis = list(range = range, autorange = FALSE))   # wins over earlier layout() calls at build
+  plot$x$layout$xaxis$range <- range
+  plot$x$layout$xaxis$autorange <- FALSE
+  plot
+}
+
+#' Top track of the fold-change view: mean anchor-normalised profile of the top rows and the reference rows
+#' @keywords internal
+megabrowser_anchor_profile_plot <- function(profiles, x_range) {
+  colours <- stats::setNames(c("#E0A100", "#1E9BD7"), unique(profiles$group))
+  megabrowser_group_profile_plot(profiles, x_range, colours)
+}
+
+#' Sidebar of the rank view
+#'
+#' Strips sharing the row axis of the heatmap (stretched when the heatmap is): the rank score (area),
+#' optionally one categorical metadata column (a tick per library with a value, colour = level) and
+#' the running median with interquartile band of a per-library ratio (window: 2% of the libraries).
+#' @param meta sidebar rows (Run, grouping = score, index: 1 = top row)
+#' @param table display table of the heatmap (row axis)
+#' @param strip named vector (Run) of a categorical column or NULL; `strip_label` its header
+#' @param ratio named numeric (Run), log2 ratio, or NULL; `ratio_label` its header
+#' @return plotly (source "mb_sidebar")
+#' @keywords internal
+megabrowser_rank_sidebar_plotly <- function(meta, table, strip = NULL, strip_label = "", ratio = NULL,
+                                            ratio_label = "Region ratio", max_levels = 8L) {
+  view <- attr(table, "rank_view")
+  n <- nrow(meta)
+  map <- megabrowser_table_stretch(table)
+  side <- function(index) if (is.null(map)) index else (n + 1) - map$forward(n + 1 - index)
+  y <- side(meta$index)
+  bg <- "#08060F"; ink <- "#F2EDE4"; gold <- "#FFC53D"
+  axis_x <- function(...) utils::modifyList(list(showgrid = FALSE, zeroline = FALSE, title = NULL, tickfont = list(size = 10),
+                                                 ticks = "outside", ticklen = 3, fixedrange = TRUE), list(...))
+  panel <- function(p) plotly::layout(p, margin = list(l = 0, r = 0, t = 0, b = 0), plot_bgcolor = bg,
+                                      paper_bgcolor = "rgba(0,0,0,0)")
+  score <- meta$grouping
+  top <- floor(max(score, na.rm = TRUE))
+  p_score <- plotly::plot_ly(source = "mb_sidebar") %>%
+    plotly::add_trace(x = score, y = y, type = "scatter", mode = "lines", fill = "tozerox", fillcolor = ink,
+                      line = list(color = ink, width = 0.5), hoverinfo = "text", showlegend = FALSE,
+                      text = paste0(meta$Run, "<br>", view$label, ": ", signif(score, 3))) %>%
+    plotly::add_trace(x = c(0, 0), y = range(y) + c(-0.5, 0.5), type = "scatter", mode = "lines", hoverinfo = "skip",
+                      line = list(color = "#B9B4C7", width = 0.6), showlegend = FALSE) %>%
+    panel() %>%
+    plotly::layout(xaxis = axis_x(tickvals = unique(c(0, top)), ticktext = unique(c("0", if (top > 0) paste0("+", top) else as.character(top)))))
+  plots <- list(p_score); headers <- gsub(" ", "<br>", view$label); widths <- 8
+  if (!is.null(strip)) {
+    values <- strip[meta$Run]
+    levels <- if (is.factor(values)) levels(droplevels(values)) else names(sort(table(as.character(values)[nzchar(as.character(values))]), decreasing = TRUE))
+    values <- as.character(values)
+    values[is.na(values) | !nzchar(values)] <- NA_character_
+    if (length(levels) > max_levels) {
+      values[!is.na(values) & !values %in% levels[seq_len(max_levels - 1L)]] <- "Other"
+      levels <- c(levels[seq_len(max_levels - 1L)], "Other")
+    }
+    palette <- c("#35E0C0", "#FFD23F", "#FF5D73", "#B79CFF", "#63D2FF", "#FF9F45", "#9BE564", "#F78FB3")
+    colours <- stats::setNames(palette[seq_along(levels)], levels)
+    if ("Other" %in% levels) colours[["Other"]] <- "#8A8794"
+    p_strip <- plotly::plot_ly(source = "mb_sidebar")
+    for (level in levels) {
+      rows <- which(values == level)
+      if (!length(rows)) next
+      p_strip <- plotly::add_trace(p_strip, x = rep(c(0.1, 0.9, NA), length(rows)), y = as.vector(rbind(y[rows], y[rows], NA)),
+                                   type = "scatter", mode = "lines", name = level, legendgroup = level,
+                                   line = list(color = colours[[level]], width = 1.3), hoverinfo = "text",
+                                   text = rep(paste0(meta$Run[rows], "<br>", level), each = 3L))
+    }
+    p_strip <- panel(p_strip) %>% plotly::layout(xaxis = axis_x(range = c(0, 1), showticklabels = FALSE, ticks = ""))
+    plots <- c(plots, list(p_strip)); headers <- c(headers, gsub(" ", "<br>", strip_label)); widths <- c(widths, 4.6)
+  }
+  if (!is.null(ratio)) {
+    v <- ratio[meta$Run]
+    k <- max(21L, as.integer(round(0.02 * n)))
+    q <- megabrowser_run_quantiles(v, k)
+    lim <- c(floor(min(q[, 1], na.rm = TRUE)), ceiling(max(q[, 3], na.rm = TRUE)))
+    ticks <- seq(lim[1], lim[2], by = if (diff(lim) > 4) 2 else 1)
+    nice <- vapply(ticks, function(x) if (x >= 0) format(2^x, trim = TRUE) else paste0("1/", format(2^-x, trim = TRUE)), "")
+    p_ratio <- plotly::plot_ly(source = "mb_sidebar") %>%
+      plotly::add_trace(x = c(q[, 1], rev(q[, 3])), y = c(y, rev(y)), type = "scatter", mode = "lines", fill = "toself",
+                        fillcolor = "rgba(255,197,61,0.30)", line = list(width = 0), hoverinfo = "skip", showlegend = FALSE) %>%
+      plotly::add_trace(x = q[, 2], y = y, type = "scatter", mode = "lines", line = list(color = gold, width = 2),
+                        hoverinfo = "text", showlegend = FALSE,
+                        text = paste0("Running median: ", signif(2^q[, 2], 3), "<br>", meta$Run, ": ", signif(2^v, 3))) %>%
+      panel() %>%
+      plotly::layout(xaxis = axis_x(range = lim + c(-0.15, 0.15), tickvals = ticks, ticktext = nice))
+    plots <- c(plots, list(p_ratio)); headers <- c(headers, ratio_label); widths <- c(widths, 16.5)
+  }
+  widths <- widths / sum(widths)
+  gap <- if (length(plots) > 1L) 0.03 else 0
+  p <- plotly::subplot(plots, nrows = 1, shareY = TRUE, titleX = FALSE, titleY = FALSE, widths = widths, margin = gap / 2)
+  # centre of each strip in paper coordinates (subplot() spreads the widths over the gaps)
+  right <- cumsum(widths); left <- right - widths
+  borders <- if (is.null(map)) {
+    sizes <- unname(lengths(attr(table, "row_order_list"))); (n + 1) - (0.5 + cumsum(sizes)[-length(sizes)])
+  } else (n + 1) - map$borders
+  shapes <- lapply(borders, function(b) list(type = "line", xref = "paper", x0 = 0, x1 = 1, yref = "y", y0 = b, y1 = b,
+                                             line = list(color = "#ffffff", width = if (is.null(map)) 1 else 4), layer = "above"))
+  annotations <- lapply(seq_along(headers), function(i) list(
+    text = headers[i], xref = "paper", yref = "paper", x = (left[i] + right[i]) / 2, y = 1, xanchor = "center",
+    yanchor = "bottom", showarrow = FALSE, align = "center", font = list(size = 11, color = "#253f47")))
+  p <- plotly::layout(p, margin = list(l = 6, r = 6, t = 8, b = 8, autoexpand = FALSE), dragmode = FALSE, shapes = shapes,
+                      annotations = annotations, hovermode = "closest", paper_bgcolor = "rgba(0,0,0,0)",
+                      showlegend = !is.null(strip),
+                      legend = list(orientation = "h", x = 0, y = -0.07, xanchor = "left", yanchor = "top",
+                                    font = list(size = 10), bgcolor = "rgba(0,0,0,0)", tracegroupgap = 2),
+                      yaxis = list(autorange = FALSE, range = c(n + 0.5, 0.5), showticklabels = FALSE, ticks = "",
+                                   showgrid = FALSE, zeroline = FALSE, title = NULL)) %>%
+    plotly::config(displayModeBar = FALSE)
+  p <- plotly::plotly_build(p)
+  p$x$layout$shapes <- shapes   # set on the built plot: subplot() keeps its own (empty) shape list
+  p$x$source <- "mb_sidebar"
+  p
+}
+
+# ---- paper preset ---------------------------------------------------------------------------------
+
+#' View options of paper Fig. 6C (human ATF4 by ISR score)
+#'
+#' Coordinates are nt of ENST00000674920 (leader + CDS display region; paper script
+#' 06h_fig6_atf4_heatmap_data.R): view window 27-582 = 60 nt upstream of uORF1 to CDS start + 299;
+#' anchor (leader normalisation) = window start to the nt before the CDS start (283); ratio = uORF2-only
+#' part (186-282) over the CDS-only window after the uORF2 stop (366-582).
+#' @return list(organism, gene, tx, settings = values of the Settings inputs (take effect on Plot),
+#' view = values of the View options inputs)
+#' @keywords internal
+megabrowser_fig6c_preset <- function() {
+  list(organism = "Homo sapiens", gene = "ATF4", tx = "ENST00000674920",
+       # (the k-means clusters stay as they are: the default enrichment term "Clusters" needs more than one, and the
+       # rank blocks replace them in the display)
+       settings = list(region_type = "leader+cds", min_count = 100L, kmer = 1L, frame = FALSE),
+       view = list(rank_by = "ISR_noATF4", rank_stretch = TRUE, rank_breaks = "50,90", anchor_fc = TRUE,
+                   anchor_region = "27:282", anchor_rows = "0-50", anchor_clip = 4, anchor_bin = 3L, rank_smooth = 3,
+                   rank_ratio = "186:282;366:582", view_window = "27:582", sidebar_right = TRUE, sidebar_width = 28,
+                   enrichment_metadata = "ISR_stressor"))
+}
+
+#' The rank view controls of the View options drawer
+#' @keywords internal
+megabrowser_rank_controls <- function(ns) {
+  small_text <- function(id, label, value = "", placeholder = NULL, width = "150px")
+    textInput(ns(id), label, value = value, placeholder = placeholder, width = width)
+  small_num <- function(id, label, value, min, max, step = 1, width = "110px")
+    numericInput(ns(id), label, value = value, min = min, max = max, step = step, width = width)
+  tagList(
+    div(class = "mega-view-controls mega-rank-controls",
+      selectizeInput(ns("rank_by"), "Rank libraries by", choices = c("Off (clusters / metadata order)" = ""), width = "230px"),
+      checkboxInput(ns("rank_stretch"), "Stretched percentile axis", FALSE),
+      small_text("rank_breaks", "Breakpoints (%)", "90", "e.g. 90 or 50,90", "120px"),
+      small_text("rank_ratio", "Sidebar ratio of regions (a:b;x:y)", "", "e.g. 186:282;366:582", "210px"),
+      small_text("view_window", "View window (nt a:b)", "", "e.g. 27:582"),
+      checkboxInput(ns("sidebar_right"), "Sidebar on the right", FALSE),
+      small_num("sidebar_width", "Sidebar width (%)", 8, 4, 45)),
+    div(class = "mega-view-controls mega-rank-controls",
+      checkboxInput(ns("anchor_fc"), "Fold change against anchors", FALSE),
+      small_text("anchor_region", "Anchor region (nt a:b)", "", "e.g. 27:282"),
+      small_text("anchor_rows", "Reference libraries (percentile a-b)", "0-50", "e.g. 0-50", "210px"),
+      small_num("anchor_clip", "Clip at fold", 4, 1.5, 64, 0.5),
+      small_num("anchor_bin", "Position bin (nt)", 1, 1, 99),
+      small_num("rank_smooth", "Pool neighbours (% of block)", 0, 0, 20, 0.5, "170px")))
+}
+
+#' Header of the ratio strip: the paper's wording for the Fig. 6C regions, else the regions
+#' @keywords internal
+megabrowser_ratio_label <- function(regions, preset = megabrowser_fig6c_preset(), id = NULL) {
+  if (is.null(regions)) return("")
+  if (identical(id, preset$tx) && identical(regions, megabrowser_parse_intervals(preset$view$rank_ratio, 2L)))
+    return("uORF2 / CDS<br>P-site density")
+  sprintf("Ratio %d-%d /<br>%d-%d (density)", regions[[1]][1], regions[[1]][2], regions[[2]][1], regions[[2]][2])
+}
+
+#' Server side of the rank view controls: rank choices, sidebar side / width and the Fig. 6C preset
+#' @param metadata_plus reactive, metadata with the collection's product columns
+#' @param go_to_locus function(list(gene, tx)): select the isoform and plot
+#' @keywords internal
+megabrowser_rank_server <- function(input, session, df, metadata_plus, controller, gene_name_list, id, go_to_locus) {
+  ns <- session$ns
+  observe({
+    choices <- megabrowser_rank_choices(metadata_plus())
+    selected <- isolate(input$rank_by)
+    updateSelectizeInput(session, "rank_by", choices = c("Off (clusters / metadata order)" = "", choices),
+                         selected = if (isTRUE(selected %in% choices)) selected else "")
+  })
+  observeEvent(list(input$sidebar_right, input$sidebar_width), {
+    width <- suppressWarnings(as.numeric(input$sidebar_width))
+    if (length(width) != 1L || !is.finite(width)) width <- 8
+    width <- min(max(width, 4), 45)
+    shinyjs::toggleClass("workspace", "mega-sidebar-right", condition = isTRUE(input$sidebar_right))
+    shinyjs::toggleClass("workspace", "mega-sidebar-custom", condition = width != 8)
+    shinyjs::runjs(sprintf(paste0("(function(){var w=document.getElementById('%s');if(!w)return;",
+      "w.style.setProperty('--mega-sidebar-width','%s%%');",
+      "setTimeout(function(){window.dispatchEvent(new Event('resize'));},60);})();"), ns("workspace"), format(width)))
+  }, ignoreInit = TRUE)
+  observeEvent(input$fig6c_preset, {
+    preset <- megabrowser_fig6c_preset()
+    organism <- tryCatch(as.character(BiocGenerics::organism(df())), error = function(e) "")
+    genes <- gene_name_list()
+    hit <- match(preset$tx, genes$value)
+    if (!identical(organism, preset$organism) || is.na(hit)) {
+      showNotification(sprintf("The Fig. 6C preset shows %s %s (%s): select a %s collection with this transcript. The same options can be set by hand for any gene.",
+                               preset$organism, preset$gene, preset$tx, preset$organism), type = "warning", duration = 10)
+      return()
+    }
+    if (!preset$view$rank_by %in% names(metadata_plus())) {
+      showNotification(paste0("The ISR score (column ", preset$view$rank_by, " of the library_rank_scores product) is not available for this collection."),
+                       type = "warning", duration = 10)
+      return()
+    }
+    s <- preset$settings; v <- preset$view
+    updateSelectizeInput(session, "region_type", selected = s$region_type)
+    updateNumericInput(session, "min_count", value = s$min_count)
+    updateSliderInput(session, "kmer", value = s$kmer)
+    updateCheckboxInput(session, "frame", value = s$frame)
+    for (box in c("collapsed_clusters", "collapsed_translons")) updateCheckboxInput(session, box, value = FALSE)
+    updateSelectizeInput(session, "rank_by", selected = v$rank_by)
+    for (box in c("rank_stretch", "anchor_fc", "sidebar_right")) updateCheckboxInput(session, box, value = v[[box]])
+    for (text in c("rank_breaks", "anchor_region", "anchor_rows", "rank_ratio", "view_window"))
+      updateTextInput(session, text, value = v[[text]])
+    for (number in c("anchor_clip", "anchor_bin", "rank_smooth", "sidebar_width"))
+      updateNumericInput(session, number, value = v[[number]])
+    if (v$enrichment_metadata %in% names(metadata_plus()))
+      updateSelectizeInput(session, "enrichment_metadata", selected = v$enrichment_metadata,
+                           choices = c("Grouping" = "grouping", stats::setNames(names(metadata_plus()), names(metadata_plus()))), server = TRUE)
+    showNotification("Paper preset (Fig. 6C) set: plotting ATF4 ranked by ISR score.", type = "message")
+    # the Settings values take effect on Plot: plot after they have reached the server
+    locus <- list(gene = genes$label[hit], tx = preset$tx)
+    shinyjs::delay(700, go_to_locus(locus))
+  })
+  invisible(NULL)
+}

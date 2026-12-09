@@ -47,7 +47,7 @@ megabrowser_colorbar_spec <- function(heatmap_data) {
   normalization <- heatmap_data$normalization
   if (!isTRUE(getOption("RiboCrypt.megabrowser_colorbar", TRUE)) || is.null(normalization) ||
       identical(normalization, "zscore") || isTRUE(heatmap_data$frame_view) || isTRUE(heatmap_data$translon_score) ||
-      isTRUE(heatmap_data$collapsed_translons) || !is.null(heatmap_data$relative_cap) ||
+      isTRUE(heatmap_data$collapsed_translons) || !is.null(heatmap_data$relative_cap) || !is.null(heatmap_data$anchor_fc) ||
       !is.null(heatmap_data$zscore_cap) || length(heatmap_data$zlim) != 2L || !isTRUE(heatmap_data$zlim[2] > 0)) return(NULL)
   bin_nt <- heatmap_data$bin_nt %||% 1L
   title <- c(max = "Share of<br>library max", region_share = "Per million<br>of region", cpm = "CPM",

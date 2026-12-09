@@ -88,6 +88,9 @@ megabrowser_layout_assets <- function() {
     ".mega-workspace.mega-hide-sidebar.mega-sidebar-custom.mega-sidebar-right .mega-plot-grid {grid-template-columns:100% 0;}",
     # rank sidebar: strip headers, tick labels and the legend are drawn outside the 8 px plot margins
     ".mega-workspace.mega-rank-sidebar .mega-plot-sidebar .main-svg {overflow:visible;}",
+    # layout options: x ticks, x title and the colour bar use the space of the gene track under the heatmap
+    ".mega-workspace.mega-paper-layout .mega-gene-track {display:none;}",
+    ".mega-workspace.mega-paper-layout .mega-heatmap-track .main-svg {overflow:visible;}",
     ".mega-view-toolbar {margin:2px 0 4px;}",
     "details.mega-view-advanced > .rc-advanced-body {display:block;padding:4px 0 6px;}",
     ".mega-plot-info {padding:2px 0;min-height:0;}",

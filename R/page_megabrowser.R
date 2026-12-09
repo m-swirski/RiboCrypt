@@ -261,6 +261,23 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         if (nzchar(rank_options()$fc_key)) paste(key, rank_options()$fc_key, sep = ":") else key
       })
       window_key <- reactive(rank_options()$window_key)
+      # Layout options (megabrowser_rank_view.R): what the heatmap and its top track need to draw them
+      layout_info <- reactive({
+        layout <- rank_options()$layout
+        shown <- display_table()$table
+        view <- attr(shown, "rank_view")
+        cds <- megabrowser_cds_bounds(controller()$display_region, controller()$annotation, controller()$id)
+        gene <- sub("-.*$", "", isolate(input$gene) %||% "")
+        boxes <- if (isTRUE(layout$model_top)) megabrowser_model_boxes(layout$model_regions, cds, paste(gene, "CDS"))
+        full <- megabrowser_reset_range_shiny(controller, table)
+        window <- rank_options()$window
+        runs <- colnames(table()$table)
+        list(libraries = length(runs), studies = data.table::uniqueN(metadata$BioProject[match(runs, metadata$Run)]),
+             column = view$column, label = view$label, cds = cds, gene = gene, boxes = boxes, guides = attr(boxes, "guides"),
+             x_range = if (is.null(window)) full else c(window[1] - 0.5, window[2] + 0.5),
+             margins = megabrowser_layout_margins(layout, !is.null(megabrowser_rank_axis(shown))))
+      })
+      observe(shinyjs::toggleClass("workspace", "mega-paper-layout", condition = isTRUE(rank_options()$layout$below)))
       # Paper preset: the Methods definitions of "Megabrowser stratified by condition" (Fig. 2D).
       observeEvent(input$paper_preset, {
         preset <- megabrowser_paper_preset()
@@ -364,7 +381,8 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       mb_top_plot <- reactive({
         if (isTRUE(input$collapsed_translons)) return(megabrowser_translon_summary_plot(view_table()))
         profiles <- if (isTRUE(rank_options()$fc)) attr(display_table()$table, "anchor_profiles")
-        if (!is.null(profiles)) return(megabrowser_anchor_profile_plot(profiles, megabrowser_reset_range_shiny(controller, table)))
+        if (!is.null(profiles)) return(megabrowser_anchor_profile_plot(profiles, megabrowser_reset_range_shiny(controller, table),
+                                                                       dark = isTRUE(rank_options()$layout$profile_dark)))
         if (!is.null(active_subset())) return(megabrowser_group_profile_plot(
           megabrowser_group_profiles(table()$table), megabrowser_reset_range_shiny(controller, table), subset_colours()))
         summary_track_allsamples(
@@ -373,7 +391,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         )
       }) %>%
         bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom(), subset_order_key(),
-                  subset_colour_key(), rank_options()$fc_key)
+                  subset_colour_key(), rank_options()$fc_key, isTRUE(rank_options()$layout$profile_dark))
 
       mb_mid_plot <- reactive(mb_mid_plot_shiny(plot_object())) %>%
         bindEvent(plot_object(), ignoreInit = FALSE, ignoreNULL = TRUE)
@@ -394,6 +412,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       output$myPlotlyPlot <- renderPlotly({
         p <- megabrowser_mid_reset_plot(mb_mid_plot(), controller, display_table, ns)
         p <- megabrowser_window_plot(p, rank_options()$window)
+        p <- megabrowser_layout_mid(p, rank_options()$layout, layout_info())
         megabrowser_support_plot(p, view_table(), display_table(), grouped_metadata()$meta, input)
       }) %>%
         bindCache(controller()$table_plot_hash, controller()$enrichment_term,
@@ -404,10 +423,11 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
                   ignoreInit = FALSE, ignoreNULL = TRUE)
 
       output$mb_top_summary <- renderPlotly({
-        megabrowser_window_plot(megabrowser_peer_reset_plot(
+        p <- megabrowser_window_plot(megabrowser_peer_reset_plot(
           mb_top_plot(), controller, display_table,
           c(ns("myPlotlyPlot"), ns("mb_bottom_gene"))
         ), rank_options()$window)
+        megabrowser_layout_top(p, rank_options()$layout, layout_info(), layout_info()$boxes)
       }) %>%
         bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom(), subset_order_key(),
                   subset_colour_key(), rank_options()$fc_key, window_key()) %>%
@@ -473,8 +493,12 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
             stats::setNames(metadata_plus()[[field]], metadata_plus()$Run)
           regions <- rank_options()$ratio
           ratio <- if (!is.null(regions)) megabrowser_region_ratio(rank_counts(), regions[[1]], regions[[2]])
+          stats <- if (!is.null(ratio) && isTRUE(rank_options()$layout$stats)) {   # over all ranked libraries, not only the visible groups
+            runs <- colnames(table()$table)
+            megabrowser_rank_stats(table()$metadata_field[runs], ratio[runs], metadata$BioProject[match(runs, metadata$Run)])
+          }
           return(rc_plotly_slim(megabrowser_rank_sidebar_plotly(shown$meta, shown$table, strip, megabrowser_score_label(field), ratio,
-            megabrowser_ratio_label(regions, megabrowser_fig6c_preset(), controller()$id))))
+            megabrowser_ratio_label(regions, megabrowser_fig6c_preset(), controller()$id), stats = stats)))
         }
         rc_plotly_slim(allsamples_sidebar_plotly(display_table()$meta, templates = templates,  # no second copy of the per-library text
                                                  group_colours = subset_colours()))

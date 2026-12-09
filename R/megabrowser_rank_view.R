@@ -73,10 +73,22 @@ megabrowser_rank_options <- function(input) {
             ratio = megabrowser_parse_intervals(input$rank_ratio, 2L),
             window = megabrowser_parse_intervals(input$view_window, 1L)[[1]])
   flat <- function(...) paste(vapply(list(...), function(v) paste(unlist(v), collapse = ","), ""), collapse = "/")
-  o$window_key <- if (is.null(o$window)) "" else flat(o$window)
+  # layout options (all off by default): ORF model lane on top, dark profile panel, x axis relative to an origin,
+  # colour bar below, axis titles, statistics text
+  origin <- trimws(as.character(input$x_origin %||% ""))
+  origin <- if (length(origin) != 1L || !nzchar(origin)) NULL else if (tolower(origin) == "cds") "cds" else {
+    v <- suppressWarnings(as.integer(round(as.numeric(origin)))); if (is.na(v)) NULL else v }
+  o$layout <- list(model_top = isTRUE(input$model_top), model_regions = megabrowser_parse_regions(input$model_regions),
+                   profile_dark = isTRUE(input$profile_dark), x_origin = origin, colorbar_below = isTRUE(input$colorbar_below),
+                   axis_title = isTRUE(input$axis_title), stats = isTRUE(input$rank_stats))
+  o$layout$below <- o$layout$model_top || !is.null(origin) || o$layout$colorbar_below   # the space under the heatmap is used
+  o$layout_key <- if (!o$layout$below && !o$layout$profile_dark && !o$layout$axis_title && !o$layout$stats) "" else
+    flat("layout", o$layout$model_top, names(o$layout$model_regions), o$layout$model_regions, o$layout$profile_dark, origin,
+         o$layout$colorbar_below, o$layout$axis_title, o$layout$stats)
+  o$window_key <- paste0(if (is.null(o$window)) "" else flat(o$window), o$layout_key)
   o$table_key <- if (is.null(rank_by)) "" else flat("rank", rank_by, o$breaks, o$stretch, o$window)
   o$fc_key <- if (!o$fc) "" else flat("fc", o$anchor, o$reference, o$clip, o$bin, o$smooth, o$window)
-  o$side_key <- if (is.null(rank_by)) "" else flat("side", o$ratio)
+  o$side_key <- if (is.null(rank_by)) "" else flat("side", o$ratio, o$layout$stats)
   o
 }
 
@@ -415,11 +427,11 @@ megabrowser_anchor_fold_change <- function(table, counts, anchor = NULL, referen
   groups <- list(top = which(seq_len(n) > n - ceiling(0.05 * n)),
                  ref = which(qn >= reference[1] & (qn < reference[2] | reference[2] >= 1)))
   names(groups) <- c("Top 5%", paste("Reference", ref_label))
-  f3 <- function(v) { s <- as.numeric(stats::filter(v, rep(1 / 3, 3), sides = 2)); ifelse(is.na(s), v, s) }
   attr(out, "anchor_profiles") <- data.table::rbindlist(lapply(names(groups), function(name) {
     rows <- groups[[name]]
-    value <- f3(colMeans(share[rows, , drop = FALSE]) / mean(den[rows]))
+    value <- colMeans(share[rows, , drop = FALSE]) / mean(den[rows])
     value[!in_window] <- NA_real_   # the shares are those of the view window: nothing to show outside it
+    value <- as.numeric(stats::filter(value, rep(1 / 3, 3), sides = 2))
     data.table::data.table(position = pos, group = name, value = value)
   }))
   out
@@ -480,10 +492,201 @@ megabrowser_window_plot <- function(plot, window) {
 }
 
 #' Top track of the fold-change view: mean anchor-normalised profile of the top rows and the reference rows
+#' @param dark logical, the paper's panel: dark background, filled profiles, "Mean profile" header
 #' @keywords internal
-megabrowser_anchor_profile_plot <- function(profiles, x_range) {
-  colours <- stats::setNames(c("#E0A100", "#1E9BD7"), unique(profiles$group))
-  megabrowser_group_profile_plot(profiles, x_range, colours)
+megabrowser_anchor_profile_plot <- function(profiles, x_range, dark = FALSE) {
+  groups <- unique(profiles$group)
+  if (!dark) return(megabrowser_group_profile_plot(profiles, x_range, stats::setNames(c("#E0A100", "#1E9BD7"), groups)))
+  colours <- stats::setNames(c("#FFC53D", "#63D2FF"), groups); fills <- stats::setNames(c("rgba(255,197,61,0.22)", "rgba(99,210,255,0.22)"), groups)
+  plot <- plotly::plot_ly(source = "mb_top")
+  for (g in rev(groups)) {   # reference first, the top rows drawn over it
+    d <- profiles[profiles$group == g & is.finite(profiles$value)]
+    plot <- plotly::add_trace(plot, x = d$position, y = d$value, type = "scatter", mode = "lines", name = g, fill = "tozeroy",
+                              fillcolor = fills[[g]], line = list(color = colours[[g]], width = 1.6),
+                              hovertemplate = paste0(g, "<br>Position %{x}<br>Mean %{y:.3f}<extra></extra>"))
+  }
+  plot <- mb_finalize_summary_track(plot, x_range)
+  plotly::layout(plot, showlegend = TRUE, plot_bgcolor = "#08060F",
+                 legend = list(orientation = "h", x = 0.16, y = 1, yanchor = "top", font = list(size = 11, color = "#F2EDE4"),
+                               bgcolor = "rgba(0,0,0,0)", traceorder = "reversed"),
+                 annotations = list(list(text = "<b>Mean profile</b>", xref = "paper", yref = "paper", x = 0.012, y = 0.97,
+                                         xanchor = "left", yanchor = "top", showarrow = FALSE, font = list(size = 12, color = "#ffffff"))))
+}
+
+# ---- layout options -------------------------------------------------------------------------------
+
+#' Named regions of the ORF model lane: "uORF1=87:98;uORF2=186:365" -> list(uORF1 = c(87, 98), ...)
+#' @return named list of integer(2) (display nt), empty list when empty or malformed
+#' @keywords internal
+megabrowser_parse_regions <- function(x) {
+  if (is.null(x) || length(x) != 1L || is.na(x) || !nzchar(trimws(x))) return(list())
+  parts <- strsplit(trimws(unlist(strsplit(x, ";"))), "=")
+  out <- list()
+  for (part in parts) {
+    if (length(part) != 2L) return(list())
+    range <- megabrowser_parse_intervals(part[2], 1L)
+    if (is.null(range) || !nzchar(trimws(part[1]))) return(list())
+    out[[trimws(part[1])]] <- range[[1]]
+  }
+  out
+}
+
+#' Boxes of the ORF model lane: the named regions and the CDS, with the reading frame relative to the CDS
+#' @param regions named list of integer(2) (megabrowser_parse_regions())
+#' @param cds integer(2) CDS start / end in display nt or NULL
+#' @param cds_label character, label of the CDS box
+#' @return data.table(name, start, end, frame, cds) and attribute guides (x of the dotted guides: start and end of
+#' the last named region and the CDS start), or NULL when there is nothing to draw
+#' @keywords internal
+megabrowser_model_boxes <- function(regions, cds = NULL, cds_label = "CDS") {
+  boxes <- data.table::rbindlist(c(
+    lapply(names(regions), function(name) data.table::data.table(name = name, start = regions[[name]][1], end = regions[[name]][2], cds = FALSE)),
+    if (!is.null(cds)) list(data.table::data.table(name = cds_label, start = cds[1], end = cds[2], cds = TRUE))))
+  if (!nrow(boxes)) return(NULL)
+  cds_start <- if (is.null(cds)) NA_integer_ else cds[1]   # (`cds` is also a column of boxes)
+  data.table::set(boxes, j = "frame", value = if (is.na(cds_start)) 0L else as.integer((boxes$start - cds_start) %% 3L))
+  last <- if (length(regions)) regions[[length(regions)]] else NULL
+  attr(boxes, "guides") <- unique(c(if (!is.null(last)) last[1] - 0.5, if (!is.null(cds)) cds[1] - 0.5, if (!is.null(last)) last[2] + 0.5))
+  boxes
+}
+
+#' Dotted vertical guides of the ORF model on a megabrowser plot
+#' @keywords internal
+megabrowser_guide_shapes <- function(guides, colour = "rgba(255,255,255,0.45)") {
+  lapply(guides, function(x) list(type = "line", xref = "x", x0 = x, x1 = x, yref = "paper", y0 = 0, y1 = 1,
+                                  line = list(color = colour, width = 1, dash = "dot"), layer = "above"))
+}
+
+#' Add the ORF model lane under the profile of the top track (paper Fig. 6C)
+#'
+#' The profile keeps the upper part of the plot; the lane holds the named regions (upper row) and the CDS (lower
+#' row), coloured by reading frame relative to the CDS (0 red, 1 green, 2 blue), with labels and dotted guides.
+#' @param plot plotly top track
+#' @param boxes data.table from megabrowser_model_boxes()
+#' @param x_range numeric(2), shown x range (labels are placed inside it)
+#' @keywords internal
+megabrowser_model_lane <- function(plot, boxes, x_range, lane = 0.38) {
+  if (is.null(boxes) || !inherits(plot, "plotly")) return(plot)
+  plot <- plotly::plotly_build(plot)
+  frame_colours <- c("#E8564B", "#16A043", "#3F7FE0")
+  rows <- ifelse(boxes$cds, 0.26, 0.74) * lane; half <- 0.20 * lane
+  shapes <- c(list(list(type = "rect", xref = "paper", x0 = 0, x1 = 1, yref = "paper", y0 = 0, y1 = lane, fillcolor = "#08060F",
+                        line = list(width = 0), layer = "below")),
+    lapply(seq_len(nrow(boxes)), function(i) list(type = "rect", xref = "x", x0 = boxes$start[i] - 0.5, x1 = boxes$end[i] + 0.5,
+      yref = "paper", y0 = rows[i] - half, y1 = rows[i] + half, fillcolor = frame_colours[boxes$frame[i] + 1L], line = list(width = 0), layer = "above")),
+    megabrowser_guide_shapes(attr(boxes, "guides")))
+  span <- diff(x_range)
+  annotations <- lapply(seq_len(nrow(boxes)), function(i) {
+    left <- max(boxes$start[i] - 0.5, x_range[1]); right <- min(boxes$end[i] + 0.5, x_range[2])
+    inside <- (right - left) / span > 0.012 * nchar(boxes$name[i]) + 0.02
+    list(text = paste0("<b>", boxes$name[i], "</b>"), xref = "x", yref = "paper", x = if (inside) left + 0.008 * span else right + 0.006 * span,
+         y = rows[i], xanchor = "left", yanchor = "middle", showarrow = FALSE, font = list(size = 12, color = "#ffffff"))
+  })
+  cds_row <- which(boxes$cds)
+  if (length(cds_row) && boxes$end[cds_row[1]] > x_range[2])   # the CDS continues beyond the view
+    annotations <- c(annotations, list(list(text = "\u25B6", xref = "paper", yref = "paper", x = 0.998, y = rows[cds_row[1]], xanchor = "right",
+                                            yanchor = "middle", showarrow = FALSE, font = list(size = 11, color = "#ffffff"))))
+  plot$x$layout$yaxis$domain <- c(lane, 1)
+  plot$x$layout$shapes <- c(plot$x$layout$shapes, shapes)
+  plot$x$layout$annotations <- c(plot$x$layout$annotations, annotations)
+  plot
+}
+
+#' Axis title of the rank axis of a score column
+#' @keywords internal
+megabrowser_rank_axis_title <- function(column, label = megabrowser_score_label(column)) {
+  if (identical(column, "ISR_noATF4")) return("ISR-score percentile (score without ATF4)")
+  paste(label, "percentile")
+}
+
+#' Layout options of the central heatmap: axis title, x axis relative to an origin, colour bar below, guides
+#'
+#' Ticks, titles and the colour bar are drawn in the space under the heatmap (the gene track is hidden then,
+#' CSS class mega-paper-layout), outside the plot margins, so the rows stay aligned with the sidebar.
+#' @param plot plotly heatmap
+#' @param layout list (megabrowser_rank_options()$layout)
+#' @param info list(libraries, studies, column, label, cds = integer(2) or NULL, gene, x_range, guides, margins)
+#' @keywords internal
+megabrowser_layout_mid <- function(plot, layout, info) {
+  if (is.null(layout) || !inherits(plot, "plotly")) return(plot)
+  if (!layout$below && !layout$axis_title) return(plot)
+  plot <- plotly::plotly_build(plot)
+  lay <- plot$x$layout
+  lay$margin$l <- info$margins$l; lay$margin$r <- info$margins$r; lay$margin$autoexpand <- FALSE
+  if (layout$axis_title && !is.null(info$column)) {
+    lay$annotations <- c(lay$annotations, list(
+      list(text = sprintf("%s libraries, %s studies", format(info$libraries, big.mark = ","), format(info$studies, big.mark = ",")),
+           xref = "paper", yref = "paper", x = 0, xshift = -(info$margins$l - 12), y = 0.5, xanchor = "center", yanchor = "middle",
+           textangle = -90, showarrow = FALSE, font = list(size = 14, color = "#111111")),
+      list(text = megabrowser_rank_axis_title(info$column, info$label), xref = "paper", yref = "paper", x = 0, xshift = -(info$margins$l - 30),
+           y = 0.5, xanchor = "center", yanchor = "middle", textangle = -90, showarrow = FALSE, font = list(size = 11, color = "#111111"))))
+  }
+  origin <- megabrowser_x_origin(layout, info)
+  if (!is.null(origin)) {
+    span <- diff(info$x_range); step <- if (span > 450) 200 else if (span > 150) 100 else 50
+    rel <- seq(ceiling((info$x_range[1] - origin) / step) * step, info$x_range[2] - origin, by = step)
+    lay$xaxis <- utils::modifyList(lay$xaxis, list(showticklabels = TRUE, tickmode = "array", tickvals = origin + rel,
+      ticktext = ifelse(rel > 0, paste0("+", rel), sub("-", "\u2212", rel)), ticks = "outside", ticklen = 4, tickfont = list(size = 12),
+      showline = TRUE, linecolor = "#111111", automargin = FALSE, title = ""))
+    # the title is an annotation under the tick labels: an axis title is pushed back into the 8 px margin
+    lay$annotations <- c(lay$annotations, list(list(
+      text = if (!is.null(info$cds) && origin == info$cds[1]) sprintf("Position from the %s start codon (nt)", info$gene) else
+        sprintf("Position relative to nt %d", origin),
+      xref = "paper", yref = "paper", x = 0.5, y = -0.042, xanchor = "center", yanchor = "top", showarrow = FALSE,
+      font = list(size = 13, color = "#111111"))))
+  }
+  if (layout$colorbar_below && length(plot$x$data) && !is.null(plot$x$data[[1]]$colorbar)) {
+    bar <- plot$x$data[[1]]$colorbar
+    bar$title$text <- gsub("<br>", " ", bar$title$text, fixed = TRUE)
+    plot$x$data[[1]]$colorbar <- utils::modifyList(bar, list(orientation = "h", x = 0.02, xanchor = "left", y = -0.05, yanchor = "top",
+      len = 0.16, lenmode = "fraction", thickness = 10, ypad = 0, xpad = 0, title = list(side = "top", font = list(size = 11))))
+  }
+  if (layout$model_top && length(info$guides)) lay$shapes <- c(lay$shapes, megabrowser_guide_shapes(info$guides, "rgba(255,255,255,0.32)"))
+  plot$x$layout <- lay
+  plot
+}
+
+#' Origin of the relative x axis in display nt (NULL: plain positions)
+#' @keywords internal
+megabrowser_x_origin <- function(layout, info) {
+  if (is.null(layout$x_origin)) return(NULL)
+  if (identical(layout$x_origin, "cds")) return(if (is.null(info$cds)) NULL else info$cds[1])
+  layout$x_origin
+}
+
+#' Margins shared by the heatmap and its top track under the layout options
+#' @return list(l, r) in px
+#' @keywords internal
+megabrowser_layout_margins <- function(layout, rank_view = TRUE) {
+  base <- margin_megabrowser()
+  list(l = if (isTRUE(layout$axis_title) && rank_view) 66 else base$l, r = if (isTRUE(layout$colorbar_below)) 8 else base$r)
+}
+
+#' Layout options of the top track: margins of the heatmap, ORF model lane
+#' @keywords internal
+megabrowser_layout_top <- function(plot, layout, info, boxes = NULL) {
+  if (is.null(layout) || !inherits(plot, "plotly") || (!layout$below && !layout$axis_title)) return(plot)
+  plot <- plotly::plotly_build(plot)
+  plot$x$layout$margin$l <- info$margins$l; plot$x$layout$margin$r <- info$margins$r
+  if (layout$model_top) plot <- megabrowser_model_lane(plot, boxes, info$x_range)
+  plot
+}
+
+#' Within-study association of a per-library ratio with the rank score (statistics text of paper Fig. 6C)
+#'
+#' Pooled: Spearman correlation of score and ratio after centring both within study. Per study (at least
+#' `min_n` libraries): Spearman correlation; the number of studies with a negative one is reported.
+#' @param score,ratio numeric, one value per library
+#' @param study character, study of each library
+#' @return list(rho, studies, negative) or NULL
+#' @keywords internal
+megabrowser_rank_stats <- function(score, ratio, study, min_n = 6L) {
+  d <- data.table::data.table(score = as.numeric(score), ratio = as.numeric(ratio), study = as.character(study))
+  d <- d[is.finite(score) & is.finite(ratio) & !is.na(study)]
+  if (nrow(d) < 10L) return(NULL)
+  d[, `:=`(n = .N, s = score - mean(score), r = ratio - mean(ratio)), by = study]
+  per <- d[n >= min_n, .(rho = suppressWarnings(stats::cor(score, ratio, method = "spearman"))), by = study][!is.na(rho)]
+  list(rho = suppressWarnings(stats::cor(d$s, d$r, method = "spearman")), studies = nrow(per), negative = sum(per$rho < 0))
 }
 
 #' Sidebar of the rank view
@@ -498,7 +701,7 @@ megabrowser_anchor_profile_plot <- function(profiles, x_range) {
 #' @return plotly (source "mb_sidebar")
 #' @keywords internal
 megabrowser_rank_sidebar_plotly <- function(meta, table, strip = NULL, strip_label = "", ratio = NULL,
-                                            ratio_label = "Region ratio", max_levels = 8L) {
+                                            ratio_label = "Region ratio", max_levels = 8L, stats = NULL) {
   view <- attr(table, "rank_view")
   n <- nrow(meta)
   map <- megabrowser_table_stretch(table)
@@ -537,9 +740,13 @@ megabrowser_rank_sidebar_plotly <- function(meta, table, strip = NULL, strip_lab
       rows <- which(values == level)
       if (!length(rows)) next
       p_strip <- plotly::add_trace(p_strip, x = rep(c(0.1, 0.9, NA), length(rows)), y = as.vector(rbind(y[rows], y[rows], NA)),
-                                   type = "scatter", mode = "lines", name = level, legendgroup = level,
+                                   type = "scatter", mode = "lines", name = level, legendgroup = level, showlegend = FALSE,
                                    line = list(color = colours[[level]], width = 1.3), hoverinfo = "text",
                                    text = rep(paste0(meta$Run[rows], "<br>", level), each = 3L))
+      # legend key: a square (as in the paper), not a line; its point lies outside the fixed row axis
+      p_strip <- plotly::add_trace(p_strip, x = 0.5, y = -1e6, type = "scatter", mode = "markers", name = level,
+                                   legendgroup = level, showlegend = TRUE, hoverinfo = "skip",
+                                   marker = list(symbol = "square", size = 10, color = colours[[level]]))
     }
     p_strip <- panel(p_strip) %>% plotly::layout(xaxis = axis_x(range = c(0, 1), showticklabels = FALSE, ticks = ""))
     plots <- c(plots, list(p_strip)); headers <- c(headers, gsub(" ", "<br>", strip_label)); widths <- c(widths, 4.6)
@@ -574,11 +781,17 @@ megabrowser_rank_sidebar_plotly <- function(meta, table, strip = NULL, strip_lab
   annotations <- lapply(seq_along(headers), function(i) list(
     text = headers[i], xref = "paper", yref = "paper", x = (left[i] + right[i]) / 2, y = 1, xanchor = "center",
     yanchor = "bottom", showarrow = FALSE, align = "center", font = list(size = 11, color = "#253f47")))
+  if (!is.null(stats)) annotations <- c(annotations, list(list(   # statistics text above the strip headers (beside the top track)
+    text = sprintf("%s vs %s<br>Spearman \u03C1 = %s within studies<br>%d of %d studies negative", sub("<br>.*$", "", ratio_label), view$label,
+                   sub("-", "\u2212", sprintf("%.2f", stats$rho)), stats$negative, stats$studies),
+    xref = "paper", yref = "paper", x = 0, y = 1.2, xanchor = "left", yanchor = "top", showarrow = FALSE, align = "left",
+    font = list(size = 12, color = "#111111"))))
   p <- plotly::layout(p, margin = list(l = 6, r = 6, t = 8, b = 8, autoexpand = FALSE), dragmode = FALSE, shapes = shapes,
                       annotations = annotations, hovermode = "closest", paper_bgcolor = "rgba(0,0,0,0)",
                       showlegend = !is.null(strip),
-                      legend = list(orientation = "h", x = 0, y = -0.07, xanchor = "left", yanchor = "top",
-                                    font = list(size = 10), bgcolor = "rgba(0,0,0,0)", tracegroupgap = 2),
+                      legend = list(orientation = "h", x = 0, y = -0.042, xanchor = "left", yanchor = "top", itemsizing = "constant",
+                                    font = list(size = 10), bgcolor = "rgba(0,0,0,0)", tracegroupgap = 0, entrywidth = 0.48,
+                                    entrywidthmode = "fraction"),
                       yaxis = list(autorange = FALSE, range = c(n + 0.5, 0.5), showticklabels = FALSE, ticks = "",
                                    showgrid = FALSE, zeroline = FALSE, title = NULL)) %>%
     plotly::config(displayModeBar = FALSE)
@@ -607,7 +820,11 @@ megabrowser_fig6c_preset <- function() {
        view = list(rank_by = "ISR_noATF4", rank_stretch = TRUE, rank_breaks = "50,90", anchor_fc = TRUE,
                    anchor_region = "27:282", anchor_rows = "0-50", anchor_clip = 4, anchor_bin = 3L, rank_smooth = 3,
                    rank_ratio = "186:282;366:582", view_window = "27:582", sidebar_right = TRUE, sidebar_width = 28,
-                   enrichment_metadata = "ISR_stressor"))
+                   enrichment_metadata = "ISR_stressor",
+                   # layout: ORF model lane (uORF1, uORF2 of the transcript; the CDS comes from the annotation), dark
+                   # profile panel, x axis from the start codon, colour bar below, axis title, statistics text
+                   model_top = TRUE, model_regions = "uORF1=87:98;uORF2=186:365", profile_dark = TRUE, x_origin = "cds",
+                   colorbar_below = TRUE, axis_title = TRUE, rank_stats = TRUE))
 }
 
 #' The rank view controls of the View options drawer
@@ -623,7 +840,7 @@ megabrowser_rank_controls <- function(ns) {
       checkboxInput(ns("rank_stretch"), "Stretched percentile axis", FALSE),
       small_text("rank_breaks", "Breakpoints (%)", "90", "e.g. 90 or 50,90", "120px"),
       small_text("rank_ratio", "Sidebar ratio of regions (a:b;x:y)", "", "e.g. 186:282;366:582", "210px"),
-      small_text("view_window", "View window (nt a:b)", "", "e.g. 27:582"),
+      small_text("view_window", "View window (nt a:b; min. reads apply inside it)", "", "e.g. 27:582", "250px"),
       checkboxInput(ns("sidebar_right"), "Sidebar on the right", FALSE),
       small_num("sidebar_width", "Sidebar width (%)", 8, 4, 45)),
     div(class = "mega-view-controls mega-rank-controls",
@@ -632,7 +849,15 @@ megabrowser_rank_controls <- function(ns) {
       small_text("anchor_rows", "Reference libraries (percentile a-b)", "0-50", "e.g. 0-50", "210px"),
       small_num("anchor_clip", "Clip at fold", 4, 1.5, 64, 0.5),
       small_num("anchor_bin", "Position bin (nt)", 1, 1, 99),
-      small_num("rank_smooth", "Pool neighbours (% of block)", 0, 0, 20, 0.5, "170px")))
+      small_num("rank_smooth", "Pool neighbours (% of block)", 0, 0, 20, 0.5, "170px")),
+    div(class = "mega-view-controls mega-rank-controls",
+      checkboxInput(ns("model_top"), "ORF model lane on top", FALSE),
+      small_text("model_regions", "ORF model regions (name=a:b;...)", "", "e.g. uORF1=87:98;uORF2=186:365", "250px"),
+      checkboxInput(ns("profile_dark"), "Dark filled mean profile", FALSE),
+      small_text("x_origin", "x axis relative to (nt or cds)", "", "e.g. cds or 283", "170px"),
+      checkboxInput(ns("colorbar_below"), "Colour bar below", FALSE),
+      checkboxInput(ns("axis_title"), "Rank axis title", FALSE),
+      checkboxInput(ns("rank_stats"), "Ratio vs score statistics", FALSE)))
 }
 
 #' Header of the ratio strip: the paper's wording for the Fig. 6C regions, else the regions
@@ -688,8 +913,9 @@ megabrowser_rank_server <- function(input, session, df, metadata_plus, controlle
     updateCheckboxInput(session, "frame", value = s$frame)
     for (box in c("collapsed_clusters", "collapsed_translons")) updateCheckboxInput(session, box, value = FALSE)
     updateSelectizeInput(session, "rank_by", selected = v$rank_by)
-    for (box in c("rank_stretch", "anchor_fc", "sidebar_right")) updateCheckboxInput(session, box, value = v[[box]])
-    for (text in c("rank_breaks", "anchor_region", "anchor_rows", "rank_ratio", "view_window"))
+    for (box in c("rank_stretch", "anchor_fc", "sidebar_right", "model_top", "profile_dark", "colorbar_below", "axis_title", "rank_stats"))
+      updateCheckboxInput(session, box, value = v[[box]])
+    for (text in c("rank_breaks", "anchor_region", "anchor_rows", "rank_ratio", "view_window", "model_regions", "x_origin"))
       updateTextInput(session, text, value = v[[text]])
     for (number in c("anchor_clip", "anchor_bin", "rank_smooth", "sidebar_width"))
       updateNumericInput(session, number, value = v[[number]])

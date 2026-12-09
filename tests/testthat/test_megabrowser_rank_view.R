@@ -38,7 +38,14 @@ test_that("options are off by default and parse the text inputs", {
   # the preset only sets these options
   preset <- megabrowser_fig6c_preset()
   expect_true(all(names(preset$view) %in% c(names(formals(function(rank_by, rank_stretch, rank_breaks, anchor_fc, anchor_region,
-    anchor_rows, anchor_clip, anchor_bin, rank_smooth, rank_ratio, view_window, sidebar_right, sidebar_width, enrichment_metadata) NULL)))))
+    anchor_rows, anchor_clip, anchor_bin, rank_smooth, rank_ratio, view_window, sidebar_right, sidebar_width, enrichment_metadata,
+    model_top, model_regions, profile_dark, x_origin, colorbar_below, axis_title, rank_stats) NULL)))))
+  expect_identical(off$layout_key, ""); expect_false(off$layout$below)
+  lay <- megabrowser_rank_options(preset$view)$layout
+  expect_true(all(lay$model_top, lay$profile_dark, lay$colorbar_below, lay$axis_title, lay$stats, lay$below))
+  expect_identical(lay$x_origin, "cds"); expect_identical(lay$model_regions, list(uORF1 = c(87L, 98L), uORF2 = c(186L, 365L)))
+  expect_identical(megabrowser_rank_options(list(x_origin = "283"))$layout$x_origin, 283L)
+  expect_identical(megabrowser_parse_regions("a=5"), list())
   expect_equal(megabrowser_rank_options(preset$view)$breaks, c(0.5, 0.9))
 })
 
@@ -215,4 +222,55 @@ test_that("product columns are joined to the metadata and offered for ranking", 
   choices <- megabrowser_rank_choices(plus)
   expect_identical(unname(choices), c("ISR_noATF4", "YEAR"))
   expect_identical(names(choices)[1], "ISR score (ISR_noATF4)")
+})
+
+test_that("layout options: ORF model lane, relative x axis, colour bar below, axis title, statistics", {
+  boxes <- megabrowser_model_boxes(list(uORF1 = c(87L, 98L), uORF2 = c(186L, 365L)), c(283L, 1338L), "ATF4 CDS")
+  expect_identical(boxes$name, c("uORF1", "uORF2", "ATF4 CDS")); expect_identical(boxes$frame, c(2L, 2L, 0L))
+  expect_equal(attr(boxes, "guides"), c(185.5, 282.5, 365.5))
+  expect_null(megabrowser_model_boxes(list(), NULL))
+  obj <- rank_table_obj(libraries = 40L, positions = 30L)
+  tab <- megabrowser_rank_table(obj, stats::setNames(seq_len(40), colnames(obj$table)), "ISR score", c(0.5, 0.9), TRUE, column = "ISR_noATF4")$table
+  fc <- megabrowser_anchor_fold_change(tab, rank_counts(obj), anchor = c(1L, 10L), reference = c(0, 0.5))
+  heat <- megabrowser_plotly_heatmap(fc, c("white", "blue"), max_rows = 100L)
+  off <- megabrowser_rank_options(list())$layout
+  info <- list(libraries = 40L, studies = 2L, column = "ISR_noATF4", label = "ISR score", cds = c(11L, 30L), gene = "ATF4",
+               x_range = c(0.5, 30.5), guides = c(4.5, 10.5), margins = megabrowser_layout_margins(off))
+  expect_identical(megabrowser_layout_mid(heat, off, info), heat)                 # all off: the plot is untouched
+  expect_identical(megabrowser_layout_margins(off), list(l = margin_megabrowser()$l, r = margin_megabrowser()$r))
+  on <- megabrowser_rank_options(list(model_top = TRUE, x_origin = "cds", colorbar_below = TRUE, axis_title = TRUE))$layout
+  info$margins <- megabrowser_layout_margins(on)
+  expect_identical(info$margins, list(l = 66, r = 8))
+  p <- megabrowser_layout_mid(heat, on, info)$x
+  expect_identical(p$data[[1]]$colorbar$orientation, "h"); expect_lt(p$data[[1]]$colorbar$y, 0)
+  expect_equal(p$layout$xaxis$tickvals, 11 + c(0))
+  expect_false(p$layout$margin$autoexpand); expect_identical(p$layout$margin$l, 66)
+  texts <- vapply(p$layout$annotations, function(a) a$text, "")
+  expect_true(all(c("40 libraries, 2 studies", "ISR-score percentile (score without ATF4)", "Position from the ATF4 start codon (nt)") %in% texts))
+  expect_identical(sum(vapply(p$layout$shapes, function(s) identical(s$line$dash, "dot"), logical(1))), 2L)
+  # top track: dark filled profile with header, model lane under it, margins of the heatmap
+  top <- megabrowser_anchor_profile_plot(attr(fc, "anchor_profiles"), c(1, 30), dark = TRUE)
+  expect_identical(plotly::plotly_build(top)$x$layout$plot_bgcolor, "#08060F")
+  small <- megabrowser_model_boxes(list(u1 = c(3L, 5L)), c(11L, 60L), "ATF4 CDS")
+  lane <- megabrowser_layout_top(top, on, info, small)$x
+  expect_equal(lane$layout$yaxis$domain, c(0.38, 1)); expect_identical(lane$layout$margin$l, 66)
+  labels <- vapply(lane$layout$annotations, function(a) a$text, "")
+  expect_true(all(c("<b>Mean profile</b>", "<b>u1</b>", "<b>ATF4 CDS</b>", "\u25B6") %in% labels))
+  expect_identical(sum(vapply(lane$layout$shapes, function(s) identical(s$type, "rect"), logical(1))), 3L)
+  # statistics: within-study Spearman
+  set.seed(4)
+  study <- rep(paste0("P", 1:10), each = 8); score <- rnorm(80) + rep(1:10, each = 8); ratio <- -score + rep(1:10, each = 8) * 3 + rnorm(80, sd = 0.3)
+  st <- megabrowser_rank_stats(score, ratio, study)
+  expect_identical(c(st$studies, st$negative), c(10L, 10L)); expect_lt(st$rho, -0.8)
+  expect_null(megabrowser_rank_stats(1:3, 1:3, c("a", "a", "b")))
+  ranked <- megabrowser_rank_table(obj, stats::setNames(seq_len(40) / 10, colnames(obj$table)), "ISR score", c(0.5, 0.9), TRUE)
+  meta <- allsamples_metadata_clustering(ranked, "Clusters", compute_stats = FALSE)$meta
+  strip <- stats::setNames(factor(rep(c(NA, "ER stress"), 20)), colnames(obj$table))
+  ratio <- megabrowser_region_ratio(rank_counts(obj), c(1L, 10L), c(21L, 30L))
+  side <- megabrowser_rank_sidebar_plotly(meta, ranked$table, strip, "Known stress", ratio, "a / b<br>density", stats = list(rho = -0.34, studies = 305L, negative = 213L))$x
+  expect_true(any(grepl("a / b vs ISR score<br>Spearman \u03C1 = \u22120.34 within studies<br>213 of 305 studies negative",
+                        vapply(side$layout$annotations, function(a) a$text, ""), fixed = TRUE)))
+  keys <- Filter(function(t) identical(t$name, "ER stress") && isTRUE(t$showlegend), side$data)
+  expect_identical(keys[[1]]$marker$symbol, "square")
+  expect_match(as.character(megabrowser_view_controls(shiny::NS("mb"))), "min. reads apply inside it", fixed = TRUE)
 })

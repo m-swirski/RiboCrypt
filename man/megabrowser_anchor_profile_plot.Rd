@@ -4,7 +4,10 @@
 \alias{megabrowser_anchor_profile_plot}
 \title{Top track of the fold-change view: mean anchor-normalised profile of the top rows and the reference rows}
 \usage{
-megabrowser_anchor_profile_plot(profiles, x_range)
+megabrowser_anchor_profile_plot(profiles, x_range, dark = FALSE)
+}
+\arguments{
+\item{dark}{logical, the paper's panel: dark background, filled profiles, "Mean profile" header}
 }
 \description{
 Top track of the fold-change view: mean anchor-normalised profile of the top rows and the reference rows

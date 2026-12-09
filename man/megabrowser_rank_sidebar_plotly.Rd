@@ -11,7 +11,8 @@ megabrowser_rank_sidebar_plotly(
   strip_label = "",
   ratio = NULL,
   ratio_label = "Region ratio",
-  max_levels = 8L
+  max_levels = 8L,
+  stats = NULL
 )
 }
 \arguments{

@@ -160,6 +160,7 @@ RiboCrypt_app <- function(
   rc_init_log_start(prerender, quiet = !is.null(rc_access_context()))
   rc_parameter_setup()
   rc_app_cache_setup()
+  rc_dt_threads_setup()  # data.table threads of the app process (options(RiboCrypt.dt_threads))
   ui_clock <- rc_init_clock()
   if (home_enabled) shiny::addResourcePath("rc-home",system.file("home",package="RiboCrypt"))
   analysis_tabs <- analysis_ui("Analysis", all_exp, browser_options, libs, metadata)

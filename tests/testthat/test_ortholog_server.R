@@ -132,6 +132,7 @@ test_that("Add all selects the whole pool, follows it while unchanged, and asks 
     expect_setequal(sent[[length(sent)]], c("Danio rerio", "Mus musculus", "Rattus norvegicus"))
     expect_true(all_mode())
     expect_true(wanted$plot)
+    expect_identical(plot_trigger(), 0L)                                    # not with the old selection
     session$setInputs(targets = c("Danio rerio", "Mus musculus", "Rattus norvegicus"))
     expect_identical(plot_trigger(), 1L)
     session$setInputs(min_rfp = 10)                                          # pool shrinks: selection follows

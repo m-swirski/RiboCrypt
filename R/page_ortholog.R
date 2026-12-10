@@ -126,16 +126,18 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
     })
     # Plot when ready (speed budget, app v2 phase 3): a Plot press or a request that arrives before the
     # selectors are filled used to be dropped (the page stayed empty until Plot was pressed again).
-    wanted <- reactiveValues(plot = FALSE, gene = NULL, first_done = FALSE)
+    wanted <- reactiveValues(plot = FALSE, gene = NULL, targets = NULL, first_done = FALSE)
     plot_trigger <- reactiveVal(0L)
     observeEvent(input$go, wanted$plot <- TRUE)
     observe({
       req(wanted$plot)
       locus <- ref_locus()                               # gene and isoform selected and consistent
       req(ortholog_plot_ready(wanted$gene, input$gene, input$targets, wanted$first_done, default_targets()))
+      # "Add all": drawn once the client sent the new selection (not with the previous one)
+      req(is.null(wanted$targets) || setequal(input$targets, wanted$targets))
       chosen_targets()
       isolate({
-        wanted$plot <- FALSE; wanted$gene <- NULL; wanted$first_done <- TRUE
+        wanted$plot <- FALSE; wanted$gene <- NULL; wanted$targets <- NULL; wanted$first_done <- TRUE
         plot_trigger(plot_trigger() + 1L)
       })
     })
@@ -197,7 +199,9 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
     }, ignoreNULL = FALSE)
     observeEvent(input$add_all, {
       all_mode(TRUE)
-      updateSelectizeInput(session, "targets", selected = pool())
+      p <- pool()
+      updateSelectizeInput(session, "targets", selected = p)
+      if (length(p)) wanted$targets <- p
       wanted$plot <- TRUE  # an explicit request for the comparison: drawn once the selection arrived
     })
     observeEvent(input$clear_targets, {

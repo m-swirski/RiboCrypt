@@ -40,6 +40,7 @@ rc_flow_js <- function() {
   // counts the waiting clicks: the first-render gate (first_render_gate.js) treats the landing tab as not drawn yet.
   function clickDone(){ window.rcPendingClicks = Math.max(0, (window.rcPendingClicks || 1) - 1); }
   function clickWhenReady(m, n, last){
+    if (m.cancelled) { clickDone(); return; }  // the user pressed the button meanwhile (no double draw)
     var sel = document.getElementById(m.select), btn = document.getElementById(m.button);
     var v = sel ? (sel.selectize ? sel.selectize.getValue() : sel.value) : '';
     var idle = !document.documentElement.classList.contains('shiny-busy');
@@ -50,6 +51,8 @@ rc_flow_js <- function() {
   function reg(){ if (window.rcFlowHandlers || !window.Shiny || !Shiny.addCustomMessageHandler) return;
     window.rcFlowHandlers = true;
     Shiny.addCustomMessageHandler('rc-click-when-ready', function(m){
+      if (m.cancel_on_user_click) { var b = document.getElementById(m.button);
+        if (b) b.addEventListener('click', function(e){ if (e.isTrusted) m.cancelled = true; }, {once: true}); }
       window.rcPendingClicks = (window.rcPendingClicks || 0) + 1; clickWhenReady(m, 0, null); }); }
   reg(); if (window.jQuery) jQuery(document).on('shiny:connected shiny:sessioninitialized', reg);
   }"

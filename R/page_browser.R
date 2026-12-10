@@ -298,7 +298,7 @@ browser_server <- function(id, all_experiments, env, df, experiments,
       browser_coverage_download(output, mainPlotControls, browser_plot, input)
       module_additional_browser(input, output, session)
       # Draw on arrival (independent of plot_on_start): first visit, Home "Open in Tracks", deep links
-      arrival_pending <- rc_browser_arrival_server(input, session, kickoff, rv)
+      arrival_pending <- rc_browser_arrival_server(input, session, kickoff, rv, gene_name_list = gene_name_list)
       sel$connect_arrival(arrival_pending)
       rc_browser_share_server(input, session, sel)
 
@@ -348,7 +348,8 @@ rc_browser_arrival_initial <- function(url_go = NULL) {
 #' @param tab navbar value of the page
 #' @param visible NULL (the root navbar shows `tab`) or a reactive returning logical (tests)
 #' @noRd
-rc_browser_arrival_server <- function(input, session, kickoff, rv, tab = "browser", visible = NULL) {
+rc_browser_arrival_server <- function(input, session, kickoff, rv, tab = "browser", visible = NULL,
+                                      gene_name_list = NULL) {
   ns <- session$ns
   if (is.null(visible)) {
     root_input <- tryCatch(session$rootScope()$input, error = function(e) NULL)
@@ -366,14 +367,36 @@ rc_browser_arrival_server <- function(input, session, kickoff, rv, tab = "browse
       pending(TRUE)
     }
   }, ignoreInit = TRUE)
+  # Species switch while Tracks is shown and a plot was drawn (Håkon 2026-12-10, t1210-rc-speed-r4): draw again
+  # once the gene and isoform of the new species are set. Not on hidden pages (drawn on the next visit, above),
+  # not in Heatmap mode (its own page), not before a first draw (a go=FALSE link stays undrawn).
+  switched <- shiny::reactiveVal(FALSE)
+  shiny::observeEvent(rv$changed, {
+    has_drawn <- isTRUE(shiny::isolate(input$go) > 0) || isTRUE(shiny::isolate(kickoff()))
+    if (shiny::isolate(visible()) && has_drawn && rc_browser_auto_draw_on_switch()) {
+      switched(TRUE)
+      pending(TRUE)
+    }
+  }, ignoreInit = TRUE)
+  shiny::observeEvent(input$go, switched(FALSE), ignoreInit = TRUE, priority = 10)
   ready <- shiny::debounce(shiny::reactive(list(visible(), pending(), input$gene, input$tx,
                                                 input$library, input$dff)), 300)
   shiny::observeEvent(ready(), {
     shiny::req(rc_browser_arrival_ready(visible(), pending(), input$gene, input$tx, input$library,
                                         input$dff, wanted()))
+    msg <- list(button = ns("go"), select = ns("tx"))
+    if (isTRUE(switched())) {
+      # the isoform must belong to the new species (the client may still show the old one for a moment)
+      genes <- if (is.null(gene_name_list)) NULL else shiny::isolate(gene_name_list())
+      shiny::req(is.null(genes) || isTRUE(input$tx %in% genes[[1]]))
+      # click only with this isoform, and not if the user pressed "Update plot" in between (no double draw)
+      msg$value <- input$tx
+      msg$cancel_on_user_click <- TRUE
+      switched(FALSE)
+    }
     pending(FALSE)
     wanted(NULL)
-    session$sendCustomMessage("rc-click-when-ready", list(button = ns("go"), select = ns("tx")))
+    session$sendCustomMessage("rc-click-when-ready", msg)
   })
   invisible(pending)
 }
@@ -434,4 +457,12 @@ input_to_list <- function(input, user_info = NULL) {
   # Plot caches are app-wide: unlocked and locked sessions must not share entries.
   a$rc_experimental <- experimental_features_key()
   return(a)
+}
+
+#' Does Tracks draw by itself after a species switch made while it is shown?
+#' (`options(RiboCrypt.auto_draw_species_switch = FALSE)` or `RiboCrypt.auto_draw = FALSE` turn it off)
+#' @return logical(1)
+#' @keywords internal
+rc_browser_auto_draw_on_switch <- function() {
+  rc_auto_draw_enabled() && !isFALSE(getOption("RiboCrypt.auto_draw_species_switch", TRUE))
 }

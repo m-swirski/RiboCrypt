@@ -164,3 +164,22 @@ test_that("a held collection request is dropped when the species moved back", {
     expect_null(v2$collection_request())
   })
 })
+
+test_that("a held collection request whose timer fires after the session ended is ignored (no app crash)", {
+  pairings <- rc_species_pairings(exps, TRUE)
+  shiny::testServer(function(input, output, session) {
+    v2 <- rc_app_v2_state()
+    rv <- shiny::reactiveValues(genome = "ALL", exp = "all_merged-Homo_sapiens")
+    df <- shiny::reactive(rv$exp)
+    v2$collection("all_samples-Homo_sapiens")
+    rc_species_sync_server(session, v2, rv, df, pairings, default_collection = "all_samples-Homo_sapiens",
+                           defer_seconds = 0.05)
+  }, {
+    session$setInputs(navbarID = "browser")
+    rv$exp <- "all_merged-Mus_musculus"
+    session$flushReact(); session$flushReact()
+    session$close()
+    Sys.sleep(0.1)
+    expect_no_error(later::run_now(0.2))
+  })
+})

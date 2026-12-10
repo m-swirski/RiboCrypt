@@ -202,8 +202,10 @@ rc_species_sync_server <- function(session, v2, rv, df, pairings, default_collec
     if (is.null(col)) rc_species_of_name(default_collection %||% NA_character_) else rc_exp_organism(col)
   }
   release <- function(token = NULL) {
-    h <- shiny::isolate(held())
-    if (is.null(h) || (!is.null(token) && !identical(token, h$token)) || isTRUE(session$isClosed())) return(invisible(FALSE))
+    # timer / onFlushed callbacks can fire after the session ended: never touch its reactives then
+    if (isTRUE(tryCatch(session$isClosed(), error = function(e) TRUE))) return(invisible(FALSE))
+    h <- tryCatch(shiny::isolate(held()), error = function(e) NULL)
+    if (is.null(h) || (!is.null(token) && !identical(token, h$token))) return(invisible(FALSE))
     held(NULL)
     if (identical(shiny::isolate(species()), h$org) && !identical(collection_org(), h$org)) {
       pend$collection <- list(org = h$org, time = Sys.time())
@@ -212,7 +214,7 @@ rc_species_sync_server <- function(session, v2, rv, df, pairings, default_collec
     invisible(TRUE)
   }
   shiny::observeEvent(root_input[["browser-go"]], {
-    if (!is.null(held())) session$onFlushed(function() shiny::withReactiveDomain(session, release()), once = TRUE)
+    if (!is.null(held())) session$onFlushed(function() try(shiny::withReactiveDomain(session, release()), silent = TRUE), once = TRUE)
   }, ignoreInit = TRUE)
   shiny::observeEvent(root_input$navbarID, if (!tracks_shown()) release(), ignoreInit = TRUE)
   recent <- function(p, org) !is.null(p) && identical(p$org, org) && difftime(Sys.time(), p$time, units = "secs") < 30
@@ -243,7 +245,7 @@ rc_species_sync_server <- function(session, v2, rv, df, pairings, default_collec
         if (tracks_shown()) {
           token <- paste(p$organism, as.numeric(Sys.time()))
           held(list(org = p$organism, collection = p$collection, token = token))
-          later::later(function() shiny::withReactiveDomain(session, release(token)), defer_seconds)
+          later::later(function() try(shiny::withReactiveDomain(session, release(token)), silent = TRUE), defer_seconds)
         } else {
           held(NULL)
           rc_request_collection(v2, p$collection, session, switch_tab = FALSE)

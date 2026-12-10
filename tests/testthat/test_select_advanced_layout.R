@@ -113,3 +113,14 @@ test_that("rc_select_simple.js: the builder closes with Advanced and opens for r
   expect_match(js, "setBuilder(page, true)", fixed = TRUE)
   expect_match(js, "Escape", fixed = TRUE)
 })
+
+test_that("design pass: the Advanced toggle has one label per state and the map note is hidden in Advanced", {
+  ui <- adv_ui()
+  toggle <- adv_element(ui, adv_pos(ui, '<button type="button" class="rc-select-more-toggle"'))
+  expect_match(toggle, '<span class="rc-select-more-closed">Advanced</span>', fixed = TRUE)
+  expect_match(toggle, '<span class="rc-select-more-opened">Back to basic</span>', fixed = TRUE)
+  css <- paste(readLines(system.file("js", "rc_select_simple.css", package = "RiboCrypt")), collapse = "\n")
+  expect_match(css, ".rc-select-more-opened { display: none; }", fixed = TRUE)
+  expect_match(css, ".rc-select-page.rc-adv-open .rc-select-more-opened { display: inline; }", fixed = TRUE)
+  expect_match(css, ".rc-select-page.rc-adv-open .rc-select-note { display: none; }", fixed = TRUE)
+})

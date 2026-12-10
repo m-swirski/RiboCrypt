@@ -102,7 +102,9 @@ observatory_selector_ui <- function(id, meta_experiment_list, browser_options, m
           rc_selection_simple_ui(ns("subset_builder"), top = observatory_presets_ui(ns, "notice"), bottom = observatory_presets_ui(ns, "default")),
           shiny::tags$button(type = "button", class = "rc-select-more-toggle", id = ns("advanced"), `aria-expanded` = "false",
             `aria-controls` = ns("advanced_body"),
-            shiny::tags$b("Advanced"),
+            # one label per state (CSS shows one): the open page offers the way back
+            shiny::tags$b(shiny::tags$span(class = "rc-select-more-closed", "Advanced"),
+                          shiny::tags$span(class = "rc-select-more-opened", "Back to basic")),
             shiny::tags$span(class = "rc-select-more-hint", "templates, filters, more groups, Run lists, map tools, library table"))),
         shiny::div(class = "rc-select-main", observatory_colour_by_ui(ns("umap_view")), rc_umap_view_ui(ns("umap_view"),
           manifest = tryCatch(rc_umap_view_manifest(as.character(browser_options["default_experiment_meta"]), metadata, qc_library_table()),

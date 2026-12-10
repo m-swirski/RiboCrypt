@@ -97,3 +97,132 @@
   .rc-select-page.rc-adv-open .rc-select-side { min-width: 0; max-width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .rc-select-more-toggle::before, .rc-select-adv-caret { transition: none; } }
+
+/* ==== Design pass (2026-12-10): one look with Home / Contact (ink #253f47, muted #74888a, accent #218477, hairline #e2ebe8,
+   14-16 px cards), quieter secondary buttons, tighter Advanced so the first table rows show on a 1440 x 900 screen. ==== */
+.rc-select-page { --rc-sel-ink: var(--rc-ink, #253f47); --rc-sel-muted: var(--rc-muted, #74888a); --rc-sel-accent: var(--rc-accent, #218477);
+  --rc-sel-line: var(--rc-border, #e2ebe8); --rc-sel-soft: #f6faf8; color: var(--rc-sel-ink); }
+.rc-select-page .text-muted { color: var(--rc-sel-muted) !important; }
+/* species: the label is the page's eyebrow (as on Home / Contact), on one line with the switch */
+.rc-select-page .rc-select-head { margin: 10px 0 12px; align-items: center; }
+.rc-select-page .rc-select-species { flex: 0 1 400px; }
+.rc-select-page .rc-select-species .form-group { display: flex; align-items: center; gap: 12px; margin: 0; width: 100% !important; }
+.rc-select-page .rc-select-species label, .rc-select-page .rc-select-species .control-label { flex: 0 0 auto; margin: 0; font-size: 11px !important;
+  letter-spacing: .14em; text-transform: uppercase; font-weight: 700; color: var(--rc-sel-accent); }
+.rc-select-page .rc-select-species .form-group > div { flex: 1 1 auto; min-width: 0; }
+.rc-select-page .rc-select-species .selectize-input { border-radius: 10px; border-color: #c3d2ce; padding: 6px 10px; }
+/* cards */
+.rc-select-page .rc-simple, .rc-select-page .rc-selection-groups { border-color: var(--rc-sel-line); border-radius: 16px; margin-bottom: 0;
+  box-shadow: 0 6px 24px rgba(30, 71, 67, .06); }
+.rc-select-page .rc-simple { padding: 18px 20px; }
+.rc-select-page .rc-simple-status-text { font-size: 18px; letter-spacing: -.01em; }
+.rc-select-page .rc-simple-compare, .rc-select-page .rc-simple .rc-level-chooser { border-top-color: var(--rc-sel-line); }
+.rc-select-page .rc-simple label, .rc-select-page .rc-simple .control-label { color: var(--rc-sel-muted); }
+.rc-select-page .rc-simple .form-select, .rc-select-page .rc-simple .selectize-input { border-radius: 10px; border-color: #c3d2ce; }
+.rc-select-page .rc-simple select.form-select, .rc-select-page .rc-simple select.form-control { font-size: 14px !important; padding: 5px 30px 5px 10px; height: auto; min-height: 0; line-height: 1.5; }
+.rc-select-page .rc-simple .selectize-input { padding: 5px 10px; line-height: 1.5; }
+.rc-select-page .rc-simple .selectize-input, .rc-select-page .rc-simple .selectize-input input { font-size: 14px !important; }
+.rc-select-page .rc-simple-help { border-color: #c3d2ce; color: var(--rc-sel-muted); }
+.rc-select-page .rc-level-primary { border-radius: 12px; padding: 10px 14px; }
+.rc-select-page .rc-presets-one .rc-presets-title { color: var(--rc-sel-muted); font-size: 13px; }
+.rc-select-page .rc-preset-chip { border-color: #d5e2de; background: var(--rc-sel-soft); border-radius: 999px; }
+.rc-select-page .rc-presets-one .rc-preset-chip { padding: 3px 12px; }
+/* the Advanced switch: a quiet link under the card; when open it is the way back */
+.rc-select-more-opened { display: none; }
+.rc-select-page.rc-adv-open .rc-select-more-opened { display: inline; }
+.rc-select-page.rc-adv-open .rc-select-more-closed { display: none; }
+.rc-select-page .rc-select-more-toggle { margin-top: 8px; padding: 8px 6px; color: #1b6f64; font-size: 14.5px; }
+.rc-select-page .rc-select-more-toggle:hover { background: var(--rc-sel-soft); }
+.rc-select-page .rc-select-more-toggle:focus-visible { outline: 2px solid var(--rc-sel-accent); outline-offset: 1px; }
+.rc-select-page .rc-select-more-hint { color: var(--rc-sel-muted); }
+.rc-select-page.rc-adv-open .rc-select-more-toggle { width: auto; align-self: flex-start; margin-top: 6px; font-size: 13.5px; }
+.rc-select-page.rc-adv-open .rc-select-more-toggle::before { transform: rotate(135deg); }
+/* secondary buttons of the page (map tools, table actions, filter shortcuts): one outline look; the pressed state is teal */
+.rc-select-page .btn-outline-secondary { --bs-btn-color: var(--rc-sel-ink); --bs-btn-border-color: #c3d2ce; --bs-btn-bg: #fff;
+  --bs-btn-hover-bg: #f2f8f6; --bs-btn-hover-color: #1b6f64; --bs-btn-hover-border-color: var(--rc-sel-accent);
+  --bs-btn-active-bg: #e3f1ed; --bs-btn-active-color: #1b6f64; --bs-btn-active-border-color: var(--rc-sel-accent);
+  --bs-btn-disabled-color: #9aaba8; --bs-btn-disabled-border-color: #dde6e3; --bs-btn-focus-shadow-rgb: 33, 132, 119; }
+.rc-select-page .btn-outline-secondary { color: var(--rc-sel-ink); border-color: #c3d2ce; background-color: #fff; }
+.rc-select-page .btn-outline-secondary:disabled { color: #9aaba8; border-color: #dde6e3; }
+.rc-select-page .btn-outline-secondary:hover:not(:disabled):not(.active) { background-color: #f2f8f6; color: #1b6f64; border-color: var(--rc-sel-accent); }
+.rc-select-page .btn-outline-secondary.active, .rc-select-page .btn-outline-secondary:active { background-color: #e3f1ed; color: #1b6f64; border-color: var(--rc-sel-accent); }
+.rc-select-page .btn-outline-secondary.active { font-weight: 600; }
+.rc-select-page .btn-group > .btn-outline-secondary.active { z-index: 1; }
+/* map: toolbar, frame, captions */
+.rc-select-page .rc-umap { --rc-ink: var(--rc-sel-ink); --rc-muted: var(--rc-sel-muted); --rc-line: var(--rc-sel-line); margin: 0 0 6px; }
+.rc-select-page .rc-umap-extra { margin: 0 0 8px; }
+.rc-select-page .rc-umap-toolbar { margin-bottom: 8px; }
+.rc-select-page .rc-umap-extra-label, .rc-select-page .rc-umap-colour { font-size: 13px; font-weight: 600; color: var(--rc-sel-ink); }
+.rc-select-page .rc-umap-select, .rc-select-page .rc-umap-extra-gene.form-control { border-radius: 10px; border-color: #c3d2ce; font-size: 14px; }
+.rc-select-page .rc-umap-toolbar .btn, .rc-select-page .rc-umap-extra .btn { font-size: 13px; padding: 4px 11px; }
+.rc-select-page .rc-umap-status { font-size: 13px; }
+.rc-select-page .rc-umap-stage { border-radius: 14px; }
+.rc-select-page .rc-umap-legend-title { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; font-weight: 700; color: var(--rc-sel-accent); margin-bottom: 6px; }
+.rc-select-page .rc-umap-legend-row:hover { background: #f2f8f6; }
+.rc-select-page .rc-select-note { color: var(--rc-sel-muted) !important; }
+/* Advanced says this in the Groups card and the legend; the map and the table move up instead */
+.rc-select-page.rc-adv-open .rc-select-note { display: none; }
+/* ---- Advanced: "Groups" and "Open in" are one card (make groups, then open them) ---- */
+.rc-select-page.rc-adv-open .rc-select-side { gap: 0; }
+.rc-select-page.rc-adv-open .rc-selection-groups { border-radius: 16px 16px 0 0; padding: 14px 16px 12px; box-shadow: none; }
+.rc-select-page.rc-adv-open .rc-simple { border-radius: 0 0 16px 16px; border-top: 0; padding: 12px 16px 12px; background: var(--rc-sel-soft);
+  box-shadow: 0 10px 24px rgba(30, 71, 67, .06); }
+.rc-select-page.rc-adv-open .rc-level-primary { font-size: 15px; padding: 8px 14px; }
+.rc-select-adv-head { align-items: center; margin-bottom: 10px; }
+.rc-select-adv-title b { display: block; font-size: 17px; letter-spacing: -.01em; line-height: 1.25; }
+.rc-select-adv-title small { display: block; font-size: 12.5px; line-height: 1.35; }
+.rc-select-adv-title small::first-letter { text-transform: uppercase; }
+.rc-select-page .rc-select-adv-builder > summary { font-size: 13.5px; padding: 5px 12px; font-weight: 600; }
+.rc-select-page .rc-select-adv-builder-menu { top: 62px; border-color: var(--rc-sel-line); border-radius: 16px; padding: 14px 16px;
+  box-shadow: 0 14px 40px rgba(30, 71, 67, .18); }
+.rc-select-page .rc-select-adv-builder-menu .nav-tabs { border-bottom-color: var(--rc-sel-line); margin-top: 6px; }
+.rc-select-page .rc-select-adv-builder-menu .nav-tabs .nav-link { color: #3c5157; border: 0; border-bottom: 2px solid transparent; }
+.rc-select-page .rc-select-adv-builder-menu .nav-tabs .nav-link.active { color: #1b6f64; font-weight: 600; border-bottom-color: var(--rc-sel-accent); background: none; }
+/* new group: what is highlighted, then name + button on one line */
+.rc-select-page .rc-selection-groups .rc-selgroups { margin: 0 0 8px; }
+.rc-select-page .rc-selgroups-new { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; margin-bottom: 8px; }
+.rc-select-page .rc-selgroups-current { grid-column: 1 / -1; min-width: 0; font-size: 13px; font-weight: 600; color: #3c5157; }
+.rc-select-page .rc-selgroups-name, .rc-select-page .rc-selgroups-name .form-group, .rc-select-page .rc-selgroups-name .form-control { width: 100% !important; }
+.rc-select-page .rc-selgroups-new .form-control { border-radius: 10px; border-color: #c3d2ce; padding: 5px 10px; }
+.rc-select-page .rc-selgroups-new .btn { font-size: 13.5px; padding: 5px 12px; white-space: nowrap; }
+.rc-select-page .rc-selgroups-empty { font-size: 13px; line-height: 1.45; margin: 0; }
+.rc-select-page .rc-selgroups-row { border-top-color: var(--rc-sel-line); padding: 6px 0; }
+.rc-select-page .rc-selgroups-combine { border-top-color: var(--rc-sel-line); }
+.rc-select-page .rc-level-coverage { font-size: 12px; }
+.rc-select-page .rc-selgroups-foot .btn { font-size: 13px; padding: 3px 10px; }
+/* ---- library table ---- */
+.rc-select-page.rc-adv-open .rc-select-more-body { margin-top: 12px; }
+.rc-select-page .rc-select-table > .rc-selection-head { margin-bottom: 6px; }
+.rc-select-page .rc-select-table > .rc-selection-head b { font-size: 17px; letter-spacing: -.01em; margin-right: 6px; }
+.rc-select-page .rc-select-table > .rc-selection-head small { font-size: 13px; }
+.rc-select-page .observatory-dt-top { font-size: 13px; color: var(--rc-sel-muted); gap: 10px; margin-bottom: 6px; }
+.rc-select-page .observatory-dt-top .form-select, .rc-select-page .observatory-dt-top .form-control { font-size: 13px; border-radius: 10px; border-color: #c3d2ce; }
+.rc-select-page .observatory-dt-top .observatory-dt-action { font-size: 13px; padding: 4px 11px; }
+.rc-select-page .observatory-dt-top .dataTables_paginate { flex: 0 0 auto; }
+.rc-select-page .observatory-dt-top .pagination { flex-wrap: nowrap; margin: 0; }
+/* ---- phones and narrow windows ---- */
+@media (max-width: 1000px) {
+  .rc-select-page .rc-select-adv-builder-menu { top: auto; }
+  .rc-select-page .rc-select-note { display: block; }
+  .rc-select-page.rc-adv-open .rc-select-note { display: none; }
+}
+@media (max-width: 760px) {
+  .rc-select-page .rc-select-head { margin: 8px 0 10px; }
+  .rc-select-page .rc-select-species { flex: 1 1 100%; }
+  .rc-select-page .rc-simple { padding: 16px; }
+  .rc-select-page .rc-select-adv-builder-menu { padding: 12px; border-radius: 14px; }
+  .rc-select-page .rc-umap-extra-gene.form-control { flex: 1 1 120px; }
+  .rc-select-page .rc-umap-toolbar .btn, .rc-select-page .rc-umap-extra .btn { padding: 6px 12px; }   /* touch targets */
+  .rc-select-page .rc-umap-colour { flex: 1 1 100%; min-width: 0; }
+  .rc-select-page .rc-umap-colour .rc-umap-select { flex: 1 1 0; width: 0; min-width: 0; max-width: none; }
+  .rc-select-page .rc-umap-extra-label { flex: 1 1 100%; }
+  .rc-select-page .rc-simple .rc-level-buttons .btn.rc-level-quiet { padding: 4px 5px; }
+  .rc-select-page .rc-umap-status { flex-basis: auto; margin-left: auto; }
+  /* table controls wrap (they were one scrolling line with the page numbers stacked) */
+  .rc-select-page .observatory-dt-top { flex-wrap: wrap; overflow: visible; white-space: normal; gap: 8px 10px; }
+  .rc-select-page .observatory-dt-top .observatory-dt-actions { flex: 1 1 100%; flex-wrap: wrap; order: 3; }
+  .rc-select-page .observatory-dt-top .dataTables_filter { flex: 1 1 140px; margin-left: 0; }
+  .rc-select-page .observatory-dt-top .dataTables_filter input { width: 100%; margin: 0; }
+  .rc-select-page .observatory-dt-top .dataTables_info { order: 4; flex: 1 1 auto; }
+  .rc-select-page .observatory-dt-top .dataTables_paginate { order: 5; max-width: 100%; overflow-x: auto; }
+}

@@ -38,6 +38,9 @@ if (!is.null(changed)) {
   hit <- vapply(basename(files), function(f) f %in% direct || any(vapply(words, grepl, logical(1), x = tolower(f), fixed = TRUE)), logical(1))
   files <- files[hit]
   message("changed vs ", ref, ": ", length(ch), " files -> ", length(files), " test files")
+  tier <- "changed"
+} else if (!is.null(pattern) && !isTRUE(pattern)) {
+  tier <- "selected"
 } else if (tier == "fast") {
   files <- files[is.na(secs[basename(files)]) | secs[basename(files)] <= max_s]
 }

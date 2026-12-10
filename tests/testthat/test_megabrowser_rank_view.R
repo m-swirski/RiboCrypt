@@ -274,3 +274,41 @@ test_that("layout options: ORF model lane, relative x axis, colour bar below, ax
   expect_identical(keys[[1]]$marker$symbol, "square")
   expect_match(as.character(megabrowser_view_controls(shiny::NS("mb"))), "min. reads apply inside it", fixed = TRUE)
 })
+
+test_that("view window: autoscale / double-click show the top profile over the full gene, like the heatmap", {
+  # t1210-rc-6c-profile (Håkon 2026-12-10): with the Fig. 6C preset (view window 27:582) autoscale or double-click
+  # returned the heatmap to the full gene, but the top profile was masked to the window, so its line kept the
+  # initial zoom and there was no full-gene line
+  obj <- rank_table_obj(libraries = 40L, positions = 30L)
+  score <- stats::setNames(seq_len(40), colnames(obj$table))
+  tab <- megabrowser_rank_table(obj, score, "S", c(0.5, 0.9), stretch = TRUE)$table
+  fc <- megabrowser_anchor_fold_change(tab, rank_counts(obj), anchor = c(8L, 12L), window = c(8L, 20L))
+  full <- megabrowser_full_x_range(NULL, fc)
+  expect_equal(full, c(1, 30))
+  # the x reset of both actions: autoscale (server sync of the relayout event) and double-click (JS reset layout)
+  autoscale <- mb_x_relayout_from_event(mb_read_axis_event(list("xaxis.autorange" = TRUE), "xaxis"), full)
+  expect_equal(autoscale[["xaxis.range"]], full)
+  expect_equal(megabrowser_peer_reset_layout(full)[["xaxis.range"]], full)
+  # heatmap columns and the profile line cover the same (full) range
+  heat_x <- range(attr(fc, "x_values"))
+  top <- plotly::plotly_build(megabrowser_anchor_profile_plot(attr(fc, "anchor_profiles"), full, dark = TRUE))$x
+  for (tr in top$data[vapply(top$data, function(d) identical(d$type, "scatter") && length(d$x) > 2, logical(1))]) {
+    drawn <- range(tr$x[is.finite(unlist(tr$y))])
+    expect_lte(drawn[1], heat_x[1] + 1); expect_gte(drawn[2], heat_x[2] - 1)   # 3-nt running mean: 1 nt at each end
+  }
+  # the window still defines the shares (normalisation), so values inside the window are unchanged
+  in_win <- megabrowser_anchor_fold_change(tab, rank_counts(obj), anchor = c(8L, 12L), window = c(8L, 20L))
+  p <- attr(in_win, "anchor_profiles"); expect_true(all(is.finite(p[position %in% 10:18]$value)))
+  # values inside the window do not depend on signal outside it (smoothing stays inside the window)
+  spiked <- rank_counts(obj); spiked[7, ] <- spiked[7, ] * 50L
+  ps <- attr(megabrowser_anchor_fold_change(tab, spiked, anchor = c(8L, 12L), window = c(8L, 20L)), "anchor_profiles")
+  expect_equal(ps[in_window == TRUE]$value, p[in_window == TRUE]$value)
+  expect_true(all(is.na(p[position %in% c(8L, 20L)]$value)))
+  # the y range stays that of the view window (initial paper view), so a peak outside it does not flatten the profile
+  p[position == 2L, value := 100]
+  yr <- unlist(plotly::plotly_build(megabrowser_anchor_profile_plot(p, full, dark = TRUE))$x$layout$yaxis$range)
+  expect_equal(yr, c(0, 1.08 * max(p[in_window == TRUE & is.finite(value)]$value)))
+  expect_lt(yr[2], 100)
+  no_win <- attr(megabrowser_anchor_fold_change(tab, rank_counts(obj), anchor = c(8L, 12L)), "anchor_profiles")
+  expect_null(plotly::plotly_build(megabrowser_anchor_profile_plot(no_win, full))$x$layout$yaxis$range)
+})

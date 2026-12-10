@@ -227,6 +227,8 @@ RiboCrypt_app <- function(
     libtypes = c(as.character(all_exp$libtypes %||% rep(NA_character_, nrow(all_exp))),
                  rep(NA_character_, nrow(all_exp_meta)))), species_pairing_on)
   server <- function(input, output, session) {
+    rc_init_note_activity()  # deferred start-up pre-renders wait while a visitor is served (rc_init_queue_wait())
+    session$onFlushed(rc_init_note_activity, once = FALSE)
     experimental_session_init(session, experimental_unlock)
     rc_first_render_gate(input, session)  # prewarms of hidden pages wait for the landing tab's first render
     rc_plotly_session_load(session, isTRUE(nrow(all_exp_meta) > 0L) && !isTRUE(as.logical(browser_options[["plot_on_start"]])))
@@ -456,6 +458,7 @@ RiboCrypt_app <- function(
   app <- rc_static_asset_route(app)  # Plotly under a content-versioned URL with a 1-year Cache-Control ("cached" preload mode)
   if (is.null(rc_access_context())) app <- rc_blob_route(app)  # binary heatmap matrices over HTTP (speed_blob_route.R)
   if (is.null(rc_access_context()) && rc_static_ui_cache_enabled()) app <- cache_static_app_ui(app)
+  app <- rc_activity_route(app)  # a page request pauses the deferred start-up pre-renders (rc_init_queue_wait())
   page$app <- app
   rc_init_log_finish()
   app

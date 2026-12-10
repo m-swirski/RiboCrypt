@@ -374,10 +374,20 @@ rc_browser_arrival_server <- function(input, session, kickoff, rv, tab = "browse
   shiny::observeEvent(rv$changed, {
     has_drawn <- isTRUE(shiny::isolate(input$go) > 0) || isTRUE(shiny::isolate(kickoff()))
     if (shiny::isolate(visible()) && has_drawn && rc_browser_auto_draw_on_switch()) {
+      # the gene observer (priority 5, same flush) stored the isoform it sent: press as soon as the client shows
+      # it (no debounce on the inputs' round trip, which waited for the annotation prewarm)
+      page <- sub("-$", "", ns(""))
+      tx <- tryCatch(session$userData$rc_annotation_tx[[page]], error = function(e) NULL)
+      if (is.character(tx) && length(tx) == 1L && nzchar(tx)) {
+        session$userData$rc_annotation_tx[[page]] <- NULL
+        session$sendCustomMessage("rc-click-when-ready", list(button = ns("go"), select = ns("tx"), output = ns("c"),
+                                                              value = tx, cancel_on_user_click = TRUE))
+        return()
+      }
       switched(TRUE)
       pending(TRUE)
     }
-  }, ignoreInit = TRUE)
+  }, ignoreInit = TRUE, priority = 1)
   shiny::observeEvent(input$go, switched(FALSE), ignoreInit = TRUE, priority = 10)
   ready <- shiny::debounce(shiny::reactive(list(visible(), pending(), input$gene, input$tx,
                                                 input$library, input$dff)), 300)

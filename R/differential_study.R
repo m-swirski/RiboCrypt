@@ -77,7 +77,7 @@ differential_cached_read <- function(path, reader) {
 differential_metadata <- function(runs, sources = getOption("RiboCrypt.differential_metadata")) {
   sources <- sources[file.exists(path.expand(as.character(sources)))]
   if (!length(sources)) return(NULL)
-  cols <- c("Run", "Experiment", "BioProject", "LIBRARYTYPE", "KEEP", differential_bio_factors(), differential_protocol_factors(), "REPLICATE", "BATCH")
+  cols <- differential_metadata_columns()
   tabs <- lapply(path.expand(sources), function(f) differential_cached_read(f, function(p) {
     head <- names(data.table::fread(p, nrows = 0L))
     x <- data.table::fread(p, select = intersect(cols, head), colClasses = "character", showProgress = FALSE)
@@ -87,6 +87,43 @@ differential_metadata <- function(runs, sources = getOption("RiboCrypt.different
   x <- data.table::rbindlist(tabs, fill = TRUE)
   x <- x[Run %in% runs]
   unique(x, by = c("Run", "LIBRARYTYPE"))
+}
+
+#' Metadata columns read for a differential design (also the columns of its content fingerprint)
+#' @keywords internal
+differential_metadata_columns <- function() {
+  c("Run", "Experiment", "BioProject", "LIBRARYTYPE", "KEEP", differential_bio_factors(), differential_protocol_factors(), "REPLICATE", "BATCH")
+}
+
+#' Columns read from the duplicate-link sources
+#' @keywords internal
+differential_duplicate_columns <- function() c(differential_metadata_columns(), "COMMENT")
+
+#' Content fingerprint specs of the shared tables a study's design reads
+#'
+#' Metadata sources: the rows of the study's Runs (all Runs of its experiments, a superset of the
+#' design) over the design columns. Duplicate sources: the rows of the study's BioProjects, and the
+#' rows of every Run their COMMENTs name as the kept copy. A rewrite of these files that leaves those
+#' rows unchanged keeps the stored products fresh (rc_product_content_spec()).
+#' @param runs character, Runs of the study's experiments
+#' @param bioprojects character, BioProjects of the study
+#' @param metadata_sources,duplicate_sources character, files listed as inputs
+#' @return list of rc_product_content_spec()
+#' @keywords internal
+differential_study_content <- function(runs, bioprojects, metadata_sources = character(), duplicate_sources = character()) {
+  out <- lapply(metadata_sources, function(f) rc_product_content_spec(f, "Run", runs, differential_metadata_columns()))
+  for (f in duplicate_sources) {
+    rows <- differential_cached_read(path.expand(f), function(p) {
+      head <- names(data.table::fread(p, nrows = 0L))
+      data.table::fread(p, select = intersect(c("Run", "BioProject", "COMMENT"), head), colClasses = "character", showProgress = FALSE)
+    })
+    hit <- if (all(c("BioProject", "COMMENT") %in% names(rows))) rows[BioProject %in% bioprojects]$COMMENT else character()
+    m <- regmatches(hit, regexec("(?i)(duplicate of|identical reads/alignments to)\\s+([SED]RR[0-9]+)", hit, perl = TRUE))
+    targets <- unique(unlist(lapply(m, function(z) if (length(z) == 3L) z[3])))
+    out <- c(out, list(rc_product_content_spec(f, "BioProject", bioprojects, differential_duplicate_columns()),
+                       rc_product_content_spec(f, "Run", targets, differential_duplicate_columns())))
+  }
+  out
 }
 
 #' Files holding ALL sheet rows (KEEP = FALSE included) next to the metadata sources
@@ -136,8 +173,7 @@ differential_duplicate_links <- function(meta) {
 #' @keywords internal
 differential_duplicate_rows <- function(bioprojects, sources = differential_duplicate_sources()) {
   if (!length(sources)) return(NULL)
-  cols <- c("Run", "Experiment", "BioProject", "LIBRARYTYPE", "KEEP", "COMMENT", differential_bio_factors(), differential_protocol_factors(),
-            "REPLICATE", "BATCH")
+  cols <- differential_duplicate_columns()
   tabs <- lapply(sources, function(f) differential_cached_read(f, function(p) {
     head <- names(data.table::fread(p, nrows = 0L))
     differential_duplicate_links(data.table::fread(p, select = intersect(cols, head), colClasses = "character", showProgress = FALSE))
@@ -237,6 +273,8 @@ differential_study_inputs <- function(study, exp_dir = NULL, available = NULL,
   design_source <- "experiment"
   duplicates <- data.table::data.table(Run = character(), modality = character(), data_run = character(), data_experiment = character())
   meta <- differential_metadata(samples$Run, metadata_sources)
+  candidate_runs <- samples$Run
+  content <- list()
   units <- NULL
   if (!is.null(meta) && nrow(meta)) {
     # Duplicate links (differential_duplicate_links()): this study's re-uploaded libraries join its
@@ -270,14 +308,20 @@ differential_study_inputs <- function(study, exp_dir = NULL, available = NULL,
         meta <- rbind(meta, d[, intersect(names(meta), names(d)), with = FALSE], fill = TRUE)
         duplicates <- rbind(duplicates, data.table::data.table(Run = d$Run, modality = m, data_run = d$kept, data_experiment = src))
       }
-      if (nrow(duplicates)) inputs <- c(inputs, duplicate_sources)
+      if (nrow(duplicates)) {
+        inputs <- c(inputs, duplicate_sources)
+        content <- c(content, differential_study_content(character(), unique(c(meta$BioProject, sub("-.*$", "", study))),
+                                                         duplicate_sources = duplicate_sources))
+      }
     }
     meta[, modality := differential_modality_of(LIBRARYTYPE)]
     if ("Experiment" %in% names(meta)) units <- unique(meta[, .(Run, modality, unit = as.character(Experiment))], by = c("Run", "modality"))
     meta <- differential_samples(meta)
     samples <- merge(unique(samples[, .(Run, modality)]), meta, by = c("Run", "modality"))
     design_source <- "metadata"
-    inputs <- c(inputs, metadata_sources[file.exists(path.expand(as.character(metadata_sources)))])
+    used <- metadata_sources[file.exists(path.expand(as.character(metadata_sources)))]
+    inputs <- c(inputs, used)
+    content <- c(differential_study_content(unique(c(candidate_runs, samples$Run)), character(), used), content)
   }
   for (m in names(counts)) {
     runs <- intersect(colnames(counts[[m]]), samples[modality == m, Run])
@@ -297,7 +341,7 @@ differential_study_inputs <- function(study, exp_dir = NULL, available = NULL,
   canonical <- if (file.exists(can_file)) differential_cached_read(can_file, function(p) readLines(p, warn = FALSE))
   genes <- differential_gene_rows(ids, totals, tx2gene, canonical)
   counts <- lapply(counts, function(m) m[genes$id, , drop = FALSE])
-  list(study = study, samples = samples, counts = counts, genes = genes, inputs = unique(inputs),
+  list(study = study, samples = samples, counts = counts, genes = genes, inputs = unique(inputs), content = content,
        design_source = design_source, experiments = exps, runs = tech$runs, duplicates = duplicates)
 }
 

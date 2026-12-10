@@ -118,7 +118,7 @@ build_one <- function(study) {
     }
     secs <- proc.time()[["elapsed"]] - t0
     runs <- unlist(lapply(inp$counts, colnames), use.names = FALSE)
-    w <- function(id, value) rc("rc_product_write")(id, value, out_dir, key = study, inputs = inp$inputs, runs = runs,
+    w <- function(id, value) rc("rc_product_write")(id, value, out_dir, key = study, inputs = inp$inputs, runs = runs, content = inp$content,
                                                     params = params, seconds = secs)
     w(pid("differential_results"), out$results); w(pid("differential_qc"), out$qc); w(pid("differential_index"), out$index)
     row$n_contrasts <- uniqueN(out$index$contrast_id); row$n_tested <- uniqueN(out$index$contrast_id[out$index$tested])

@@ -69,9 +69,11 @@ rc_product_status_dir <- function(id, dir, key = NULL, runs = NULL, params = NUL
 #' @param runs character or NULL, Runs of the product
 #' @param params list or NULL
 #' @param allow_bio_data logical, needed to write a manifest under Bio_data (publication)
+#' @param content list of rc_product_content_spec() (see rc_product_write())
 #' @return path of the manifest (invisible)
 #' @keywords internal
-rc_product_adopt <- function(id, dir, key = NULL, inputs = character(), runs = NULL, params = NULL, allow_bio_data = FALSE) {
+rc_product_adopt <- function(id, dir, key = NULL, inputs = character(), runs = NULL, params = NULL, allow_bio_data = FALSE,
+                             content = NULL) {
   p <- rc_products(id)
   if (rc_product_is_bio_data(dir) && !isTRUE(allow_bio_data)) stop("Refusing to adopt product '", id, "' under Bio_data without allow_bio_data = TRUE")
   path <- file.path(path.expand(dir), rc_product_file(p, key))
@@ -88,7 +90,8 @@ rc_product_adopt <- function(id, dir, key = NULL, inputs = character(), runs = N
   if (length(newer)) stop("Input newer than the product, not adopted (rebuild it): ", basename(newer[1]))
   man <- list(id = id, version = p$version, params = params, runs_digest = if (!is.null(runs)) rc_product_runs_digest(runs),
               inputs = rc_product_input_sig(inputs), built_at = format(file.mtime(path), tz = "UTC", usetz = TRUE), seconds = NA_real_,
-              outputs = path, key = key, n_runs = length(unique(runs)), contract = 1L, schema = cols, adopted = TRUE)
+              outputs = path, key = key, n_runs = length(unique(runs)), contract = 1L, schema = cols, adopted = TRUE,
+              content = if (length(content)) rc_product_content_record(content))
   mpath <- rc_product_manifest_path(path, id, if (p$keyed) key)
   tmp <- paste0(mpath, ".tmp-", Sys.getpid())
   saveRDS(man, tmp)

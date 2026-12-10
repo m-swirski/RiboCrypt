@@ -117,3 +117,29 @@ test_that("SVG compatibility conversion does not mutate the cached widget", {
   expect_identical(p$x$data[[1]]$type, "scattergl")
   expect_identical(q$x$data[[1]]$type, "scatter")
 })
+
+test_that("precomputed cache uses the UMAP/collection intersection, like the live view, and says how many were left out", {
+  runs <- c("SRR1", "SRR2", "SRR3", "SRR4", "SRR5")
+  dt <- data.table::data.table(sample = c("SRR2", "SRR1", "SRR4"), `UMAP 1` = 1:3, `UMAP 2` = 4:6,
+                               tissue = "t", cell_line = "c", BioProject = "P", author = "a", inhibitors = "none",
+                               tissues_cell_lines = "t | c")
+  exp <- structure(list(), class = "fake_exp")
+  path <- withr::local_tempfile(fileext = ".rds")
+  src <- withr::local_tempfile(fileext = ".fst"); writeLines("x", src)
+  local_mocked_bindings(rc_access_context = function() NULL, rc_umap_source_file = function(df) src,
+                        rc_umap_cache_source_hash = function(df) "md5",
+                        load_data_umap_internal = function(species, color.by, embedding) {
+                          d <- rc_umap_align_runs(data.table::copy(dt), runs)   # what the live loader does (warns)
+                          d[, color_column := paste(tissue, cell_line, sep = " | ")]
+                          d
+                        })
+  local_mocked_bindings(name = function(x) "all_samples-Test", runIDs = function(x) runs, .package = "ORFik")
+  expect_message(precompute_observatory_umap(exp, path), "2 of 5 collection libraries have no UMAP coordinates.*SRR3, SRR5")
+  x <- readRDS(path)
+  expect_identical(x$runs, runs)                       # the cache key stays the collection's Run list
+  expect_true(rc_umap_cache_valid(x, "md5", runs, as.character(utils::packageVersion("plotly"))))
+  txt <- paste(unlist(lapply(x$plot$x$data, function(tr) c(tr$text, tr$hovertext, tr$customdata)), use.names = FALSE), collapse = " ")
+  expect_true(all(vapply(c("SRR1", "SRR2", "SRR4"), grepl, logical(1), x = txt)))
+  expect_false(any(vapply(c("SRR3", "SRR5"), grepl, logical(1), x = txt)))
+  expect_silent(rc_umap_cache_message_dropped(runs, runs))
+})

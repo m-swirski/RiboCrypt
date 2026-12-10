@@ -6,7 +6,9 @@
   const NS = 'http://www.w3.org/2000/svg';
   // Radii in viewBox units (centre 0,0)
   // CHAR: approximate width of one label character (12.5 px italic sans) for placing silhouettes after the names
-  const G = { R0: 118, R1: 296, B0: 306, BK: 21, LAB: 400, CHAR: 6.7, ICON_SIZE: 30 };
+  const G = { R0: 118, R1: 296, B0: 306, BK: 21, LAB: 400, CHAR: 6.7, ICON_SIZE: 30, HOVER: 2.2, HOVER_TOUCH: 1.4 };
+  // Hover enlargement of the silhouettes: only where a real hover exists (mouse); touch keeps the old 1.4x without a shift
+  const hoverScale = () => (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches) ? G.HOVER : G.HOVER_TOUCH;
   const EXTRA = { Viruses: '#a3a59c', Unclassified: '#b8c0bc' };
   const PHONE_WIDTH = 640;
 
@@ -126,6 +128,8 @@
     const svg = root.querySelector('#rc-home-atlas'), tip = root.querySelector('#rc-home-tooltip');
     const colours = Object.fromEntries(tree.groups.map(g => [g.name, g.colour]));
     const n = tree.n_tips, gap = tree.gap, slot = 2 * Math.PI / (n + gap), icons = iconLayout(tree);
+    const hs = hoverScale(), hover = hs > G.HOVER_TOUCH;
+    // the viewBox keeps the resting size; an enlarged icon may reach past it (the svg has overflow:visible, the card padding takes it)
     const view = Math.ceil(Math.max(G.LAB + 140, ...icons.map(p => p.r + p.size / 2)) + 6);
     svg.replaceChildren();
     svg.setAttribute('viewBox', `${-view} ${-view} ${2 * view} ${2 * view}`);
@@ -160,7 +164,11 @@
     const tipEls = [];
     // species -> its silhouette(s): hovering / focusing a species enlarges its icon (CSS .rc-home-icon-hover)
     const iconsOf = new Map();
-    const iconHover = (t, on) => (iconsOf.get(t.species) || []).forEach(im => im.classList.toggle('rc-home-icon-hover', on));
+    const iconHover = (t, on) => (iconsOf.get(t.species) || []).forEach(im => {
+      // SVG has no z-index: re-append to draw the enlarged icon over its neighbours, and force a reflow so the transition still runs
+      if (on && im.parentNode && im.parentNode.lastChild !== im) { im.parentNode.appendChild(im); im.getBoundingClientRect(); }
+      im.classList.toggle('rc-home-icon-hover', on);
+    });
     joined.tips.forEach((t, i) => {
       const a = angle(t.y, n, gap), deg = a * 180 / Math.PI, colour = colours[t.group] || '#999', off = !t.target;
       el('path', { d: `M${pt(G.R1, a)}L${pt(G.B0 - 1, a)}`, class: 'rc-home-guide' }, lGuide);
@@ -204,6 +212,12 @@
       const s = icons[k].size / Math.max(ic.w, ic.h), c = pt(icons[k].r, icons[k].a), g = tree.groups.findIndex(x => x.name === (joined.tips.find(t => t.species === ic.species[0]) || {}).group);
       const img = el('image', { href: base + ic.file, x: (c[0] - ic.w * s / 2).toFixed(1), y: (c[1] - ic.h * s / 2).toFixed(1),
         width: (ic.w * s).toFixed(1), height: (ic.h * s).toFixed(1), filter: `url(#rc-home-tint-${Math.max(0, g)})` }, lIcon);
+      img.style.setProperty('--rc-hs', hs);
+      if (hover) { // grow outward (radially) so the enlarged icon does not cover its own label
+        const sh = (hs - 1) * icons[k].size / 2;
+        img.style.setProperty('--rc-hx', `${(sh * Math.cos(icons[k].a)).toFixed(1)}px`);
+        img.style.setProperty('--rc-hy', `${(sh * Math.sin(icons[k].a)).toFixed(1)}px`);
+      }
       (ic.species || []).forEach(sp => { if (!iconsOf.has(sp)) iconsOf.set(sp, []); iconsOf.get(sp).push(img); });
     });
     // centre

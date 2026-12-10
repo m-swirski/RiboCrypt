@@ -4,7 +4,7 @@
 .rc-home-card{background:#fff;border:1px solid #e2ebe8;border-radius:16px;padding:20px;margin-bottom:18px;position:relative}
 .rc-home-card h3{margin:0 0 8px;font-size:19px}.rc-home-card .help-block,.rc-home-card .form-text{font-size:12px;color:#788d8a}
 #rc-home-root{position:relative}
-#rc-home-atlas{width:100%;max-height:860px;display:block;margin:0 auto;font-family:Helvetica,Arial,sans-serif}
+#rc-home-atlas{overflow:visible;width:100%;max-height:860px;display:block;margin:0 auto;font-family:Helvetica,Arial,sans-serif}
 .rc-home-branch,.rc-home-cladearc{fill:none;stroke-linecap:round}.rc-home-branch{stroke-width:1.6}.rc-home-cladearc{stroke-width:3.5;opacity:.85}
 .rc-home-guide{stroke:#e3e8e6;stroke-width:.6}.rc-home-scale{stroke:#7a8885;stroke-width:.8}.rc-home-scaletext{font-size:10px;fill:#6b7977}
 .rc-home-label{font-size:12.5px;font-style:italic;pointer-events:none}.rc-home-label.rc-home-hover,.rc-home-label.rc-home-chosen{font-weight:700;font-size:13.5px}
@@ -12,9 +12,9 @@
 .rc-home-hit{fill:var(--rc-clade,#999);fill-opacity:0;cursor:pointer;outline:none}
 .rc-home-hit:hover,.rc-home-hit:focus{fill-opacity:.1}.rc-home-hit:focus-visible{stroke:var(--rc-clade,#999);stroke-width:1.5;fill-opacity:.14}
 .rc-home-hit[aria-disabled=true]{cursor:default}
-.rc-home-icons image{pointer-events:none;transform-box:fill-box;transform-origin:center;transition:transform .18s ease-out}
+.rc-home-icons image{pointer-events:none;transform-box:fill-box;transform-origin:center;transition:transform .22s ease-out}
 /* hover / focus on a species enlarges its silhouette; SVG transforms do not move the layout */
-.rc-home-icons image.rc-home-icon-hover{transform:scale(1.4)}
+.rc-home-icons image.rc-home-icon-hover{transform:translate(var(--rc-hx,0),var(--rc-hy,0)) scale(var(--rc-hs,1.4))}
 @media (prefers-reduced-motion:reduce){.rc-home-icons image{transition:none}}
 .rc-home-c1{font-size:40px;fill:#253f47;font-family:Georgia,serif}.rc-home-c2{font-size:14px;fill:#4b7972;letter-spacing:.08em}
 .rc-home-c3{font-size:13px;fill:#4b7972}.rc-home-c4{font-size:11px;fill:#9aaba8;letter-spacing:.06em}

@@ -794,18 +794,25 @@ ortholog_plot <- function(data, frames = FALSE, is_cellphone = FALSE) {
   tracks <- data$tracks
   xs <- seq.int(min(tracks$x), max(tracks$x))
   colorscale <- list(c(0, "#ffffff"), c(1, "#0b2559"))
+  ink <- "#253f47"; muted <- "#74888a"
   label <- function(x) sub("^(\\w)\\w* (\\w+)$", "\\1. \\2", x)
   # many species (e.g. "Add all"): rows are labelled "<species> <track>" on the y ticks instead of a
-  # rotated title per panel (titles of thin panels overlap), and the row height shrinks (below)
+  # rotated title per panel (titles of thin panels overlap), and the row height shrinks (below).
+  # Phones always label the rows (a rotated title next to the tick labels leaves no room for the tracks).
   compact <- length(data$species) > getOption("RiboCrypt.ortholog_compact_species", 8L)
-  panels <- list(); heights <- numeric()
+  row_labels <- compact || is_cellphone
+  tick_size <- if (is_cellphone) 10 else 11
+  panels <- list(); rows <- numeric(); kind <- character()
   for (s in data$species) {
     h <- ortholog_heatmap_matrix(tracks, s, xs)
     k <- nrow(h$z)
     p <- plotly::plot_ly(x = xs, y = seq_len(k) - 1L, z = h$z, text = h$text, type = "heatmap",
                          hoverinfo = "text", colorscale = colorscale, zmin = 0, zmax = 1,
-                         showscale = s == data$species[1],
-                         colorbar = list(title = "sqrt(signal / max)", len = 0.3, y = 1, yanchor = "top"))
+                         # phones: no colour bar (it took a third of the width; the hover gives the value)
+                         showscale = s == data$species[1] && !is_cellphone,
+                         colorbar = list(title = list(text = "sqrt(signal / max)", side = "top", font = list(size = 11, color = muted)),
+                                         lenmode = "pixels", len = 150, thickness = 12, y = 1, yanchor = "top", outlinewidth = 0,
+                                         tickvals = c(0, 0.5, 1), tickfont = list(size = 10, color = muted)))
     stop_x <- data$stops[[s]] + 0.5
     p <- plotly::add_trace(p, x = c(0.5, NA, stop_x, stop_x), y = c(-0.5, NA, -0.5, k - 0.5),
                            type = "scatter", mode = "lines", inherit = FALSE, hoverinfo = "skip",
@@ -814,11 +821,12 @@ ortholog_plot <- function(data, frames = FALSE, is_cellphone = FALSE) {
                            inherit = FALSE, hoverinfo = "skip", showlegend = FALSE,
                            line = list(color = "black", width = 1, dash = "dot"))
     p <- plotly::layout(p, yaxis = list(tickvals = seq_len(k) - 1L,
-                                        ticktext = if (compact) paste(label(s), rownames(h$z)) else rownames(h$z),
-                                        tickfont = if (compact) list(size = 10),
-                                        title = list(text = if (compact) "" else label(s)), zeroline = FALSE,
+                                        ticktext = if (row_labels) paste0("<i>", label(s), "</i> ", rownames(h$z)) else rownames(h$z),
+                                        tickfont = list(size = tick_size, color = ink), ticks = "",
+                                        title = list(text = if (row_labels) "" else paste0("<i>", label(s), "</i>"),
+                                                     font = list(size = 13, color = ink)), zeroline = FALSE,
                                         showgrid = FALSE, autorange = "reversed"))
-    panels[[length(panels) + 1L]] <- p; heights <- c(heights, k)
+    panels[[length(panels) + 1L]] <- p; rows <- c(rows, k); kind <- c(kind, "track")
     if (frames && "RFP" %in% rownames(h$z)) {
       d <- tracks[species == s & modality == "RFP" & !is.na(total)]
       cds_max <- max(d[codon >= 1 & codon <= max(1, data$stops[[s]])]$total, 1)
@@ -829,33 +837,48 @@ ortholog_plot <- function(data, frames = FALSE, is_cellphone = FALSE) {
                               name = paste0("frame ", fr), legendgroup = paste0("frame", fr),
                               showlegend = s == data$species[1], hoverinfo = "x+y")
       }
-      f <- plotly::layout(f, yaxis = list(title = list(text = paste(label(s), "RFP")), showgrid = FALSE))
-      panels[[length(panels) + 1L]] <- f; heights <- c(heights, 2)
+      f <- plotly::layout(f, yaxis = list(title = list(text = paste0("<i>", label(s), "</i> RFP"), font = list(size = 11, color = ink)),
+                                          showgrid = FALSE, tickfont = list(size = 10, color = muted)))
+      panels[[length(panels) + 1L]] <- f; rows <- c(rows, 2); kind <- c(kind, "frames")
     }
   }
   if (length(data$alignments)) {
     z <- ortholog_identity_matrix(data$alignments, xs)
     strip <- plotly::plot_ly(x = xs, y = seq_len(nrow(z)) - 1L, z = z, type = "heatmap", showscale = FALSE,
-                             zmin = 0, zmax = 3, hovertemplate = "codon %{x}: %{z}<extra></extra>",
+                             zmin = 0, zmax = 3, hovertemplate = "codon %{x}: %{z}<extra></extra>", ygap = 1,
                              colorscale = list(c(0, "#ffffff"), c(0.33, "#ffffff"), c(0.34, "#d9d9d9"),
                                                c(0.66, "#9e9e9e"), c(0.67, "#9e9e9e"), c(1, "#252525")))
-    strip <- plotly::layout(strip, yaxis = list(tickvals = seq_len(nrow(z)) - 1L, autorange = "reversed",
-                                                ticktext = paste(label(rownames(z)), "identity"), showgrid = FALSE))
-    panels[[length(panels) + 1L]] <- strip; heights <- c(heights, 0.4 * nrow(z) + 0.3)
+    strip <- plotly::layout(strip, yaxis = list(tickvals = seq_len(nrow(z)) - 1L, autorange = "reversed", ticks = "",
+                                                ticktext = paste0("<i>", label(rownames(z)), "</i> identity"), showgrid = FALSE,
+                                                tickfont = list(size = tick_size, color = ink)))
+    panels[[length(panels) + 1L]] <- strip; rows <- c(rows, nrow(z)); kind <- c(kind, "identity")
   }
-  # margin is a fraction of the figure per panel gap: bounded so that many panels still fit (> 80 panels
-  # with 0.012 would need more than the whole figure)
-  margin <- min(0.012, 0.25 / max(1L, length(panels)))
-  fig <- plotly::subplot(panels, nrows = length(panels), shareX = TRUE, titleY = TRUE,
-                         heights = heights / sum(heights), margin = margin)
-  ref_label <- paste0("Codon of ", label(data$species[1]), " ", data$ref$tx_id,
-                      " (leader and trailer not aligned)")
-  fig <- plotly::layout(fig, barmode = "stack", bargap = 0, plot_bgcolor = "#e6e6e6",
-                 xaxis = list(title = ref_label, zeroline = FALSE, showgrid = FALSE),
-                 legend = list(orientation = "h", y = -0.15),
-                 margin = list(l = 10, r = 10, t = 30, b = 40))
+  # Sizes in pixels: a track row is `unit` high, an identity row `id_row`, panels are `gap` apart. Few species: tall rows;
+  # many (compact): the stack is kept near 1600 px (phones 1100) with rows of at least 20 px (phones 15), so the labels
+  # (11 px) never touch and the gaps stay smaller than the rows they separate.
+  n_track_rows <- sum(rows[kind != "identity"])
   unit <- if (is_cellphone) 45 else 60
-  if (compact) unit <- max(if (is_cellphone) 12 else 16, min(unit, (if (is_cellphone) 1400 else 2400) / sum(heights)))
-  fig$height <- round((if (is_cellphone) 120 else 160) + unit * sum(heights))
+  if (compact) unit <- max(if (is_cellphone) 15 else 20, min(if (is_cellphone) 26 else 34, (if (is_cellphone) 1100 else 1600) / max(1, n_track_rows)))
+  id_row <- if (compact) (if (is_cellphone) 12 else 14) else max(14, 0.4 * unit)
+  gap <- if (compact) 7 else if (is_cellphone) 10 else 14
+  px <- ifelse(kind == "identity", rows * id_row, rows * unit)
+  if (any(kind == "identity")) px[kind == "identity"] <- px[kind == "identity"] + (if (compact) 0 else 0.3 * unit)
+  top <- 24; bottom <- if (is_cellphone) 46 else 52
+  # plotly::subplot() cuts `margin` (a fraction of the figure) from both sides of every inner panel edge
+  share <- px + gap; share[c(1, length(share))] <- share[c(1, length(share))] - gap / 2
+  if (length(share) == 1L) share <- px
+  area <- sum(share)
+  fig <- plotly::subplot(panels, nrows = length(panels), shareX = TRUE, titleY = TRUE,
+                         heights = share / area, margin = if (length(panels) > 1L) (gap / 2) / area else 0)
+  ref_label <- paste0("Codon of <i>", label(data$species[1]), "</i> ", data$ref$tx_id,
+                      if (is_cellphone) "" else " (leader and trailer not aligned)")
+  fig <- plotly::layout(fig, barmode = "stack", bargap = 0, plot_bgcolor = "#edf1f0", paper_bgcolor = "#ffffff",
+                 font = list(color = ink),
+                 xaxis = list(title = list(text = ref_label, font = list(size = if (is_cellphone) 11 else 12, color = muted)),
+                              zeroline = FALSE, showgrid = FALSE, tickangle = 0, nticks = if (is_cellphone) 5 else 10,
+                              tickfont = list(size = 11, color = muted), ticks = "outside", ticklen = 3, tickcolor = "#c3d2ce"),
+                 legend = list(orientation = "h", y = 1, yanchor = "bottom", x = 0, font = list(size = 11)),
+                 margin = list(l = 10, r = if (is_cellphone) 6 else 10, t = top, b = bottom))
+  fig$height <- round(top + bottom + area)
   fig
 }

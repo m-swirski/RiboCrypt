@@ -180,3 +180,47 @@ test_that("same-symbol fallback needs the same kingdom and no table pair", {
                                          organism_2 = "Saccharomyces cerevisiae", gene_2 = "Y2"))
   expect_equal(ortholog_candidate_genes("H1", "XBP1", "Homo sapiens", "Saccharomyces cerevisiae", yeast, tab2)$gene_id, "Y2")
 })
+
+test_that("design pass: sidebar blocks keep every input id; the alignment table is not behind the has_view panel", {
+  ui <- as.character(ortholog_ui("ortholog"))
+  for (id in c("ref_organism", "gene", "ref_tx", "targets", "add_all", "clear_targets", "min_rfp", "only_orthologs",
+               "modalities", "flank", "retain_introns", "frames", "go", "target_summary", "target_choices", "plot_ui", "summary", "download"))
+    expect_match(ui, sprintf('id="ortholog-%s"', id), fixed = TRUE, label = id)
+  pos <- function(x) regexpr(x, ui, fixed = TRUE)[1]
+  ord <- c(pos('rc-ortholog-block-ref"'), pos('id="ortholog-ref_tx"'), pos('rc-ortholog-block-compare"'), pos('id="ortholog-targets"'),
+           pos('id="ortholog-target_choices"'), pos('rc-ortholog-block-tracks"'), pos('id="ortholog-modalities"'), pos('id="ortholog-go"'))
+  expect_true(all(ord > 0)); expect_false(is.unsorted(ord))
+  # view_data() is bindEvent(ignoreInit = TRUE): the table must read it before the first plot request, so it may not sit
+  # inside the conditional panel (hidden outputs are suspended; the first plot stayed empty)
+  expect_gt(pos('data-display-if="output.has_view"'), 0)
+  panel <- substr(ui, pos('data-display-if="output.has_view"'), pos('id="ortholog-download"'))
+  expect_false(grepl('id="ortholog-summary"', panel, fixed = TRUE))
+  expect_lt(pos('id="ortholog-download"'), pos('id="ortholog-summary"'))
+})
+
+test_that("ortholog_plot: pixel sizing; compact rows are at least 20 px with small gaps; phones label rows and have no colour bar", {
+  axis <- ortholog_ref_axis(3L, 1L)
+  counts <- data.table(codon = 0:4, f0 = c(9, 1, 2, 4, 50), f1 = 0, f2 = 0, total = c(9, 1, 2, 4, 50))
+  sp <- c("Homo sapiens", paste("Aaa", paste0("b", letters[1:11])))
+  tracks <- data.table::rbindlist(lapply(sp, function(s) ortholog_track(axis, counts, 3L, s, "RFP")))
+  map <- data.table(ref_codon = 1:3, class = "identical")
+  data <- list(tracks = tracks, species = sp, stops = stats::setNames(rep(3L, length(sp)), sp),
+               alignments = stats::setNames(rep(list(list(map = map)), 11), sp[-1]), ref = list(tx_id = "TX1"))
+  fig <- ortholog_plot(data)
+  b <- plotly::plotly_build(fig)$x
+  axes <- b$layout[grep("^yaxis", names(b$layout))]
+  dom <- do.call(rbind, lapply(axes, function(a) unlist(a$domain)))
+  area <- fig$height - b$layout$margin$t - b$layout$margin$b
+  h <- sort((dom[, 2] - dom[, 1]) * area)
+  expect_equal(nrow(dom), 13L)                                 # 12 species + identity strip
+  expect_true(all(h[1:12] >= 20))                              # every one-track panel
+  gaps <- diff(sort(c(dom[, 1], dom[, 2])))[seq(2, 2 * nrow(dom) - 1, by = 2)] * area
+  expect_true(all(gaps > 3 & gaps < 12))
+  expect_identical(as.character(b$layout$yaxis$ticktext), "<i>H. sapiens</i> RFP")
+  phone <- plotly::plotly_build(ortholog_plot(data, is_cellphone = TRUE))$x
+  expect_false(any(vapply(phone$data, function(t) isTRUE(t$showscale), logical(1))))
+  few <- utils::modifyList(data, list(species = sp[1:2], alignments = data$alignments[1]))
+  few$tracks <- tracks[species %in% sp[1:2]]
+  expect_identical(as.character(plotly::plotly_build(ortholog_plot(few))$x$layout$yaxis$ticktext), "RFP")                  # desktop: rotated title
+  expect_match(plotly::plotly_build(ortholog_plot(few, is_cellphone = TRUE))$x$layout$yaxis$ticktext, "H. sapiens")
+})

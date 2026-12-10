@@ -10,7 +10,8 @@ rc_species_sync_server(
   rv,
   df,
   pairings,
-  default_collection = NULL
+  default_collection = NULL,
+  defer_seconds = getOption("ribocrypt.species_collection_defer", 6)
 )
 }
 \arguments{
@@ -25,6 +26,9 @@ rc_species_sync_server(
 \item{pairings}{rc_species_pairings()}
 
 \item{default_collection}{name of the collection Select opens by default (no request needed)}
+
+\item{defer_seconds}{hold a collection request made while Tracks is shown until Tracks drew (at most this many
+seconds); 0 requests at once}
 }
 \value{
 invisible v2$species

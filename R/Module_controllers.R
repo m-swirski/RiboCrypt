@@ -466,6 +466,9 @@ study_and_gene_observers <- function(input, output, session) {
           fallback = default_tx
         )
         req(length(selected_tx) > 0)
+        # the gene observer (gene_name_list) already sent this isoform with the gene: a second update
+        # would clear and refill the select for nothing (species switch: the 2 s isoform delay)
+        req(!identical(isolate(input$tx), selected_tx))
         print(paste("Page:", id, "(General observer)"))
         tx_update_select_isolated(
           isolate(input$gene),
@@ -569,6 +572,10 @@ org_and_study_changed_checker <- function(input, output, session) {
       else {get_gene_name_categories(df())}}) %>%
       bindCache(rv$curval) %>%
       bindEvent(rv$changed, ignoreNULL = TRUE)
+    # Speed (t1210-rc-speed-r3): load the new species' transcript and CDS annotation right after the gene and
+    # isoform boxes were sent, while the user looks at them, so "Update plot" finds them cached (cold: ~0.7 s)
+    observe(rc_prewarm_after_flush(session, function() {tx(); cds()})) %>%
+      bindEvent(rv$changed, ignoreInit = TRUE)
 
   }
   )
@@ -634,4 +641,21 @@ allsamples_observer_controller <- function(input, output, session) {
   if (id == "selector") uses_gene <- FALSE
   study_and_gene_observers(input, output, session)
   })
+}
+
+#' Run a function in idle time after the current flush has been sent
+#'
+#' The function runs in the session's reactive domain, isolated, once the values of the current flush reached
+#' the browser (session$onFlushed + later::later). Errors are ignored: the next real use recomputes.
+#' @param session shiny session
+#' @param fun function() to run
+#' @return invisible NULL
+#' @keywords internal
+rc_prewarm_after_flush <- function(session, fun) {
+  if (is.null(session)) return(invisible(NULL))
+  session$onFlushed(function() later::later(function() {
+    if (isTRUE(session$isClosed())) return()
+    try(shiny::withReactiveDomain(session, shiny::isolate(fun())), silent = TRUE)
+  }, 0), once = TRUE)
+  invisible(NULL)
 }

@@ -168,9 +168,21 @@ tx_update_select_isolated <- function(gene = NULL, gene_name_list, additionals =
     inputId = "tx",
     choices = isoforms,
     selected = selected,
-    server = TRUE
+    server = tx_select_server_side(isoforms)
   )
 }
+
+#' Server-side (ajax) mode for the isoform select only for very long lists
+#'
+#' An isoform list is short (a gene's transcripts), so its choices go inline in the update message:
+#' the client shows the isoform at once. In server-side mode the select is cleared and refilled by an
+#' HTTP request that waits for every observer running in the R process (a species switch: up to
+#' several seconds, while the hidden Select page loads the new collection). Same choices, same
+#' selection; lists longer than selectize's client limit (1000) stay server-side.
+#' @param isoforms character, the choices
+#' @return logical(1)
+#' @keywords internal
+tx_select_server_side <- function(isoforms) length(isoforms) > 1000L
 
 
 

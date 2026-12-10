@@ -36,6 +36,7 @@ global.window = { Shiny: { setInputValue: (k, v, o) => events.push([k, v, o]) } 
 
 // geometry
 assert.ok(Math.abs(H.angle(-0.5, 112, 3) + Math.PI / 2) < 1e-12, 'tip 0 starts at 12 o\'clock');
+H.useGeom(tree); assert.strictEqual(H.G.LAB, tree.geom.LAB);
 assert.ok(H.barTop(0) === H.G.B0 && H.barTop(9) > H.barTop(0));
 const paths = H.branchPaths(tree);
 const all = Object.values(paths).join('');
@@ -79,10 +80,47 @@ const list = root.querySelector('#rc-home-list');
 assert.deepStrictEqual(list.childNodes.map(s => s.childNodes[0].textContent), ['Mammals · 5,000 libraries', 'Fungi · 7 libraries', 'Viruses · 2 libraries']);
 if (process.argv[3]) fs.writeFileSync(process.argv[3], svg.toSVG().replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"'));
 console.log(`OK tips ${tree.n_tips} segments ${tree.segments.length} icons ${tree.icons.length} svg bytes ${svg.toSVG().length}`);
-// silhouettes stay outside the names and inside the view
+// silhouettes (precomputed layout): outside the names, inside the view, not touching each other
 const lay = H.iconLayout(tree);
 assert.strictEqual(lay.length, tree.icons.length);
-assert.ok(lay.every(p => p.r - p.size / 2 > H.G.LAB + 20 && isFinite(p.r)), 'icons outside the label ring');
+assert.ok(lay.every(p => p.r - p.size / 2 > H.G.LAB + 20 && isFinite(p.r) && p.r + p.size / 2 <= tree.view), 'icons outside the label ring, inside the view');
+const boxes = tree.icons.map((ic, k) => { const s = lay[k].size / Math.max(ic.w, ic.h), c = H.pt(lay[k].r, lay[k].a); return [c[0], c[1], ic.w * s / 2, ic.h * s / 2]; });
+boxes.forEach((a, i) => boxes.slice(0, i).forEach((b, k) => assert.ok(Math.abs(a[0] - b[0]) >= a[2] + b[2] || Math.abs(a[1] - b[1]) >= a[3] + b[3], `icons ${k} and ${i} overlap`)));
+// connectors as in the paper figure: every icon has a leader from past its name(s) to the icon; shared icons have an arc
+{
+  const leads = nodes.filter(n => n.attrs.class === 'rc-home-lead'), arcs = nodes.filter(n => n.attrs.class === 'rc-home-runarc');
+  const shared = tree.icons.filter(ic => ic.species.length > 1);
+  assert.strictEqual(leads.length, tree.icons.length, 'one leader per icon');
+  assert.ok(shared.length >= 10 && arcs.length === shared.length, 'one arc per shared icon');
+  assert.ok(tree.icons.every(ic => !!ic.arc === ic.species.length > 1));
+  tree.icons.forEach((ic, k) => {
+    const p = ic.leader.match(/-?\d+(\.\d+)?/g).map(Number); assert.strictEqual(p.length, 6, 'leader = 3 points');
+    const r0 = Math.hypot(p[0], p[1]), r1 = Math.hypot(p[2], p[3]), r2 = Math.hypot(p[4], p[5]);
+    assert.ok(r0 > H.G.LAB + 15 && r0 <= r1 + 0.2 && r1 <= r2 + 0.2, `leader ${k} runs outward from the name end`);
+    assert.ok(r2 < lay[k].r && r2 > lay[k].r - lay[k].size / 2 - 12, `leader ${k} ends at its icon`);
+    // first leg is radial at the middle of the run's names
+    const ys = ic.species.map(sp => tree.tips.find(t => t.species === sp).y), am = H.angle((Math.min(...ys) + Math.max(...ys)) / 2, tree.n_tips, tree.gap);
+    assert.ok(Math.abs(Math.atan2(Math.sin(Math.atan2(p[1], p[0]) - am), Math.cos(Math.atan2(p[1], p[0]) - am))) < 0.01, `leader ${k} starts at its names`);
+  });
+  // the many Saccharomyces yeasts share one icon
+  const yeast = tree.icons.find(ic => ic.species.includes('Saccharomyces cerevisiae'));
+  if (yeast) assert.ok(yeast.species.length >= 5 && yeast.species.every(sp => /^(Saccharomyces|Kluyveromyces|Naumovozyma|Nakaseomyces|Candida|Komagataella)/.test(sp)), 'yeasts share one icon');
+  // hover on a species thickens its connector; hover on a shared icon marks all its species and names them
+  const k0 = tree.icons.findIndex(ic => ic.species.includes(j.tips[0].species)), ims = nodes.filter(n => n.tagName === 'rect' && /rc-home-iconhit/.test(n.attrs.class || ''));
+  assert.strictEqual(ims.length, tree.icons.length, 'one hit box per icon');
+  hits[0].dispatch('focus'); assert.ok(leads[k0].classList.contains('rc-home-lead-hover'));
+  hits[0].dispatch('blur'); assert.ok(!leads[k0].classList.contains('rc-home-lead-hover'));
+  const ks = tree.icons.findIndex(ic => ic.species.length > 1), labs = nodes.filter(n => /rc-home-label/.test(n.attrs.class || ''));
+  ims[ks].dispatch('mousemove', { clientX: 5, clientY: 5 });
+  assert.match(root.querySelector('#rc-home-tooltip').innerHTML, new RegExp(`${tree.icons[ks].species.length} species share this silhouette`));
+  const marked = labs.filter(l => l.classList.contains('rc-home-hover')).length;
+  assert.strictEqual(marked, tree.icons[ks].species.length, 'all species of a shared icon are marked');
+  ims[ks].dispatch('mouseleave'); assert.strictEqual(labs.filter(l => l.classList.contains('rc-home-hover')).length, 0);
+  // click on the icon of one available species opens it (Homo sapiens has a target in this catalog)
+  const n1 = events.length; ims[k0].dispatch('click');
+  assert.deepStrictEqual(events.at(-1), ['home_select_species', H.selection(j.tips[0].target), { priority: 'event' }]); assert.strictEqual(events.length, n1 + 1);
+  console.log(`OK connectors: ${leads.length} leaders, ${arcs.length} arcs`);
+}
 // species_info hover: columns -> rows keep the info fields, a renamed species joins its tip by binomial, text is escaped
 {
   const tip0 = tree.tips[0].species;

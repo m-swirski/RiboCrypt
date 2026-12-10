@@ -1,10 +1,10 @@
 atlas_json <- function() jsonlite::fromJSON(system.file("home", "atlas_tree.json", package = "RiboCrypt"), simplifyVector = FALSE)
 
-test_that("atlas tree JSON: 112 tips in tree order with clades, segments inside the tree", {
+test_that("atlas tree JSON: 125 tips in tree order with clades, segments inside the tree", {
   x <- atlas_json()
   groups <- vapply(x$groups, `[[`, "", "name")
   expect_equal(x$n_tips, length(x$tips))
-  expect_gte(x$n_tips, 100)
+  expect_gte(x$n_tips, 125)
   y <- vapply(x$tips, `[[`, 0, "y")
   expect_equal(y, seq_along(y) - 1)
   sp <- vapply(x$tips, `[[`, "", "species")
@@ -38,6 +38,32 @@ test_that("silhouettes are shipped, redistributable and credited; inst/home stay
   expect_true(all(unlist(lapply(x$icons, `[[`, "species")) %in% tips))
   size <- sum(file.info(list.files(home, recursive = TRUE, full.names = TRUE))$size)
   expect_lt(size, 1.5e6)
+})
+
+test_that("paper Fig. 1A layout is precomputed: every icon has a leader line, shared icons an arc, all inside the view", {
+  x <- atlas_json()
+  expect_equal(x$version, 2L)
+  expect_true(all(c("R0", "R1", "B0", "BK", "LAB", "FS") %in% names(x$geom)))
+  ic <- x$icons
+  n <- lengths(lapply(ic, `[[`, "species"))
+  expect_true(all(vapply(ic, function(i) grepl("^M-?[0-9.]+,-?[0-9.]+L-?[0-9.]+,-?[0-9.]+L-?[0-9.]+,-?[0-9.]+$", i$leader), logical(1))))
+  expect_equal(vapply(ic, function(i) !is.null(i$arc), logical(1)), n > 1)   # arc only where species share the icon
+  expect_true(all(vapply(ic[n > 1], function(i) grepl("^M-?[0-9.]+,-?[0-9.]+A[0-9.]+,[0-9.]+ 0 0 1 -?[0-9.]+,-?[0-9.]+$", i$arc), logical(1))))
+  expect_gte(sum(n > 1), 10)
+  # each species is tied to exactly one icon; the species of an icon are neighbours on the tree
+  sp <- unlist(lapply(ic, `[[`, "species"))
+  expect_false(anyDuplicated(sp) > 0)
+  y <- stats::setNames(vapply(x$tips, `[[`, 0, "y"), vapply(x$tips, `[[`, "", "species"))
+  expect_true(all(vapply(ic, function(i) { v <- sort(y[unlist(i$species)]); all(diff(v) <= 1.5) }, logical(1))))
+  # the Saccharomyces yeasts share one icon (many names -> one silhouette), human keeps its own
+  yeast <- Filter(function(i) "Saccharomyces cerevisiae" %in% unlist(i$species), ic)[[1]]
+  expect_gte(length(yeast$species), 5)
+  expect_equal(unlist(Filter(function(i) "Homo sapiens" %in% unlist(i$species), ic)[[1]]$species), "Homo sapiens")
+  # icons beyond the names and inside the viewBox, in circular order (leaders cannot cross)
+  r <- vapply(ic, `[[`, 0, "r"); size <- vapply(ic, `[[`, 0, "size"); a <- vapply(ic, `[[`, 0, "a")
+  expect_true(all(r - size / 2 > x$geom$LAB + 20 & r + size / 2 <= x$view))
+  expect_false(is.unsorted(a))
+  expect_lt(x$view, 720)   # a larger view shrinks the wheel on the page
 })
 
 test_that("home.js geometry, join and full tree drawing work in node", {

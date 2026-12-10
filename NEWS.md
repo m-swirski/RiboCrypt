@@ -1,5 +1,16 @@
 # RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
 
+## Home wheel as in the paper figure (2026-12-10)
+
+* The species wheel on Home follows Fig. 1A of the paper: every silhouette is tied to its species name by a leader line,
+  and neighbouring species of one family share one silhouette (arc along their names, e.g. the Saccharomyces yeasts).
+  The layout (icon runs, positions on two tracks, leaders, arcs) is computed by `inst/scripts/build_home_atlas_tree.R`
+  and stored in `inst/home/atlas_tree.json` (version 2), so the browser only draws it. The tree now has the 125
+  species of the paper (13 more than before), larger names and a wider gap for the scale.
+* Hovering a species enlarges its silhouette to 2.2x (1.4x on touch) and thickens its connector; hovering a silhouette
+  marks all species it stands for, and a click on it opens the species when it stands for one.
+* The wheel takes the card width (no fixed 860 px cap, which made it look smaller in wide browser windows).
+
 ## Contact page (2026-12-10)
 
 * New top-level tab "Contact" right of the Tutorial (`contact_ui()`, tab value `contact`, `#contact`): creators and

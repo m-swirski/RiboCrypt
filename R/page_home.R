@@ -1,5 +1,6 @@
 # Home page: interactive RiboCrypt atlas tree (paper Fig. 1A). The tree topology, clade colours and
-# silhouettes are static (inst/home/atlas_tree.json, built by inst/scripts/build_home_atlas_tree.R); library
+# silhouettes with their leader lines are static (inst/home/atlas_tree.json, layout precomputed by
+# inst/scripts/build_home_atlas_tree.R); library
 # and study counts come from the session's experiment catalog and metadata, so access control filters them.
 # Click a species -> input$home_select_species -> rc_home_server() returns the resolved target (collection
 # and merged track); the app server sets the species and opens Single locus > Tracks on the merged track

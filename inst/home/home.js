@@ -1,12 +1,14 @@
-// RiboCrypt Home: interactive atlas tree (paper Fig. 1A). Topology, clades and silhouettes come from
-// atlas_tree.json; library / study counts come from the session (message "rc-home-atlas") and are joined
+// RiboCrypt Home: interactive atlas tree (paper Fig. 1A). Topology, clades, silhouettes and their layout (icon
+// positions, leader lines from the names, arcs of shared icons: precomputed by inst/scripts/build_home_atlas_tree.R)
+// come from atlas_tree.json; library / study counts come from the session (message "rc-home-atlas") and are joined
 // by species name. Click / Enter on a species sets input$home_select_species.
 (function () {
   'use strict';
   const NS = 'http://www.w3.org/2000/svg';
-  // Radii in viewBox units (centre 0,0)
-  // CHAR: approximate width of one label character (12.5 px italic sans) for placing silhouettes after the names
-  const G = { R0: 118, R1: 296, B0: 306, BK: 21, LAB: 400, CHAR: 6.7, ICON_SIZE: 30, HOVER: 2.2, HOVER_TOUCH: 1.4 };
+  // Radii in viewBox units (centre 0,0) and name font size; atlas_tree.json (geom) overrides them, so the precomputed
+  // silhouette layout and the drawing always agree
+  const G = { R0: 150, R1: 296, B0: 306, BK: 22, LAB: 398, FS: 15, HOVER: 2.2, HOVER_TOUCH: 1.4 };
+  const useGeom = tree => Object.assign(G, tree.geom || {});
   // Hover enlargement of the silhouettes: only where a real hover exists (mouse); touch keeps the old 1.4x without a shift
   const hoverScale = () => (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches) ? G.HOVER : G.HOVER_TOUCH;
   const EXTRA = { Viruses: '#a3a59c', Unclassified: '#b8c0bc' };
@@ -44,20 +46,8 @@
     return out;
   }
   function barTop(libraries) { return G.B0 + G.BK * Math.log10(Number(libraries || 0) + 1); }
-  // Silhouette positions: just past the longest nearby name, pushed outward when touching the previous icon
-  function iconLayout(tree) {
-    const n = tree.n_tips, gap = tree.gap, ends = tree.tips.map(t => G.LAB + G.CHAR * short(t.species).length), out = [];
-    (tree.icons || []).forEach(ic => {
-      const size = G.ICON_SIZE * (ic.species.length > 1 ? 1.2 : 1), a = angle(ic.y, n, gap), half = ic.species.length / 2 + 1;
-      let r = Math.max(...tree.tips.filter(t => Math.abs(t.y - ic.y) <= half).map(t => ends[t.y])) + 8 + size / 2;
-      out.slice(-2).forEach(p => {
-        const need = (size + p.size) / 2 + 3;
-        if (Math.abs(a - p.a) * r < need && Math.abs(r - p.r) < need) r = p.r + need;
-      });
-      out.push({ a, r, size });
-    });
-    return out;
-  }
+  // Silhouette positions (precomputed): angle and radius of the centre, longest side
+  function iconLayout(tree) { return (tree.icons || []).map(ic => ({ a: ic.a, r: ic.r, size: ic.size })); }
 
   // Session catalog (columns or rows) -> map species -> record; tips joined by name and aliases
   function catalogRows(c) {
@@ -124,13 +114,23 @@
       `<br>${plural(t.libraries, 'library', 'libraries')} · ${plural(t.studies, 'study', 'studies')}${h.body}<br><small>${hint}</small>`;
   }
 
+  // Hover on a silhouette: the species it stands for (one image can stand for neighbouring species of a family)
+  function iconText(ic, members, colour, group, single) {
+    const n = members.length, libs = members.reduce((s, m) => s + Number(m.t.libraries || 0), 0);
+    if (n === 1) return tipText(members[0].t, colour);
+    const names = members.map(m => `<i>${esc(short(m.t.species))}</i>`).join(', ');
+    return `<b>${n} species share this silhouette</b><br><span class="rc-home-dot" style="background:${colour}"></span>${esc(group)}` +
+      `<br>${names}<br>${plural(libs, 'library', 'libraries')}<br><small>Image: ${esc(ic.title)}. ${single ? 'Click to open the available species' : 'Click a name to open that species'}</small>`;
+  }
+
   function drawTree(root, tree, joined, totals) {
     const svg = root.querySelector('#rc-home-atlas'), tip = root.querySelector('#rc-home-tooltip');
+    useGeom(tree);
     const colours = Object.fromEntries(tree.groups.map(g => [g.name, g.colour]));
     const n = tree.n_tips, gap = tree.gap, slot = 2 * Math.PI / (n + gap), icons = iconLayout(tree);
     const hs = hoverScale(), hover = hs > G.HOVER_TOUCH;
     // the viewBox keeps the resting size; an enlarged icon may reach past it (the svg has overflow:visible, the card padding takes it)
-    const view = Math.ceil(Math.max(G.LAB + 140, ...icons.map(p => p.r + p.size / 2)) + 6);
+    const view = tree.view || Math.ceil(Math.max(G.LAB + 160, ...icons.map(p => p.r + p.size / 2)) + 8);
     svg.replaceChildren();
     svg.setAttribute('viewBox', `${-view} ${-view} ${2 * view} ${2 * view}`);
     const defs = el('defs', {}, svg);
@@ -140,9 +140,13 @@
       el('feComposite', { in2: 'SourceAlpha', operator: 'in' }, f);
     });
     const layer = cls => el('g', { class: cls }, svg);
+    // icon hit boxes come after the species sectors: an icon answers for its own species, not for the sector it lies in
+    // (separate transparent rects, so the images can be re-appended and enlarged without changing what the pointer is over)
     const lBranch = layer('rc-home-branches'), lGuide = layer('rc-home-guides'), lBar = layer('rc-home-bars'),
-      lLab = layer('rc-home-labels'), lIcon = layer('rc-home-icons'), lHit = layer('rc-home-hits');
-    lBranch.setAttribute('aria-hidden', 'true'); lIcon.setAttribute('aria-hidden', 'true');
+      lLead = layer('rc-home-leaders'), lLab = layer('rc-home-labels'), lIcon = layer('rc-home-icons'), lHit = layer('rc-home-hits'),
+      lIconHit = layer('rc-home-iconhits');
+    lBranch.setAttribute('aria-hidden', 'true'); lIcon.setAttribute('aria-hidden', 'true'); lLead.setAttribute('aria-hidden', 'true');
+    lLab.style.fontSize = `${G.FS}px`;
     Object.entries(branchPaths(tree)).forEach(([g, d]) =>
       el('path', { d, stroke: tree.groups[g].colour, class: 'rc-home-branch' }, lBranch));
     // clade arcs (consecutive tips of one group) between tree and bars
@@ -161,14 +165,23 @@
       const p = pt(barTop(v), as - 0.012);
       el('text', { x: p[0], y: p[1], class: 'rc-home-scaletext', 'text-anchor': 'end', 'dominant-baseline': 'middle' }, lGuide, lab);
     });
-    const tipEls = [];
-    // species -> its silhouette(s): hovering / focusing a species enlarges its icon (CSS .rc-home-icon-hover)
+    const tipEls = [], bySpecies = new Map();
+    // species -> its silhouette and connector (leader line, arc of a shared icon): hovering / focusing a species
+    // enlarges its icon and thickens its connector (CSS .rc-home-icon-hover, .rc-home-lead-hover)
     const iconsOf = new Map();
-    const iconHover = (t, on) => (iconsOf.get(t.species) || []).forEach(im => {
+    const iconOn = (ic, on) => {
       // SVG has no z-index: re-append to draw the enlarged icon over its neighbours, and force a reflow so the transition still runs
-      if (on && im.parentNode && im.parentNode.lastChild !== im) { im.parentNode.appendChild(im); im.getBoundingClientRect(); }
-      im.classList.toggle('rc-home-icon-hover', on);
-    });
+      if (on && ic.img.parentNode && ic.img.parentNode.lastChild !== ic.img) { ic.img.parentNode.appendChild(ic.img); ic.img.getBoundingClientRect(); }
+      ic.img.classList.toggle('rc-home-icon-hover', on);
+      ic.lines.forEach(l => l.classList.toggle('rc-home-lead-hover', on));
+    };
+    const iconHover = (t, on) => (iconsOf.get(t.species) || []).forEach(ic => iconOn(ic, on));
+    const place = (ev, box0) => {
+      const box = root.getBoundingClientRect(), r = ev && ev.clientX !== undefined ? { x: ev.clientX, y: ev.clientY } :
+        (b => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 }))(box0.getBoundingClientRect());
+      const x = Math.min(r.x - box.left + 14, box.width - 300);
+      tip.style.left = `${Math.max(4, x)}px`; tip.style.top = `${r.y - box.top + 14}px`;
+    };
     joined.tips.forEach((t, i) => {
       const a = angle(t.y, n, gap), deg = a * 180 / Math.PI, colour = colours[t.group] || '#999', off = !t.target;
       el('path', { d: `M${pt(G.R1, a)}L${pt(G.B0 - 1, a)}`, class: 'rc-home-guide' }, lGuide);
@@ -183,10 +196,7 @@
       hit.style.setProperty('--rc-clade', colour);
       const show = ev => {
         tip.innerHTML = tipText(t, colour); tip.style.display = 'block'; lab.classList.add('rc-home-hover'); iconHover(t, true);
-        const box = root.getBoundingClientRect(), r = ev && ev.clientX !== undefined ? { x: ev.clientX, y: ev.clientY } :
-          (b => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 }))(lab.getBoundingClientRect());
-        const x = Math.min(r.x - box.left + 14, box.width - 300);
-        tip.style.left = `${Math.max(4, x)}px`; tip.style.top = `${r.y - box.top + 14}px`;
+        place(ev, lab);
       };
       const hide = () => { tip.style.display = 'none'; lab.classList.remove('rc-home-hover'); iconHover(t, false); };
       hit.addEventListener('mousemove', show); hit.addEventListener('focus', show);
@@ -204,12 +214,17 @@
           if (tipEls[j].getAttribute('tabindex') === '0') { tipEls[j].focus(); break; }
         }
       });
-      tipEls.push(hit);
+      tipEls.push(hit); bySpecies.set(t.species, { t, lab, go, colour, off });
     });
-    // silhouettes (one per run of neighbouring species sharing an image)
+    // silhouettes: one per run of neighbouring species sharing an image, tied to its name(s) by a leader line; a run of
+    // several species has an arc along its names (as in the paper figure). All positions are precomputed.
     const base = root.getAttribute('data-base') || 'rc-home/';
     (tree.icons || []).forEach((ic, k) => {
-      const s = icons[k].size / Math.max(ic.w, ic.h), c = pt(icons[k].r, icons[k].a), g = tree.groups.findIndex(x => x.name === (joined.tips.find(t => t.species === ic.species[0]) || {}).group);
+      const s = icons[k].size / Math.max(ic.w, ic.h), c = pt(icons[k].r, icons[k].a), members = (ic.species || []).map(sp => bySpecies.get(sp)).filter(Boolean);
+      const group = (members[0] || {}).t ? members[0].t.group : null, g = tree.groups.findIndex(x => x.name === group), colour = colours[group] || '#999';
+      const lines = [];
+      if (ic.arc) lines.push(el('path', { d: ic.arc, stroke: colour, class: 'rc-home-runarc' }, lLead));
+      if (ic.leader) lines.push(el('path', { d: ic.leader, stroke: colour, class: 'rc-home-lead' }, lLead));
       const img = el('image', { href: base + ic.file, x: (c[0] - ic.w * s / 2).toFixed(1), y: (c[1] - ic.h * s / 2).toFixed(1),
         width: (ic.w * s).toFixed(1), height: (ic.h * s).toFixed(1), filter: `url(#rc-home-tint-${Math.max(0, g)})` }, lIcon);
       img.style.setProperty('--rc-hs', hs);
@@ -218,7 +233,19 @@
         img.style.setProperty('--rc-hx', `${(sh * Math.cos(icons[k].a)).toFixed(1)}px`);
         img.style.setProperty('--rc-hy', `${(sh * Math.sin(icons[k].a)).toFixed(1)}px`);
       }
-      (ic.species || []).forEach(sp => { if (!iconsOf.has(sp)) iconsOf.set(sp, []); iconsOf.get(sp).push(img); });
+      const rec = { img, lines };
+      (ic.species || []).forEach(sp => { if (!iconsOf.has(sp)) iconsOf.set(sp, []); iconsOf.get(sp).push(rec); });
+      // the icon itself: hover marks every species it stands for; click opens the species when it stands for one
+      const open = members.filter(m => !m.off);
+      const box = el('rect', { x: img.getAttribute('x'), y: img.getAttribute('y'), width: img.getAttribute('width'), height: img.getAttribute('height'),
+        class: 'rc-home-iconhit' + (open.length === 1 ? ' rc-home-icon-link' : '') }, lIconHit);
+      const show = ev => {
+        iconOn(rec, true); members.forEach(m => m.lab.classList.add('rc-home-hover'));
+        tip.innerHTML = iconText(ic, members, colour, group, open.length === 1); tip.style.display = 'block'; place(ev, box);
+      };
+      const hide = () => { tip.style.display = 'none'; iconOn(rec, false); members.forEach(m => m.lab.classList.remove('rc-home-hover')); };
+      box.addEventListener('mousemove', show); box.addEventListener('mouseleave', hide);
+      box.addEventListener('click', () => { if (open.length === 1) open[0].go(); });
     });
     // centre
     [[`${fmt(totals.libraries)}`, -30, 'rc-home-c1'], ['libraries', -6, 'rc-home-c2'],
@@ -287,7 +314,7 @@
     if (!box || !(tree.icons || []).length) return;
     const seen = new Set(), items = [];
     tree.icons.forEach(ic => { const k = ic.file; if (seen.has(k)) return; seen.add(k); items.push(`${ic.title} (${ic.author}, ${ic.licence})`); });
-    box.querySelector('p').textContent = `Silhouettes from PhyloPic, tinted: ${items.join('; ')}. Tree: Open Tree of Life induced subtree (cladogram).`;
+    box.querySelector('p').textContent = `Silhouettes from PhyloPic, tinted: ${items.join('; ')}. A line ties each silhouette to its species; an arc marks neighbouring species of one family that share a silhouette, and some silhouettes show a close relative. Tree: Open Tree of Life induced subtree (cladogram).`;
   }
 
   let treePromise = null, state = null;
@@ -326,7 +353,7 @@
     }).catch(e => { root.querySelector('#rc-home-legend').textContent = 'The atlas tree could not be loaded.'; console.error(e); });
   }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { angle, pt, arc, sector, branchPaths, barTop, iconLayout, catalogRows, joinTips, selection, tipText, infoHtml, drawTree, drawList, G };
+    module.exports = { angle, pt, arc, sector, branchPaths, barTop, iconLayout, catalogRows, joinTips, selection, tipText, infoHtml, iconText, drawTree, drawList, useGeom, G };
     return;
   }
   let resizeTimer = null;

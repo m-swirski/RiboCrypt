@@ -136,12 +136,7 @@ annotation_controller <- function(df, display_range, annotation, annotation_name
   seqlevels(display_range) <- seqlevels(annotation)
   display_range <- GRangesList(display_range)
 
-  if (!is.null(leader_extension) && is.numeric(leader_extension) && leader_extension != 0) {
-    display_range <- extendLeaders(display_range, leader_extension)
-  }
-  if (!is.null(trailer_extension) && is.numeric(trailer_extension) && trailer_extension != 0) {
-    display_range <- extendTrailers(display_range, trailer_extension)
-  }
+  display_range <- browser_extend_display_range(display_range, leader_extension, trailer_extension, df)
 
   if (!is.null(annotation_names)) {
     if (length(annotation_names) == 1) {

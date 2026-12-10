@@ -314,6 +314,48 @@ multiOmicsPlot_internal <- function(display_range, df, annotation = "cds", refer
                                       zoom_range, frame_colors))
 }
 
+# Browser coordinates are bounded by the indexed contig, including circular references.
+browser_extend_display_range <- function(grl, leader_extension, trailer_extension, df = NULL) {
+  contig_lengths <- GenomeInfoDb::seqlengths(grl)
+  used <- GenomeInfoDb::seqlevelsInUse(grl)
+  missing <- used[is.na(contig_lengths[used])]
+  if (length(missing) && methods::is(df, "experiment")) {
+    contig_lengths[missing] <- GenomeInfoDb::seqlengths(seqinfo(df))[missing]
+    GenomeInfoDb::seqlengths(grl) <- contig_lengths
+  }
+
+  gr <- unlist(grl, use.names = FALSE)
+  starts <- start(gr)
+  ends <- end(gr)
+  has_extension <- function(x) is.numeric(x) && length(x) == 1L && is.finite(x) && x != 0
+  if (length(gr) && (has_extension(leader_extension) || has_extension(trailer_extension))) {
+    # Exons are in transcript order, so the first exon on the minus strand is at the high end.
+    last <- cumsum(lengths(grl))
+    first <- last - lengths(grl) + 1L
+    nonempty <- lengths(grl) > 0L
+    plus <- ORFik::strandBool(grl[nonempty])
+    first <- first[nonempty]
+    last <- last[nonempty]
+    if (has_extension(leader_extension)) {
+      starts[first[plus]] <- starts[first[plus]] - leader_extension
+      ends[first[!plus]] <- ends[first[!plus]] + leader_extension
+    }
+    if (has_extension(trailer_extension)) {
+      starts[last[!plus]] <- starts[last[!plus]] - trailer_extension
+      ends[last[plus]] <- ends[last[plus]] + trailer_extension
+    }
+  }
+
+  limit <- unname(contig_lengths[as.character(GenomicRanges::seqnames(gr))])
+  limit[is.na(limit)] <- Inf
+  starts <- pmin(pmax(starts, 1L), limit)
+  ends <- pmin(pmax(ends, 1L), limit)
+  if (any(start(gr) != starts | end(gr) != ends)) {
+    ranges(grl) <- relist(IRanges::IRanges(starts, ends), grl)
+  }
+  grl
+}
+
 genomic_string_to_grl <- function(genomic_string, display_region, max_size = 1e6,
                                   viewMode, extendLeaders, extendTrailers,
                                   collapsed_introns_width = 0, type = "region") {
@@ -328,6 +370,7 @@ genomic_string_to_grl <- function(genomic_string, display_region, max_size = 1e6
 
       if (any(!(as.character(seqnames(gr)) %in% seqnames(seqinfo(display_region)))))
         stop("Invalid chromosome selected!")
+      seqinfo(gr) <- seqinfo(display_region)[seqlevels(gr)]
       display_region <- GRangesList(Region = gr)
     } else stop("Malformed genomic ", type, ": format: chr1:39517672-39523668:+;chr1:39527673-39520669:+")
   }
@@ -349,7 +392,7 @@ genomic_string_to_grl <- function(genomic_string, display_region, max_size = 1e6
 
 get_zoom_range <- function(zoom_range, display_region, max_size,
                            viewMode, leader_extension, trailer_extension,
-                           zoom_range_flank = 10) {
+                           zoom_range_flank = 10, df = NULL) {
   if (!is.null(zoom_range)) {
     valid_zoom <- is.character(zoom_range) && nchar(zoom_range) > 0
     if (valid_zoom) {
@@ -363,16 +406,14 @@ get_zoom_range <- function(zoom_range, display_region, max_size,
       } else if (geomic_coord_interval) {
         gr <- genomic_string_to_grl(zoom_range, display_region, max_size,
                                     viewMode, leader_extension, trailer_extension,
-                                    "zoom region")
+                                    type = "zoom region")
         display_range_zoom <- display_region
         if (viewMode) {
           display_range_zoom <- flankPerGroup(display_range_zoom)
           gr <- flankPerGroup(gr)
         }
-        if (!is.null(leader_extension) && is.numeric(leader_extension) && leader_extension != 0)
-          display_range_zoom <- extendLeaders(display_range_zoom, leader_extension)
-        if (!is.null(trailer_extension) && is.numeric(trailer_extension) &&  trailer_extension != 0)
-          display_range_zoom <- extendTrailers(display_range_zoom, trailer_extension)
+        display_range_zoom <- browser_extend_display_range(display_range_zoom, leader_extension,
+                                                          trailer_extension, df)
         ir <- suppressWarnings(pmapToTranscriptF(gr, display_range_zoom))
         if (as.numeric(width(ir)) > 0) {
           zoom_range <- c(max(as.numeric(start(ir))[1] - zoom_range_flank, 1),

@@ -465,11 +465,8 @@ selection_tracks_fst_columns <- function(collection_path) {
 #' @keywords internal
 selection_tracks_controller_data <- function(input, routes, display_region, collection, selected_tx, tx, kmer) {
   path <- collection_path_from_exp(collection, selected_tx, grl_all = tx())
-  locus <- display_region
-  if (is.numeric(input$extendLeaders) && length(input$extendLeaders) == 1L && input$extendLeaders != 0)
-    locus <- ORFik::extendLeaders(locus, input$extendLeaders)
-  if (is.numeric(input$extendTrailers) && length(input$extendTrailers) == 1L && input$extendTrailers != 0)
-    locus <- ORFik::extendTrailers(locus, input$extendTrailers)
+  locus <- browser_extend_display_range(display_region, input$extendLeaders,
+                                        input$extendTrailers, collection)
   mode <- selection_tracks_mapper_mode(input$unique_align, input$dual_mappers)
   mat <- selection_tracks_coverage(routes, locus, path, unique = mode != "all")
   # dual mode: the all-mapper merged track as the grey area behind each merged group (fst groups: none)

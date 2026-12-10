@@ -14,16 +14,13 @@ browser_dynamic_context <- function(input) {
 }
 
 #' @noRd
-browser_dynamic_settings <- function(input, display_region, zoom_range) {
+browser_dynamic_settings <- function(input, display_region, zoom_range, df = NULL) {
   active <- identical(input$display_mode %||% "manual", "dynamic")
   if (!active) return(list(active = FALSE, type = input$frames_type, kmer = input$kmer, range = NULL, context = NULL))
   context <- browser_dynamic_context(input)
-  extension <- function(value) {
-    value <- suppressWarnings(as.numeric(value))
-    if (length(value) != 1L || !is.finite(value)) 0 else value
-  }
-  display_length <- as.numeric(widthPerGroup(display_region, FALSE))[1L] +
-    extension(input$extendLeaders) + extension(input$extendTrailers)
+  display_range <- browser_extend_display_range(display_region, input$extendLeaders,
+                                               input$extendTrailers, df)
+  display_length <- as.numeric(widthPerGroup(display_range, FALSE))[1L]
   if (!is.finite(display_length) || display_length <= 0) display_length <- 1
   range <- if (length(zoom_range) == 2L && all(is.finite(zoom_range))) zoom_range else c(1, display_length)
   event <- input$dynamic_view

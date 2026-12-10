@@ -38,9 +38,8 @@ explorer_resolve_coverage <- function(dataset, locus, collection_path, all_runs,
 
 explorer_browser_controller_data <- function(input, selected_tx, display_region, experiment_df, tx, dataset, cache, kmer) {
   path <- collection_path_from_exp(experiment_df, selected_tx, grl_all = tx())
-  locus <- display_region
-  if (!is.null(input$extendLeaders) && is.numeric(input$extendLeaders) && input$extendLeaders != 0) locus <- ORFik::extendLeaders(locus, input$extendLeaders)
-  if (!is.null(input$extendTrailers) && is.numeric(input$extendTrailers) && input$extendTrailers != 0) locus <- ORFik::extendTrailers(locus, input$extendTrailers)
+  locus <- browser_extend_display_range(display_region, input$extendLeaders,
+                                        input$extendTrailers, experiment_df)
   groups <- explorer_resolve_coverage(dataset, locus, path, as.character(experiment_df$Run), cache = cache)
   mat <- do.call(cbind, groups)
   profiles <- build_collection_profiles(as.list(seq_along(groups)), mat, kmer)

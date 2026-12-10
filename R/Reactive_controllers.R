@@ -6,13 +6,8 @@ browser_collection_controller_data <- function(input, selected_tx, display_regio
                                                library_selections,
                                                library_selection_labels = NULL, kmer = input$kmer) {
   path <- collection_path_from_exp(experiment_df, selected_tx, grl_all = tx())
-  profile_display_range <- display_region
-  if (!is.null(input$extendLeaders) && is.numeric(input$extendLeaders) && input$extendLeaders != 0) {
-    profile_display_range <- ORFik::extendLeaders(profile_display_range, input$extendLeaders)
-  }
-  if (!is.null(input$extendTrailers) && is.numeric(input$extendTrailers) && input$extendTrailers != 0) {
-    profile_display_range <- ORFik::extendTrailers(profile_display_range, input$extendTrailers)
-  }
+  profile_display_range <- browser_extend_display_range(display_region, input$extendLeaders,
+                                                       input$extendTrailers, experiment_df)
 
   lib_sel <- normalize_library_selections(library_selections)
   if (length(lib_sel) == 0) {
@@ -48,7 +43,7 @@ browser_collection_controller_data <- function(input, selected_tx, display_regio
 
 get_zoom_range_controller <- function(zoom_range, display_region, max_size,
                                       viewMode, leader_extension, trailer_extension,
-                                      zoom_range_flank = 10) {
+                                      zoom_range_flank = 10, df = NULL) {
   zoom_range <- get_zoom_range(
     zoom_range = zoom_range,
     display_region = display_region,
@@ -56,7 +51,7 @@ get_zoom_range_controller <- function(zoom_range, display_region, max_size,
     viewMode = viewMode,
     leader_extension = leader_extension,
     trailer_extension = trailer_extension,
-    zoom_range_flank = zoom_range_flank
+    zoom_range_flank = zoom_range_flank, df = df
   )
 
   if (!is.null(attr(zoom_range, "message"))) {
@@ -118,10 +113,11 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
       max_size = 1e6,
       viewMode = isolate(input$viewMode),
       leader_extension = isolate(input$extendLeaders),
-      trailer_extension = isolate(input$extendTrailers)
+      trailer_extension = isolate(input$extendTrailers),
+      df = df()
     )
 
-    dynamic <- browser_dynamic_settings(input, display_region, zoom_range)
+    dynamic <- browser_dynamic_settings(input, display_region, zoom_range, df())
     profiles <- NULL
     selected_library_groups <- NULL
     reads_all <- NULL
@@ -295,15 +291,9 @@ click_plot_browser_allsamp_controller <- function(input, df, gene_name_list, cds
                                             max_size = 1e6, viewMode,
                                             leader_extension, trailer_extension,
                                             collapsed_introns_width)
-    if (!is.null(leader_extension) && is.numeric(leader_extension) && leader_extension != 0) {
-      if (leader_extension > 5e5) stop("Maximum leader extension is 5e5 nt")
-      display_region <- extendLeaders(display_region, leader_extension)
-    }
-
-    if (!is.null(trailer_extension) && is.numeric(trailer_extension) &&  trailer_extension != 0) {
-      if (trailer_extension > 5e5) stop("Maximum leader extension is 5e5 nt")
-      display_region <- extendTrailers(display_region, trailer_extension)
-    }
+    if (isTRUE(leader_extension > 5e5)) stop("Maximum leader extension is 5e5 nt")
+    if (isTRUE(trailer_extension > 5e5)) stop("Maximum trailer extension is 5e5 nt")
+    display_region <- browser_extend_display_range(display_region, leader_extension, trailer_extension, dff)
 
     table_path <- collection_path_from_exp(dff, id, isolate(gene_name_list()),
                                            grl_all = display_region)

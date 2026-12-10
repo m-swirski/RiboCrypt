@@ -1,0 +1,49 @@
+// Server-side selectize updates (updateSelectizeInput(server = TRUE), e.g. the gene box of 60k genes): show the new
+// value at once. Shiny's binding clears the box and sets the value only after an HTTP request for the choices
+// returns, and that request waits for every observer running in the R process (a species switch: seconds, while
+// hidden pages load the new species). Right after Shiny's update this script puts the value back as a provisional
+// option (label = value) and selects it, so the box shows it and Shiny gets it immediately; when the choices arrive
+// the provisional option takes the server's label. Same final value and options as before. Skipped while the user
+// types in the box (focused) and for multi-selects. (t1210-rc-speed-r3)
+(function () {
+  function isSingle(inst) {
+    return !!inst && inst.settings && inst.settings.mode !== 'multi' && inst.settings.maxItems === 1;
+  }
+
+  // after Shiny's receiveMessage cleared the box: select the provisional option (returns true if it did)
+  function provisional(inst, value) {
+    if (!isSingle(inst) || value === undefined || value === null || value === '' || Array.isArray(value)) return false;
+    if (inst.isFocused || (inst.items && inst.items.length)) return false;
+    var s = inst.settings, vf = s.valueField || 'value', lf = s.labelField || 'label';
+    value = String(value);
+    if (!inst.options[value]) {
+      var opt = {}; opt[vf] = value; opt[lf] = value; opt._rcProvisional = true;
+      inst.addOption(opt);
+    }
+    inst.setValue(value);
+    if (!inst._rcProvisionalHooked && typeof inst.on === 'function') {
+      inst._rcProvisionalHooked = true;
+      // the server's choices: give provisional options their real label (addOption ignores existing values)
+      inst.on('load', function (data) {
+        (data || []).forEach(function (o) {
+          var v = o && o[vf]; if (v === undefined || v === null) return;
+          var cur = inst.options[String(v)];
+          if (cur && cur._rcProvisional) inst.updateOption(String(v), o);
+        });
+      });
+    }
+    return true;
+  }
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = {isSingle: isSingle, provisional: provisional};
+    return;
+  }
+
+  if (window.jQuery) window.jQuery(document).on('shiny:updateinput', function (e) {
+    var m = e.message, el = e.target;
+    if (!m || m.url === undefined || m.value === undefined || !el) return;
+    // Shiny's binding runs after this event (clear(), then the ajax load): act right after it
+    window.setTimeout(function () { provisional(el.selectize, m.value); }, 0);
+  });
+}());

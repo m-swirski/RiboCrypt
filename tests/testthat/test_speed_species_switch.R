@@ -39,3 +39,17 @@ test_that("the input$gene observer does not resend an isoform the client already
   src <- paste(deparse(body(RiboCrypt:::study_and_gene_observers)), collapse = "\n")
   expect_match(src, "req(!identical(isolate(input$tx), selected_tx))", fixed = TRUE)
 })
+
+test_that("server-side selectize updates show the value before the choices arrive (JS)", {
+  node <- Sys.which("node")
+  skip_if(!nzchar(node), "Node.js is required for JavaScript tests")
+  withr::local_envvar(RIBOCRYPT_SERVER_VALUE_JS = system.file("js", "selectize_server_value.js", package = "RiboCrypt"))
+  result <- suppressWarnings(system2(node, c("--test", shQuote(test_path("js", "selectize-server-value.cjs"))), stdout = TRUE, stderr = TRUE))
+  expect_null(attr(result, "status"), info = paste(result, collapse = "\n"))
+})
+
+test_that("the server-value script is in the app head", {
+  tag <- as.character(rc_selectize_server_value_script())
+  expect_match(tag, "shiny:updateinput", fixed = TRUE)
+  expect_match(tag, "_rcProvisional", fixed = TRUE)
+})

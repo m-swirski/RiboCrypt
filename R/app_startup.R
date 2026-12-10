@@ -355,6 +355,18 @@ rc_selectize_type_replace_script <- function() {
                                                  warn = FALSE), collapse = "\n")))
 }
 
+#' Server-side selectize updates show their value at once (inst/js/selectize_server_value.js)
+#'
+#' updateSelectizeInput(server = TRUE) clears the box until an HTTP request for the choices returns; that
+#' request waits for every observer of the R process. The script selects the new value right away as a
+#' provisional option (relabelled when the choices arrive). Same final value and choices.
+#' @return a script tag
+#' @keywords internal
+rc_selectize_server_value_script <- function() {
+  shiny::tags$script(shiny::HTML(paste(readLines(system.file("js", "selectize_server_value.js", package = "RiboCrypt"),
+                                                 warn = FALSE), collapse = "\n")))
+}
+
 #' How Plotly is primed (option `ribocrypt.observatory_plotly_preload`)
 #'
 #' "session_cached" (default since t1203-7, 2026-12-03): the page only downloads the library (`<link rel="preload">`);

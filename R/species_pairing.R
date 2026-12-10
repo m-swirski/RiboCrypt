@@ -181,11 +181,40 @@ rc_exp_organism <- function(df) {
 #' @param df reactive ORFik experiment of Tracks
 #' @param pairings rc_species_pairings()
 #' @param default_collection name of the collection Select opens by default (no request needed)
+#' @param defer_seconds hold a collection request made while Tracks is shown until Tracks drew (at most this many
+#'   seconds); 0 requests at once
 #' @return invisible v2$species
 #' @keywords internal
-rc_species_sync_server <- function(session, v2, rv, df, pairings, default_collection = NULL) {
+rc_species_sync_server <- function(session, v2, rv, df, pairings, default_collection = NULL,
+                                   defer_seconds = getOption("ribocrypt.species_collection_defer", 6)) {
   species <- v2$species
   pend <- v2$species_pending
+  # Speed (t1210-rc-speed-r3): a species switch made on Tracks moves the hidden Select page (and the pages that
+  # follow the collection: gene card, QC, context bar) AFTER Tracks has drawn, so the draw does not wait for ~1-8 s
+  # of collection work in the same R process. The held request runs right after the flush of the next Tracks draw
+  # ("Update plot" / auto-draw), when the user leaves Tracks, or after `defer_seconds`, whichever comes first.
+  # options(ribocrypt.species_collection_defer = 0) requests at once (the old order).
+  root_input <- tryCatch(session$rootScope()$input, error = function(e) session$input)
+  tracks_shown <- function() isTRUE(defer_seconds > 0) && identical(shiny::isolate(root_input$navbarID), "browser")
+  held <- shiny::reactiveVal(NULL)
+  collection_org <- function() {
+    col <- shiny::isolate(v2$collection())
+    if (is.null(col)) rc_species_of_name(default_collection %||% NA_character_) else rc_exp_organism(col)
+  }
+  release <- function(token = NULL) {
+    h <- shiny::isolate(held())
+    if (is.null(h) || (!is.null(token) && !identical(token, h$token)) || isTRUE(session$isClosed())) return(invisible(FALSE))
+    held(NULL)
+    if (identical(shiny::isolate(species()), h$org) && !identical(collection_org(), h$org)) {
+      pend$collection <- list(org = h$org, time = Sys.time())
+      rc_request_collection(v2, h$collection, session, switch_tab = FALSE)
+    }
+    invisible(TRUE)
+  }
+  shiny::observeEvent(root_input[["browser-go"]], {
+    if (!is.null(held())) session$onFlushed(function() shiny::withReactiveDomain(session, release()), once = TRUE)
+  }, ignoreInit = TRUE)
+  shiny::observeEvent(root_input$navbarID, if (!tracks_shown()) release(), ignoreInit = TRUE)
   recent <- function(p, org) !is.null(p) && identical(p$org, org) && difftime(Sys.time(), p$time, units = "secs") < 30
   blocked <- function(p, org) !is.null(p) && !identical(p$org, org) && difftime(Sys.time(), p$time, units = "secs") < 30
   species(rc_exp_organism(shiny::isolate(df())))
@@ -211,7 +240,14 @@ rc_species_sync_server <- function(session, v2, rv, df, pairings, default_collec
     if (!identical(col_org, p$organism) && !recent(pend$collection, p$organism)) {
       if (!is.na(p$collection)) {
         pend$collection <- list(org = p$organism, time = Sys.time())
-        rc_request_collection(v2, p$collection, session, switch_tab = FALSE)
+        if (tracks_shown()) {
+          token <- paste(p$organism, as.numeric(Sys.time()))
+          held(list(org = p$organism, collection = p$collection, token = token))
+          later::later(function() shiny::withReactiveDomain(session, release(token)), defer_seconds)
+        } else {
+          held(NULL)
+          rc_request_collection(v2, p$collection, session, switch_tab = FALSE)
+        }
       } else notes <- c(notes, p$message)
     }
     if (!identical(rc_exp_organism(shiny::isolate(df())), p$organism) && !recent(pend$tracks, p$organism)) {

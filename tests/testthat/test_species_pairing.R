@@ -106,3 +106,61 @@ test_that("species sync: wheel -> Tracks/Select, Tracks -> back, one-sided speci
     expect_identical(v2$species(), "Bos taurus")
   })
 })
+
+test_that("species switch on Tracks: Select follows after the Tracks draw, not before (speed r3)", {
+  pairings <- rc_species_pairings(exps, TRUE)
+  shiny::testServer(function(input, output, session) {
+    v2 <- rc_app_v2_state()
+    rv <- shiny::reactiveValues(genome = "ALL", exp = "all_merged-Homo_sapiens")
+    df <- shiny::reactive(rv$exp)
+    shiny::observeEvent(v2$collection_request(), v2$collection(v2$collection_request()$name))
+    v2$collection("all_samples-Homo_sapiens")
+    rc_species_sync_server(session, v2, rv, df, pairings, default_collection = "all_samples-Homo_sapiens",
+                           defer_seconds = 30)
+  }, {
+    session$setInputs(navbarID = "browser")
+    session$flushReact()
+    rv$exp <- "all_merged-Mus_musculus"
+    session$flushReact(); session$flushReact()
+    expect_identical(v2$species(), "Mus musculus")
+    expect_null(v2$collection_request())  # held while Tracks draws
+    session$setInputs(`browser-go` = 1)   # the draw's flush releases it
+    session$flushReact(); session$flushReact()
+    expect_identical(v2$collection(), "all_samples-Mus_musculus")
+    expect_identical(v2$collection_request()$n, 1L)
+    # switch again, then leave Tracks: released at once
+    rv$exp <- "all_merged-Saccharomyces_cerevisiae"
+    session$flushReact(); session$flushReact()
+    expect_identical(v2$collection(), "all_samples-Mus_musculus")
+    session$setInputs(navbarID = "Observatory")
+    session$flushReact(); session$flushReact()
+    expect_identical(v2$collection(), "all_samples-Saccharomyces_cerevisiae")
+    # off Tracks: immediate (old order)
+    rv$exp <- "all_merged-Homo_sapiens"
+    session$flushReact(); session$flushReact()
+    expect_identical(v2$collection(), "all_samples-Homo_sapiens")
+  })
+})
+
+test_that("a held collection request is dropped when the species moved back", {
+  pairings <- rc_species_pairings(exps, TRUE)
+  shiny::testServer(function(input, output, session) {
+    v2 <- rc_app_v2_state()
+    rv <- shiny::reactiveValues(genome = "ALL", exp = "all_merged-Homo_sapiens")
+    df <- shiny::reactive(rv$exp)
+    shiny::observeEvent(v2$collection_request(), v2$collection(v2$collection_request()$name))
+    v2$collection("all_samples-Homo_sapiens")
+    rc_species_sync_server(session, v2, rv, df, pairings, default_collection = "all_samples-Homo_sapiens",
+                           defer_seconds = 30)
+  }, {
+    session$setInputs(navbarID = "browser")
+    rv$exp <- "all_merged-Mus_musculus"
+    session$flushReact(); session$flushReact()
+    rv$exp <- "all_merged-Homo_sapiens"
+    session$flushReact(); session$flushReact()
+    session$setInputs(`browser-go` = 1)
+    session$flushReact(); session$flushReact()
+    expect_identical(v2$collection(), "all_samples-Homo_sapiens")
+    expect_null(v2$collection_request())
+  })
+})

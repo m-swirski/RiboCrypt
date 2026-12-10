@@ -32,6 +32,9 @@ renamed <- c("Cryptococcus neoformans var. grubii" = "Cryptococcus neoformans", 
 rename_sp <- function(x) { i <- x %in% names(renamed); x[i] <- unname(renamed[x[i]]); x }
 # Organism names in the app that are folded into a tree tip (varieties as in the paper catalogue, old names)
 aliases <- split(names(renamed), unname(renamed))
+# Strain split (2026-12-08): JEC21 became cryptococcus_deneoformans (translon table, 2 RFP libraries), H99 stays
+# cryptococcus_neoformans. One tip covers both; the tip's own name comes first so joinTips targets H99 (more libraries).
+aliases[["Cryptococcus neoformans"]] <- c(aliases[["Cryptococcus neoformans"]], "Cryptococcus deneoformans")
 licence_url <- c("CC0" = "https://creativecommons.org/publicdomain/zero/1.0/",
                  "PDM" = "https://creativecommons.org/publicdomain/mark/1.0/",
                  "CC BY" = "https://creativecommons.org/licenses/by/4.0/ (version as stated on the PhyloPic page)",

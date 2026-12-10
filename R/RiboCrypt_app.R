@@ -227,6 +227,8 @@ RiboCrypt_app <- function(
     libtypes = c(as.character(all_exp$libtypes %||% rep(NA_character_, nrow(all_exp))),
                  rep(NA_character_, nrow(all_exp_meta)))), species_pairing_on)
   server <- function(input, output, session) {
+    rc_init_note_activity()  # deferred start-up pre-renders wait while a visitor is served (rc_init_queue_wait())
+    session$onFlushed(rc_init_note_activity, once = FALSE)
     experimental_session_init(session, experimental_unlock)
     rc_first_render_gate(input, session)  # prewarms of hidden pages wait for the landing tab's first render
     rc_plotly_session_load(session, isTRUE(nrow(all_exp_meta) > 0L) && !isTRUE(as.logical(browser_options[["plot_on_start"]])))

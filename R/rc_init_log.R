@@ -282,9 +282,47 @@ rc_init_defer <- function(fn) {
   invisible(NULL)
 }
 
+#' Note user activity for the deferred start-up queue (session start, every session flush)
+#'
+#' While a visitor's session is busy (it flushed within the last `options(RiboCrypt.deferred_quiet = 2)`
+#' seconds), the queue waits before starting its next item, so a visitor who arrives right after
+#' "Listening" is served before the remaining pre-renders (each item still runs to its end once started).
+#' An item is postponed at most `options(RiboCrypt.deferred_max_wait = 30)` seconds in total.
+#' @return invisible(NULL)
+#' @keywords internal
+rc_init_note_activity <- function() {
+  .rc_init_queue$activity <- Sys.time()
+  invisible(NULL)
+}
+
+#' Seconds the deferred queue should still wait for a quiet moment (0 = run the next item now)
+#' @param now Sys.time()
+#' @return numeric(1)
+#' @keywords internal
+rc_init_queue_wait <- function(now = Sys.time()) {
+  quiet <- suppressWarnings(as.numeric(getOption("RiboCrypt.deferred_quiet", 2)))
+  max_wait <- suppressWarnings(as.numeric(getOption("RiboCrypt.deferred_max_wait", 30)))
+  if (length(quiet) != 1L || is.na(quiet) || quiet <= 0) return(0)
+  last <- .rc_init_queue$activity
+  if (is.null(last)) return(0)
+  since <- as.numeric(difftime(now, last, units = "secs"))
+  if (since >= quiet) { .rc_init_queue$waiting_since <- NULL; return(0) }
+  if (is.null(.rc_init_queue$waiting_since)) .rc_init_queue$waiting_since <- now
+  if (!is.na(max_wait) && as.numeric(difftime(now, .rc_init_queue$waiting_since, units = "secs")) >= max_wait) {
+    .rc_init_queue$waiting_since <- NULL
+    return(0)
+  }
+  quiet - since
+}
+
 rc_init_run_queue <- function() {
   items <- .rc_init_queue$items
   if (!length(items)) { .rc_init_queue$scheduled <- FALSE; return(invisible(NULL)) }
+  wait <- rc_init_queue_wait()
+  if (wait > 0) {  # a visitor is being served: look again shortly (the queue stays scheduled)
+    later::later(rc_init_run_queue, delay = min(wait, 0.25))
+    return(invisible(NULL))
+  }
   .rc_init_queue$items <- items[-1L]
   on.exit({
     if (length(.rc_init_queue$items)) {

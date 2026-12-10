@@ -62,3 +62,15 @@ test_that("the app server notes activity at session start and on every flush", {
   src <- paste(deparse(body(RiboCrypt::RiboCrypt_app)), collapse = "\n")
   expect_match(src, "session$onFlushed(rc_init_note_activity, once = FALSE)", fixed = TRUE)
 })
+
+test_that("every HTTP request of the app notes activity (the page request arrives before the session)", {
+  q <- local_queue_state()
+  app <- list(httpHandler = function(req) list(status = 200L, body = "ok"))
+  wrapped <- RiboCrypt:::rc_activity_route(app)
+  q$activity <- NULL
+  res <- wrapped$httpHandler(list(REQUEST_METHOD = "GET", PATH_INFO = "/"))
+  expect_identical(res$body, "ok")
+  expect_false(is.null(q$activity))
+  src <- paste(deparse(body(RiboCrypt::RiboCrypt_app)), collapse = "\n")
+  expect_match(src, "app <- rc_activity_route(app)", fixed = TRUE)
+})

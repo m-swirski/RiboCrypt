@@ -458,6 +458,7 @@ RiboCrypt_app <- function(
   app <- rc_static_asset_route(app)  # Plotly under a content-versioned URL with a 1-year Cache-Control ("cached" preload mode)
   if (is.null(rc_access_context())) app <- rc_blob_route(app)  # binary heatmap matrices over HTTP (speed_blob_route.R)
   if (is.null(rc_access_context()) && rc_static_ui_cache_enabled()) app <- cache_static_app_ui(app)
+  app <- rc_activity_route(app)  # a page request pauses the deferred start-up pre-renders (rc_init_queue_wait())
   page$app <- app
   rc_init_log_finish()
   app

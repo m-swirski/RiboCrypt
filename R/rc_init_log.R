@@ -295,6 +295,22 @@ rc_init_note_activity <- function() {
   invisible(NULL)
 }
 
+#' Note activity on every HTTP request of the app (page, assets, selectize choices, blobs)
+#'
+#' A visitor's page request arrives before its session: from then on the deferred start-up queue waits for a
+#' quiet moment (rc_init_queue_wait()), so the event loop is free for the visitor's asset requests and session.
+#' @param app shiny app object
+#' @return the app with a wrapped httpHandler
+#' @keywords internal
+rc_activity_route <- function(app) {
+  handler <- app$httpHandler
+  app$httpHandler <- function(req) {
+    rc_init_note_activity()
+    handler(req)
+  }
+  app
+}
+
 #' Seconds the deferred queue should still wait for a quiet moment (0 = run the next item now)
 #' @param now Sys.time()
 #' @return numeric(1)

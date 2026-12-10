@@ -2,9 +2,12 @@
 % Please edit documentation in R/app_search.R
 \name{app_search_gene_table}
 \alias{app_search_gene_table}
+\alias{app_search_gene_table_build}
 \title{Search table of the app gene list}
 \usage{
 app_search_gene_table(gene_index)
+
+app_search_gene_table_build(gene_index)
 }
 \arguments{
 \item{gene_index}{data.table(value = transcript id, label) (get_gene_name_categories()), or an

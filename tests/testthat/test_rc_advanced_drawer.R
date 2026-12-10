@@ -37,3 +37,23 @@ test_that("rc_advanced.js: non-default detection", {
   expect_equal(attr(out, "status") %||% 0L, 0L)
   expect_true(any(out == "ok"))
 })
+
+test_that("rc_advanced.js: check() opens the drawer of a non-default input, parses each drawer once, follows re-rendered drawers", {
+  node <- Sys.which("node")
+  skip_if(!nzchar(node), "node not available")
+  js <- system.file("js", "rc_advanced.js", package = "RiboCrypt")
+  code <- sprintf("let parses=0; const mk=(defs)=>({tagName:'DETAILS',open:false,isConnected:true,getAttribute:()=>{parses++;return JSON.stringify(defs);}});
+    const a=mk({x:'2d'}), b=mk({y:'5'}); let list=[a,b];
+    global.window={}; global.document={querySelectorAll:()=>list};
+    const m=require(%s);
+    for (let i=0;i<200;i++) m.check('x','2d');           // default value: stays closed
+    m.check('zz','1');                                    // input without a drawer
+    if (a.open||b.open||parses!==2) { console.log('bad1',a.open,b.open,parses); process.exit(1); }
+    m.check('x','3d'); if (!a.open||b.open) { console.log('bad2'); process.exit(1); }
+    const b2=mk({y:'5'}); b.isConnected=false; list=[a,b2];  // b re-rendered
+    m.check('y','7'); if (!b2.open) { console.log('bad3'); process.exit(1); }
+    console.log('ok');", deparse(normalizePath(js)))
+  out <- system2(node, c("-e", shQuote(code)), stdout = TRUE, stderr = TRUE)
+  expect_equal(attr(out, "status") %||% 0L, 0L)
+  expect_true(any(out == "ok"))
+})

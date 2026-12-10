@@ -35,17 +35,22 @@ rc_flow_js <- function() {
     }, 0);
   });
   // Click a button once a select has a value that stayed the same for two polls and Shiny is idle
-  // (auto-draw on arrival: the gene / isoform selects are refilled while a page starts).
+  // (auto-draw on arrival: the gene / isoform selects are refilled while a page starts). Polls every 100 ms
+  // (200 ms until 2026-12-09: up to 0.4 s of the first Tracks draw), for 48 s at most. window.rcPendingClicks
+  // counts the waiting clicks: the first-render gate (first_render_gate.js) treats the landing tab as not drawn yet.
+  function clickDone(){ window.rcPendingClicks = Math.max(0, (window.rcPendingClicks || 1) - 1); }
   function clickWhenReady(m, n, last){
     var sel = document.getElementById(m.select), btn = document.getElementById(m.button);
     var v = sel ? (sel.selectize ? sel.selectize.getValue() : sel.value) : '';
     var idle = !document.documentElement.classList.contains('shiny-busy');
-    if (btn && v && idle && last === v && (!m.value || v === m.value)) { btn.click(); return; }
-    if (n < 240) setTimeout(function(){ clickWhenReady(m, n + 1, (v && idle) ? v : null); }, 200);
+    if (btn && v && idle && last === v && (!m.value || v === m.value)) { btn.click(); clickDone(); return; }
+    if (n < 480) setTimeout(function(){ clickWhenReady(m, n + 1, (v && idle) ? v : null); }, 100);
+    else clickDone();
   }
   function reg(){ if (window.rcFlowHandlers || !window.Shiny || !Shiny.addCustomMessageHandler) return;
     window.rcFlowHandlers = true;
-    Shiny.addCustomMessageHandler('rc-click-when-ready', function(m){ clickWhenReady(m, 0, null); }); }
+    Shiny.addCustomMessageHandler('rc-click-when-ready', function(m){
+      window.rcPendingClicks = (window.rcPendingClicks || 0) + 1; clickWhenReady(m, 0, null); }); }
   reg(); if (window.jQuery) jQuery(document).on('shiny:connected shiny:sessioninitialized', reg);
   }"
 }

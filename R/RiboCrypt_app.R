@@ -164,6 +164,7 @@ RiboCrypt_app <- function(
   ui <- tagList(
     rc_landing_script(home_enabled),  # "/" lands on Home (R/rc_landing.R); must run before any script that reads the hash
     rc_early_tab_script(),  # "#<tab>" URLs open their tab while the page loads (speed budget)
+    rc_first_render_script(),  # input$rc_first_render: the landing tab has rendered (idle work for hidden pages waits)
     rc_selectize_type_replace_script(),  # single selectize boxes: typing replaces the value (no Backspace first)
     rc_home_preload_ui(home_enabled, all_exp, metadata, all_exp_meta$name),  # atlas data in the page
     plotly_startup_dependencies(browser_options[["plot_on_start"]]),
@@ -226,6 +227,7 @@ RiboCrypt_app <- function(
                  rep(NA_character_, nrow(all_exp_meta)))), species_pairing_on)
   server <- function(input, output, session) {
     experimental_session_init(session, experimental_unlock)
+    rc_first_render_gate(input, session)  # prewarms of hidden pages wait for the landing tab's first render
     rc_plotly_session_load(session, isTRUE(nrow(all_exp_meta) > 0L) && !isTRUE(as.logical(browser_options[["plot_on_start"]])))
     reactive_url(home_enabled)
     org_and_study_changed_checker(input, output, session)
@@ -440,6 +442,10 @@ RiboCrypt_app <- function(
 
     rc_session_log(this_time_before)
   }
+  # The page HTML, rendered once per process (cache_static_app_ui()), is rendered right after "Listening" instead of
+  # on the first visitor's request (~1.3-2 s of that visit); first in the deferred queue
+  page <- new.env(parent = emptyenv())
+  rc_init_step(item = "page", defer = TRUE, expr = rc_page_prerender(page$app))
   # Process-wide pre-renders (prerender_pages.R): each logs one line; the level / item options decide which run
   rc_app_prerender(all_exp, all_exp_meta, metadata, browser_options)
   app <- shinyApp(ui, server, options = options)
@@ -448,6 +454,8 @@ RiboCrypt_app <- function(
   # so the rendered page is cached: rendering takes ~1.4 s of the single R process per page load.
   app <- rc_static_asset_route(app)  # Plotly under a content-versioned URL with a 1-year Cache-Control ("cached" preload mode)
   if (is.null(rc_access_context())) app <- rc_blob_route(app)  # binary heatmap matrices over HTTP (speed_blob_route.R)
+  if (is.null(rc_access_context()) && rc_static_ui_cache_enabled()) app <- cache_static_app_ui(app)
+  page$app <- app
   rc_init_log_finish()
-  if (is.null(rc_access_context()) && rc_static_ui_cache_enabled()) cache_static_app_ui(app) else app
+  app
 }

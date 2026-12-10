@@ -152,3 +152,18 @@ test_that("client: select on focus, clear after a jump, '/' focus, Esc clear, on
   expect_false(grepl('id="app_search-query"', home, fixed = TRUE))
   for (h in c(bar, home)) expect_match(h, '"submit":"app_search-submit"', fixed = TRUE)
 })
+
+test_that("app_search_gene_table is built once per gene list and process (app-level memo), same value as the direct build", {
+  rc_app_memo_clear("search_genes")
+  n <- 3000L
+  gi <- data.table::data.table(value = paste0("ENST", seq_len(n), ".1"), label = paste0("G", seq_len(n), "-ENSG", seq_len(n)))
+  a <- app_search_gene_table(gi)
+  expect_identical(a, app_search_gene_table_build(gi))
+  expect_length(get("search_genes", envir = .rc_app_memo), 1L)
+  expect_identical(app_search_gene_table(data.table::copy(gi)), a)   # equal content: same entry
+  expect_length(get("search_genes", envir = .rc_app_memo), 1L)
+  gi2 <- data.table::copy(gi); gi2$label[1] <- "X-ENSG1"
+  expect_identical(app_search_gene_table(gi2)$symbol[1], "X")
+  expect_length(get("search_genes", envir = .rc_app_memo), 2L)
+  rc_app_memo_clear("search_genes")
+})

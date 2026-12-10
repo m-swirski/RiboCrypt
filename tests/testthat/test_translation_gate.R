@@ -102,7 +102,7 @@ test_that("Home unlock (root session) reveals the Translation page without reloa
     session$flushReact()
     expect_match(paste(unlist(output$`translation-gate`), collapse = " "), "Custom access only", fixed = TRUE)
     session$setInputs(experimental_unlock_code = gate_dummy, experimental_unlock_go = 1)
-    expect_identical(output$experimental_unlock_status, "Unlocked")
+    expect_match(output$experimental_unlock_status, "^Unlocked:")
     gate <- paste(unlist(output$`translation-gate`), collapse = " ")
     expect_match(gate, 'id="translation-species"', fixed = TRUE)
   })

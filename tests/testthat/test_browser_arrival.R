@@ -43,6 +43,7 @@ test_that("arrival server presses Update plot once on first visit, and again aft
     expect_equal(sent[[1]]$type, "rc-click-when-ready")
     expect_equal(sent[[1]]$message$button, session$ns("go"))
     expect_equal(sent[[1]]$message$select, session$ns("tx"))
+    expect_equal(sent[[1]]$message$output, session$ns("c"))
     expect_false(shiny::isolate(pending()))
     # later input changes do not draw by themselves
     session$setInputs(gene = "GAPDH", tx = "ENST2")
@@ -213,4 +214,6 @@ test_that("click-when-ready JS: a trusted user click cancels a pending automatic
   js <- RiboCrypt:::rc_flow_js()
   expect_match(js, "if (m.cancelled) { clickDone(); return; }", fixed = TRUE)
   expect_match(js, "if (e.isTrusted) m.cancelled = true;", fixed = TRUE)
+  expect_match(js, "performance.now() - t < 1500", fixed = TRUE)       # user press just before the message arrived
+  expect_match(js, "performance.now() - a.t < (a.output ? 8000 : 500)", fixed = TRUE)  # user press while the automatic draw is on its way
 })

@@ -384,7 +384,7 @@ rc_browser_arrival_server <- function(input, session, kickoff, rv, tab = "browse
   shiny::observeEvent(ready(), {
     shiny::req(rc_browser_arrival_ready(visible(), pending(), input$gene, input$tx, input$library,
                                         input$dff, wanted()))
-    msg <- list(button = ns("go"), select = ns("tx"))
+    msg <- list(button = ns("go"), select = ns("tx"), output = ns("c"))
     if (isTRUE(switched())) {
       # the isoform must belong to the new species (the client may still show the old one for a moment)
       genes <- if (is.null(gene_name_list)) NULL else shiny::isolate(gene_name_list())

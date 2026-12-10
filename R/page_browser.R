@@ -144,7 +144,7 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
     # ---- Full Width Main Panel ----
     fluidRow(
       column(12,
-             jqui_resizable(plotlyOutput(ns(main_plot_output_id), height = main_plot_height)) %>% shinycssloaders::withSpinner(color="#0dc5c1"),
+             jqui_resizable(rc_tracks_plot_output(ns(main_plot_output_id), main_plot_height)) %>% shinycssloaders::withSpinner(color="#0dc5c1"),
              if (include_aux_outputs) uiOutput(ns("proteinStruct")),
              if (include_aux_outputs) plotlyOutput(ns("d")) %>% shinycssloaders::withSpinner(color="#0dc5c1")
       )
@@ -465,4 +465,23 @@ input_to_list <- function(input, user_info = NULL) {
 #' @keywords internal
 rc_browser_auto_draw_on_switch <- function() {
   rc_auto_draw_enabled() && !isFALSE(getOption("RiboCrypt.auto_draw_species_switch", TRUE))
+}
+
+#' Main Tracks plot output: redraws with Plotly.react when the figure keeps its structure
+#'
+#' Adds class "rc-plotly-react-tracks" and inst/js/browser_plotly_react.js (once per page): a redraw whose
+#' structure signature (layout axes and domains, axis pair and type of each trace kind, height) is unchanged
+#' uses Plotly.react inside the htmlwidget's own renderValue (handlers and render hooks bound again as after a
+#' newPlot); any structure change takes the full purge + newPlot. `options(RiboCrypt.tracks_plotly_react = FALSE)`
+#' gives the plain plotlyOutput.
+#' @param id output id
+#' @param height plot height
+#' @return tag list
+#' @keywords internal
+rc_tracks_plot_output <- function(id, height) {
+  out <- plotlyOutput(id, height = height)
+  if (isFALSE(getOption("RiboCrypt.tracks_plotly_react", TRUE))) return(out)
+  out <- htmltools::tagQuery(out)$addClass("rc-plotly-react-tracks")$allTags()
+  htmltools::tagList(out, htmltools::singleton(shiny::tags$script(shiny::HTML(
+    paste(readLines(system.file("js", "browser_plotly_react.js", package = "RiboCrypt"), warn = FALSE), collapse = "\n")))))
 }

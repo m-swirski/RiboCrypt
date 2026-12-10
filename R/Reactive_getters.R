@@ -85,6 +85,8 @@ bottom_panel_shiny <- function(mainPlotControls, templates = NULL) {
     controls$custom_annot, annotation_list$display_range)
   custom_bigwig_panels$custom_bigwig_panels$track_ext <- track_ext_track_panel(
     controls$track_ext, annotation_list$display_range, controls$frame_colors, is_cellphone)
+  custom_bigwig_panels$custom_bigwig_panels$junctions <- junction_track_panel(
+    controls$junctions, df, annotation_list$display_range, is_cellphone)
   bottom_panel <- c(bottom_panel, annotation_list, custom_bigwig_panels,
     ncustom = length(custom_bigwig_panels[[1]])
   )
@@ -118,7 +120,7 @@ custom_panels_to_plotly <- function(panels) {
   nms <- names(panels)
   if (is.null(nms)) nms <- rep("", length(panels))
   out <- lapply(seq_along(panels), function(i) {
-    if (startsWith(nms[i], "explain") || nms[i] %in% c("mappability_strip", "exon_strip", "sequence_flags", "track_ext", "custom_annotation")) automateTicksExplainTrack(panels[[i]])
+    if (startsWith(nms[i], "explain") || nms[i] %in% c("mappability_strip", "exon_strip", "sequence_flags", "track_ext", "custom_annotation", "junctions")) automateTicksExplainTrack(panels[[i]])
     else automateTicksCustomTrack(panels[[i]])
   })
   names(out) <- names(panels)

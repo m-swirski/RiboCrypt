@@ -24,8 +24,14 @@ icon_px <- 72L   # longest side of a shipped silhouette (pixels)
 # Clade colours of the paper figure (scripts/fig1_tree/07f_species_tree_fig.R)
 pal <- c(Mammals = "#c8502c", "Other vertebrates" = "#e6913a", Invertebrates = "#d8b13a", Plants = "#3f9b4f",
          Fungi = "#8b6bb8", Protists = "#4fa6a0", Bacteria = "#2a6fc9", Archaea = "#7a8ca8", mixed = "#8c8c8c")
-# Organism names in the app that are folded into a tree tip (varieties, as in the paper catalogue)
-aliases <- list("Cryptococcus neoformans" = "Cryptococcus neoformans var. grubii")
+# Species renamed in the app (species rename 2026-12-08): tips take the new name, the old name stays an alias so
+# old experiment names still join. Applied to the paper tables, so it works whether they hold the old or new names.
+renamed <- c("Cryptococcus neoformans var. grubii" = "Cryptococcus neoformans", "Zymomonas mobilis ZM4" = "Zymomonas mobilis",
+             "Synechocystis" = "Synechocystis pcc6803", "Sars cov2" = "Betacoronavirus pandemicum",
+             "Porcine epidemic diarrhea virus" = "Alphacoronavirus porci")
+rename_sp <- function(x) { i <- x %in% names(renamed); x[i] <- unname(renamed[x[i]]); x }
+# Organism names in the app that are folded into a tree tip (varieties as in the paper catalogue, old names)
+aliases <- split(names(renamed), unname(renamed))
 licence_url <- c("CC0" = "https://creativecommons.org/publicdomain/zero/1.0/",
                  "PDM" = "https://creativecommons.org/publicdomain/mark/1.0/",
                  "CC BY" = "https://creativecommons.org/licenses/by/4.0/ (version as stated on the PhyloPic page)",
@@ -36,6 +42,7 @@ seg <- fread(file.path(d, "species_tree_segments.tsv"))
 tip <- fread(file.path(d, "species_tree_tips.tsv"))[order(y)]
 cat_sp <- fread(file.path(d, "catalogue_species.tsv"))
 pp <- fread(file.path(d, "phylopic.tsv"), sep = "\t")
+tip[, sp := rename_sp(sp)]; cat_sp[, sp := rename_sp(sp)]; pp[, species := rename_sp(species)]
 stopifnot(all(tip$sp %in% cat_sp$sp), all(seg$group %in% names(pal)))
 tip[, group := cat_sp$group[match(sp, cat_sp$sp)]]
 

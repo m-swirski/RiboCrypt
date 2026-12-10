@@ -50,3 +50,22 @@ test_that("home.js geometry, join and full tree drawing work in node", {
   expect_equal(attr(out, "status") %||% 0L, 0L, info = paste(out, collapse = "\n"))
   expect_true(any(grepl("^OK", out)), info = paste(out, collapse = "\n"))
 })
+
+test_that("species renamed 2026-12-08: new names on the tree and in the clades, old names still resolve", {
+  x <- atlas_json()
+  tips <- vapply(x$tips, `[[`, "", "species")
+  al <- stats::setNames(lapply(x$tips, function(t) unlist(t$aliases)), tips)
+  renamed <- c("Cryptococcus neoformans var. grubii" = "Cryptococcus neoformans", "Zymomonas mobilis ZM4" = "Zymomonas mobilis",
+               "Synechocystis" = "Synechocystis pcc6803", "Sars cov2" = "Betacoronavirus pandemicum",
+               "Porcine epidemic diarrhea virus" = "Alphacoronavirus porci")
+  expect_false(any(names(renamed) %in% tips))
+  for (old in names(renamed)) if (renamed[[old]] %in% tips) expect_true(old %in% al[[renamed[[old]]]], info = old)
+  expect_true(all(c("Zymomonas mobilis", "Synechocystis pcc6803") %in% tips))
+  expect_true(all(unlist(lapply(x$icons, `[[`, "species")) %in% tips))
+  cl <- utils::read.csv(system.file("home", "species_clades.csv", package = "RiboCrypt"), stringsAsFactors = FALSE)
+  expect_false(anyDuplicated(cl$species) > 0)
+  new <- c(unname(renamed), "Cryptococcus deneoformans")
+  expect_true(all(c(new, names(renamed)) %in% cl$species))
+  expect_equal(cl$clade[match(unname(renamed), cl$species)], cl$clade[match(names(renamed), cl$species)])
+  expect_equal(translon_atlas_order("Synechocystis pcc6803", cl)$clade, "Bacteria")
+})

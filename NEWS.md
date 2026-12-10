@@ -9,6 +9,10 @@
   species of the paper (13 more than before), larger names and a wider gap for the scale.
 * Hovering a species enlarges its silhouette to 2.2x (1.4x on touch) and thickens its connector; hovering a silhouette
   marks all species it stands for, and a click on it opens the species when it stands for one.
+* All 125 tree species have a silhouette (84 icons, 21 shared): CC BY-SA images are shipped too, and the credits
+  ("About the tree and image credits", `inst/home/ATTRIBUTION.md`) link every image and its exact licence and name the
+  credited author. The rat uses a CC0 image (the paper's is CC BY-NC-SA; `inst/scripts/home_icon_overrides.tsv`).
+  Synechocystis is labelled "Synechocystis" as in the paper.
 * The wheel takes the card width (no fixed 860 px cap, which made it look smaller in wide browser windows).
 
 ## Contact page (2026-12-10)

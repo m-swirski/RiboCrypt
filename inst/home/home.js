@@ -18,6 +18,8 @@
   const plural = (n, one, many) => `${fmt(n)} ${Number(n) === 1 ? one : many}`;
   const short = s => /^\S+ \S/.test(s) ? s.replace(/^(\S)\S* /, '$1. ') : s;
   const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  // name on the wheel: the tip's label where the build gives one (Synechocystis), else "G. species"
+  const wheelName = t => t.label || short(t.species);
   const has = v => v !== null && v !== undefined && v !== '' && v !== 'NA';
   // species_info fields of a catalog row (R: rc_home_species_info(); NA without species_info.csv)
   const INFO = ['display', 'binomial', 'common_name', 'taxid', 'kingdom', 'lineage', 'strain', 'assembly', 'annotation',
@@ -118,7 +120,7 @@
   function iconText(ic, members, colour, group, single) {
     const n = members.length, libs = members.reduce((s, m) => s + Number(m.t.libraries || 0), 0);
     if (n === 1) return tipText(members[0].t, colour);
-    const names = members.map(m => `<i>${esc(short(m.t.species))}</i>`).join(', ');
+    const names = members.map(m => `<i>${esc(wheelName(m.t))}</i>`).join(', ');
     return `<b>${n} species share this silhouette</b><br><span class="rc-home-dot" style="background:${colour}"></span>${esc(group)}` +
       `<br>${names}<br>${plural(libs, 'library', 'libraries')}<br><small>Image: ${esc(ic.title)}. ${single ? 'Click to open the available species' : 'Click a name to open that species'}</small>`;
   }
@@ -189,7 +191,7 @@
       const left = deg > 90 && deg < 270, p = pt(G.LAB, a);
       const lab = el('text', { x: p[0], y: p[1], class: 'rc-home-label' + (off ? ' rc-home-off' : ''), fill: off ? '#a9b3b1' : colour,
         'text-anchor': left ? 'end' : 'start', 'dominant-baseline': 'middle',
-        transform: `rotate(${(left ? deg + 180 : deg).toFixed(2)} ${p[0]} ${p[1]})` }, lLab, short(t.species));
+        transform: `rotate(${(left ? deg + 180 : deg).toFixed(2)} ${p[0]} ${p[1]})` }, lLab, wheelName(t));
       const hit = el('path', { d: sector(G.R1 - 6, view, a - slot / 2, a + slot / 2), class: 'rc-home-hit',
         tabindex: off ? -1 : 0, role: 'button', 'aria-disabled': off ? 'true' : 'false',
         'aria-label': `${t.species}, ${t.group}: ${plural(t.libraries, 'library', 'libraries')}, ${plural(t.studies, 'study', 'studies')}` }, lHit);
@@ -309,12 +311,22 @@
     });
   }
 
+  // Credits: image (linked to its PhyloPic page), author and licence (linked; CC BY-SA images need the licence link)
   function drawCredits(root, tree) {
     const box = root.querySelector('#rc-home-credits');
     if (!box || !(tree.icons || []).length) return;
-    const seen = new Set(), items = [];
-    tree.icons.forEach(ic => { const k = ic.file; if (seen.has(k)) return; seen.add(k); items.push(`${ic.title} (${ic.author}, ${ic.licence})`); });
-    box.querySelector('p').textContent = `Silhouettes from PhyloPic, tinted: ${items.join('; ')}. A line ties each silhouette to its species; an arc marks neighbouring species of one family that share a silhouette, and some silhouettes show a close relative. Tree: Open Tree of Life induced subtree (cladogram).`;
+    const p = box.querySelector('p'), seen = new Set();
+    const link = (text, href) => { if (!href) return document.createTextNode(text);
+      const a = document.createElement('a'); a.href = href; a.target = '_blank'; a.rel = 'noopener license'; a.textContent = text; return a; };
+    p.replaceChildren();
+    p.append('Silhouettes from ', link('PhyloPic', 'https://www.phylopic.org/'), ', trimmed, downscaled and tinted with the clade colour: ');
+    tree.icons.forEach(ic => {
+      if (seen.has(ic.file)) return;
+      if (seen.size) p.append('; ');
+      seen.add(ic.file);
+      p.append(link(ic.title, ic.source), ` (${ic.author}, `, link(ic.licence_label || ic.licence, ic.licence_url), ')');
+    });
+    p.append('. Images under a share-alike licence (CC BY-SA) are shown in modified form under that same licence. A line ties each silhouette to its species; an arc marks neighbouring species of one family that share a silhouette, and some silhouettes show a close relative. Tree: Open Tree of Life induced subtree (cladogram).');
   }
 
   let treePromise = null, state = null;
@@ -353,7 +365,7 @@
     }).catch(e => { root.querySelector('#rc-home-legend').textContent = 'The atlas tree could not be loaded.'; console.error(e); });
   }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { angle, pt, arc, sector, branchPaths, barTop, iconLayout, catalogRows, joinTips, selection, tipText, infoHtml, iconText, drawTree, drawList, useGeom, G };
+    module.exports = { angle, pt, arc, sector, branchPaths, barTop, iconLayout, catalogRows, joinTips, selection, tipText, infoHtml, iconText, drawTree, drawList, drawCredits, useGeom, G };
     return;
   }
   let resizeTimer = null;

@@ -135,3 +135,20 @@ boxes.forEach((a, i) => boxes.slice(0, i).forEach((b, k) => assert.ok(Math.abs(a
   assert.match(H.tipText(Object.assign({}, jj.tips[0], { info: null }), '#000'), new RegExp(`<b><i>${tip0}</i></b>`));
   console.log('OK species_info hover');
 }
+// wheel names: the build's label wins (Synechocystis instead of "S. pcc6803"); credits link every licence
+{
+  const labs = nodes.filter(n => /rc-home-label/.test(n.attrs.class || '')).map(n => n.textContent);
+  assert.ok(labs.includes('Synechocystis') && !labs.includes('S. pcc6803') && labs.includes('H. sapiens'));
+  const cr = new Node('details'); cr.setAttribute('id', 'rc-home-credits'); const para = new Node('p'); cr.appendChild(para);
+  cr.querySelector = sel => sel === 'p' ? para : null; root.appendChild(cr);
+  H.drawCredits(root, tree);
+  const links = para.childNodes.filter(n => n.tagName === 'a'), files = new Set(tree.icons.map(ic => ic.file));
+  assert.strictEqual(links.length, 1 + 2 * files.size, 'PhyloPic + image and licence link per shipped image');
+  const sa = tree.icons.filter(ic => ic.licence === 'CC BY-SA');
+  assert.ok(sa.length > 0 && sa.every(ic => /creativecommons\.org\/licenses\/by-sa\/\d/.test(ic.licence_url) && /^CC BY-SA \d/.test(ic.licence_label)));
+  assert.ok(sa.every(ic => links.some(a => a.href === ic.licence_url && a.textContent === ic.licence_label)), 'share-alike licence linked');
+  assert.ok(tree.icons.every(ic => !/nc|nd/i.test(ic.licence + ic.licence_url)), 'no NC / ND image');
+  assert.match(para.textContent, /share-alike licence/);
+  console.log(`OK credits: ${files.size} images, ${sa.length} CC BY-SA`);
+}
+

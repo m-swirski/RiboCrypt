@@ -12,15 +12,21 @@
 #                     Library / study counts are NOT stored: the app joins them from the session's metadata.
 #   silhouettes/*.png PhyloPic silhouettes, trimmed and downscaled (alpha only, tinted in the browser)
 #   ATTRIBUTION.md    name, author, licence and source URL per shipped image, and the images left out
-# Only images whose licence is in <licences> are shipped (default: CC0, public domain mark, CC BY with credit).
-# CC BY-SA, NC, ND and unknown licences are left out unless added explicitly.
+# Only images whose licence is in <licences> are shipped (default: CC0, public domain mark, CC BY and CC BY-SA with
+# credit and licence link; Håkon 2026-12-10). NC, ND and unknown licences are never shipped by default.
+# Files next to this script:
+#   home_icon_overrides.tsv  rows as data/phylopic.tsv that replace the paper's image of a species (rat: the paper's
+#                            image is CC BY-NC-SA); `file` is relative to this script's folder (home_icons/)
+#   home_icon_licences.tsv   uuid, licence_url, attribution, contributor from the PhyloPic API (exact licence version
+#                            and the credited author; the paper table has only the licence family and the uploader)
 suppressPackageStartupMessages({ library(data.table); library(jsonlite); library(png) })
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 1) stop("Usage: Rscript build_home_atlas_tree.R <fig1_tree_dir> [out_dir] [licences]")
 src <- normalizePath(args[1], mustWork = TRUE)
 out <- if (length(args) >= 2) args[2] else "inst/home"
-allowed <- if (length(args) >= 3) trimws(strsplit(args[3], ",")[[1]]) else c("CC0", "PDM", "CC BY")
+allowed <- if (length(args) >= 3) trimws(strsplit(args[3], ",")[[1]]) else c("CC0", "PDM", "CC BY", "CC BY-SA")
+here <- local({ a <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)); if (length(a)) dirname(normalizePath(a[1])) else "inst/scripts" })
 icon_px <- 72L   # longest side of a shipped silhouette (pixels)
 
 # Clade colours of the paper figure (scripts/fig1_tree/07f_species_tree_fig.R)
@@ -37,7 +43,7 @@ aliases <- split(names(renamed), unname(renamed))
 # Strain split (2026-12-08): JEC21 became cryptococcus_deneoformans (translon table, 2 RFP libraries), H99 stays
 # cryptococcus_neoformans. One tip covers both; the tip's own name comes first so joinTips targets H99 (more libraries).
 aliases[["Cryptococcus neoformans"]] <- c(aliases[["Cryptococcus neoformans"]], "Cryptococcus deneoformans")
-licence_url <- c("CC0" = "https://creativecommons.org/publicdomain/zero/1.0/",
+licence_url_default <- c("CC0" = "https://creativecommons.org/publicdomain/zero/1.0/",
                  "PDM" = "https://creativecommons.org/publicdomain/mark/1.0/",
                  "CC BY" = "https://creativecommons.org/licenses/by/4.0/ (version as stated on the PhyloPic page)",
                  "CC BY-SA" = "https://creativecommons.org/licenses/by-sa/4.0/ (version as stated on the PhyloPic page)")
@@ -47,6 +53,15 @@ seg <- fread(file.path(d, "species_tree_segments.tsv"))
 tip <- fread(file.path(d, "species_tree_tips.tsv"))[order(y)]
 cat_sp <- fread(file.path(d, "catalogue_species.tsv"))
 pp <- fread(file.path(d, "phylopic.tsv"), sep = "\t")
+pp[, file := ifelse(nzchar(file), file.path(src, file), file)]
+ov_f <- file.path(here, "home_icon_overrides.tsv")
+if (file.exists(ov_f)) { ov <- fread(ov_f, sep = "\t"); ov[, file := file.path(here, file)]
+  pp <- rbind(pp[!species %in% ov$species], ov[, names(pp), with = FALSE]); cat("icon overrides:", paste(ov$species, collapse = ", "), "\n") }
+lic_f <- file.path(here, "home_icon_licences.tsv")
+lic <- if (file.exists(lic_f)) fread(lic_f, sep = "\t") else data.table(uuid = character(), licence_url = character(), attribution = character())
+# credited author = the image's attribution on PhyloPic, else its contributor (uploader)
+pp[, `:=`(licence_url = lic$licence_url[match(uuid, lic$uuid)], credit = lic$attribution[match(uuid, lic$uuid)])]
+pp[is.na(credit) | !nzchar(credit), credit := contributor]
 tip[, sp := rename_sp(sp)]; cat_sp[, sp := rename_sp(sp)]; pp[, species := rename_sp(species)]
 stopifnot(all(tip$sp %in% cat_sp$sp), all(seg$group %in% names(pal)))
 tip[, group := cat_sp$group[match(sp, cat_sp$sp)]]
@@ -54,8 +69,8 @@ tip[, group := cat_sp$group[match(sp, cat_sp$sp)]]
 # Silhouette runs, as in the paper figure (scripts/fig1_tree/07f_species_tree_fig.R): a species with its own
 # species-level image keeps its own icon; neighbouring tips of one family without one share an icon (or neighbours that
 # show the same image). The run shows the image of its species with most libraries (own images first).
-ic <- merge(tip[, .(sp, y)], pp[nzchar(uuid), .(sp = species, uuid, image_title, license, contributor, file,
-                                               own = level == "species")], by = "sp")[order(y)]
+ic <- merge(tip[, .(sp, y)], pp[nzchar(uuid), .(sp = species, uuid, image_title, license, contributor = credit, file,
+                                               licence_url, own = level == "species")], by = "sp")[order(y)]
 ic[, ok := license %in% allowed]
 skipped <- ic[ok == FALSE]
 ic <- ic[ok == TRUE]
@@ -79,7 +94,7 @@ for (k in seq_len(nrow(ic))[-1]) {
 ic[, run := run]
 runs <- ic[order(-own, -libs), .(ym = mean(range(y)), ymin = min(y), ymax = max(y), n = .N, species = list(sp[order(y)]),
                                  uuid = uuid[1], title = image_title[1], licence = license[1], author = contributor[1],
-                                 file = file[1]), by = run][order(ymin)]
+                                 licence_url = licence_url[1], file = file[1]), by = run][order(ymin)]
 
 # Trim transparent borders and downscale (box average of alpha) to icon_px on the longest side
 shrink_icon <- function(f_in, f_out) {
@@ -98,7 +113,7 @@ shrink_icon <- function(f_in, f_out) {
 dir.create(file.path(out, "silhouettes"), showWarnings = FALSE, recursive = TRUE)
 old <- list.files(file.path(out, "silhouettes"), pattern = "\\.png$", full.names = TRUE)
 dims <- t(vapply(seq_len(nrow(runs)), function(i)
-  shrink_icon(file.path(src, runs$file[i]), file.path(out, "silhouettes", paste0(runs$uuid[i], ".png"))), numeric(3)))
+  shrink_icon(runs$file[i], file.path(out, "silhouettes", paste0(runs$uuid[i], ".png"))), numeric(3)))
 stale <- setdiff(basename(old), paste0(runs$uuid, ".png"))
 if (length(stale)) file.remove(file.path(out, "silhouettes", stale))
 runs[, `:=`(w = dims[, "w"], h = dims[, "h"], fill = dims[, "fill"])]
@@ -112,7 +127,9 @@ runs[, `:=`(w = dims[, "w"], h = dims[, "h"], fill = dims[, "fill"])]
 N <- nrow(tip); GAP <- 5L
 G <- list(R0 = 150, R1 = 296, B0 = 306, BK = 22, LAB = 398, FS = 15)   # radii of tree, bars, names; name font size
 P <- list(S0 = 40, SMAX = 76, arc = 11, name = 15, icon = 18, knee = 25, lead = 7, same = 12, other = 15)   # sizes, paddings
-short_name <- function(x) ifelse(grepl("^\\S+ \\S", x), sub("^(\\S)\\S* ", "\\1. ", x), x)   # as short() in home.js
+# name on the wheel: "G. species" (as short() in home.js), or the tip's label (paper: strain labels keep the genus)
+tip_label <- c("Synechocystis pcc6803" = "Synechocystis")
+short_name <- function(x) ifelse(x %in% names(tip_label), tip_label[x], ifelse(grepl("^\\S+ \\S", x), sub("^(\\S)\\S* ", "\\1. ", x), x))
 pdf(NULL)   # Helvetica italic metrics (Arial has the same widths): width in points at FS pt = viewBox units at FS px
 tip[, w := vapply(short_name(sp), function(l) grid::convertWidth(grid::grobWidth(grid::textGrob(l,
   gp = grid::gpar(fontsize = G$FS, fontface = "italic"))), "bigpts", valueOnly = TRUE), numeric(1))]
@@ -161,6 +178,11 @@ if (file.exists(cl_f)) { cl <- fread(cl_f); new <- tip[!sp %in% cl$species, .(sp
   if (nrow(new)) { fwrite(rbind(cl, new), cl_f); cat("species_clades.csv: added", nrow(new), "species\n") } }
 
 r4 <- function(x) round(x, 3)
+# share-alike images need their exact licence; label with the version of the licence URL ("CC BY-SA 3.0")
+stopifnot(all(!is.na(runs$licence_url[runs$licence %in% c("CC BY", "CC BY-SA")])), !any(grepl("-nc|-nd", runs$licence_url)))
+ver <- sub("^.*/licenses/[a-z-]+/([0-9.]+)/.*$", "\\1", runs$licence_url)
+runs[, licence_label := ifelse(!is.na(licence_url) & grepl("/licenses/", licence_url), paste(licence, ver), licence)]
+runs[is.na(licence_url), licence_url := sub(" .*", "", licence_url_default[licence])]
 groups <- names(pal)
 json <- list(
   version = 2L,
@@ -169,6 +191,7 @@ json <- list(
   groups = lapply(groups, function(g) list(name = g, colour = unname(pal[g]))),
   tips = lapply(seq_len(nrow(tip)), function(i) {
     x <- list(species = tip$sp[i], y = tip$y[i], group = tip$group[i])
+    if (!is.na(tip_label[tip$sp[i]])) x$label <- unname(tip_label[tip$sp[i]])
     if (!is.null(aliases[[tip$sp[i]]])) x$aliases <- I(aliases[[tip$sp[i]]])
     x }),
   # segments: x, y, xend, yend (x = depth from the root, y = tip position), group index (0-based in groups)
@@ -179,24 +202,27 @@ json <- list(
   icons = lapply(seq_len(M), function(i) {
     x <- list(file = paste0("silhouettes/", runs$uuid[i], ".png"), y = r4(runs$ym[i]), species = I(runs$species[[i]]),
          w = runs$w[i], h = runs$h[i], a = round(ang(runs$yi[i]), 4), r = round(runs$ring[i], 1), size = round(runs$size[i], 1),
-         leader = runs$leader[i], title = runs$title[i], author = runs$author[i], licence = runs$licence[i])
+         leader = runs$leader[i], title = runs$title[i], author = runs$author[i], licence = runs$licence[i],
+         licence_label = runs$licence_label[i], licence_url = runs$licence_url[i], source = paste0("https://www.phylopic.org/images/", runs$uuid[i]))
     if (!is.na(runs$arc[i])) x$arc <- runs$arc[i]
     x })
 )
 writeLines(toJSON(json, auto_unbox = TRUE, digits = NA), file.path(out, "atlas_tree.json"))
 
 md <- c("# Silhouettes on the Home page atlas tree", "",
-  "Silhouettes from [PhyloPic](https://www.phylopic.org/), trimmed, downscaled and tinted with the clade colour.",
+  "Silhouettes from [PhyloPic](https://www.phylopic.org/). Changes made to every image: trimmed, downscaled to 72 px and",
+  "tinted with the clade colour in the browser. Adapted CC BY-SA images are offered under the same CC BY-SA licence.",
   paste0("Generated by `inst/scripts/build_home_atlas_tree.R`; shipped licences: ", paste(allowed, collapse = ", "),
-         ". CC BY images: the licence version is the one stated on each image's PhyloPic page."), "",
+         ". Author = the image's attribution on PhyloPic (else its contributor); licence version from the PhyloPic API."), "",
   "| Image | Shown for | Author | Licence | Source |", "| --- | --- | --- | --- | --- |",
   sprintf("| %s | %s | %s | [%s](%s) | https://www.phylopic.org/images/%s |", runs$title,
-          vapply(runs$species, paste, "", collapse = ", "), runs$author, runs$licence,
-          sub(" .*", "", licence_url[runs$licence]), runs$uuid), "",
+          vapply(runs$species, paste, "", collapse = ", "), runs$author, runs$licence_label, runs$licence_url, runs$uuid), "",
   "## Left out (licence does not allow redistribution in the package, or not in the shipped set)", "",
   if (nrow(skipped)) sprintf("- %s: %s (%s, %s)", skipped$sp, skipped$image_title, skipped$contributor,
-                             ifelse(nzchar(skipped$license), skipped$license, "unknown licence")) else "- none")
+                             ifelse(nzchar(skipped$license), skipped$license, "unknown licence")) else "- none", "",
+  "## Tree species without a silhouette", "",
+  if (nrow(tip[!sp %in% ic$sp])) paste("-", tip[!sp %in% ic$sp, sp]) else "- none")
 writeLines(md, file.path(out, "ATTRIBUTION.md"))
-cat("tips", nrow(tip), "| segments", nrow(seg), "| icons", nrow(runs), "for", nrow(ic), "species | shared", sum(runs$n > 1),
+cat("tips", nrow(tip), "| segments", nrow(seg), "| icons", nrow(runs), "for", nrow(ic), "species | without icon", nrow(tip) - nrow(ic), "| shared", sum(runs$n > 1),
     "| shrink", round(f, 2), "| pushed", pushed, "| view", view, "| skipped images", nrow(skipped),
-    "| licences", paste(names(table(runs$licence)), table(runs$licence), collapse = ", "), "\n")
+    "| licences", paste(names(table(runs$licence_label)), table(runs$licence_label), collapse = ", "), "\n")

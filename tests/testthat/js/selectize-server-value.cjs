@@ -61,3 +61,13 @@ test('later searches (filtered loads) do not drop the selected value', () => {
   s.trigger('load', [{ value: 'XBP1', label: 'XBP1' }]);  // a typed query
   assert.deepStrictEqual(s.items, ['ATF4-ATF4']);
 });
+
+test('only gene boxes get the provisional value (other server-side selects keep Shiny order)', () => {
+  assert.strictEqual(api.eligible({ id: 'browser-gene' }), true);
+  assert.strictEqual(api.eligible({ id: 'gene' }), true);
+  assert.strictEqual(api.eligible({ id: 'browser_allsamp-gene' }), true);
+  assert.strictEqual(api.eligible({ id: 'observatory-selector-dff' }), false);
+  assert.strictEqual(api.eligible({ id: 'browser-dff' }), false);
+  assert.strictEqual(api.eligible({ id: 'other_gene_x' }), false);
+  assert.strictEqual(api.eligible(null), false);
+});

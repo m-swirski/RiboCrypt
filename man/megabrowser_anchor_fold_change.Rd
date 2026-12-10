@@ -37,7 +37,7 @@ megabrowser_anchor_fold_change(
 \value{
 table (bins x libraries, same columns and row attributes) with attributes ratio, x_values,
 anchor_fc = list(ref, floor, clip, label) and anchor_profiles (mean profile of the top 5% rows and
-of the reference rows: data.table(position, group, value))
+of the reference rows: data.table(position, group, value, in_window), over the whole region)
 }
 \description{
 Definition of paper Fig. 6C, from raw P-site counts:

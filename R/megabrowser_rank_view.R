@@ -365,7 +365,7 @@ megabrowser_run_quantiles <- function(v, k, probs = c(0.25, 0.5, 0.75)) {
 #' @param window integer(2) display nt of the view window or NULL
 #' @return table (bins x libraries, same columns and row attributes) with attributes ratio, x_values,
 #' anchor_fc = list(ref, floor, clip, label) and anchor_profiles (mean profile of the top 5% rows and
-#' of the reference rows: data.table(position, group, value))
+#' of the reference rows: data.table(position, group, value, in_window), over the whole region)
 #' @keywords internal
 megabrowser_anchor_fold_change <- function(table, counts, anchor = NULL, reference = c(0, 1), bin = 1L,
                                            smooth = 0, clip = 4, window = NULL, pseudo_q = 0.01,
@@ -429,10 +429,14 @@ megabrowser_anchor_fold_change <- function(table, counts, anchor = NULL, referen
   names(groups) <- c("Top 5%", paste("Reference", ref_label))
   attr(out, "anchor_profiles") <- data.table::rbindlist(lapply(names(groups), function(name) {
     rows <- groups[[name]]
+    # over the whole region like the heatmap cells (shares of the view window's reads): masked to the window, the
+    # line kept the initial zoom after autoscale / double-click showed the full gene (t1210-rc-6c-profile)
+    # (smoothed inside and outside the window separately: the window's line is unchanged by signal outside it)
     value <- colMeans(share[rows, , drop = FALSE]) / mean(den[rows])
-    value[!in_window] <- NA_real_   # the shares are those of the view window: nothing to show outside it
-    value <- as.numeric(stats::filter(value, rep(1 / 3, 3), sides = 2))
-    data.table::data.table(position = pos, group = name, value = value)
+    segment <- cumsum(c(TRUE, diff(in_window) != 0))
+    value <- unlist(lapply(split(value, segment), function(v)
+      if (length(v) < 3L) rep(NA_real_, length(v)) else as.numeric(stats::filter(v, rep(1 / 3, 3), sides = 2))), use.names = FALSE)
+    data.table::data.table(position = pos, group = name, value = value, in_window = in_window)
   }))
   out
 }
@@ -495,6 +499,24 @@ megabrowser_window_plot <- function(plot, window) {
 #' @param dark logical, the paper's panel: dark background, filled profiles, "Mean profile" header
 #' @keywords internal
 megabrowser_anchor_profile_plot <- function(profiles, x_range, dark = FALSE) {
+  megabrowser_profile_window_yrange(megabrowser_anchor_profile_plot_full(profiles, x_range, dark), profiles)
+}
+
+#' y range of the top profile from the view window (the line covers the whole region)
+#'
+#' The profile is drawn over the whole region, like the heatmap, so autoscale / double-click show the full gene
+#' (t1210-rc-6c-profile). Its y range stays that of the view window (the initial view): a peak outside it (e.g. at
+#' the 5' end) is clipped instead of flattening the window's profile.
+#' @param profiles data.table(position, group, value, in_window)
+#' @keywords internal
+megabrowser_profile_window_yrange <- function(plot, profiles) {
+  if (!"in_window" %in% names(profiles) || all(profiles$in_window)) return(plot)
+  top <- suppressWarnings(max(profiles$value[profiles$in_window & is.finite(profiles$value)]))
+  if (!is.finite(top) || top <= 0) return(plot)
+  plotly::layout(plot, yaxis = list(range = c(0, 1.08 * top), autorange = FALSE))
+}
+
+megabrowser_anchor_profile_plot_full <- function(profiles, x_range, dark = FALSE) {
   groups <- unique(profiles$group)
   if (!dark) return(megabrowser_group_profile_plot(profiles, x_range, stats::setNames(c("#E0A100", "#1E9BD7"), groups)))
   colours <- stats::setNames(c("#FFC53D", "#63D2FF"), groups); fills <- stats::setNames(c("rgba(255,197,61,0.22)", "rgba(99,210,255,0.22)"), groups)

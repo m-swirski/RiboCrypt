@@ -53,6 +53,7 @@ rc_prerender_items <- function() {
     row("home", "Home atlas data", "start", "RiboCrypt.home_preload", TRUE, verb = "embedded in the page"),
     row("collection_leaders", "Default collection leaders", "start", "RiboCrypt.leaders_preload", TRUE, verb = "loaded"),
     row("plotly", "Plotly library", "page", "ribocrypt.observatory_plotly_preload", TRUE, verb = "preloaded with the page"),
+    row("page", "Page HTML (first visitor)", "deferred", "RiboCrypt.page_prerender", TRUE),
     row("translon_table", "Translons table (default species)", "deferred", "ribocrypt.translon_preload", TRUE),
     row("gene_card", "Gene card (default gene)", "deferred", "ribocrypt.gene_card_preload", TRUE),
     row("census", "Atlas in numbers", "deferred", "RiboCrypt.census_prerender", TRUE),

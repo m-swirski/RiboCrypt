@@ -37,7 +37,11 @@ on_first_tab <- function(input, tabs, initialize, prewarm = NULL,
       observer$destroy()
     }
     if (is.null(prewarm_on)) {
-      session$onFlushed(function() later::later(function() attempt(1L), delay = prewarm), once = TRUE)
+      # Not before the landing tab has rendered (rc_first_render_gate(): a deep link straight to Tracks draws its
+      # plot first), and not earlier than `prewarm` s after the first flush (as before the gate)
+      gate <- session$userData$rc_first_render_gate
+      if (is.null(gate)) session$onFlushed(function() later::later(function() attempt(1L), delay = prewarm), once = TRUE)
+      else rc_after_first_render(gate, function() attempt(1L), delay = prewarm, session = session)
     } else {
       # prewarm only in sessions that open one of `prewarm_on` (e.g. the Tutorial, whose showcase cards open
       # the MegaBrowser), `prewarm` s after that visit
@@ -54,6 +58,91 @@ on_first_tab <- function(input, tabs, initialize, prewarm = NULL,
     }
   }
   invisible(observer)
+}
+
+#' Per-session "first render done" gate
+#'
+#' The client (inst/js/first_render_gate.js) reports `input$rc_first_render` once the tab the visitor landed on has
+#' rendered (Shiny idle, no visible output recalculating, visible Plotly outputs drawn, for 0.5 s; at most 15 s after
+#' the session started). Idle work for hidden pages waits for it (rc_after_first_render(), used by on_first_tab()
+#' prewarms), so a deep link (e.g. straight to Single locus > Tracks, with or without a gene) gets the server for its
+#' own outputs first. Without the client script the gate stays closed and the prewarms do not run (pages are then
+#' built on their first visit, as with prewarm off).
+#' @param input,session shiny
+#' @return the gate (environment), also stored in `session$userData$rc_first_render_gate`
+#' @keywords internal
+rc_first_render_gate <- function(input, session = shiny::getDefaultReactiveDomain()) {
+  gate <- new.env(parent = emptyenv())
+  gate$open <- FALSE; gate$flushed <- NULL; gate$opened <- NULL; gate$waiters <- list(); gate$client <- NULL
+  session$onFlushed(function() gate$flushed <- rc_init_now(), once = TRUE)
+  shiny::observeEvent(input$rc_first_render, {
+    gate$client <- input$rc_first_render
+    rc_first_render_open(gate)
+  }, once = TRUE)
+  session$userData$rc_first_render_gate <- gate
+  gate
+}
+
+#' Open a first-render gate and run what waits for it
+#' @param gate rc_first_render_gate()
+#' @return invisible(NULL)
+#' @keywords internal
+rc_first_render_open <- function(gate) {
+  if (isTRUE(gate$open)) return(invisible(NULL))
+  gate$open <- TRUE; gate$opened <- rc_init_now()
+  waiters <- gate$waiters; gate$waiters <- list()
+  for (f in waiters) f()
+  invisible(NULL)
+}
+
+#' Run `fn` after the landing tab's first render and not earlier than `delay` s after the first flush
+#'
+#' Registered before the gate opens: runs at max(first flush + delay, gate open + `yield`). Registered after it
+#' opened (e.g. a module built in idle time registers its own prewarm): `delay` s after the next flush, as
+#' on_first_tab() did without the gate.
+#' @param gate rc_first_render_gate()
+#' @param fn function()
+#' @param delay seconds
+#' @param yield seconds between the gate opening and `fn` (lets the client's next messages through first)
+#' @param session shiny session
+#' @return invisible(NULL)
+#' @keywords internal
+rc_after_first_render <- function(gate, fn, delay = 0, yield = 0.1, session = shiny::getDefaultReactiveDomain()) {
+  if (isTRUE(gate$open)) {
+    session$onFlushed(function() later::later(fn, delay = delay), once = TRUE)
+    return(invisible(NULL))
+  }
+  gate$waiters <- c(gate$waiters, list(function() {
+    left <- if (is.null(gate$flushed)) delay else gate$flushed + delay - rc_init_now()
+    later::later(fn, delay = max(left, yield))
+  }))
+  invisible(NULL)
+}
+
+#' Script of the first-render gate (inst/js/first_render_gate.js)
+#' @return script tag
+#' @keywords internal
+rc_first_render_script <- function() {
+  shiny::tags$script(shiny::HTML(paste(readLines(system.file("js", "first_render_gate.js", package = "RiboCrypt"), warn = FALSE),
+                                       collapse = "\n")))
+}
+
+#' Render the cached page once, as a plain GET of "/" would (deferred start-up item "page")
+#'
+#' Only for an app whose page is cached (cache_static_app_ui()): the response is kept and served to the first
+#' visitor, who otherwise waits for the page rendering (~1.3-2 s on the human app).
+#' @param app shiny app object from RiboCrypt_app()
+#' @return invisible(TRUE)
+#' @keywords internal
+rc_page_prerender <- function(app) {
+  if (is.null(app) || !isTRUE(attr(app, "rc_page_cached"))) rc_init_unavailable("page cache off (access control or option)")
+  req <- list2env(list(REQUEST_METHOD = "GET", PATH_INFO = "/", QUERY_STRING = "", SCRIPT_NAME = "",
+                       SERVER_NAME = "127.0.0.1", SERVER_PORT = "80", HTTP_HOST = "127.0.0.1",
+                       HTTP_ACCEPT = "text/html", HTTP_USER_AGENT = "RiboCrypt page pre-render",
+                       HEADERS = list(), rook.input = NULL, rook.url_scheme = "http"))
+  res <- app$httpHandler(req)
+  if (is.null(res) || !isTRUE(res$status == 200L)) rc_init_unavailable("the page handler did not answer 200")
+  invisible(TRUE)
 }
 
 #' Delay (s) after the first Tutorial visit before the MegaBrowser module is prepared in the background (its
@@ -108,6 +197,7 @@ rc_ui_query_cacheable <- function(query) {
 cache_static_app_ui <- function(app) {
   handler <- app$httpHandler
   cached <- NULL
+  attr(app, "rc_page_cached") <- TRUE
   app$httpHandler <- function(req) {
     # The UI is a static tag list, so its HTML does not depend on the query string (?go=FALSE, ?dff=..&gene=.. are
     # read in the browser); only Shiny bookmarking makes the page URL-dependent.

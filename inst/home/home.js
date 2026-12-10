@@ -287,9 +287,18 @@
     if (narrow) drawList(root, state.tree, state.joined, state.rows);
     else if (!root.querySelector('#rc-home-atlas').childNodes.length) drawTree(root, state.tree, state.joined, state.msg.totals);
   }
+  // A visit that lands on another tab (deep link, e.g. straight to Tracks) does the atlas work (tree download,
+  // join, legend) only after that tab's first render (first_render_gate.js) or when Home is opened
+  let held = null;
+  function landingBusy(root) {
+    const gate = window.rcFirstRender;
+    return !!gate && !gate.done && !root.clientWidth && !root.getClientRects().length;
+  }
+  function release() { if (held) { const m = held; held = null; receive(m); } }
   function receive(msg) {
     const root = document.getElementById('rc-home-root');
     if (!root) return;
+    if (landingBusy(root)) { held = msg; return; }
     // the session sends what the page already embedded (rc-home-preload): nothing to redraw
     const sig = JSON.stringify([msg.catalog, msg.totals, !!msg.phone]);
     if (receive.sig === sig) return;
@@ -308,7 +317,8 @@
   }
   let resizeTimer = null;
   window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 200); });
-  document.addEventListener('shown.bs.tab', render);
+  document.addEventListener('shown.bs.tab', () => { release(); render(); });
+  document.addEventListener('rc:first-render', release);
   // Catalog embedded in the page (R: rc_home_preload_ui): draw while the page loads instead of after the
   // session has started (~1 s later). Phones are recognised as on the server (user agent).
   function preload() {

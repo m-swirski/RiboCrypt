@@ -264,6 +264,8 @@ test_that("changing enrichment or collapse never loads coverage or runs clusteri
   testthat::local_mocked_bindings(
     allsamples_observer_controller = function(...) NULL,
     mb_controller_shiny = function(...) controls,
+    # no collection / annotation here: every press of go draws (gate: test_megabrowser_draw_gate.R)
+    megabrowser_draw_gate = function(input, ...) shiny::reactive(if (shiny::isTruthy(input$go)) input$go),
     compute_collection_table_shiny = function(...) {computations <<- computations + 1L; fixture$table},
     get_megabrowser_annotation_plot_shiny = function(...) plotly::plot_ly(x = 1, y = 1, type = "scatter", mode = "markers"),
     mb_plot_object_shiny = function(table_obj, ...) {plots <<- plots + 1L; megabrowser_plotly_heatmap(table_obj, c("white", "blue"))},

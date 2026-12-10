@@ -11,7 +11,8 @@ rc_product_adopt(
   inputs = character(),
   runs = NULL,
   params = NULL,
-  allow_bio_data = FALSE
+  allow_bio_data = FALSE,
+  content = NULL
 )
 }
 \arguments{
@@ -29,6 +30,8 @@ adopt right after a build, or pass only inputs known to be unchanged since)}
 \item{params}{list or NULL}
 
 \item{allow_bio_data}{logical, needed to write a manifest under Bio_data (publication)}
+
+\item{content}{list of rc_product_content_spec() (see rc_product_write())}
 }
 \value{
 path of the manifest (invisible)

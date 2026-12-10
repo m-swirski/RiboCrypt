@@ -989,3 +989,72 @@ collection_mismatch_notify <- function(mismatch) {
     try(shiny::showNotification(msg, duration = 8, type = "warning", id = "rc_collection_mismatch"), silent = TRUE)
   invisible(TRUE)
 }
+
+#' Is the selected isoform a locus of the open collection? (pure)
+#'
+#' After a species / collection change the gene list is refilled: for a moment input$tx is "" or an
+#' isoform of the previous species, and the annotation (tx()) can still be the previous one.
+#' @param tx_id character, input$tx
+#' @param tx_names character, names of the annotation the controller would use (names(tx()))
+#' @param annotation_txdb character, txdb the annotation was loaded for
+#' @param df_txdb character, txdb of the open collection (df()@txdb)
+#' @return TRUE / FALSE
+#' @noRd
+megabrowser_locus_ready <- function(tx_id, tx_names, annotation_txdb, df_txdb) {
+  is.character(tx_id) && length(tx_id) == 1L && !is.na(tx_id) && nzchar(tx_id) &&
+    length(annotation_txdb) == 1L && length(df_txdb) == 1L &&
+    identical(as.character(annotation_txdb), as.character(df_txdb)) &&
+    tx_id %in% tx_names
+}
+
+#' Gate the heatmap draw on a resolved isoform
+#'
+#' Every press of "go" (Plot, the auto-draw on arrival, a single-locus request, rc-click-when-ready)
+#' becomes one draw event, but only while the isoform belongs to the open collection's annotation
+#' (megabrowser_locus_ready()). A press while the isoform is unresolved (species change: the gene list
+#' is being refilled) is kept and replayed once the new species' isoform (its canonical / MANE isoform
+#' by default) is selected. The check sits outside the cached controller on purpose: bindCache() would
+#' store an error raised inside it.
+#' @param input module input (go, tx)
+#' @param df reactive ORFik experiment (collection)
+#' @param tx reactive GRangesList annotation of the collection
+#' @param txdb reactive character, txdb the collection's tx() annotation follows (rv$curval)
+#' @return reactiveVal: NULL until the first draw, then a draw counter (bind the controller to it)
+#' @noRd
+megabrowser_draw_gate <- function(input, df, tx, txdb) {
+  draw <- shiny::reactiveVal(NULL)
+  pending <- shiny::reactiveVal(FALSE)
+  # txdb the current tx() was computed for: it changes only when tx() itself recomputes, so a
+  # collection whose txdb is already new while tx() is still the old annotation is not "ready"
+  annotation_txdb <- shiny::reactive({ tx(); shiny::isolate(txdb()) })
+  shiny::observe(annotation_txdb())  # track from the start (an annotation read late would look current)
+  ready <- function() shiny::isolate(megabrowser_locus_ready(
+    input$tx, names(tx()), annotation_txdb(), tryCatch(df()@txdb, error = function(e) NA_character_)))
+  fire <- function() { pending(FALSE); draw((shiny::isolate(draw()) %||% 0L) + 1L) }
+  # ignoreInit = FALSE + no draw for go = 0: a press made before this module started (the page is
+  # created on its first visit) is not lost
+  pressed <- function(v) length(v) == 1L && isTRUE(suppressWarnings(as.numeric(v)) > 0)
+  shiny::observeEvent(input$go, if (!pressed(input$go)) NULL else if (ready()) fire() else {
+    pending(TRUE)
+    shiny::isolate(message(sprintf("Heatmap draw waits for the isoform of the open collection (tx '%s', in annotation: %s, annotation txdb '%s', collection txdb '%s')",
+      paste(input$tx, collapse = ","), isTRUE(input$tx %in% names(tx())), paste(annotation_txdb(), collapse = ","),
+      paste(tryCatch(df()@txdb, error = function(e) NA_character_), collapse = ","))))
+  }, ignoreInit = FALSE, priority = 10)
+  shiny::observe({
+    input$tx; annotation_txdb(); df()
+    if (shiny::isolate(pending()) && ready()) fire()
+  })
+  draw
+}
+
+#' Peer tracks of the heatmap (top summary, gene model, sidebar) send no relayout / hover events
+#'
+#' Their x / y ranges follow the heatmap (sync_megabrowser_x_shiny() relayouts them through a proxy) and
+#' no observer reads their relayout or hover events, but plotly sends both to the server by default:
+#' every zoom then made three to four extra server round trips (Håkon 2026-12-09: the heatmap wobbled on
+#' zoom; see also rc_states_css(): the loading note follows draws, not every busy moment). Clicks stay.
+#' @noRd
+mb_peer_plot_events <- function(p) {
+  for (ev in c("plotly_relayout", "plotly_hover")) p <- plotly::event_unregister(p, ev)
+  p
+}

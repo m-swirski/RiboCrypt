@@ -46,11 +46,22 @@ rc_umap_cached_plot <- function(experiment, color_by, embedding, axes) {
   }, error=function(e) NULL)
 }
 
+# Message for collection libraries without UMAP coordinates (shown as in the live view: left out)
+rc_umap_cache_message_dropped <- function(runs, shown, name = "") {
+  dropped <- setdiff(runs, shown)
+  if (length(dropped)) message(sprintf("%s: %d of %d collection libraries have no UMAP coordinates and are left out (as in the live view): %s%s",
+                                       name, length(dropped), length(runs), paste(utils::head(dropped, 10L), collapse = ", "),
+                                       if (length(dropped) > 10L) ", ..." else ""))
+  invisible(dropped)
+}
+
 #' Precompute an Observatory default Plotly object for one collection
 #'
 #' The cache is used only for public sessions, the 2D projection and
 #' the default tissue/cell-line coloring. Source checksum, collection Run order,
 #' and Plotly version are checked when it is loaded. Stale caches are ignored.
+#' Like the live view, the plot holds the libraries present in both the UMAP and
+#' the collection (in collection order); a message gives the number left out.
 #' @param experiment An ORFik collection experiment.
 #' @param path Output path; defaults to the collection reference UMAP directory.
 #' @return The output path, invisibly.
@@ -61,9 +72,11 @@ precompute_observatory_umap <- function(experiment, path=rc_umap_cache_file(expe
   if (!file.exists(source)) stop("No 2D UMAP available: ",source)
   before <- rc_umap_cache_source_hash(experiment)
   if (is.na(before)) stop("UMAP cache requires the coordinate table and input provenance")
-  d <- load_data_umap_internal(ORFik::name(experiment), color.by=c("tissue", "cell_line"), embedding="2d")
+  # The live view shows the libraries present in both the UMAP and the collection (rc_umap_align_runs());
+  # the cache does the same. The UMAP builder drops libraries without counts, so the UMAP can hold fewer.
+  d <- suppressWarnings(load_data_umap_internal(ORFik::name(experiment), color.by=c("tissue", "cell_line"), embedding="2d"))
   runs <- as.character(ORFik::runIDs(experiment))
-  if (!identical(as.character(d$sample),runs)) stop("UMAP sample order differs from the collection; rebuild the UMAP first")
+  rc_umap_cache_message_dropped(runs, as.character(d$sample), ORFik::name(experiment))
   d[, color_column := paste(tissue,cell_line,sep=" | ")]
   p <- umap_plot(d,color.by=c("tissue","cell_line"),template=observatoryUmapPlotlyTemplate())
   # Plotly's normal render path rebuilds even a built widget. Build once at

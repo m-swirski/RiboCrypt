@@ -4,10 +4,12 @@
 #     (also inside do.call(<tab fun>, list(...))), so tabs built only in the full app are covered;
 #  2. rendered: the page UIs that need only an id render every tab link with an <i> icon.
 
+# The R/ sources: present in a source checkout (load_all, tools/run_tests.R), absent in an installed package
+# (R CMD check, covr: <lib>/RiboCrypt/R holds only the lazy-load database). "" when not available -> tests skip.
 pkg_r_dir <- function() {
-  d <- testthat::test_path("..", "..", "R")
-  if (!dir.exists(d)) d <- system.file("R", package = "RiboCrypt")
-  d
+  for (d in c(testthat::test_path("..", "..", "R"), system.file("R", package = "RiboCrypt")))
+    if (nzchar(d) && file.exists(file.path(d, "RiboCrypt_app.R"))) return(d)
+  ""
 }
 
 tab_funs <- c("tabPanel", "nav_panel", "navbarMenu", "nav_menu")
@@ -69,7 +71,7 @@ test_that("navbar icons are distinct within the top level and within each menu",
   # top level and the Data menu are defined in different files: check the icon names used there
   src <- function(f) paste(readLines(file.path(pkg_r_dir(), f), warn = FALSE), collapse = "\n")
   icon_of <- function(f, pattern) sub(".*icon\\(\"([a-z0-9-]+)\"\\).*", "\\1", regmatches(src(f), regexpr(pattern, src(f))))
-  skip_if(!dir.exists(pkg_r_dir()))
+  skip_if(!nzchar(pkg_r_dir()), "package R sources not available")
   data_menu <- c(samples = icon_of("page_run_info.R", "title = \"Samples\", icon = icon\\(\"[a-z0-9-]+\"\\)"),
                  studies = icon_of("page_study_info.R", "title = \"Studies\", icon = icon\\(\"[a-z0-9-]+\"\\)"),
                  census = icon_of("census_page.R", "value = \"census\", icon = shiny::icon\\(\"[a-z0-9-]+\"\\)"),

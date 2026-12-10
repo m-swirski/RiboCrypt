@@ -61,6 +61,7 @@ Pyricularia oryzae,Fungi
 Histoplasma capsulatum,Fungi
 Saccharomyces uvarum,Fungi
 Cryptococcus neoformans,Fungi
+Cryptococcus deneoformans,Fungi
 Saccharomyces arboricola,Fungi
 Saccharomyces kudriavzevii,Fungi
 Saccharomyces mikatae,Fungi
@@ -70,10 +71,12 @@ Toxoplasma gondii,Protists
 Trypanosoma cruzi,Protists
 Escherichia coli,Bacteria
 Bacillus subtilis,Bacteria
+Zymomonas mobilis,Bacteria
 Zymomonas mobilis ZM4,Bacteria
 Mycolicibacterium smegmatis,Bacteria
 Streptomyces avermitilis,Bacteria
 Streptomyces tsukubensis,Bacteria
+Synechocystis pcc6803,Bacteria
 Synechocystis,Bacteria
 Pseudomonas aeruginosa,Bacteria
 Streptomyces clavuligerus,Bacteria
@@ -111,6 +114,9 @@ Pseudomonas syringae,Bacteria
 Staphylococcus aureus,Bacteria
 Streptococcus pyogenes,Bacteria
 Streptomyces lividans,Bacteria
+Betacoronavirus pandemicum,Viruses
 Sars cov2,Viruses
+Alphacoronavirus porci,Viruses
+Porcine epidemic diarrhea virus,Viruses
 Murine coronavirus,Viruses
 Saccharomyces jurei,Fungi

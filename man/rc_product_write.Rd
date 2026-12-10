@@ -14,7 +14,8 @@ rc_product_write(
   params = NULL,
   seconds = NA_real_,
   allow_bio_data = FALSE,
-  compress = 50L
+  compress = 50L,
+  content = NULL
 )
 }
 \arguments{
@@ -35,6 +36,9 @@ rc_product_write(
 \item{seconds}{numeric, build time}
 
 \item{allow_bio_data}{logical, must be TRUE to write under a Bio_data directory (publication)}
+
+\item{content}{list of rc_product_content_spec(): shared table inputs whose used rows / columns
+decide staleness when the file is rewritten (fingerprints are recorded here)}
 }
 \value{
 output path, invisibly

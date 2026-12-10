@@ -161,7 +161,7 @@ rc_megabrowser_arrival_server <- function(input, output, session, df, subset, re
     n <- n_libs()
     if (length(n) != 1L || is.na(n)) return(NULL)
     line <- tags$p(class = "rc-locus-state", style = "margin:4px 0; font-weight:600;", rc_locus_state_text(gene, n, subset()))
-    busy <- tags$div(class = "rc-when-busy", rc_loading_note(sprintf(
+    busy <- tags$div(class = "rc-when-drawing", rc_loading_note(sprintf(
       "Reading %s libraries at %s (about %d s the first time, 2 s afterwards).",
       format(n, big.mark = ","), gene, rc_heatmap_estimate_s(n))))
     if (identical(st, "init")) return(NULL)

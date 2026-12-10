@@ -15,7 +15,8 @@
 #
 # A product is used only when it is a HIT: file present, manifest present, registry version equal,
 # parameters / Run list equal when the caller passes them, every input file unchanged (size and
-# mtime), readable, and the columns match the registered schema. Anything else (miss, stale,
+# mtime; for a shared table with a recorded content fingerprint: the rows / columns the product used,
+# see precompute_content.R), readable, and the columns match the registered schema. Anything else (miss, stale,
 # corrupt, schema drift) calls `compute` and labels the value "computed live". Live values go to a
 # session cache (memory, optional disk directory outside Bio_data); the app never writes products.
 
@@ -231,8 +232,14 @@ rc_product_status_at <- function(p, path, key, runs, params, check_inputs) {
     return(out("stale", "libraries changed", man))
   }
   if (check_inputs && NROW(man$inputs)) {
-    now <- rc_product_input_sig(rc_product_local_paths(man$inputs$path))
+    local <- rc_product_local_paths(man$inputs$path)
+    now <- rc_product_input_sig(local)
+    now <- now[match(path.expand(local), now$path)]   # manifest order (the signature is sorted by path)
     changed <- which(is.na(now$size) | !(now$size == man$inputs$size & abs(now$mtime - man$inputs$mtime) < 1.5))
+    # Rewritten shared tables whose used rows / columns are unchanged (precompute_content.R)
+    if (length(changed) && length(man$content)) {
+      changed <- changed[!rc_product_content_unchanged(man$content, man$inputs$path[changed], now$path[changed], now[changed])]
+    }
     if (length(changed)) {
       return(out("stale", sprintf("%d input file(s) changed since the build, e.g. %s", length(changed),
                                   basename(man$inputs$path[changed[1]])), man))
@@ -422,10 +429,12 @@ rc_product_badge <- function(info, prefix = NULL) {
 #' @param params list or NULL
 #' @param seconds numeric, build time
 #' @param allow_bio_data logical, must be TRUE to write under a Bio_data directory (publication)
+#' @param content list of rc_product_content_spec(): shared table inputs whose used rows / columns
+#'  decide staleness when the file is rewritten (fingerprints are recorded here)
 #' @return output path, invisibly
 #' @keywords internal
 rc_product_write <- function(id, value, out_dir, key = NULL, inputs = character(), runs = NULL, params = NULL,
-                             seconds = NA_real_, allow_bio_data = FALSE, compress = 50L) {
+                             seconds = NA_real_, allow_bio_data = FALSE, compress = 50L, content = NULL) {
   p <- rc_products(id)
   if (rc_product_is_bio_data(out_dir) && !isTRUE(allow_bio_data)) {
     stop("Refusing to write product '", id, "' under Bio_data without allow_bio_data = TRUE")
@@ -438,6 +447,7 @@ rc_product_write <- function(id, value, out_dir, key = NULL, inputs = character(
   tmp <- paste0(path, ".tmp-", Sys.getpid())
   if (p$format == "fst") fst::write_fst(value, tmp, compress = compress)
   else if (p$format == "qs2") qs2::qs_save(value, tmp) else saveRDS(value, tmp)
+  content <- if (length(content)) rc_product_content_record(content)
   after <- rc_product_input_sig(inputs)
   if (!identical(sig$size, after$size) || !identical(sig$mtime, after$mtime)) {
     unlink(tmp)
@@ -448,7 +458,8 @@ rc_product_write <- function(id, value, out_dir, key = NULL, inputs = character(
               runs_digest = if (!is.null(runs)) rc_product_runs_digest(runs),
               inputs = sig, built_at = format(Sys.time(), tz = "UTC", usetz = TRUE), seconds = seconds,
               outputs = path, key = key, n_runs = length(unique(runs)), contract = 1L,
-              schema = if (is.data.frame(value)) vapply(value, function(x) class(x)[1], character(1)))
+              schema = if (is.data.frame(value)) vapply(value, function(x) class(x)[1], character(1)),
+              content = content)
   mpath <- rc_product_manifest_path(path, id, if (p$keyed) key)
   mtmp <- paste0(mpath, ".tmp-", Sys.getpid())
   saveRDS(man, mtmp)

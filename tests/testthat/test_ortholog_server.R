@@ -1,0 +1,88 @@
+# Server logic of the Ortholog page (ortholog_server(), R/page_ortholog.R) with shiny::testServer: the "plot when ready"
+# gate (a Plot press or a view request that arrives before the selectors are filled must not be dropped, speed budget
+# phase 3), request -> gene, and auto-draw on isoform change. Species resources, loci and candidates are mocked: the
+# alignment / plotting helpers are covered in test_ortholog.R. No browser, no data on disk, < 2 s.
+
+ortholog_fixture <- function(env = parent.frame()) {
+  orgs <- c("Homo sapiens", "Mus musculus", "Rattus norvegicus", "Danio rerio")
+  genes <- data.table::data.table(gene_id = c("ENSG01", "ENSG02", "ENSG03"), symbol = c("XBP1", "ATF4", NA))
+  loci <- list(TX1 = list(tx_id = "TX1", protein = "MAAAK", primary = TRUE, n_codons = 6L),
+               TX2 = list(tx_id = "TX2", protein = "MAK", primary = FALSE, n_codons = 4L))
+  testthat::local_mocked_bindings(
+    ortholog_species_table = function(name, organism) data.table::data.table(organism = orgs, name = paste0("all_merged-", orgs)),
+    ortholog_species_resources = function(organism, species, exps_dir) list(organism = organism, genes = genes),
+    ortholog_gene_loci = function(res, gene, retain) loci,
+    ortholog_target_candidates = function(target_res, ...)
+      data.table::data.table(tx_id = paste0("T_", gsub(" ", "_", target_res$organism)), gene_id = "G", symbol = "Xbp1", source = "table", aa = 5L, score = 10),
+    ortholog_table_source = function(...) NULL,
+    rc_access_context = function(...) NULL,
+    rc_session_is_cellphone = function(session) FALSE,
+    .package = "RiboCrypt", .env = env)
+  list(all_exp = data.frame(name = paste0("all_merged-", orgs), organism = orgs), orgs = orgs)
+}
+
+test_that("a Plot press before the default species arrived is kept and drawn once they arrive", {
+  withr::local_options(RiboCrypt.ortholog_autoplot = FALSE)
+  fx <- ortholog_fixture()
+  shiny::testServer(ortholog_server, args = list(all_exp = fx$all_exp, exps_dir = tempdir()), {
+    session$setInputs(ref_organism = "Homo sapiens", gene = "ENSG01", ref_tx = "TX1", modalities = "RFP", retain_introns = 0L, flank = 0L)
+    expect_identical(ref_locus()$tx_id, "TX1")
+    session$setInputs(go = 1)
+    expect_identical(plot_trigger(), 0L)                 # default species (mouse, rat) not yet selected by the client
+    expect_true(wanted$plot)                              # ... but the press is remembered
+    session$setInputs(targets = c("Mus musculus", "Rattus norvegicus"))
+    expect_identical(plot_trigger(), 1L)
+    expect_false(wanted$plot)
+    expect_identical(unname(chosen_targets()), c("T_Mus_musculus", "T_Rattus_norvegicus"))
+    session$setInputs(targets = character(0), go = 2)     # after the first plot the user's (empty) choice counts
+    expect_identical(plot_trigger(), 2L)
+  })
+})
+
+test_that("a view request selects its gene and draws only when that gene is the selected one", {
+  withr::local_options(RiboCrypt.ortholog_autoplot = FALSE)
+  fx <- ortholog_fixture()
+  req_val <- shiny::reactiveVal(NULL)
+  shiny::testServer(ortholog_server, args = list(all_exp = fx$all_exp, exps_dir = tempdir(), request = req_val), {
+    session$setInputs(ref_organism = "Homo sapiens", gene = "ENSG01", ref_tx = "TX1",
+                      targets = c("Mus musculus", "Rattus norvegicus"), modalities = "RFP", retain_introns = 0L, flank = 0L)
+    req_val(rc_view_request("single_locus", locus = list(id = "TXATF4", gene = "ATF4"), target = "ortholog"))
+    session$flushReact()
+    expect_identical(wanted$gene, "ENSG02")              # ATF4 by symbol
+    expect_identical(plot_trigger(), 0L)                 # XBP1 still selected: not drawn with the wrong gene
+    session$setInputs(gene = "ENSG02")
+    expect_identical(plot_trigger(), 1L)
+  })
+})
+
+test_that("requests for other pages and unknown genes do not change the selected gene", {
+  withr::local_options(RiboCrypt.ortholog_autoplot = FALSE)
+  fx <- ortholog_fixture()
+  req_val <- shiny::reactiveVal(NULL)
+  shiny::testServer(ortholog_server, args = list(all_exp = fx$all_exp, exps_dir = tempdir(), request = req_val), {
+    session$setInputs(ref_organism = "Homo sapiens", gene = "ENSG01", ref_tx = "TX1",
+                      targets = c("Mus musculus", "Rattus norvegicus"), modalities = "RFP", retain_introns = 0L, flank = 0L)
+    req_val(rc_view_request("single_locus", locus = list(id = "TX9", gene = "ATF4"), target = "megabrowser"))
+    session$flushReact()
+    expect_false(isTRUE(wanted$plot))
+    req_val(rc_view_request("single_locus", locus = list(id = "TX9", gene = "NOTAGENE"), target = "ortholog"))
+    session$flushReact()
+    expect_null(wanted$gene)                             # no particular gene wanted: drawn at once with the current one
+    expect_identical(input$gene, "ENSG01")
+    expect_identical(plot_trigger(), 1L)
+  })
+})
+
+test_that("auto-draw: a settled isoform change draws without a Plot press", {
+  fx <- ortholog_fixture()
+  shiny::testServer(ortholog_server, args = list(all_exp = fx$all_exp, exps_dir = tempdir()), {
+    session$setInputs(ref_organism = "Homo sapiens", gene = "ENSG01", targets = c("Mus musculus", "Rattus norvegicus"),
+                      modalities = "RFP", retain_introns = 0L, flank = 0L, ref_tx = "TX1")
+    session$elapse(500)                                   # past the 400 ms isoform debounce
+    expect_identical(plot_trigger(), 1L)
+    session$setInputs(ref_tx = "TX2"); session$elapse(500)
+    expect_identical(plot_trigger(), 2L)
+    session$setInputs(ref_tx = "not-an-isoform"); session$elapse(500)
+    expect_identical(plot_trigger(), 2L)
+  })
+})

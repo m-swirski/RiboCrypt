@@ -21,8 +21,8 @@ run(async ctx => {
     await shot(page, 'arrival_heatmap_ask');
     t0 = Date.now(); await page.click('#browser_allsamp-rc_draw');
     await page.waitForTimeout(700);
-    const busyNote = await page.evaluate(() => { const e = document.querySelector('#browser_allsamp-rc_arrival .rc-when-busy'); return e ? getComputedStyle(e).display + '|' + e.innerText : 'missing'; });
-    check(/^block\|.*Reading [0-9,]+ libraries at ATF4/.test(busyNote.replace(/\n/g, ' ')), `loading note visible while busy: "${busyNote.replace(/\s+/g, ' ').slice(0, 90)}"`);
+    const busyNote = await page.evaluate(() => { const e = document.querySelector('#browser_allsamp-rc_arrival .rc-when-drawing'); return e ? getComputedStyle(e).display + '|' + e.innerText : 'missing'; });
+    check(/^block\|.*Reading [0-9,]+ libraries at ATF4/.test(busyNote.replace(/\n/g, ' ')), `loading note visible while drawing: "${busyNote.replace(/\s+/g, ' ').slice(0, 90)}"`);
     await shot(page, 'arrival_heatmap_loading');
     check(await plotDrawn(page, mb, 120000), `TIMING cold Heatmap ATF4 all libraries after "Draw heatmap": ${sec(t0)} s`);
     await idle(page, 1500);

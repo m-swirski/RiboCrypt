@@ -197,9 +197,13 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       ns <- NS(id)
       allsamples_observer_controller(input, output, session)
       # Main plot controller, this code is only run if 'plot' is pressed
+      # A press of "go" draws only once the isoform belongs to the open collection (a species change
+      # refills the gene list; drawing before crashed with "Empty transcript isoform given"): the press
+      # is replayed when the new species' isoform is selected (megabrowser_draw_gate()).
+      draw <- megabrowser_draw_gate(input, df, tx, reactive(rv$curval))
       controller <- reactive(mb_controller_shiny(input, df, gene_name_list, cds, tx)) %>%
         bindCache(browser_controller_cache_version(), input_to_list(input)) %>%
-        bindEvent(input$go, ignoreInit = TRUE, ignoreNULL = FALSE)
+        bindEvent(draw(), ignoreInit = FALSE, ignoreNULL = TRUE)
       # Libraries to read: with a subset only its libraries of this collection (the ATF4 showcase reads
       # 14 columns instead of all ~5,400 and skips k-means over the whole collection); NULL = all.
       read_runs <- reactive(megabrowser_read_runs(subset(), tryCatch(runIDs(df()), error = function(e) NULL)))
@@ -427,17 +431,17 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
           mb_top_plot(), controller, display_table,
           c(ns("myPlotlyPlot"), ns("mb_bottom_gene"))
         ), rank_options()$window)
-        megabrowser_layout_top(p, rank_options()$layout, layout_info(), layout_info()$boxes)
+        mb_peer_plot_events(megabrowser_layout_top(p, rank_options()$layout, layout_info(), layout_info()$boxes))
       }) %>%
         bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom(), subset_order_key(),
                   subset_colour_key(), rank_options()$fc_key, window_key()) %>%
         bindEvent(mb_top_plot(), ignoreInit = FALSE, ignoreNULL = TRUE)
 
       output$mb_bottom_gene <- renderPlotly({
-        megabrowser_window_plot(megabrowser_peer_reset_plot(
+        mb_peer_plot_events(megabrowser_window_plot(megabrowser_peer_reset_plot(
           mb_bottom_plot(), controller, display_table,
           c(ns("myPlotlyPlot"), ns("mb_top_summary"))
-        ), rank_options()$window)
+        ), rank_options()$window))
       }) %>%
         bindCache(controller()$table_hash, isTRUE(input$collapsed_translons), translon_workspace$custom(),
                   flags_key(), window_key()) %>%
@@ -497,11 +501,11 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
             runs <- colnames(table()$table)
             megabrowser_rank_stats(table()$metadata_field[runs], ratio[runs], metadata$BioProject[match(runs, metadata$Run)])
           }
-          return(rc_plotly_slim(megabrowser_rank_sidebar_plotly(shown$meta, shown$table, strip, megabrowser_score_label(field), ratio,
-            megabrowser_ratio_label(regions, megabrowser_fig6c_preset(), controller()$id), stats = stats)))
+          return(mb_peer_plot_events(rc_plotly_slim(megabrowser_rank_sidebar_plotly(shown$meta, shown$table, strip, megabrowser_score_label(field), ratio,
+            megabrowser_ratio_label(regions, megabrowser_fig6c_preset(), controller()$id), stats = stats))))
         }
-        rc_plotly_slim(allsamples_sidebar_plotly(display_table()$meta, templates = templates,  # no second copy of the per-library text
-                                                 group_colours = subset_colours()))
+        mb_peer_plot_events(rc_plotly_slim(allsamples_sidebar_plotly(display_table()$meta, templates = templates,  # no second copy of the per-library text
+                                                 group_colours = subset_colours())))
       }) %>%
         bindCache(controller()$table_hash, controller()$enrichment_term, isTRUE(input$collapsed_clusters), selected_groups(),
                   subset_key(), subset_colour_key(), rank_options()$side_key,

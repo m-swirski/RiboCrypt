@@ -144,7 +144,7 @@ rc_view_request_to_query <- function(x, max_subset_chars = 4000L) {
 #' @keywords internal
 rc_view_request_url <- function(x, ...) {
   q <- rc_view_request_to_query(x, ...)
-  paste0("?", paste(names(q), vapply(q, utils::URLencode, character(1), reserved = TRUE), sep = "=", collapse = "&"))
+  paste0("?", paste(names(q), vapply(q, utils::URLencode, character(1), reserved = TRUE, repeated = TRUE), sep = "=", collapse = "&"))
 }
 
 #' Read a request from parsed query parameters (shiny::parseQueryString / getQueryString)

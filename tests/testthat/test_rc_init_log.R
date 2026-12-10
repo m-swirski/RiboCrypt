@@ -203,7 +203,8 @@ test_that("rc_app_prerender: 'none' runs nothing; missing inputs are 'not availa
   testthat::local_mocked_bindings(
     rc_translon_preload = function(...) stop("reference directory missing"),
     rc_translon_atlas_prerender = function(...) rc_init_unavailable("no translon tables"),
-    translon_request_experiment = function(...) NULL)
+    translon_request_experiment = function(...) NULL,
+    ortholog_species_index_read = function(...) NULL)
   suppressMessages({
     rc_app_prerender(all_exp, none, NULL, c(default_experiment = "all_merged-Homo_sapiens"))
     rc_init_log_finish()
@@ -221,7 +222,8 @@ test_that("rc_app_prerender: 'none' runs nothing; missing inputs are 'not availa
   expect_identical(status[["qc"]], "unavailable")
   expect_identical(status[["translon_orthologs"]], "unavailable")
   expect_identical(status[["qc_collection"]], "skipped")
-  expect_match(msgs[length(msgs)], "^RiboCrypt init: 0 items pre-rendered, 2 lazy, 5 not available, 1 failed; total")
+  expect_identical(status[["ortholog_index"]], "unavailable")        # no index file in the test setup
+  expect_match(msgs[length(msgs)], "^RiboCrypt init: 0 items pre-rendered, 2 lazy, 6 not available, 1 failed; total")
 })
 
 test_that("RiboCrypt_app checks the prerender argument before anything else", {

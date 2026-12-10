@@ -596,7 +596,8 @@ ortholog_species_resources <- function(organism, species, exps_dir, index = NULL
 #' @return named list of loci (one per coding transcript)
 #' @keywords internal
 ortholog_gene_loci <- function(res, gene_ids, retain_introns = 0L) {
-  txs <- sort(unique(res$genes[gene_id %in% gene_ids]$tx))
+  # a logical vector, not `gene_id %in% x` inside [ ]: data.table would build an auto-index on gene_id (a string sort)
+  txs <- sort(unique(res$genes$tx[res$genes$gene_id %in% gene_ids]))
   if (!length(txs)) return(list())
   if (!is.null(res$loci_store) && retain_introns <= 0L) {
     # coding-locus store of the all-species index: same loci without txdb regions or the genome

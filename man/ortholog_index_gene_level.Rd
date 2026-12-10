@@ -2,11 +2,13 @@
 % Please edit documentation in R/ortholog_species_index.R
 \name{ortholog_index_gene_level}
 \alias{ortholog_index_gene_level}
-\title{Gene level of the index gene table: one row per organism and gene, best transcript counts}
+\title{Gene level of the index gene table: one row per organism and gene, best transcript counts, upper-case keys
+and their hashes}
 \usage{
 ortholog_index_gene_level(genes)
 }
 \description{
-Gene level of the index gene table: one row per organism and gene, best transcript counts
+Gene level of the index gene table: one row per organism and gene, best transcript counts, upper-case keys
+and their hashes
 }
 \keyword{internal}

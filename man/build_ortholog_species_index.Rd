@@ -43,8 +43,8 @@ One file `ortholog_species_index.qs2` with one row per organism that has a merge
 the txdb, GTF, genome FASTA + fai, gene symbol table, primary isoforms, ORFik optimized regions, merged bigWig
 (forward / reverse) and covRle files and CDS count tables per modality, the ortholog table, species_info fields
 (display / common name, taxid, kingdom, group, phylum, genetic code, assembly, annotation), gene / transcript
-numbers; one row per organism and transcript (gene id, symbol, primary isoform, CDS reads of the merged RFP and
-RNA tracks); and per organism a coding-locus store `loci/<organism>_tx.fst` (+ `_exons.fst`): CDS start / end in
+numbers; one row per organism and gene (id, symbol, merged RFP and RNA CDS reads of its best transcript); per
+organism a transcript table `genes/<organism>_genes.fst` (gene, symbol, primary isoform, CDS reads); and per organism a coding-locus store `loci/<organism>_tx.fst` (+ `_exons.fst`): CDS start / end in
 transcript coordinates, codons and protein of every coding transcript and its exons, so the app needs neither
 txdb regions nor the genome for the loci of the view. Inputs (path + mtime) are recorded: organisms whose
 inputs changed are used through the slow path until the index is built again.

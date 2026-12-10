@@ -72,16 +72,26 @@ test_that("ortholog_species_index_read: version check, stale inputs, path option
   d <- withr::local_tempdir()
   inp <- file.path(d, "symbols.fst"); writeLines("x", inp)
   ix <- index_fixture()
-  sp <- data.table(organism = levels(ix$genes$organism), loci_tx = NA_character_, loci_exons = NA_character_)
-  value <- list(version = ortholog_species_index_version, built_at = "t", species = sp, genes = ix$genes,
+  sp <- data.table(organism = levels(ix$genes$organism), loci_tx = NA_character_, loci_exons = NA_character_,
+                   genes_file = NA_character_)
+  value <- list(version = ortholog_species_index_version, built_at = "t", species = sp,
                 inputs = data.table(organism = "Mus musculus", path = inp, mtime = as.numeric(file.mtime(inp))))
+  value$gene_level <- NULL
+  fst::write_fst(ix$gene_level[, .(organism, org_n, rfp, rna, h_id, h_sym, gene_id, symbol, id_up, sym_up)],
+                 file.path(d, ortholog_species_index_gene_file))
   qs2::qs_save(value, file.path(d, ortholog_species_index_file))
   withr::local_options(RiboCrypt.ortholog_species_index = d)
   expect_identical(ortholog_species_index_path(), file.path(d, ortholog_species_index_file))
   r <- ortholog_species_index_read()
   expect_false(any(r$species$stale))
   expect_false(any(r$species$loci_ok))
-  expect_true(all(c("org_n", "id_up", "sym_up", "rfp") %in% names(r$gene_level)))
+  expect_true(all(c("org_n", "h_id", "h_sym", "rfp") %in% names(r$gene_level)))   # strings stay on disk
+  expect_false("gene_id" %in% names(r$gene_level))
+  # lookups read the strings of the hit rows from the file: same result as the in-memory gene level
+  tab <- index_table()
+  r$species <- data.table(organism = levels(ix$genes$organism))
+  expect_equal(ortholog_available_species(r, "Homo sapiens", "H1", "XBP1", tab)[, -"rna"],
+               ortholog_available_species(ix, "Homo sapiens", "H1", "XBP1", tab)[, -"rna"])
   Sys.setFileTime(inp, Sys.time() + 3600)
   # the cache key holds the index mtime: touch the index too, as a rebuild would
   Sys.setFileTime(file.path(d, ortholog_species_index_file), Sys.time() + 10)

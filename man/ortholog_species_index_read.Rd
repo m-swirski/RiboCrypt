@@ -16,9 +16,9 @@ ortholog_species_index_read(
 build as stale (their coding-locus store is then not used; ~1 ms per organism)}
 }
 \value{
-list(version, built_at, dir, species = data.table (one row per organism), genes = data.table (one row
- per organism and transcript), gene_level = data.table (one row per organism and gene, upper-case keys)) or
- NULL (no file, wrong version, unreadable)
+list(version, built_at, dir, species = data.table (one row per organism), gene_level = data.table (one
+ row per organism and gene: id, symbol, best-transcript merged RFP / RNA CDS reads, upper-case keys), inputs,
+ errors) or NULL (no file, wrong version, unreadable). Transcript rows are per organism in genes/*.fst.
 }
 \description{
 Read the all-species ortholog index (once per process: shared memory cache, keyed by path + mtime)

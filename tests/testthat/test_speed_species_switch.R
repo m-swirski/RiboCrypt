@@ -53,3 +53,20 @@ test_that("the server-value script is in the app head", {
   expect_match(tag, "shiny:updateinput", fixed = TRUE)
   expect_match(tag, "_rcProvisional", fixed = TRUE)
 })
+
+test_that("rc_prewarm_after_flush runs the function after the flush, isolated, in the session", {
+  shiny::testServer(function(input, output, session) {}, {
+    hit <- new.env(); hit$n <- 0L; hit$domain <- NULL
+    rv <- shiny::reactiveVal(1)
+    RiboCrypt:::rc_prewarm_after_flush(session, function() { hit$n <- hit$n + 1L; hit$domain <- shiny::getDefaultReactiveDomain(); rv() })
+    expect_identical(hit$n, 0L)  # not before the flush
+    session$flushReact()
+    later::run_now(1)
+    expect_identical(hit$n, 1L)
+    expect_false(is.null(hit$domain))
+    RiboCrypt:::rc_prewarm_after_flush(session, function() stop("ignored"))
+    session$flushReact()
+    expect_no_error(later::run_now(1))
+  })
+  expect_null(RiboCrypt:::rc_prewarm_after_flush(NULL, function() 1))
+})

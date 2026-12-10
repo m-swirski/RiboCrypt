@@ -65,6 +65,10 @@ Imports:
   writexl
 Suggests:
   DESeq2,
+  edgeR,
+  limma,
+  glmGamPoi,
+  ashr,
   future,
   promises,
   SummarizedExperiment,

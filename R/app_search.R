@@ -36,6 +36,17 @@ app_search_classify <- function(query) {
 #' @keywords internal
 app_search_gene_table <- function(gene_index) {
   if (!is.null(gene_index) && "key_symbol" %in% colnames(gene_index)) return(gene_index)
+  # app-level memo: every session built this table on its first search (~0.55 s for the human gene list, the
+  # navbar suggestions waited 1.3 s); the key is a hash of the index columns (~20 ms)
+  if (!is.null(gene_index) && nrow(gene_index) > 1000L)
+    return(rc_app_memo(rlang::hash(list(gene_index$value, gene_index$label)),
+                       app_search_gene_table_build(gene_index), store = "search_genes", max_n = 8L))
+  app_search_gene_table_build(gene_index)
+}
+
+#' @rdname app_search_gene_table
+#' @keywords internal
+app_search_gene_table_build <- function(gene_index) {
   if (is.null(gene_index) || !nrow(gene_index)) {
     e <- character()
     return(data.table(value = e, label = e, symbol = e, gene_id = e, key_tx = e, key_gene = e,

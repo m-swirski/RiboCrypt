@@ -244,6 +244,7 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
                    reads_all = reads_all,
                    explain = explain,
                    track_ext = track_ext,
+                   junctions = junction_controller(input),
                    exon_strip = exon_strip_controller(input, tx(), explain, collapsed_introns_width),
                    custom_annot = custom_annot_controller(input, tx(), cds()),
                    sequence_flags = sequence_flags_controller(input, dff),

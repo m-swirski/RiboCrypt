@@ -74,6 +74,7 @@ make_url_from_inputs_parameters <-function(input, go = TRUE, settings = "/?",
         paste("phyloP", input$phyloP, sep = "="),
         paste("mapability", input$mapability, sep = "="),
         if (isTRUE(input$mappability_shading)) paste("mappability_shading", TRUE, sep = "="),
+        if (isTRUE(input$junction_track)) paste("junction_track", TRUE, sep = "="),
         if (isTRUE(input$exon_strip)) paste("exon_strip", TRUE, sep = "="),
         if (isTRUE(input$explain_mode) && experimental_feature_enabled(feature = "explain"))
           paste("explain_mode", TRUE, sep = "="),
@@ -549,7 +550,7 @@ browser_specific_url_checker <- function(target = c("auto", "browser", "observat
                       "add_translons_transcode", "summary_track",
                       "log_scale", "log_scale_protein","phyloP", "mapability", "exon_strip",
                       "collapsed_introns", "unique_align", "local_y_max", "explain_mode",
-                      "mappability_shading", "dual_mappers")) {
+                      "mappability_shading", "dual_mappers", "junction_track")) {
           value <- query[tag][[1]]
           if (!is.null(value)) {
             updateCheckboxInput(inputId = tag, value = as.logical(value))

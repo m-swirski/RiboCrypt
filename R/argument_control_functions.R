@@ -95,7 +95,10 @@ multiOmicsControllerView <- function(
   if (summary_track) proportions <- c(0.2, proportions * 0.8)
 
   if (bottom_panel$ncustom > 0) {
-    proportions <- c(proportions, rep(0.12, bottom_panel$ncustom))
+    custom_heights <- rep(0.12, bottom_panel$ncustom)
+    custom_names <- names(bottom_panel$custom_bigwig_panels)
+    if (length(custom_names) == bottom_panel$ncustom) custom_heights[custom_names == "junctions"] <- 0.24
+    proportions <- c(proportions, custom_heights)
   }
   proportions <- proportions / sum(proportions)
 

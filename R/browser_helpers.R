@@ -467,6 +467,7 @@ hash_strings_browser <- function(input, dff, ciw = input$collapsed_introns_width
                        browser_input_or_default(input, "exon_strip", FALSE),
                        custom_annot_hash(input),
                        browser_mappability_shading_hash(input),
+                       junction_track_hash(input),
                        sequence_flags_hash(input, dff),
                        explain_hash(input),
                        isTRUE(is_cellphone),

@@ -23,7 +23,18 @@ ortholog_ui <- function(id, label = "Ortholog") {
       selectizeInput(ns("gene"), "Gene", choices = NULL,
                      options = list(placeholder = "Type a gene symbol or id")),
       selectInput(ns("ref_tx"), "Reference isoform", choices = NULL),
-      selectizeInput(ns("targets"), "Compare with", choices = NULL, multiple = TRUE),
+      div(class = "rc-ortholog-targets",
+        selectizeInput(ns("targets"), "Compare with", choices = NULL, multiple = TRUE,
+                       options = list(placeholder = "Species with an ortholog of the gene", plugins = list("remove_button"))),
+        div(class = "rc-ortholog-target-actions",
+          actionButton(ns("add_all"), "Add all", icon = icon("layer-group"), class = "btn-outline-primary btn-sm",
+                       title = "Compare with every species in the list (all species with an ortholog that pass the read filter)"),
+          actionButton(ns("clear_targets"), "Clear", class = "btn-outline-secondary btn-sm")),
+        div(class = "rc-ortholog-filter",
+          numericInput(ns("min_rfp"), "Min. RFP reads on the ortholog", value = getOption("RiboCrypt.ortholog_min_rfp", 10),
+                       min = 0, step = 10),
+          checkboxInput(ns("only_orthologs"), "Only species with an ortholog", value = TRUE)),
+        uiOutput(ns("target_summary"))),
       uiOutput(ns("target_choices")),
       checkboxGroupInput(ns("modalities"), "Tracks", inline = TRUE,
                          choices = names(ortholog_modality_suffix),
@@ -60,6 +71,11 @@ ortholog_page_css <- function() {
   .rc-ortholog-side .rc-advanced { margin: 0 0 12px 0; }
   .rc-ortholog-side .rc-advanced-body { display: block; }
   .rc-ortholog-side .rc-advanced-body .form-group { width: 100%; }
+  .rc-ortholog-target-actions { display: flex; gap: 6px; margin: -6px 0 10px 0; }
+  .rc-ortholog-filter { display: grid; grid-template-columns: 1fr; gap: 0; }
+  .rc-ortholog-filter .form-group { margin-bottom: 6px; }
+  .rc-ortholog-summary { color: var(--rc-muted, #74888a); font-size: 12.5px; margin: 0 0 12px 0; }
+  .rc-ortholog-isoforms > summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
   ")))
 }
 
@@ -83,6 +99,9 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
     blocked <- !is.null(rc_access_context())
     species <- ortholog_species_table(all_exp$name, all_exp$organism)
     organisms <- unique(species$organism)
+    # all-species index (R/ortholog_species_index.R): species with an ortholog of the gene, read filter, fast
+    # resources and loci. NULL (no index file): every species with merged tracks is offered, as before.
+    index <- if (!blocked) tryCatch(ortholog_species_index_read(), error = function(e) NULL)
     is_cellphone <- rc_session_is_cellphone(session)
 
     observe({
@@ -113,8 +132,7 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
     observe({
       req(wanted$plot)
       locus <- ref_locus()                               # gene and isoform selected and consistent
-      req(ortholog_plot_ready(wanted$gene, input$gene, input$targets, wanted$first_done,
-                              ortholog_default_targets(organisms, ref_res()$organism)))
+      req(ortholog_plot_ready(wanted$gene, input$gene, input$targets, wanted$first_done, default_targets()))
       chosen_targets()
       isolate({
         wanted$plot <- FALSE; wanted$gene <- NULL; wanted$first_done <- TRUE
@@ -125,7 +143,7 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
     flank <- reactive(as.integer(min(200, max(0, input$flank %||% 0, na.rm = TRUE))))
     ref_res <- reactive({
       req(!blocked, input$ref_organism %in% organisms)
-      ortholog_species_resources(input$ref_organism, species, exps_dir)
+      ortholog_species_resources(input$ref_organism, species, exps_dir, index = index)
     })
 
     observeEvent(ref_res(), {
@@ -136,9 +154,69 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       if (is.na(default)) default <- g$gene_id[which(toupper(g$symbol) == "XBP1")[1]]
       if (is.na(default)) default <- g$gene_id[1]
       updateSelectizeInput(session, "gene", choices = choices, selected = default, server = TRUE)
+      if (is.null(index)) {
+        others <- setdiff(organisms, ref_res()$organism)
+        updateSelectizeInput(session, "targets", choices = others,
+                             selected = ortholog_default_targets(organisms, ref_res()$organism))
+      }
+    })
+
+    # ---- "Compare with": species with an ortholog of the gene (index), read filter, Add all ----------
+    # avail: ortholog_available_species() for the selected gene (all species at once, ~0.1 s); pool: the species
+    # offered (with an ortholog, merged RFP reads on it >= min_rfp); the selection follows the pool: kept where
+    # possible, defaults when nothing is left, the whole pool after "Add all" until the user changes it.
+    avail <- reactive({
+      req(!is.null(index), input$gene)
+      g <- ref_res()$gene_table
+      sym <- g$symbol[match(input$gene, g$gene_id)]
+      ortholog_available_species(index, ref_res()$organism, input$gene, sym, ortholog_table_option(table_source()),
+                                 organisms = intersect(organisms, index$species$organism))
+    })
+    pool <- reactive({
       others <- setdiff(organisms, ref_res()$organism)
-      updateSelectizeInput(session, "targets", choices = others,
-                           selected = ortholog_default_targets(organisms, ref_res()$organism))
+      if (is.null(index) || isFALSE(input$only_orthologs)) return(others)
+      intersect(ortholog_filter_species(avail(), input$min_rfp), others)
+    })
+    default_targets <- reactive({
+      if (is.null(index)) return(ortholog_default_targets(organisms, ref_res()$organism))
+      ortholog_default_targets(pool(), ref_res()$organism, avail())
+    })
+    all_mode <- reactiveVal(FALSE)
+    observeEvent(list(pool(), avail()), {
+      req(!is.null(index))
+      p <- pool()
+      a <- avail()
+      labels <- if (!is.null(a) && nrow(a)) {
+        lab <- ortholog_species_labels(a[organism %in% p])
+        c(lab, stats::setNames(setdiff(p, lab), setdiff(p, lab)))
+      } else stats::setNames(p, p)
+      cur <- isolate(input$targets)
+      sel <- if (isolate(all_mode())) p else intersect(cur, p)
+      if (!length(sel)) sel <- default_targets()
+      updateSelectizeInput(session, "targets", choices = labels[order(names(labels))], selected = sel)
+    }, ignoreNULL = FALSE)
+    observeEvent(input$add_all, {
+      all_mode(TRUE)
+      updateSelectizeInput(session, "targets", selected = pool())
+      wanted$plot <- TRUE  # an explicit request for the comparison: drawn once the selection arrived
+    })
+    observeEvent(input$clear_targets, {
+      all_mode(FALSE)
+      updateSelectizeInput(session, "targets", selected = character(0))
+    })
+    observeEvent(input$targets, {
+      if (isolate(all_mode()) && !setequal(input$targets, isolate(pool()))) all_mode(FALSE)
+    }, ignoreNULL = FALSE, ignoreInit = TRUE)
+    output$target_summary <- renderUI({
+      if (is.null(index)) return(NULL)
+      a <- avail(); p <- pool()
+      g <- ref_res()$gene_table; sym <- g$symbol[match(input$gene, g$gene_id)]
+      gene_lab <- if (is.na(sym)) input$gene else sym
+      n_unindexed <- length(setdiff(setdiff(organisms, ref_res()$organism), index$species$organism))
+      tags$p(class = "rc-ortholog-summary",
+        sprintf("%d of %d species have an ortholog of %s; %d pass the read filter.%s", nrow(a),
+                length(setdiff(organisms, ref_res()$organism)), gene_lab, length(intersect(a$organism, p)),
+                if (n_unindexed) sprintf(" %d species are not in the species index.", n_unindexed) else ""))
     })
 
     ref_loci <- reactive({
@@ -169,7 +247,8 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
 
     target_res <- reactive({
       targets <- intersect(input$targets, organisms)
-      stats::setNames(lapply(targets, ortholog_species_resources, species = species, exps_dir = exps_dir), targets)
+      stats::setNames(lapply(targets, ortholog_species_resources, species = species, exps_dir = exps_dir,
+                             index = index), targets)
     })
     # Ortholog table product: the collection of the reference organism (when it is the active
     # collection), else options(RiboCrypt.ortholog_table =), else same-symbol matching.
@@ -184,13 +263,17 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
     })
     output$target_choices <- renderUI({
       cand <- candidates()
-      tagList(lapply(names(cand), function(o) {
+      if (!length(cand)) return(NULL)
+      items <- lapply(names(cand), function(o) {
         cd <- cand[[o]]
         if (!nrow(cd)) return(helpText(o, ": no ortholog candidate found"))
         labels <- sprintf("%s %s (%d aa, score %.0f, %s)", cd$symbol, cd$tx_id, cd$aa, cd$score, cd$source)
         selectInput(session$ns(paste0("cand_", make.names(o))), paste(o, "ortholog / isoform"),
                     choices = stats::setNames(cd$tx_id, labels), selected = cd$tx_id[1])
-      }))
+      })
+      # many species (e.g. after "Add all"): the isoform choices fold away
+      tags$details(class = "rc-ortholog-isoforms", open = if (length(cand) <= 3L) NA else NULL,
+                   tags$summary(sprintf("Ortholog isoforms (%d species)", length(cand))), tagList(items))
     })
     chosen_targets <- reactive({
       cand <- candidates()

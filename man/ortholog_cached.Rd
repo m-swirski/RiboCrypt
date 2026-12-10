@@ -5,7 +5,7 @@
 \title{Bounded in-memory cache shared by all sessions: the app's shared memory cache (store "ortholog",
 at most max_items entries, size budget and LRU eviction of rc_mem_set())}
 \usage{
-ortholog_cached(key, compute, max_items = 400L)
+ortholog_cached(key, compute, max_items = 4000L)
 }
 \description{
 Bounded in-memory cache shared by all sessions: the app's shared memory cache (store "ortholog",

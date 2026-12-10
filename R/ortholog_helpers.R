@@ -127,8 +127,10 @@ ortholog_candidate_genes <- function(gene_ids, ref_symbol, ref_organism, target_
   hits <- target_genes[0, .(gene_id, symbol)][, `:=`(source = character(), type = character())]
   if (!is.null(table)) {
     keys <- toupper(stats::na.omit(c(gene_ids, ref_symbol)))
-    t <- table[organism_a == ortholog_norm_organism(ref_organism) &
-                 organism_b == ortholog_norm_organism(target_organism) & gene_a %in% keys]
+    # two steps: (organism_a, gene_a) uses the table index (~20 ms); with organism_b in the same
+    # expression data.table scans all 4.9 M rows (~0.3 s per call, once per target and hub leg)
+    t <- table[organism_a == ortholog_norm_organism(ref_organism) & gene_a %in% keys]
+    t <- t[organism_b == ortholog_norm_organism(target_organism)]
     if (nrow(t)) {
       hit_id <- match(toupper(target_genes$gene_id), t$gene_b)
       hit_sym <- match(toupper(target_genes$symbol), t$gene_b)
@@ -145,7 +147,7 @@ ortholog_candidate_genes <- function(gene_ids, ref_symbol, ref_organism, target_
     ref_n <- ortholog_norm_organism(ref_organism); tgt_n <- ortholog_norm_organism(target_organism)
     keys <- toupper(stats::na.omit(c(gene_ids, ref_symbol)))
     hubs <- setdiff(getOption("RiboCrypt.ortholog_hubs", ortholog_default_hubs), c(ref_n, tgt_n))
-    leg <- function(from, to, genes) table[organism_a == from & organism_b == to & gene_a %in% genes]
+    leg <- function(from, to, genes) table[organism_a == from & gene_a %in% genes][organism_b == to]  # indexed, see above
     routes <- c(lapply(hubs, function(h) h),
                 unlist(lapply(hubs, function(a) lapply(setdiff(hubs, a), function(b) c(a, b))), recursive = FALSE))
     for (route in routes) {
@@ -361,7 +363,9 @@ ortholog_track <- function(axis, counts, n_codons, species, modality) {
 #' Bounded in-memory cache shared by all sessions: the app's shared memory cache (store "ortholog",
 #' at most max_items entries, size budget and LRU eviction of rc_mem_set())
 #' @keywords internal
-ortholog_cached <- function(key, compute, max_items = 400L) {
+ortholog_cached <- function(key, compute, max_items = 4000L) {
+  # 4000 (was 400): "Add all" draws ~100 species, each with resources, loci, candidates and up to four coverage
+  # entries; with 400 one view evicted its own entries. Memory stays bounded by the cache's size budget.
   rc_mem_cached("ortholog", digest::digest(key, algo = "xxhash64"), compute, max_n = max_items)
 }
 
@@ -555,10 +559,16 @@ build_ortholog_table_product <- function(source, out_dir = dirname(source), allo
 
 #' Experiments, gene symbols and primary isoforms of one organism (cached)
 #' @keywords internal
-ortholog_species_resources <- function(organism, species, exps_dir) {
+ortholog_species_resources <- function(organism, species, exps_dir, index = NULL) {
   org <- organism
   rows <- species[species$organism == org]
   if (!nrow(rows)) stop("No merged tracks for ", organism)
+  if (!is.null(index)) {
+    # all-species index (R/ortholog_species_index.R): no experiment, symbol or primary-isoform file is read
+    res <- ortholog_cached(list("resources_index", organism, rows$experiment, exps_dir, index$built_at), function()
+      ortholog_index_resources(index, organism, rows, exps_dir))
+    if (!is.null(res)) return(res)
+  }
   ortholog_cached(list("resources", organism, rows$experiment, exps_dir), function() {
     dfs <- lapply(rows$experiment, function(x) rc_read_experiment(x, in.dir = exps_dir, validate = FALSE,
                                                                    output.env = new.env()))
@@ -573,8 +583,8 @@ ortholog_species_resources <- function(organism, species, exps_dir) {
     }
     primary_file <- file.path(dirname(dfs$RFP@txdb), "primary_isoforms.csv")
     primary <- if (file.exists(primary_file)) data.table::fread(primary_file, select = "tx_name")$tx_name else character()
-    list(organism = organism, experiments = dfs, genes = genes,
-         gene_table = unique(genes[, .(gene_id, symbol)]), primary = primary)
+    list(organism = organism, experiments = dfs, exp_names = stats::setNames(rows$experiment, rows$modality),
+         exps_dir = exps_dir, genes = genes, gene_table = unique(genes[, .(gene_id, symbol)]), primary = primary)
   })
 }
 
@@ -588,8 +598,13 @@ ortholog_species_resources <- function(organism, species, exps_dir) {
 ortholog_gene_loci <- function(res, gene_ids, retain_introns = 0L) {
   txs <- sort(unique(res$genes[gene_id %in% gene_ids]$tx))
   if (!length(txs)) return(list())
+  if (!is.null(res$loci_store) && retain_introns <= 0L) {
+    # coding-locus store of the all-species index: same loci without txdb regions or the genome
+    return(ortholog_cached(list("loci_store", res$organism, txs, res$loci_store), function()
+      ortholog_loci_from_store(res, txs)))
+  }
   ortholog_cached(list("loci", res$organism, txs, retain_introns), function() {
-    df <- res$experiments$RFP
+    df <- ortholog_res_experiment(res, "RFP")
     cds <- ORFik::loadRegion(df, "cds", names.keep = txs)
     if (!length(cds)) return(list())
     mrna <- ORFik::loadRegion(df, "mrna", names.keep = names(cds))[names(cds)]
@@ -656,12 +671,52 @@ ortholog_tx_coverage <- function(df, tx) {
   })
 }
 
+#' Per-nucleotide coverage of one modality of species resources over one transcript (cached): bigWig paths of
+#' the all-species index when present (no experiment read), else those of the experiment
+#' @keywords internal
+ortholog_res_coverage <- function(res, modality, tx) {
+  tr <- res$tracks[[modality]]
+  paths <- if (!is.null(tr)) stats::na.omit(tr$bigwig) else character()
+  if (length(paths) < 1L || !all(file.exists(paths))) return(ortholog_tx_coverage(ortholog_res_experiment(res, modality), tx))
+  key <- list("coverage", tr$experiment, as.character(tx[[1]]))  # same key as ortholog_tx_coverage()
+  ortholog_cached(key, function() as.numeric(ORFik::coveragePerTiling(tx, unname(paths), as.data.table = TRUE)$count))
+}
+
+#' Read the uncached bigWig coverage of many species in parallel (forked workers), into the shared cache
+#'
+#' Many species ("Add all") meant one bigWig read after the other (~0.1-0.3 s each, 2-4 per species). Workers:
+#' options(RiboCrypt.ortholog_cores), default min(4, cores); only with at least 4 uncached reads, never on Windows.
+#' @param items list of list(res, locus)
+#' @keywords internal
+ortholog_prefetch_coverage <- function(items, modalities) {
+  cores <- getOption("RiboCrypt.ortholog_cores", min(4L, parallel::detectCores(logical = FALSE), na.rm = TRUE))
+  if (.Platform$OS.type == "windows" || !is.finite(cores) || cores < 2L) return(invisible(0L))
+  jobs <- list()
+  for (it in items) for (m in intersect(modalities, ortholog_res_modalities(it$res))) {
+    tr <- it$res$tracks[[m]]
+    paths <- if (!is.null(tr)) unname(stats::na.omit(tr$bigwig)) else character()
+    if (!length(paths) || !all(file.exists(paths))) next  # experiment path: read on use
+    key <- digest::digest(list("coverage", tr$experiment, as.character(it$locus$tx[[1]])), algo = "xxhash64")
+    if (is.null(rc_mem_get("ortholog", key))) jobs[[length(jobs) + 1L]] <- list(key = key, tx = it$locus$tx, paths = paths)
+  }
+  jobs <- jobs[!duplicated(vapply(jobs, `[[`, "", "key"))]
+  if (length(jobs) < 4L) return(invisible(0L))
+  vals <- parallel::mclapply(jobs, function(j) tryCatch(
+    as.numeric(ORFik::coveragePerTiling(j$tx, j$paths, as.data.table = TRUE)$count), error = function(e) NULL),
+    mc.cores = cores, mc.preschedule = TRUE)
+  n <- 0L
+  for (i in seq_along(jobs)) if (is.numeric(vals[[i]])) {
+    rc_mem_set("ortholog", jobs[[i]]$key, vals[[i]], max_n = 4000L); n <- n + 1L
+  }
+  invisible(n)
+}
+
 #' All per-codon tracks of one species on the reference axis
 #' @keywords internal
 ortholog_species_tracks <- function(res, locus, axis, modalities) {
-  modalities <- intersect(modalities, names(res$experiments))
+  modalities <- intersect(modalities, ortholog_res_modalities(res))
   data.table::rbindlist(lapply(modalities, function(m) {
-    cov <- ortholog_tx_coverage(res$experiments[[m]], locus$tx)
+    cov <- ortholog_res_coverage(res, m, locus$tx)
     counts <- ortholog_codon_counts(cov, locus$cds_start, axis$codon)
     ortholog_track(axis, counts, locus$n_codons, res$organism, m)
   }))
@@ -675,6 +730,7 @@ ortholog_species_tracks <- function(res, locus, axis, modalities) {
 #' @return list(tracks, alignments (per target: map + summary), species, stops (x of each stop))
 #' @keywords internal
 ortholog_view_data <- function(ref_res, ref_locus, targets, modalities, flank = 20L) {
+  ortholog_prefetch_coverage(c(list(list(res = ref_res, locus = ref_locus)), targets), modalities)
   ref_axis <- ortholog_ref_axis(ref_locus$n_codons, flank)
   tracks <- list(ortholog_species_tracks(ref_res, ref_locus, ref_axis, modalities))
   stops <- c(ref_locus$n_codons); alignments <- list()
@@ -738,6 +794,9 @@ ortholog_plot <- function(data, frames = FALSE, is_cellphone = FALSE) {
   xs <- seq.int(min(tracks$x), max(tracks$x))
   colorscale <- list(c(0, "#ffffff"), c(1, "#0b2559"))
   label <- function(x) sub("^(\\w)\\w* (\\w+)$", "\\1. \\2", x)
+  # many species (e.g. "Add all"): rows are labelled "<species> <track>" on the y ticks instead of a
+  # rotated title per panel (titles of thin panels overlap), and the row height shrinks (below)
+  compact <- length(data$species) > getOption("RiboCrypt.ortholog_compact_species", 8L)
   panels <- list(); heights <- numeric()
   for (s in data$species) {
     h <- ortholog_heatmap_matrix(tracks, s, xs)
@@ -753,9 +812,11 @@ ortholog_plot <- function(data, frames = FALSE, is_cellphone = FALSE) {
     p <- plotly::add_trace(p, x = c(0.5, 0.5), y = c(-0.5, k - 0.5), type = "scatter", mode = "lines",
                            inherit = FALSE, hoverinfo = "skip", showlegend = FALSE,
                            line = list(color = "black", width = 1, dash = "dot"))
-    p <- plotly::layout(p, yaxis = list(tickvals = seq_len(k) - 1L, ticktext = rownames(h$z),
-                                        title = list(text = label(s)), zeroline = FALSE, showgrid = FALSE,
-                                        autorange = "reversed"))
+    p <- plotly::layout(p, yaxis = list(tickvals = seq_len(k) - 1L,
+                                        ticktext = if (compact) paste(label(s), rownames(h$z)) else rownames(h$z),
+                                        tickfont = if (compact) list(size = 10),
+                                        title = list(text = if (compact) "" else label(s)), zeroline = FALSE,
+                                        showgrid = FALSE, autorange = "reversed"))
     panels[[length(panels) + 1L]] <- p; heights <- c(heights, k)
     if (frames && "RFP" %in% rownames(h$z)) {
       d <- tracks[species == s & modality == "RFP" & !is.na(total)]
@@ -781,14 +842,19 @@ ortholog_plot <- function(data, frames = FALSE, is_cellphone = FALSE) {
                                                 ticktext = paste(label(rownames(z)), "identity"), showgrid = FALSE))
     panels[[length(panels) + 1L]] <- strip; heights <- c(heights, 0.4 * nrow(z) + 0.3)
   }
+  # margin is a fraction of the figure per panel gap: bounded so that many panels still fit (> 80 panels
+  # with 0.012 would need more than the whole figure)
+  margin <- min(0.012, 0.25 / max(1L, length(panels)))
   fig <- plotly::subplot(panels, nrows = length(panels), shareX = TRUE, titleY = TRUE,
-                         heights = heights / sum(heights), margin = 0.012)
+                         heights = heights / sum(heights), margin = margin)
   ref_label <- paste0("Codon of ", label(data$species[1]), " ", data$ref$tx_id,
                       " (leader and trailer not aligned)")
   fig <- plotly::layout(fig, barmode = "stack", bargap = 0, plot_bgcolor = "#e6e6e6",
                  xaxis = list(title = ref_label, zeroline = FALSE, showgrid = FALSE),
                  legend = list(orientation = "h", y = -0.15),
                  margin = list(l = 10, r = 10, t = 30, b = 40))
-  fig$height <- round(if (is_cellphone) 120 + 45 * sum(heights) else 160 + 60 * sum(heights))
+  unit <- if (is_cellphone) 45 else 60
+  if (compact) unit <- max(if (is_cellphone) 12 else 16, min(unit, (if (is_cellphone) 1400 else 2400) / sum(heights)))
+  fig$height <- round((if (is_cellphone) 120 else 160) + unit * sum(heights))
   fig
 }

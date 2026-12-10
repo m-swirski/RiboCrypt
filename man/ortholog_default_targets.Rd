@@ -4,12 +4,15 @@
 \alias{ortholog_default_targets}
 \title{Species compared by default in the Ortholog view}
 \usage{
-ortholog_default_targets(organisms, reference)
+ortholog_default_targets(organisms, reference, avail = NULL)
 }
 \arguments{
 \item{organisms}{character, organisms with merged tracks}
 
 \item{reference}{character(1), reference organism}
+
+\item{avail}{NULL or ortholog_available_species() table: when none of the preferred species is among
+`organisms`, the two with most merged RFP reads on the ortholog are the default}
 }
 \value{
 character, at most two of `options(RiboCrypt.ortholog_default_species)` other than the reference

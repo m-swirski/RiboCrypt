@@ -3,13 +3,20 @@
 #' Species compared by default in the Ortholog view
 #' @param organisms character, organisms with merged tracks
 #' @param reference character(1), reference organism
+#' @param avail NULL or ortholog_available_species() table: when none of the preferred species is among
+#'  `organisms`, the two with most merged RFP reads on the ortholog are the default
 #' @return character, at most two of `options(RiboCrypt.ortholog_default_species)` other than the reference
 #' @keywords internal
-ortholog_default_targets <- function(organisms, reference) {
+ortholog_default_targets <- function(organisms, reference, avail = NULL) {
   others <- setdiff(organisms, reference)
   preferred <- getOption("RiboCrypt.ortholog_default_species",
                          c("Homo sapiens", "Mus musculus", "Rattus norvegicus"))
-  utils::head(intersect(preferred, others), 2)
+  out <- utils::head(intersect(preferred, others), 2)
+  if (!length(out) && !is.null(avail) && nrow(avail)) {
+    a <- avail[organism %in% others]
+    out <- utils::head(a[order(-data.table::fcoalesce(rfp, -1), organism)]$organism, 2)
+  }
+  out
 }
 
 #' Can a wanted Ortholog plot be drawn now?

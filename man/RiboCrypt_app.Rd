@@ -106,7 +106,10 @@ every page computes on its first visit.\cr
 Each item reports one line at start ("Atlas in numbers pre-rendered (4.1 s)", "... skipped (lazy)",
 "... not available: <reason>") and a total line follows the last one. The per-item options
 (e.g. \code{options(RiboCrypt.census_prerender = FALSE)}, \code{ribocrypt.translon_preload},
-\code{ribocrypt.gene_card_preload}, \code{RiboCrypt.qc_prerender}) win over the level when set.}
+\code{ribocrypt.gene_card_preload}, \code{RiboCrypt.qc_prerender}) win over the level when set.\cr
+Per-item switches: a named logical vector or list of items (rc_prerender_items(); alias "ortholog"),
+optionally with "level", e.g. \code{options(RiboCrypt.prerender = c(ortholog = FALSE))} keeps the
+"default" level without the ortholog table (7-10 s after "Listening"). A switch wins over the item option.}
 }
 \value{
 RiboCrypt shiny app

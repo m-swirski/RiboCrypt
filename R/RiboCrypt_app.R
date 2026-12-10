@@ -72,7 +72,10 @@
 #'   Each item reports one line at start ("Atlas in numbers pre-rendered (4.1 s)", "... skipped (lazy)",
 #'   "... not available: <reason>") and a total line follows the last one. The per-item options
 #'   (e.g. \code{options(RiboCrypt.census_prerender = FALSE)}, \code{ribocrypt.translon_preload},
-#'   \code{ribocrypt.gene_card_preload}, \code{RiboCrypt.qc_prerender}) win over the level when set.
+#'   \code{ribocrypt.gene_card_preload}, \code{RiboCrypt.qc_prerender}) win over the level when set.\cr
+#'   Per-item switches: a named logical vector or list of items (rc_prerender_items(); alias "ortholog"),
+#'   optionally with "level", e.g. \code{options(RiboCrypt.prerender = c(ortholog = FALSE))} keeps the
+#'   "default" level without the ortholog table (7-10 s after "Listening"). A switch wins over the item option.
 #' @param access_control NULL for legacy public operation, or configuration from
 #'   `ribocrypt_access_control()` for gateway-authenticated, permission-filtered sessions.
 #' @param experimental_unlock NULL (default) or the shared unlock code for private /
@@ -157,6 +160,7 @@ RiboCrypt_app <- function(
   rc_init_log_start(prerender, quiet = !is.null(rc_access_context()))
   rc_parameter_setup()
   rc_app_cache_setup()
+  rc_dt_threads_setup()  # data.table threads of the app process (options(RiboCrypt.dt_threads))
   ui_clock <- rc_init_clock()
   if (home_enabled) shiny::addResourcePath("rc-home",system.file("home",package="RiboCrypt"))
   analysis_tabs <- analysis_ui("Analysis", all_exp, browser_options, libs, metadata)

@@ -40,16 +40,41 @@ rc_flow_js <- function() {
   // counts the waiting clicks: the first-render gate (first_render_gate.js) treats the landing tab as not drawn yet.
   function clickDone(){ window.rcPendingClicks = Math.max(0, (window.rcPendingClicks || 1) - 1); }
   function clickWhenReady(m, n, last){
+    if (m.cancelled) { clickDone(); return; }  // the user pressed the button meanwhile (no double draw)
     var sel = document.getElementById(m.select), btn = document.getElementById(m.button);
     var v = sel ? (sel.selectize ? sel.selectize.getValue() : sel.value) : '';
     var idle = !document.documentElement.classList.contains('shiny-busy');
-    if (btn && v && idle && last === v && (!m.value || v === m.value)) { btn.click(); clickDone(); return; }
+    if (btn && v && idle && last === v && (!m.value || v === m.value)) {
+      if (m.cancel_on_user_click) { var t = (window.rcUserClickAt || {})[m.button]; if (t && performance.now() - t < 1500) { clickDone(); return; } }
+      (window.rcAutoClickAt = window.rcAutoClickAt || {})[m.button] = {t: performance.now(), output: m.output || null};
+      btn.click(); clickDone(); return; }
     if (n < 480) setTimeout(function(){ clickWhenReady(m, n + 1, (v && idle) ? v : null); }, 100);
     else clickDone();
   }
+  // Trusted clicks on buttons: remembered per button (a press the user made just before an automatic press
+  // arrived cancels it), and after an automatic press a user press of the same button is dropped while that draw
+  // is still on its way (until its output m.output renders, at most 8 s; 0.5 s without m.output), unless an input
+  // of the page changed meanwhile: the user and the auto-draw pressing 'Update plot' together would draw twice.
+  if (!window.rcClickGuard) { window.rcClickGuard = true;
+    document.addEventListener('click', function(e){
+      if (!e.isTrusted || !e.target || !e.target.closest) return;
+      var b = e.target.closest('button[id]'); if (!b) return;
+      var a = (window.rcAutoClickAt || {})[b.id];
+      if (a && performance.now() - a.t < (a.output ? 8000 : 500)) { e.stopImmediatePropagation(); e.preventDefault(); return; }
+      (window.rcUserClickAt = window.rcUserClickAt || {})[b.id] = performance.now();
+    }, true);
+    if (window.jQuery) {
+      var release = function(match){ var g = window.rcAutoClickAt || {}; for (var k in g) if (match(k, g[k])) delete g[k]; };
+      jQuery(document).on('shiny:value', function(e){ release(function(k, a){ return a.output && a.output === e.name; }); });
+      jQuery(document).on('shiny:inputchanged', function(e){
+        var n = e.name || ''; if (/^\\.clientdata|plotly_|_rc_|-go$/.test(n)) return;
+        release(function(k){ var pre = k.replace(/[^-]*$/, ''); return pre && n.indexOf(pre) === 0; }); });
+    } }
   function reg(){ if (window.rcFlowHandlers || !window.Shiny || !Shiny.addCustomMessageHandler) return;
     window.rcFlowHandlers = true;
     Shiny.addCustomMessageHandler('rc-click-when-ready', function(m){
+      if (m.cancel_on_user_click) { var b = document.getElementById(m.button);
+        if (b) b.addEventListener('click', function(e){ if (e.isTrusted) m.cancelled = true; }, {once: true}); }
       window.rcPendingClicks = (window.rcPendingClicks || 0) + 1; clickWhenReady(m, 0, null); }); }
   reg(); if (window.jQuery) jQuery(document).on('shiny:connected shiny:sessioninitialized', reg);
   }"

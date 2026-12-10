@@ -436,6 +436,8 @@ study_and_gene_observers <- function(input, output, session) {
             selected = selected_tx,
             page = id
           )
+          # the isoform just sent for the new annotation (Tracks auto-draw after a species switch presses with it)
+          session$userData$rc_annotation_tx[[id]] <- selected_tx
         }
       }, ignoreNULL = TRUE, ignoreInit = TRUE, priority = 5)
 

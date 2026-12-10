@@ -2,17 +2,21 @@
 % Please edit documentation in R/rc_init_log.R
 \name{rc_prerender_check}
 \alias{rc_prerender_check}
-\title{Validate a pre-render level}
+\title{Validate a pre-render setting}
 \usage{
 rc_prerender_check(level)
 }
 \arguments{
-\item{level}{character(1), one of rc_prerender_levels() (unambiguous prefixes are not accepted)}
+\item{level}{character(1) level, or named logical vector / list of switches}
 }
 \value{
-the level
+the level, character(1); switches in attribute "items" (named logical)
 }
 \description{
-Validate a pre-render level
+Either a level, one of rc_prerender_levels() (unambiguous prefixes are not accepted), or per-item switches on
+top of a level: a named logical vector or list whose names are items of rc_prerender_items() (alias
+"ortholog" / "orthologs" = "translon_orthologs") and optionally "level", e.g.
+`options(RiboCrypt.prerender = c(ortholog = FALSE))` (level "default", ortholog table off) or
+`list(level = "all", census = FALSE)`. A switch wins over the item's older option and over the level.
 }
 \keyword{internal}

@@ -43,6 +43,7 @@ test_that("arrival server presses Update plot once on first visit, and again aft
     expect_equal(sent[[1]]$type, "rc-click-when-ready")
     expect_equal(sent[[1]]$message$button, session$ns("go"))
     expect_equal(sent[[1]]$message$select, session$ns("tx"))
+    expect_equal(sent[[1]]$message$output, session$ns("c"))
     expect_false(shiny::isolate(pending()))
     # later input changes do not draw by themselves
     session$setInputs(gene = "GAPDH", tx = "ENST2")
@@ -136,4 +137,109 @@ test_that("leaving a page that is not a locus mode does not fail the session (na
   expect_null(RiboCrypt:::rc_locus_mode_locus(input, "home"))
   expect_null(RiboCrypt:::rc_locus_mode_locus(input, NULL))
   expect_identical(RiboCrypt:::rc_locus_mode_locus(input, "browser"), list(gene = "ATF4", tx = "ENST1"))
+})
+
+test_that("species switch while Tracks is shown and drawn: one auto-draw with the new species' isoform (speed r4)", {
+  sent <- list()
+  kickoff <- shiny::reactiveVal(FALSE)
+  rv <- shiny::reactiveValues(exp = "all_merged-Homo_sapiens", changed = FALSE)
+  vis <- shiny::reactiveVal(TRUE)
+  genes <- shiny::reactiveVal(data.table::data.table(value = "ENST1", label = "ATF4"))
+  shiny::testServer(function(input, output, session) {
+    session$sendCustomMessage <- function(type, message) sent[[length(sent) + 1L]] <<- list(type = type, message = message)
+    RiboCrypt:::rc_browser_arrival_server(input, session, kickoff, rv, visible = shiny::reactive(vis()),
+                                          gene_name_list = genes)
+  }, {
+    session$setInputs(gene = "ATF4", tx = "ENST1", library = "RFP", dff = "all_merged-Homo_sapiens")
+    session$elapse(400)
+    expect_length(sent, 1L)              # first arrival draw
+    session$setInputs(go = 1)            # (the click it caused)
+    session$elapse(400)
+    # switch to gorilla on Tracks: the annotation changes first, the client still shows the human isoform
+    genes(data.table::data.table(value = "XM_1", label = "ATF4-ATF4"))
+    rv$changed <- TRUE
+    session$setInputs(dff = "all_merged-Gorilla_gorilla")
+    session$elapse(400)
+    expect_length(sent, 1L)              # ENST1 is not a gorilla isoform: wait
+    session$setInputs(gene = "ATF4-ATF4", tx = "XM_1")
+    session$elapse(400)
+    expect_length(sent, 2L)
+    m <- sent[[2]]$message
+    expect_identical(m$value, "XM_1")
+    expect_true(m$cancel_on_user_click)
+    session$setInputs(go = 2); session$elapse(400)
+    expect_length(sent, 2L)              # no second press
+  })
+})
+
+test_that("no auto-draw: switch on a hidden Tracks (drawn on the visit), user click first, or before any draw", {
+  sent <- list()
+  kickoff <- shiny::reactiveVal(FALSE)
+  rv <- shiny::reactiveValues(exp = "all_merged-Homo_sapiens", changed = FALSE)
+  vis <- shiny::reactiveVal(TRUE)
+  genes <- shiny::reactiveVal(data.table::data.table(value = c("ENST1", "XM_1"), label = c("ATF4", "ATF4-ATF4")))
+  shiny::testServer(function(input, output, session) {
+    session$sendCustomMessage <- function(type, message) sent[[length(sent) + 1L]] <<- list(type = type, message = message)
+    RiboCrypt:::rc_browser_arrival_server(input, session, kickoff, rv, visible = shiny::reactive(vis()),
+                                          gene_name_list = genes)
+  }, {
+    # go=FALSE-like start: nothing drawn yet -> a switch does not draw
+    session$setInputs(gene = "ATF4", tx = "ENST1", library = "RFP", dff = "h", go = 0)
+    session$elapse(400)
+    n0 <- length(sent)
+    session$setInputs(go = 1); session$elapse(400)   # user draws
+    # switch, but the user clicks before the inputs settle: the click wins, no extra press
+    rv$changed <- TRUE; session$flushReact()
+    session$setInputs(go = 2)
+    session$setInputs(gene = "ATF4-ATF4", tx = "XM_1", dff = "g"); session$elapse(400)
+    expect_length(sent, n0)
+    # switch made while Tracks is hidden: no press now
+    vis(FALSE); session$flushReact()
+    rv$changed <- FALSE; session$flushReact()
+    session$setInputs(gene = "ATF4", tx = "ENST1", dff = "h"); session$elapse(400)
+    expect_length(sent, n0)
+  })
+})
+
+test_that("auto-draw after a switch can be turned off", {
+  withr::local_options(RiboCrypt.auto_draw_species_switch = FALSE)
+  expect_false(RiboCrypt:::rc_browser_auto_draw_on_switch())
+  withr::local_options(RiboCrypt.auto_draw_species_switch = NULL, RiboCrypt.auto_draw = FALSE)
+  expect_false(RiboCrypt:::rc_browser_auto_draw_on_switch())
+  withr::local_options(RiboCrypt.auto_draw = NULL)
+  expect_true(RiboCrypt:::rc_browser_auto_draw_on_switch())
+})
+
+test_that("click-when-ready JS: a trusted user click cancels a pending automatic press", {
+  js <- RiboCrypt:::rc_flow_js()
+  expect_match(js, "if (m.cancelled) { clickDone(); return; }", fixed = TRUE)
+  expect_match(js, "if (e.isTrusted) m.cancelled = true;", fixed = TRUE)
+  expect_match(js, "performance.now() - t < 1500", fixed = TRUE)       # user press just before the message arrived
+  expect_match(js, "performance.now() - a.t < (a.output ? 8000 : 500)", fixed = TRUE)  # user press while the automatic draw is on its way
+})
+
+test_that("species switch: the isoform the gene observer sent is pressed at once (no debounce round trip)", {
+  sent <- list()
+  kickoff <- shiny::reactiveVal(FALSE)
+  rv <- shiny::reactiveValues(exp = "h", changed = FALSE)
+  shiny::testServer(function(input, output, session) {
+    session$sendCustomMessage <- function(type, message) sent[[length(sent) + 1L]] <<- list(type = type, message = message)
+    RiboCrypt:::rc_browser_arrival_server(input, session, kickoff, rv, visible = shiny::reactive(TRUE),
+                                          gene_name_list = shiny::reactive(data.table::data.table(value = "XM_1", label = "G")))
+  }, {
+    session$setInputs(gene = "ATF4", tx = "ENST1", library = "RFP", dff = "h", go = 1)
+    session$elapse(400)
+    n0 <- length(sent)
+    page <- sub("-$", "", session$ns(""))
+    session$userData$rc_annotation_tx[[page]] <- "XM_1"   # as the gene observer does in the same flush
+    rv$changed <- TRUE
+    session$flushReact()
+    expect_length(sent, n0 + 1L)                          # sent in the same flush, before any input round trip
+    m <- sent[[n0 + 1L]]$message
+    expect_identical(m$value, "XM_1")
+    expect_true(m$cancel_on_user_click)
+    expect_null(session$userData$rc_annotation_tx[[page]])
+    session$setInputs(gene = "G", tx = "XM_1", dff = "g"); session$elapse(400)
+    expect_length(sent, n0 + 1L)                          # no second press from the debounced path
+  })
 })

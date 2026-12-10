@@ -19,14 +19,43 @@
 #' @keywords internal
 rc_prerender_levels <- function() c("default", "none", "all")
 
-#' Validate a pre-render level
-#' @param level character(1), one of rc_prerender_levels() (unambiguous prefixes are not accepted)
-#' @return the level
+#' Validate a pre-render setting
+#'
+#' Either a level, one of rc_prerender_levels() (unambiguous prefixes are not accepted), or per-item switches on
+#' top of a level: a named logical vector or list whose names are items of rc_prerender_items() (alias
+#' "ortholog" / "orthologs" = "translon_orthologs") and optionally "level", e.g.
+#' `options(RiboCrypt.prerender = c(ortholog = FALSE))` (level "default", ortholog table off) or
+#' `list(level = "all", census = FALSE)`. A switch wins over the item's older option and over the level.
+#' @param level character(1) level, or named logical vector / list of switches
+#' @return the level, character(1); switches in attribute "items" (named logical)
 #' @keywords internal
 rc_prerender_check <- function(level) {
+  if (!is.null(names(level)) && length(level) && !(length(level) == 1L && identical(names(level), "level"))) {
+    x <- as.list(level)
+    lvl <- if (is.null(x[["level"]])) "default" else as.character(x[["level"]])
+    x[["level"]] <- NULL
+    keys <- names(x)
+    alias <- c(ortholog = "translon_orthologs", orthologs = "translon_orthologs")
+    keys <- ifelse(keys %in% names(alias), alias[keys], keys)
+    known <- rc_prerender_items()$item
+    bad <- setdiff(keys, known)
+    if (length(bad) || any(!nzchar(keys)))
+      stop("Unknown pre-render item(s) in prerender / option RiboCrypt.prerender: ",
+           paste0('"', bad, '"', collapse = ", "), ". Items: ", paste(known, collapse = ", "), call. = FALSE)
+    vals <- vapply(x, function(v) {
+      v <- if (is.character(v)) toupper(v) else v
+      if (isTRUE(v) || identical(v, "TRUE")) TRUE else if (isFALSE(v) || identical(v, "FALSE") || identical(v, "NONE")) FALSE else
+        stop("pre-render switches must be TRUE or FALSE", call. = FALSE)
+    }, logical(1))
+    out <- rc_prerender_check(lvl)
+    attr(out, "items") <- stats::setNames(vals, keys)
+    return(out)
+  }
+  if (!is.null(names(level))) level <- unname(level)
   if (!is.character(level) || length(level) != 1L || is.na(level) || !level %in% rc_prerender_levels())
     stop("prerender (option RiboCrypt.prerender) must be one of: ",
-         paste0('"', rc_prerender_levels(), '"', collapse = ", "), call. = FALSE)
+         paste0('"', rc_prerender_levels(), '"', collapse = ", "),
+         ", or named item switches such as c(ortholog = FALSE)", call. = FALSE)
   level
 }
 
@@ -78,6 +107,9 @@ rc_prerender_on <- function(item, level = rc_prerender_level()) {
   items <- rc_prerender_items()
   i <- match(item, items$item)
   if (is.na(i)) stop("Unknown pre-render item: ", item)
+  level <- rc_prerender_check(level)
+  switches <- attr(level, "items")
+  if (item %in% names(switches)) return(isTRUE(switches[[item]]))
   for (o in items$options[[i]]) {
     v <- getOption(o)
     if (!is.null(v)) return(!(isFALSE(v) || identical(v, "none")))
@@ -119,7 +151,9 @@ rc_init_log_start <- function(level = getOption("RiboCrypt.prerender", "default"
   .rc_init$pending <- 0L    # deferred items not finished yet
   .rc_init$built <- FALSE   # TRUE once the app object is built (rc_init_log_finish())
   .rc_init$total <- NULL
-  if (!.rc_init$quiet) message("RiboCrypt init (prerender = \"", level, "\"), ", format(Sys.time(), "%Y-%m-%d %H:%M"))
+  sw <- attr(level, "items")
+  sw_text <- if (length(sw)) paste0(", ", paste0(names(sw), " = ", sw, collapse = ", ")) else ""
+  if (!.rc_init$quiet) message("RiboCrypt init (prerender = \"", level, "\"", sw_text, "), ", format(Sys.time(), "%Y-%m-%d %H:%M"))
   invisible(level)
 }
 

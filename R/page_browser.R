@@ -144,7 +144,7 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
     # ---- Full Width Main Panel ----
     fluidRow(
       column(12,
-             jqui_resizable(plotlyOutput(ns(main_plot_output_id), height = main_plot_height)) %>% shinycssloaders::withSpinner(color="#0dc5c1"),
+             jqui_resizable(rc_tracks_plot_output(ns(main_plot_output_id), main_plot_height)) %>% shinycssloaders::withSpinner(color="#0dc5c1"),
              if (include_aux_outputs) uiOutput(ns("proteinStruct")),
              if (include_aux_outputs) plotlyOutput(ns("d")) %>% shinycssloaders::withSpinner(color="#0dc5c1")
       )
@@ -298,7 +298,7 @@ browser_server <- function(id, all_experiments, env, df, experiments,
       browser_coverage_download(output, mainPlotControls, browser_plot, input)
       module_additional_browser(input, output, session)
       # Draw on arrival (independent of plot_on_start): first visit, Home "Open in Tracks", deep links
-      arrival_pending <- rc_browser_arrival_server(input, session, kickoff, rv)
+      arrival_pending <- rc_browser_arrival_server(input, session, kickoff, rv, gene_name_list = gene_name_list)
       sel$connect_arrival(arrival_pending)
       rc_browser_share_server(input, session, sel)
 
@@ -348,7 +348,8 @@ rc_browser_arrival_initial <- function(url_go = NULL) {
 #' @param tab navbar value of the page
 #' @param visible NULL (the root navbar shows `tab`) or a reactive returning logical (tests)
 #' @noRd
-rc_browser_arrival_server <- function(input, session, kickoff, rv, tab = "browser", visible = NULL) {
+rc_browser_arrival_server <- function(input, session, kickoff, rv, tab = "browser", visible = NULL,
+                                      gene_name_list = NULL) {
   ns <- session$ns
   if (is.null(visible)) {
     root_input <- tryCatch(session$rootScope()$input, error = function(e) NULL)
@@ -366,14 +367,46 @@ rc_browser_arrival_server <- function(input, session, kickoff, rv, tab = "browse
       pending(TRUE)
     }
   }, ignoreInit = TRUE)
+  # Species switch while Tracks is shown and a plot was drawn (Håkon 2026-12-10, t1210-rc-speed-r4): draw again
+  # once the gene and isoform of the new species are set. Not on hidden pages (drawn on the next visit, above),
+  # not in Heatmap mode (its own page), not before a first draw (a go=FALSE link stays undrawn).
+  switched <- shiny::reactiveVal(FALSE)
+  shiny::observeEvent(rv$changed, {
+    has_drawn <- isTRUE(shiny::isolate(input$go) > 0) || isTRUE(shiny::isolate(kickoff()))
+    if (shiny::isolate(visible()) && has_drawn && rc_browser_auto_draw_on_switch()) {
+      # the gene observer (priority 5, same flush) stored the isoform it sent: press as soon as the client shows
+      # it (no debounce on the inputs' round trip, which waited for the annotation prewarm)
+      page <- sub("-$", "", ns(""))
+      tx <- tryCatch(session$userData$rc_annotation_tx[[page]], error = function(e) NULL)
+      if (is.character(tx) && length(tx) == 1L && nzchar(tx)) {
+        session$userData$rc_annotation_tx[[page]] <- NULL
+        session$sendCustomMessage("rc-click-when-ready", list(button = ns("go"), select = ns("tx"), output = ns("c"),
+                                                              value = tx, cancel_on_user_click = TRUE))
+        return()
+      }
+      switched(TRUE)
+      pending(TRUE)
+    }
+  }, ignoreInit = TRUE, priority = 1)
+  shiny::observeEvent(input$go, switched(FALSE), ignoreInit = TRUE, priority = 10)
   ready <- shiny::debounce(shiny::reactive(list(visible(), pending(), input$gene, input$tx,
                                                 input$library, input$dff)), 300)
   shiny::observeEvent(ready(), {
     shiny::req(rc_browser_arrival_ready(visible(), pending(), input$gene, input$tx, input$library,
                                         input$dff, wanted()))
+    msg <- list(button = ns("go"), select = ns("tx"), output = ns("c"))
+    if (isTRUE(switched())) {
+      # the isoform must belong to the new species (the client may still show the old one for a moment)
+      genes <- if (is.null(gene_name_list)) NULL else shiny::isolate(gene_name_list())
+      shiny::req(is.null(genes) || isTRUE(input$tx %in% genes[[1]]))
+      # click only with this isoform, and not if the user pressed "Update plot" in between (no double draw)
+      msg$value <- input$tx
+      msg$cancel_on_user_click <- TRUE
+      switched(FALSE)
+    }
     pending(FALSE)
     wanted(NULL)
-    session$sendCustomMessage("rc-click-when-ready", list(button = ns("go"), select = ns("tx")))
+    session$sendCustomMessage("rc-click-when-ready", msg)
   })
   invisible(pending)
 }
@@ -434,4 +467,31 @@ input_to_list <- function(input, user_info = NULL) {
   # Plot caches are app-wide: unlocked and locked sessions must not share entries.
   a$rc_experimental <- experimental_features_key()
   return(a)
+}
+
+#' Does Tracks draw by itself after a species switch made while it is shown?
+#' (`options(RiboCrypt.auto_draw_species_switch = FALSE)` or `RiboCrypt.auto_draw = FALSE` turn it off)
+#' @return logical(1)
+#' @keywords internal
+rc_browser_auto_draw_on_switch <- function() {
+  rc_auto_draw_enabled() && !isFALSE(getOption("RiboCrypt.auto_draw_species_switch", TRUE))
+}
+
+#' Main Tracks plot output: redraws with Plotly.react when the figure keeps its structure
+#'
+#' Adds class "rc-plotly-react-tracks" and inst/js/browser_plotly_react.js (once per page): a redraw whose
+#' structure signature (layout axes and domains, axis pair and type of each trace kind, height) is unchanged
+#' uses Plotly.react inside the htmlwidget's own renderValue (handlers and render hooks bound again as after a
+#' newPlot); any structure change takes the full purge + newPlot. `options(RiboCrypt.tracks_plotly_react = FALSE)`
+#' gives the plain plotlyOutput.
+#' @param id output id
+#' @param height plot height
+#' @return tag list
+#' @keywords internal
+rc_tracks_plot_output <- function(id, height) {
+  out <- plotlyOutput(id, height = height)
+  if (isFALSE(getOption("RiboCrypt.tracks_plotly_react", TRUE))) return(out)
+  out <- htmltools::tagQuery(out)$addClass("rc-plotly-react-tracks")$allTags()
+  htmltools::tagList(out, htmltools::singleton(shiny::tags$script(shiny::HTML(
+    paste(readLines(system.file("js", "browser_plotly_react.js", package = "RiboCrypt"), warn = FALSE), collapse = "\n")))))
 }

@@ -238,6 +238,31 @@ rc_request_collection <- function(state, collection, session = shiny::getDefault
   invisible(collection)
 }
 
+#' data.table threads of the app process (`options(RiboCrypt.dt_threads)`)
+#'
+#' Applied once when the app is built (data.table::setDTthreads, process-wide). data.table's own default is half
+#' the cores (24 on the 48-core konsola). Measured in an app process on konsola under load ~29/48
+#' (t1210-rc-speed-r4): human ATF4-region heatmap (6761 libraries, caches cleared, 3 rounds) 1 thread 2.97 s,
+#' 2: 3.09 s, 4: 3.29 s, 8: 4.30 s (one 9.0 s), 24: 3.70 s (2.9-10.9 s); gene-index sort 0.11 s at 1-2 threads vs
+#' 0.30 s at 24; Tracks / gene card / species switch within noise. Default 2: as fast as 1 on this host, keeps
+#' some parallel sorting where cores are free, and avoids the stalls of 24 OpenMP threads on a shared host.
+#' NULL / NA / 0 leaves data.table's setting untouched. The live container may have other cores and load.
+#' @param n integer threads, default `getOption("RiboCrypt.dt_threads", 2)`
+#' @return invisibly the thread count now in use, or NULL when untouched
+#' @keywords internal
+rc_dt_threads_setup <- function(n = getOption("RiboCrypt.dt_threads", rc_dt_threads_default())) {
+  n <- suppressWarnings(as.integer(n))
+  if (length(n) != 1L || is.na(n) || n <= 0L) return(invisible(NULL))
+  data.table::setDTthreads(n)
+  invisible(data.table::getDTthreads())
+}
+
+#' Default data.table thread count of the app process (see rc_dt_threads_setup())
+#' @keywords internal
+rc_dt_threads_default <- function() RC_DT_THREADS_DEFAULT
+
+RC_DT_THREADS_DEFAULT <- 2L
+
 #' App-level Shiny cache for bindCache (shared by sessions)
 #'
 #' Size from `options(RiboCrypt.app_cache_mb)` (default 1024 MB). Shiny's 200 MB default evicted the

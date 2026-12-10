@@ -37,7 +37,7 @@ app_share_link_query <- function(request, collection = NULL, max_subset_chars = 
 app_share_link_url <- function(request, base = "", collection = NULL, max_subset_chars = 4000L) {
   q <- app_share_link_query(request, collection, max_subset_chars)
   paste0(sub("[?#].*$", "", base), "?",
-         paste(names(q), vapply(q, utils::URLencode, character(1), reserved = TRUE), sep = "=", collapse = "&"))
+         paste(names(q), vapply(q, utils::URLencode, character(1), reserved = TRUE, repeated = TRUE), sep = "=", collapse = "&"))
 }
 
 #' Read a share link

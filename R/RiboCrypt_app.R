@@ -456,7 +456,6 @@ RiboCrypt_app <- function(
   if (is.null(rc_access_context())) app <- rc_blob_route(app)  # binary heatmap matrices over HTTP (speed_blob_route.R)
   if (is.null(rc_access_context()) && rc_static_ui_cache_enabled()) app <- cache_static_app_ui(app)
   page$app <- app
-  rc_dev_compile()  # devtools::load_all(): byte-compile the package in idle time, after the pre-renders (dev_compile.R)
   rc_init_log_finish()
   app
 }

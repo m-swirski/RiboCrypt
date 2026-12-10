@@ -114,10 +114,3 @@ test_that("rc_flow_js clickWhenReady counts waiting auto-draw clicks (window.rcP
   expect_true(any(out == "ok"))
 })
 
-test_that("rc_dev_compile does nothing for an installed package or when switched off", {
-  old <- options(RiboCrypt.dev_compile = FALSE); on.exit(options(old), add = TRUE)
-  expect_identical(rc_dev_compile(), 0L)
-  options(RiboCrypt.dev_compile = TRUE)
-  if (!rc_is_dev_load()) expect_identical(rc_dev_compile(), 0L)
-  expect_type(rc_is_dev_load(), "logical")
-})

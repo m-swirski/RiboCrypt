@@ -466,6 +466,9 @@ study_and_gene_observers <- function(input, output, session) {
           fallback = default_tx
         )
         req(length(selected_tx) > 0)
+        # the gene observer (gene_name_list) already sent this isoform with the gene: a second update
+        # would clear and refill the select for nothing (species switch: the 2 s isoform delay)
+        req(!identical(isolate(input$tx), selected_tx))
         print(paste("Page:", id, "(General observer)"))
         tx_update_select_isolated(
           isolate(input$gene),

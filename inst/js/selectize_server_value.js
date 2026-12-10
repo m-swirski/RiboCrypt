@@ -48,14 +48,19 @@
     return true;
   }
 
+  // Only the gene boxes (ids "gene" / "<module>-gene"): an early value in other server-side selects changes the
+  // order in which their pages see inputs (Select share links of other species fell back to human: experiment
+  // select "observatory-selector-dff", go-live check 2026-12-10).
+  function eligible(el) { return !!el && typeof el.id === 'string' && /(^|-)gene$/.test(el.id); }
+
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = {isSingle: isSingle, provisional: provisional};
+    module.exports = {isSingle: isSingle, provisional: provisional, eligible: eligible};
     return;
   }
 
   if (window.jQuery) window.jQuery(document).on('shiny:updateinput', function (e) {
     var m = e.message, el = e.target;
-    if (!m || m.url === undefined || m.value === undefined || !el) return;
+    if (!m || m.url === undefined || m.value === undefined || !eligible(el)) return;
     // Shiny's binding runs after this event (clear(), then the ajax load): act right after it
     window.setTimeout(function () { provisional(el.selectize, m.value); }, 0);
   });

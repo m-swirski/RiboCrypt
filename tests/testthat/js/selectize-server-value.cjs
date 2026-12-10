@@ -12,6 +12,8 @@ function fakeSelectize({ mode = 'single', maxItems = 1, focused = false } = {}) 
     addOption(o) { if (!this.options[o.value]) this.options[o.value] = o; },  // selectize ignores existing values
     updateOption(v, o) { this.options[v] = o; },
     setValue(v) { if (this.options[v]) { this.items = [v]; this.changes++; } },
+    clear() { this.items = []; this.changes++; },
+    removeOption(v) { delete this.options[v]; },
   };
   return inst;
 }
@@ -42,4 +44,20 @@ test('an option the box already has is selected without a provisional copy', () 
   const s = fakeSelectize(); s.options.A = { value: 'A', label: 'Alpha' };
   assert.strictEqual(api.provisional(s, 'A'), true);
   assert.strictEqual(s.options.A.label, 'Alpha');
+});
+
+test('a value that is not among the server choices is dropped on the first load', () => {
+  const s = fakeSelectize();
+  api.provisional(s, 'NOT-A-CHOICE');
+  s.trigger('load', [{ value: 'A', label: 'A' }]);
+  assert.deepStrictEqual(s.items, []);
+  assert.strictEqual(s.options['NOT-A-CHOICE'], undefined);
+});
+
+test('later searches (filtered loads) do not drop the selected value', () => {
+  const s = fakeSelectize();
+  api.provisional(s, 'ATF4-ATF4');
+  s.trigger('load', [{ value: 'ATF4-ATF4', label: 'ATF4-ATF4' }]);
+  s.trigger('load', [{ value: 'XBP1', label: 'XBP1' }]);  // a typed query
+  assert.deepStrictEqual(s.items, ['ATF4-ATF4']);
 });

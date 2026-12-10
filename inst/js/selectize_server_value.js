@@ -21,15 +21,28 @@
       inst.addOption(opt);
     }
     inst.setValue(value);
+    inst._rcProvisionalPending = value;
     if (!inst._rcProvisionalHooked && typeof inst.on === 'function') {
       inst._rcProvisionalHooked = true;
-      // the server's choices: give provisional options their real label (addOption ignores existing values)
+      // the server's choices: give provisional options their real label (addOption ignores existing values).
+      // Shiny's first answer always contains a valid selected value; if it does not, the value was not a choice:
+      // drop it, as Shiny's binding would never have selected it.
       inst.on('load', function (data) {
+        var pending = inst._rcProvisionalPending, found = false;
+        inst._rcProvisionalPending = undefined;
         (data || []).forEach(function (o) {
           var v = o && o[vf]; if (v === undefined || v === null) return;
+          if (String(v) === pending) found = true;
           var cur = inst.options[String(v)];
           if (cur && cur._rcProvisional) inst.updateOption(String(v), o);
         });
+        if (pending !== undefined && !found) {
+          var cur = inst.options[pending];
+          if (cur && cur._rcProvisional) {
+            if (inst.items && inst.items.indexOf(pending) >= 0) inst.clear();
+            inst.removeOption(pending);
+          }
+        }
       });
     }
     return true;

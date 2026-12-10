@@ -1,5 +1,11 @@
 # RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
 
+## Contact page (2026-12-10)
+
+* New top-level tab "Contact" right of the Tutorial (`contact_ui()`, tab value `contact`, `#contact`): creators and
+  affiliations, a feedback button (Google Form, new tab), the Discord community (access on request) and links to
+  the source code, GitHub issues and the Bioconductor package. Static page, no server part.
+
 ## Protein structure and unlock fixes (2026-12-03)
 
 * Clicking a transcript name in the annotation track works in the Tracks (selection groups), observatory and

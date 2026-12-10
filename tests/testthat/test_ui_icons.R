@@ -83,6 +83,7 @@ test_that("navbar icons are distinct within the top level and within each menu",
            translons = icon_of("page_predicted_translons.R", "value = \"Predicted Translons\", icon = icon\\(\"[a-z0-9-]+\"\\)"),
            data = icon_of("page_metadata.R", "title = title, icon = icon\\(\"[a-z0-9-]+\"\\)"),
            tutorial = icon_of("page_tutorial.R", "value = \"tutorial\", icon = icon\\(\"[a-z0-9-]+\"\\)"),
+           contact = icon_of("page_contact.R", "value = \"contact\", icon = icon\\(\"[a-z0-9-]+\"\\)"),
            metaloci = "align-center", qc = "clipboard-check", home = "house", select = "filter")
   expect_false(anyDuplicated(c(top, data_menu["genomes"])) > 0, info = paste(top, collapse = ","))
 })

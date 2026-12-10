@@ -216,6 +216,7 @@ RiboCrypt_app <- function(
       rc_with_share_link(qc_explorer_ui("qc"), "share_qc"),
       metadata_ui("metadata", all_exp, all_exp_meta, title = "Data", extra_tabs = list(census_ui("census"), genomes_ui("genomes"))),
       tutorial_ui("tutorial", showcase = showcase_section_ui("showcase")),  # phase 4: the Showcase is a section of the Tutorial
+      contact_ui("contact"),  # creators, feedback form, community (page_contact.R)
       bslib::nav_spacer(),
       rc_access_account_tab()
     )

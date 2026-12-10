@@ -307,7 +307,8 @@ browser_track_panel_shiny <- function(mainPlotControls, bottom_panel, session,
   multiOmicsControllerView(use_fst, selected_libraries)
   timing_phase("track controls")
   # Get NGS data track panels
-  dual_profiles <- if (client_dynamic && !use_fst && is.null(profiles)) {
+  try_dual_profiles <- client_dynamic && !use_fst && is.null(profiles)
+  dual_profiles <- if (try_dual_profiles) {
     browser_dynamic_dual_profiles(bottom_panel$display_range, reads, frames_subset, log_scale)
   } else NULL
   if (!is.null(dual_profiles)) profiles <- dual_profiles$raw
@@ -325,7 +326,7 @@ browser_track_panel_shiny <- function(mainPlotControls, bottom_panel, session,
     } else if (use_fst) {
       lapply(profiles, function(profile) smoothenMultiSampCoverage(
         data.table::copy(profile), 9L, kmers_type = "mean", split_by_frame = TRUE))
-    } else {
+    } else if (!try_dual_profiles) {
       multiOmicsPlot_all_profiles(bottom_panel$display_range, reads, 9L,
         kmers_type, "area", frames_subset, withFrames, log_scale, BPPARAM)
     }
@@ -374,9 +375,16 @@ browser_track_panel_shiny <- function(mainPlotControls, bottom_panel, session,
   if (isTRUE(controls$dynamic_display$active)) {
     plot <- browser_apply_shared_x_range(plot, controls$dynamic_display$range)
     if (client_dynamic) {
-      plot <- htmlwidgets::onRender(plot, fetchJS("browser_dynamic_client.js"),
+      config <- if (!is.null(smooth_profiles)) {
         browser_dynamic_client_config(profiles, smooth_profiles, frame_colors,
-          session$ns("dynamic_client_mode"), session$ns("dynamic_display_status")))
+          session$ns("dynamic_client_mode"), session$ns("dynamic_display_status"))
+      }
+      if (is.null(config)) {
+        # The smoothed counts cannot use the raw columns' x coordinates on this draw.
+        smooth_profiles <- NULL
+      } else {
+        plot <- htmlwidgets::onRender(plot, fetchJS("browser_dynamic_client.js"), config)
+      }
     } else {
       plot <- htmlwidgets::onRender(plot, fetchJS("browser_dynamic_display.js"), list(
         active = TRUE, type = controls$dynamic_display$type,

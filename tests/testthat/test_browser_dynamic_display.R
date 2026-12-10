@@ -46,8 +46,27 @@ test_that("client sidecar retains exact frame-specific smoothed profiles", {
   config <- RiboCrypt:::browser_dynamic_client_config(list(raw), list(smooth), "R", "mode", "status")
   for (phase in 0:2) expect_equal(jsonlite::fromJSON(config$tracks[[1]][[as.character(phase)]]$y),
                                   smooth[as.character(frame) == as.character(phase)]$count, tolerance = 1e-5)
-  bad <- data.table::copy(smooth); bad$position[1] <- 99
-  expect_error(RiboCrypt:::browser_dynamic_client_config(list(raw), list(bad), "R", "mode", "status"), "position mismatch")
+})
+
+test_that("a stale or shortened smooth profile disables the dynamic sidecar", {
+  config <- RiboCrypt:::browser_dynamic_client_config
+  raw <- data.table::data.table(position = 1:6, frame = factor(rep(0:2, 2)), count = as.numeric(1:6))
+  shifted <- data.table::copy(raw)
+  shifted$position[1] <- 99L
+  expect_null(config(list(raw), list(shifted), "R", "mode", "status"))
+  expect_null(config(list(raw), list(raw[-6L]), "R", "mode", "status"))
+  expect_null(config(list(raw), list(raw[frame != "2"]), "R", "mode", "status"))
+  expect_null(config(list(raw), list(), "R", "mode", "status"))
+})
+
+test_that("bottom-panel cache keys distinguish resolved loci with the same input", {
+  df <- ORFik::ORFik.template.experiment()[9L, ]
+  input <- list(tx = "old-isoform")
+  region <- function(end) GenomicRanges::GRangesList(tx = GenomicRanges::GRanges("chr1", IRanges::IRanges(1, end)))
+  first <- RiboCrypt:::hash_strings_browser(input, df, ciw = 0, display_region = region(50))
+  next_locus <- RiboCrypt:::hash_strings_browser(input, df, ciw = 0, display_region = region(90))
+  expect_false(identical(first$hash_bottom, next_locus$hash_bottom))
+  expect_false(identical(first$hash_browser, next_locus$hash_browser))
 })
 
 test_that("downloads select the profile currently displayed by dynamic view", {

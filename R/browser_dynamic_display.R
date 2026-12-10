@@ -53,27 +53,31 @@ rc_json_numbers <- function(x) {
 # Compact sidecar: x coordinates and raw counts already exist in column traces.
 #' @noRd
 browser_dynamic_client_config <- function(raw, smooth, frame_colors, input_id, status_id) {
-  tracks <- lapply(seq_along(raw), function(i) {
+  if (length(raw) != length(smooth)) return(NULL)
+  tracks <- vector("list", length(raw))
+  for (i in seq_along(raw)) {
     levels <- track_frame_levels(raw[[i]])
     colors <- track_frame_colors(levels, frame_colors)
     fills <- track_frame_colors(levels, frame_colors, with_alpha = TRUE)
-    frames <- lapply(levels, function(level) {
+    if (!identical(levels, track_frame_levels(smooth[[i]]))) return(NULL)
+    frames <- vector("list", length(levels))
+    names(frames) <- levels
+    for (level in levels) {
       r <- raw[[i]][as.character(frame) == level]
       s <- smooth[[i]][as.character(frame) == level]
-      if (!identical(r$position, s$position)) stop("Dynamic coverage position mismatch")
-      list(y = rc_json_numbers(s$count), color = unname(colors[[level]]),
-           fill = grDevices::adjustcolor(fills[[level]], alpha.f = track_area_fill_alpha()))
-    })
-    names(frames) <- levels
-    frames
-  })
+      if (!identical(r$position, s$position)) return(NULL)
+      frames[[level]] <- list(y = rc_json_numbers(s$count), color = unname(colors[[level]]),
+                             fill = grDevices::adjustcolor(fills[[level]], alpha.f = track_area_fill_alpha()))
+    }
+    tracks[[i]] <- frames
+  }
   list(tracks = tracks, input_id = input_id, status_id = status_id,
        simplify = isTRUE(getOption("RiboCrypt.browser_simplify", TRUE)))
 }
 
 # Load the padded RFP coverage once, then derive the exact k=1 and k=9
 # versions. The 27 nt padding is a multiple of three, preserving frame phase.
-# Fall back to the existing readers if the complete padding is unavailable.
+# The caller uses the raw profile alone if complete padding is unavailable.
 #' @noRd
 browser_dynamic_dual_profiles <- function(display_range, reads, frames_subset, log_scale) {
   extended <- extendTrailers(extendLeaders(display_range, 27L), 27L)

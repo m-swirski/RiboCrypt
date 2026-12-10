@@ -190,7 +190,7 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
     # Hash strings for cache
     hash_strings <- hash_strings_browser(
       input, dff, collapsed_introns_width,
-      is_cellphone = user_info_value$is_cellphone
+      is_cellphone = user_info_value$is_cellphone, display_region = display_region
     )
     hash_strings$hash_browser <- paste(hash_strings$hash_browser, dynamic$active, dynamic$client, dynamic$type, dynamic$kmer, paste(dynamic$range, collapse = ":"), sep = "|dynamic|")
     if (is_observatory) {

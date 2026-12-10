@@ -266,7 +266,7 @@ browser_server <- function(id, all_experiments, env, df, experiments,
       mainPlotControls <- reactive({ req(input$tx); click_plot_browser_main_controller(input, tx, cds, libs, df, user_info,
                                                                                          selection = sel$active()) }) %>%
         bindCache(browser_controller_cache_version(), input_to_list(input, user_info()),
-                  selection_tracks_hash(sel$active()$routes)) %>%
+                  name(df()), df()@txdb, df()@fafile, selection_tracks_hash(sel$active()$routes)) %>%
         bindEvent(list(input$go, kickoff(), input$dynamic_view), ignoreInit = TRUE, ignoreNULL = FALSE)
       # "Colour: Frame | Group" redraws at once (as pressing Update plot); not an event of the controller itself,
       # so the default view's first screen gets no extra event when the input arrives

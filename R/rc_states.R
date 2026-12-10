@@ -15,10 +15,32 @@ rc_states_css <- function() {
      .rc-note { color:var(--rc-muted,#74888a); font-size:.9rem; margin:4px 0 8px 0; }
      .rc-note .fa, .rc-note svg { margin-right:6px; }
      .rc-when-busy { display:none; } html.shiny-busy .rc-when-busy { display:block; }
+     .rc-when-drawing { display:none; } html.shiny-busy.rc-drawing .rc-when-drawing { display:block; }
      .rc-error { background:#fdf3f2; border-color:#f0c9c5; }
      .rc-error .rc-empty-icon { color:#b3402f; }
      .rc-error details { font-size:.85rem; color:var(--rc-muted,#74888a); margin-top:6px; }
-     .rc-error pre { white-space:pre-wrap; margin:4px 0 0 0; font-size:.8rem; }"))))
+     .rc-error pre { white-space:pre-wrap; margin:4px 0 0 0; font-size:.8rem; }")),
+    # .rc-when-drawing: a note shown while a draw is running, not on every busy moment (a zoom, hover or
+    # relayout also makes the server busy for a moment: the note above the heatmap then showed and hid
+    # on every zoom and moved the heatmap up and down, Håkon 2026-12-09). A click on a draw button
+    # (id ending in -go or -rc_draw, also programmatic clicks) marks the page as drawing until the
+    # server is idle again.
+    tags$script(HTML(rc_drawing_js()))))
+}
+
+#' JS of the drawing marker (html.rc-drawing between a draw click and the next idle server)
+#' @keywords internal
+rc_drawing_js <- function() {
+  "(function(){ if (window.rcDrawingBound) return; window.rcDrawingBound = true;
+    var root = document.documentElement, busySeen = false;
+    document.addEventListener('click', function(e){
+      var b = e.target && e.target.closest ? e.target.closest('[id$=\"-go\"],[id$=\"-rc_draw\"]') : null;
+      if (!b) return; busySeen = false; root.classList.add('rc-drawing');
+    }, true);
+    function bind(){ if (!window.jQuery) return setTimeout(bind, 100);
+      jQuery(document).on('shiny:busy', function(){ if (root.classList.contains('rc-drawing')) busySeen = true; });
+      jQuery(document).on('shiny:idle', function(){ if (busySeen) { busySeen = false; root.classList.remove('rc-drawing'); } }); }
+    bind(); })();"
 }
 
 #' Empty state: a card with an icon, one sentence, at most one primary button and one example

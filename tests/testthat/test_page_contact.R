@@ -5,11 +5,14 @@ test_that("Contact page names the creators, affiliations, feedback form and comm
   expect_identical(tab$attribs$`data-value`, "contact")
   expect_identical(tab$attribs$title, "Contact")
   html <- as.character(htmltools::renderTags(tab)$html)
-  for (txt in c("Michał Świrski", "Håkon Tjeldnes", "University of Oslo", "University of Warsaw",
+  for (txt in c("Micha\u0142 \u015awirski", "H\u00e5kon Tjeldnes", "University of Oslo", "University of Warsaw",
                 "Discord", "on request"))
     expect_true(grepl(txt, html, fixed = TRUE), info = txt)
-  # no address or invite link that the project did not give
-  expect_false(grepl("mailto:|discord\\.gg|discord\\.com/invite", html))
+  # the name in the Community card is the mail link (no separate address line); no Discord invite link
+  expect_true(grepl("<a href=\"mailto:michal.swirski@uw.edu.pl\">Micha\u0142 \u015awirski</a>.", html, fixed = TRUE))
+  expect_identical(lengths(regmatches(html, gregexpr("michal.swirski@uw.edu.pl", html, fixed = TRUE))), 1L)
+  expect_identical(lengths(regmatches(html, gregexpr("H\u00e5kon Tjeldnes", html, fixed = TRUE))), 1L)  # named once
+  expect_false(grepl("discord[.]gg|discord[.]com/invite", html))
   expect_false(grepl("<iframe", html, fixed = TRUE))
 })
 
@@ -37,4 +40,14 @@ test_that("Contact is the navbar tab directly right of the Tutorial and has a ba
   expect_match(src[i + 1L], "^\\s*contact_ui\\(\"contact\"\\)")
   expect_identical(unname(rc_back_link_tab_names()["contact"]), "Contact")
   expect_false("contact" %in% names(rc_legacy_tab_redirects()))
+})
+
+test_that("Contact hides the context bar, the back-link and the first-visit strip (as Home hides the bar)", {
+  css <- as.character(rc_header_styling())
+  expect_true(grepl("body[data-rc-tab='home'] .rc-context-bar, body[data-rc-tab='contact'] .rc-context-bar { display: none; }",
+                    css, fixed = TRUE))
+  expect_true(grepl("body[data-rc-tab='contact'] .rc-onboarding { display:none; }", rc_onboarding_css(), fixed = TRUE))
+  expect_false(grepl("data-rc-tab='home'] .rc-onboarding", rc_onboarding_css(), fixed = TRUE))  # the strip stays on Home
+  expect_true(grepl("body[data-rc-tab='contact'] #rc-back-holder { display: none; }", rc_back_link_css(), fixed = TRUE))
+  expect_false("contact" %in% rc_context_gene_tabs())
 })

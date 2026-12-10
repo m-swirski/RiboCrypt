@@ -1,7 +1,9 @@
 # Contact page (top-level tab right of the Tutorial): who made RiboCrypt, where to send feedback, how to join
 # the community and where the source code is. Static HTML in the page (no server part, shows at once); the
 # styling follows the Home page cards (inst/home/home.css) but is self-contained, because the Home assets are
-# only loaded when the Home page is enabled.
+# only loaded when the Home page is enabled. The context bar, the back-link and the first-visit strip are hidden
+# on this tab, as the bar is on Home (body[data-rc-tab='contact'] rules next to the Home ones).
+# TODO: add a "Cite RiboCrypt" line when the paper is out.
 
 #' Links of the Contact page
 #' @return named character vector: feedback (Google Form), github, issues, bioconductor
@@ -12,6 +14,11 @@ rc_contact_links <- function() {
     issues = "https://github.com/m-swirski/RiboCrypt/issues",
     bioconductor = "https://bioconductor.org/packages/RiboCrypt")
 }
+
+#' Contact address of the Community card (the package maintainer address of DESCRIPTION)
+#' @return character(1)
+#' @keywords internal
+rc_contact_email <- function() "michal.swirski@uw.edu.pl"
 
 #' CSS of the Contact page
 #' @noRd
@@ -24,7 +31,6 @@ rc_contact_css <- function() {
 .rc-contact-card{background:#fff;border:1px solid #e2ebe8;border-radius:16px;padding:20px}
 .rc-contact-card h3{margin:0 0 8px;font-size:19px}
 .rc-contact-card p{margin:0 0 10px;font-size:15px;line-height:1.55}.rc-contact-card p:last-child{margin-bottom:0}
-.rc-contact-people{font-size:17px;font-weight:600}
 .rc-contact-muted{color:#6b7f7d;font-size:13.5px !important}
 .rc-contact-links{list-style:none;padding:0;margin:0;font-size:15px;line-height:1.9}
 .rc-contact .btn{margin-top:4px}
@@ -34,7 +40,7 @@ rc_contact_css <- function() {
 
 #' Contact page
 #'
-#' Creators and affiliations, the feedback form, the community (Discord, on request) and the source code.
+#' Creators and affiliations, the feedback form, the community (Discord, on request by e-mail) and the source code.
 #' External links open in a new tab.
 #' @param id character(1), module id (the page has no inputs; kept for the page signature)
 #' @return shiny tabPanel, value "contact"
@@ -53,8 +59,7 @@ contact_ui <- function(id = "contact") {
         "RiboCrypt is an open-source project. Questions, bug reports and ideas are welcome."),
       div(class = "rc-contact-grid",
         card("Who we are",
-          p(class = "rc-contact-people", "Michał Świrski and Håkon Tjeldnes"),
-          p("RiboCrypt was created by Michał Świrski and Håkon Tjeldnes, and is developed at the ",
+          p("RiboCrypt was created by Micha\u0142 \u015awirski and H\u00e5kon Tjeldnes, and is developed at the ",
             "University of Oslo and the University of Warsaw.")),
         card("Feedback",
           p("Found a problem, miss a feature or a dataset? Tell us in a short form."),
@@ -63,7 +68,8 @@ contact_ui <- function(id = "contact") {
           p(class = "rc-contact-muted", style = "margin-top:10px", "Opens a Google Form in a new tab.")),
         card("Community",
           p("We have a Discord server for users and contributors."),
-          p("Access is granted on request: contact Michał Świrski.")),
+          p("Access is granted on request: contact ",
+            tags$a(href = paste0("mailto:", rc_contact_email()), "Micha\u0142 \u015awirski", .noWS = "after"), ".")),
         card("Code",
           tags$ul(class = "rc-contact-links",
             tags$li(icon("github"), " ", ext(links[["github"]], "Source code on GitHub")),

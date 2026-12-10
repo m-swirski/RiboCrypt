@@ -71,7 +71,7 @@ rc_header_styling <- function() {
     min-height: 44px; background: rgba(255,255,255,.92); backdrop-filter: saturate(1.4) blur(8px);
     -webkit-backdrop-filter: saturate(1.4) blur(8px); border-bottom: 1px solid var(--rc-border);
     font-size: 14px; color: var(--rc-ink); }
-  body[data-rc-tab='home'] .rc-context-bar { display: none; }
+  body[data-rc-tab='home'] .rc-context-bar, body[data-rc-tab='contact'] .rc-context-bar { display: none; }
   /* the sticky bar (desktop) never covers what is scrolled into view: --rc-ctx-h = bar height (rc_context_bar_js()) */
   @media (min-width: 769px) { html { scroll-padding-top: calc(var(--rc-ctx-h, 52px) + 8px); } }
   .rc-ctx-left, .rc-ctx-right { display: flex; align-items: center; gap: 8px; min-width: 0; }

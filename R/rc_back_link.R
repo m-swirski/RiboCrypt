@@ -134,7 +134,7 @@ rc_back_link_css <- function() {
   .rc-back-link { color: var(--rc-accent, #218477); text-decoration: none; font-weight: 600; display: inline-block; min-height: 28px; }
   .rc-back-link:hover { text-decoration: underline; }
   .rc-back-chevron { font-size: 1.25em; margin-right: 4px; line-height: 1; }
-  body[data-rc-tab='home'] #rc-back-holder { display: none; }
+  body[data-rc-tab='home'] #rc-back-holder, body[data-rc-tab='contact'] #rc-back-holder { display: none; }
   @media (max-width: 767px) { .rc-back-row { padding: 6px 12px 0 12px; } .rc-back-link { min-height: 40px; line-height: 40px; } }"
 }
 

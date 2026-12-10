@@ -30,7 +30,7 @@ rc_onboarding_css <- function() {
   ".rc-onboarding { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; justify-content:space-between;
      padding:8px 16px; background:var(--rc-surface,#f6faf8); border-bottom:1px solid var(--rc-border,#e2ebe8);
      color:var(--rc-ink,#253f47); font-size:.92rem; }
-   .rc-onboarding[hidden] { display:none; }
+   .rc-onboarding[hidden], body[data-rc-tab='contact'] .rc-onboarding { display:none; }
    .rc-onb-step b { display:inline-block; min-width:1.4em; height:1.4em; line-height:1.4em; text-align:center; border-radius:50%;
      background:var(--rc-accent,#218477); color:#fff; font-size:.8em; }
    .rc-onb-actions { display:flex; gap:8px; white-space:nowrap; }

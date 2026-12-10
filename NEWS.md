@@ -3,8 +3,9 @@
 ## Contact page (2026-12-10)
 
 * New top-level tab "Contact" right of the Tutorial (`contact_ui()`, tab value `contact`, `#contact`): creators and
-  affiliations, a feedback button (Google Form, new tab), the Discord community (access on request) and links to
-  the source code, GitHub issues and the Bioconductor package. Static page, no server part.
+  affiliations, a feedback button (Google Form, new tab), the Discord community (access on request, mail link) and links
+  to the source code, GitHub issues and the Bioconductor package. Static page, no server part; the context bar,
+  the back-link and the first-visit strip are hidden on it.
 
 ## Protein structure and unlock fixes (2026-12-03)
 

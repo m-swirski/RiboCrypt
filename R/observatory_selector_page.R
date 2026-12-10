@@ -62,7 +62,8 @@ observatory_selector_ui <- function(id, meta_experiment_list, browser_options, m
 
   # Simple by default (SELECT_DESIGN.md, 2026-12-08): species, one card (status, Compare A vs B, "Open in Single
   # locus", one template) and the map with "Colour by" only. Every other control keeps its id and server code and
-  # is shown by the "Advanced" toggle (groups next to the map; templates, filters, Run lists, map options, library table below).
+  # is shown by the "Advanced" toggle (groups card in place of the Compare card, with "Make groups" = templates, filters,
+  # Run lists, map options as a dropdown; library table below the map).
   umap_dims <- shiny::div(class = "rc-select-dims-box",
     # Higher-dimensional UMAPs are a power-user view (design 2026-12-04): same inputs and defaults; the drawer opens
     # by itself when a link / bookmark sets a non-default dimensionality or axis.
@@ -91,20 +92,25 @@ observatory_selector_ui <- function(id, meta_experiment_list, browser_options, m
           shiny::selectInput(ns("color_by"), "Color by", umap_column_names, selected = umap_column_names[1:2], multiple = TRUE))),
       shiny::div(class = "rc-select-layout",
         shiny::div(class = "rc-select-side",
+          # Advanced (2026-12-10): the Groups card takes the place of the Compare card; that card keeps only the
+          # restore notice and the "Open in" actions (status, Compare and the one template are .rc-select-basic-only).
+          # The group sources ("Make groups") are a dropdown in the Groups card title.
+          shiny::div(class = "rc-select-adv-only rc-select-adv-groups",
+            rc_selection_groups_card(ns("subset_builder"), rc_selgroups_ui(ns("groups")),
+              tools = rc_selection_builder_dropdown(ns("subset_builder"), templates = observatory_presets_ui(ns, "templates"),
+                                                    map = umap_dims, builder_id = ns("builder")))),
           rc_selection_simple_ui(ns("subset_builder"), top = observatory_presets_ui(ns, "notice"), bottom = observatory_presets_ui(ns, "default")),
           shiny::tags$button(type = "button", class = "rc-select-more-toggle", id = ns("advanced"), `aria-expanded` = "false",
             `aria-controls` = ns("advanced_body"),
             shiny::tags$b("Advanced"),
-            shiny::tags$span(class = "rc-select-more-hint", "templates, filters, more groups, Run lists, map tools, library table")),
-          shiny::div(class = "rc-select-adv-only", rc_selection_groups_card(ns("subset_builder"), rc_selgroups_ui(ns("groups"))))),
+            shiny::tags$span(class = "rc-select-more-hint", "templates, filters, more groups, Run lists, map tools, library table"))),
         shiny::div(class = "rc-select-main", observatory_colour_by_ui(ns("umap_view")), rc_umap_view_ui(ns("umap_view"),
           manifest = tryCatch(rc_umap_view_manifest(as.character(browser_options["default_experiment_meta"]), metadata, qc_library_table()),
                               error = function(e) NULL),
           collection = as.character(browser_options["default_experiment_meta"])),
           shiny::tags$small(class = "text-muted rc-select-note", "One point = one library, placed by its gene-level counts. Click a legend entry to highlight its libraries."))),
-      shiny::div(class = "rc-select-more-body rc-select-adv-only", id = ns("advanced_body"),
-        rc_selection_panel_ui(ns("subset_builder"), groups_ui = NULL,
-                              templates = observatory_presets_ui(ns, "templates"), map = umap_dims),
+      # Advanced: the library table sits directly below the map
+      shiny::div(class = "rc-select-more-body rc-select-adv-only rc-select-adv-table", id = ns("advanced_body"),
         shiny::div(class = "rc-select-table",
           shiny::div(class = "rc-selection-head", shiny::tags$b("Library table"),
             shiny::tags$small(class = "text-muted", " filter the columns or click rows to highlight libraries, then \"New group\".")),

@@ -57,10 +57,43 @@
 .rc-level-coverage { display: block; line-height: 1.3; }
 .rc-select-table { margin-top: 16px; }
 .rc-select-dims-box { display: flex; flex-direction: column; gap: 6px; }
+/* ---- Advanced layout (2026-12-10): Groups card in place of the Compare card, "Make groups" dropdown, table below the map.
+   Designer hooks: .rc-select-adv-groups, .rc-select-adv-head, .rc-select-adv-title, .rc-select-adv-builder(-toggle|-menu|-close),
+   .rc-select-adv-caret, .rc-select-adv-table; .rc-select-basic-only = parts of the Compare card hidden in Advanced. */
+.rc-select-page.rc-adv-open .rc-select-basic-only { display: none !important; }
+.rc-select-page.rc-adv-open .rc-select-side { display: flex; flex-direction: column; gap: 8px; }
+.rc-select-adv-groups .rc-selection-groups { margin-top: 0; position: relative; }
+.rc-select-adv-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px 10px; flex-wrap: wrap; }
+.rc-select-adv-title { flex: 1 1 180px; min-width: 0; }
+/* the Compare card keeps only the restore notice and the "Open in" actions */
+.rc-select-page.rc-adv-open .rc-simple { padding: 10px 12px; gap: 8px; border-radius: 10px; }
+.rc-select-page.rc-adv-open .rc-simple .rc-level-chooser { border-top: 0; padding-top: 0; }
+.rc-select-page.rc-adv-open .rc-select-more-toggle { margin-top: 0; }
+.rc-select-page.rc-adv-open .rc-select-more-hint { display: none; }
+.rc-select-page.rc-adv-open .rc-select-more-body { margin-top: 10px; border-top: 0; padding-top: 0; }
+.rc-select-page.rc-adv-open .rc-select-table { margin-top: 0; }
+/* "Make groups" dropdown: a <details>; the menu opens over the map, the inputs stay bound while it is closed */
+/* the menu is placed against the Groups card (not the button), so it never runs off the right edge */
+.rc-select-adv-builder { position: static; flex: 0 0 auto; }
+.rc-select-adv-builder > summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; user-select: none; }
+.rc-select-adv-builder > summary::-webkit-details-marker { display: none; }
+.rc-select-adv-caret { width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg) translateY(-2px); transition: transform .15s ease-out; margin-left: 2px; }
+.rc-select-adv-builder[open] .rc-select-adv-caret { transform: rotate(-135deg) translateY(-1px); }
+.rc-select-adv-builder-menu { position: absolute; z-index: 1050; top: 46px; left: 0; width: min(860px, calc(100vw - 32px));
+  max-height: calc(100vh - 120px); overflow: auto; background: #fff; border: 1px solid #d5dbe0; border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(20, 40, 50, .16); padding: 12px 14px; }
+.rc-select-adv-builder-close { position: absolute; top: 10px; right: 12px; z-index: 1; }
+.rc-select-adv-builder-menu .rc-selection-panel { border: 0; padding: 0; background: none; }
+.rc-select-page .rc-select-adv-builder-menu .rc-selection-sources.rc-card { border: 0; padding: 0; margin: 0; max-width: none; box-shadow: none; background: none; }
+.rc-select-adv-builder-menu .rc-selection-head { padding-right: 34px; }
+/* narrow screens: the title wraps above the button, so the menu opens in the flow below the button (pushes the card down) */
+@media (max-width: 1000px) { .rc-select-adv-builder[open] { flex: 1 1 100%; min-width: 0; }
+  .rc-select-adv-builder-menu { position: relative; top: auto; width: auto; max-height: none; margin-top: 8px; box-shadow: 0 6px 18px rgba(20, 40, 50, .12); } }
 @media (max-width: 1000px) {
   .rc-select-page .rc-select-layout { flex-direction: column; }
   .rc-select-page .rc-select-side { flex: 1 1 auto; width: 100%; max-width: 100%; }
   .rc-select-page .rc-select-main { width: 100%; }
   .rc-select-page.rc-adv-open .rc-select-side { min-width: 0; max-width: 100%; }
 }
-@media (prefers-reduced-motion: reduce) { .rc-select-more-toggle::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .rc-select-more-toggle::before, .rc-select-adv-caret { transition: none; } }

@@ -137,17 +137,10 @@ get_protein_structure_local_on_disk <- function(selectedRegion, region_dir,
     paths <- paths[grep(paste0("^uorf_",selectedRegion, ".pdb$"), basename(paths))]
     if (length(paths) == 0) warning("No local protein structure for this uORF!")
   } else if (translon_clicked) {
-    linker_file <- file.path(refFolder(df), "predicted_translons",
-                             "predicted_translons_with_sequence_pep_linker.fst")
-    if (!file.exists(linker_file)) {
-      print("No translon peptide linker file for organism!")
-      return("")
-    }
     selected_grl <- customRegions
     selected_as_coord <- as.character(selected_grl[names(selected_grl) == selectedRegion])
-    linker_dt <- fst::read_fst(linker_file, as.data.table = TRUE)
-
-    paths <- coordinates_to_pep_id_path(selected_as_coord, linker_dt, protein_structure_dir)
+    paths <- translon_structure_from_linker(selected_as_coord, refFolder(df), protein_structure_dir)
+    if (!nzchar(paths[1])) return("")
   } else {
     paths <- paths[-grep("uorf", paths)] # Remove uorf structures
   }
@@ -161,6 +154,33 @@ get_protein_structure_local_on_disk <- function(selectedRegion, region_dir,
   result <- paths
   names(result) <- path_labels
   result
+}
+
+#' Structure model of a predicted translon via the peptide linker
+#'
+#' `<ref>/predicted_translons/predicted_translons_with_sequence_pep_linker.fst` (columns ID, coordinates;
+#' extra columns allowed) maps translon coordinates to peptide ids, which map to model files
+#' (`pep_id_to_path()`). Species without a linker, linkers without an ID column, unreadable linkers,
+#' coordinates without a peptide id and ids without a model all give "" (shown as "Structure not
+#' computed yet"), never an error.
+#' @param coordinates character(1), translon coordinates as in the linker ("1:924167-924283:+")
+#' @param ref_folder reference folder of the organism
+#' @param pep_dir protein_structure_predictions directory of the reference
+#' @return character, model paths, or ""
+#' @noRd
+translon_structure_from_linker <- function(coordinates, ref_folder, pep_dir) {
+  linker_file <- file.path(ref_folder, "predicted_translons",
+                           "predicted_translons_with_sequence_pep_linker.fst")
+  if (length(coordinates) != 1L || is.na(coordinates) || !file.exists(linker_file)) {
+    message("No translon peptide linker for this organism / region: structure not computed")
+    return("")
+  }
+  linker_dt <- tryCatch(fst::read_fst(linker_file, columns = intersect(c("ID", "coordinates"),
+                                                                       fst::metadata_fst(linker_file)$columnNames),
+                                      as.data.table = TRUE),
+                        error = function(e) { message("Translon linker unreadable: ", conditionMessage(e)); NULL })
+  if (is.null(linker_dt)) return("")
+  coordinates_to_pep_id_path(coordinates, linker_dt, pep_dir)
 }
 
 model_identifiers_from_summary <- function(data) {

@@ -38,9 +38,17 @@ module_protein <- function(input, output, gene_name_list, session) {
     # translon / uORF folders, online AlphaFold (3D-Beacons)
     structure_variants <- reactive({
       req(selectedRegion(), selectedRegion() != "...")
-      get_protein_structure(gene_name_list(), selectedRegion(), selectedTX(), region_dir(),
-                            protein_structure_dir(), df(), mainPlotControls()$customRegions,
-                            ref_folder = refFolder(df()))
+      # a failed lookup shows "Structure not computed yet / not available" (structure_missing_ui), not an error
+      tryCatch(get_protein_structure(gene_name_list(), selectedRegion(), selectedTX(), region_dir(),
+                                     protein_structure_dir(), df(), mainPlotControls()$customRegions,
+                                     ref_folder = refFolder(df())),
+               error = function(e) {
+                 # silent req() and access-control denials keep their behaviour
+                 if (inherits(e, "shiny.silent.error") ||
+                     grepl("access denied|not enabled for this dataset", conditionMessage(e))) stop(e)
+                 message("Protein structure lookup failed: ", conditionMessage(e))
+                 character()
+               })
     }) %>% bindCache(selectedRegion(), selectedTX(), refFolder(df())) %>%
       bindEvent(selectedRegion(), ignoreNULL = TRUE, ignoreInit = FALSE)
 

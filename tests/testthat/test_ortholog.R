@@ -181,14 +181,14 @@ test_that("same-symbol fallback needs the same kingdom and no table pair", {
   expect_equal(ortholog_candidate_genes("H1", "XBP1", "Homo sapiens", "Saccharomyces cerevisiae", yeast, tab2)$gene_id, "Y2")
 })
 
-test_that("design pass: sidebar blocks keep every input id; the alignment table is not behind the has_view panel", {
+test_that("design pass: Update plot on top, sidebar blocks keep every input id; the alignment table is not behind the has_view panel", {
   ui <- as.character(ortholog_ui("ortholog"))
   for (id in c("ref_organism", "gene", "ref_tx", "targets", "add_all", "clear_targets", "min_rfp", "only_orthologs",
                "modalities", "flank", "retain_introns", "frames", "go", "target_summary", "target_choices", "plot_ui", "summary", "download"))
     expect_match(ui, sprintf('id="ortholog-%s"', id), fixed = TRUE, label = id)
   pos <- function(x) regexpr(x, ui, fixed = TRUE)[1]
-  ord <- c(pos('rc-ortholog-block-ref"'), pos('id="ortholog-ref_tx"'), pos('rc-ortholog-block-compare"'), pos('id="ortholog-targets"'),
-           pos('id="ortholog-target_choices"'), pos('rc-ortholog-block-tracks"'), pos('id="ortholog-modalities"'), pos('id="ortholog-go"'))
+  ord <- c(pos('id="ortholog-go"'), pos('rc-ortholog-block-ref"'), pos('id="ortholog-ref_tx"'), pos('rc-ortholog-block-compare"'), pos('id="ortholog-targets"'),
+           pos('id="ortholog-target_choices"'), pos('rc-ortholog-block-tracks"'), pos('id="ortholog-modalities"'))
   expect_true(all(ord > 0)); expect_false(is.unsorted(ord))
   # view_data() is bindEvent(ignoreInit = TRUE): the table must read it before the first plot request, so it may not sit
   # inside the conditional panel (hidden outputs are suspended; the first plot stayed empty)

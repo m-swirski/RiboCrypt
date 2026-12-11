@@ -133,3 +133,26 @@ test_that("coding-locus store gives the same loci as the annotation path", {
     expect_equal(norm(a), norm(b))
   }
 })
+
+test_that("index paths are mapped between ~/livemount/Bio_data (processing) and ~/Bio_data (ribocrypt.org)", {
+  root <- tempfile("rcmap")
+  dir.create(file.path(root, "Bio_data", "references", "yeast"), recursive = TRUE)
+  built <- file.path(root, "livemount", "Bio_data", "references", "yeast")
+  x <- list(species = data.table::data.table(organism = "Yeast", reference_dir = built,
+                                             txdb = file.path(built, "a.gtf.db"), loci_tx = "loci/yeast_tx.fst",
+                                             n_tx = 3L, bigwig_fwd_RNA = NA_character_),
+            inputs = data.table::data.table(organism = "Yeast", path = file.path(built, "a.gtf.db"), mtime = 1))
+  y <- ortholog_index_localize_paths(x)
+  local <- file.path(root, "Bio_data", "references", "yeast")
+  expect_equal(y$species$reference_dir, local)
+  expect_equal(y$species$txdb, file.path(local, "a.gtf.db"))
+  expect_equal(y$inputs$path, file.path(local, "a.gtf.db"))
+  expect_equal(y$species$loci_tx, "loci/yeast_tx.fst")       # relative paths untouched
+  expect_true(is.na(y$species$bigwig_fwd_RNA))
+  expect_equal(x$species$reference_dir, built)               # input not modified by reference
+  # paths that exist (processing container) and paths with no mapped counterpart are left alone
+  dir.create(built, recursive = TRUE)
+  expect_identical(ortholog_index_localize_paths(x), x)
+  unlink(built, recursive = TRUE); unlink(local, recursive = TRUE)
+  expect_identical(ortholog_index_localize_paths(x), x)
+})

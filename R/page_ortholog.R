@@ -19,6 +19,8 @@ ortholog_ui <- function(id, label = "Ortholog") {
                                      "Orthologs come from the ortholog table of the reference collection, else from the same gene symbol.")))),
     sidebarLayout(
     sidebarPanel(width = 3, class = "rc-ortholog-side",
+      # the action first (Håkon 2026-12-11, w165): visible without scrolling past the species list
+      actionButton(ns("go"), "Update plot", class = "btn-primary rc-ortholog-go"),
       # three blocks (design pass 2026-12-10): the reference gene, the species compared with it, what is drawn
       div(class = "rc-ortholog-block rc-ortholog-block-ref",
         div(class = "rc-ortholog-block-title", "Reference"),
@@ -52,8 +54,7 @@ ortholog_ui <- function(id, label = "Ortholog") {
           numericInput(ns("flank"), "Leader / trailer codons", value = 20, min = 0, max = 200, step = 5),
           numericInput(ns("retain_introns"), "Retain introns up to (nt; 0 = annotation)", value = 0,
                        min = 0, max = 100, step = 1),
-          checkboxInput(ns("frames"), "Frame-coloured RFP tracks", value = FALSE))),
-      actionButton(ns("go"), "Update plot", class = "btn-primary rc-ortholog-go")
+          checkboxInput(ns("frames"), "Frame-coloured RFP tracks", value = FALSE)))
     ),
     mainPanel(width = 9, class = "rc-ortholog-main",
       uiOutput(ns("notice")),
@@ -128,8 +129,8 @@ ortholog_page_css <- function() {
   .rc-ortholog-side .rc-advanced-body { display: block; }
   .rc-ortholog-side .rc-advanced-body .form-group { width: 100%; }
   .rc-ortholog-go { display: block; width: 100%; font-weight: 600; font-size: 15px; padding: 8px 14px; border-radius: 12px; }
-  /* the action stays in view while the sidebar scrolls (long species list, open isoform choices) */
-  .rc-ortholog-go { position: sticky; bottom: 0; margin-top: 12px; box-shadow: 0 -10px 10px 4px #fff, 0 8px 0 6px #fff; }
+  /* the action sits at the top of the sidebar and stays in view while the sidebar scrolls */
+  .rc-ortholog-go { position: sticky; top: 0; z-index: 3; margin-bottom: 12px; box-shadow: 0 -8px 0 6px #fff, 0 10px 10px 4px #fff; }
   /* result: the plot in a frame, the alignment table as a quiet card */
   .rc-ortholog-plot { border: 1px solid var(--rc-border, #e2ebe8); border-radius: 16px; background: #fff; padding: 8px 8px 4px; min-height: 120px; overflow: hidden; }
   .rc-ortholog-result { margin-top: 14px; }

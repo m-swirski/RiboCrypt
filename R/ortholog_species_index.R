@@ -48,6 +48,7 @@ ortholog_species_index_read <- function(path = ortholog_species_index_path(), ch
     x <- tryCatch(rc_product_read_file(path, "qs2"), error = function(e) NULL)
     if (!is.list(x) || !identical(x$version, ortholog_species_index_version) || !file.exists(gfile)) return(NULL)
     x$dir <- dirname(path)
+    x <- ortholog_index_localize_paths(x)
     # Gene level of all species without its strings: organism, reads and 32-bit hashes of the upper-case gene id
     # and symbol (~0.3 s for 2.7 M genes). Creating the ~5 M strings of the full table took 6-9 s in a fresh
     # process; the strings of the few rows a lookup hits are read from the same file (ortholog_index_gene_rows()).
@@ -62,6 +63,38 @@ ortholog_species_index_read <- function(path = ortholog_species_index_path(), ch
     x$species <- sp
     x
   })
+}
+
+#' Map the absolute paths of the index to this container's Bio_data mount
+#'
+#' The index is built in a processing container (paths under ~/livemount/Bio_data/) and read by the
+#' ribocrypt.org container, which sees the same storage at ~/Bio_data/ (AGENTS.md: published experiment csv
+#' files get the same rewrite). When the recorded reference directory does not exist
+#' here but its rewrite does, every absolute path of the species table and of the inputs is rewritten; with
+#' the paths left unmapped every organism would count as stale (slow path).
+#' @param x index list (species, inputs)
+#' @return x with mapped paths
+#' @keywords internal
+ortholog_index_localize_paths <- function(x) {
+  sp <- x$species
+  probe <- if (!is.null(sp) && "reference_dir" %in% names(sp)) sp$reference_dir[!is.na(sp$reference_dir)] else character()
+  if (!length(probe) || dir.exists(probe[1])) return(x)
+  swaps <- list(c("/livemount/Bio_data/", "/Bio_data/"), c("/Bio_data/", "/livemount/Bio_data/"))
+  for (sw in swaps) {
+    if (!grepl(sw[1], probe[1], fixed = TRUE)) next
+    if (!dir.exists(sub(sw[1], sw[2], probe[1], fixed = TRUE))) next
+    rewrite <- function(v) { a <- !is.na(v) & startsWith(v, "/"); v[a] <- sub(sw[1], sw[2], v[a], fixed = TRUE); v }
+    sp <- data.table::copy(sp)
+    for (col in names(sp)[vapply(sp, is.character, logical(1))]) data.table::set(sp, j = col, value = rewrite(sp[[col]]))
+    x$species <- sp
+    if (!is.null(x$inputs) && "path" %in% names(x$inputs)) {
+      x$inputs <- data.table::copy(x$inputs)
+      x$inputs[, path := rewrite(path)]
+    }
+    x$path_map <- sw
+    return(x)
+  }
+  x
 }
 
 # Organisms whose recorded inputs (path + mtime) changed since the build

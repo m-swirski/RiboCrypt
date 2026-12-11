@@ -1,0 +1,2 @@
+motif_id,organism,gene_symbol,peptide,start_aa,end_aa,marker_aa,marker_label,label,color,pmids,note
+XBP1u_AP,Homo sapiens,XBP1,KDPVPYQPPFLCQWGRHQPSWKPLMN,236,261,260,"pause, P site",arrest peptide,#f2c94c,21233347,XBP1u C-terminal translational pausing / arrest peptide (unspliced XBP1 isoform; on XBP1s the frame differs)

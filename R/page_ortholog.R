@@ -38,23 +38,34 @@ ortholog_ui <- function(id, label = "Ortholog") {
                          title = "Compare with every species in the list (all species with an ortholog that pass the read filter)"),
             actionButton(ns("clear_targets"), "Clear", class = "btn-outline-secondary btn-sm")),
           div(class = "rc-ortholog-filter",
-            numericInput(ns("min_rfp"), "Min. RFP reads on the ortholog", value = getOption("RiboCrypt.ortholog_min_rfp", 10),
-                         min = 0, step = 10),
+            # default 1000 reads (Håkon 2026-12-11): species with a thin merged track only add noise rows
+            numericInput(ns("min_rfp"), "Min. RFP reads on the ortholog", value = getOption("RiboCrypt.ortholog_min_rfp", 1000),
+                         min = 0, step = 100),
             checkboxInput(ns("only_orthologs"), "Only species with an ortholog", value = TRUE)),
           uiOutput(ns("target_summary"))),
         uiOutput(ns("target_choices"))),
       div(class = "rc-ortholog-block rc-ortholog-block-tracks",
         div(class = "rc-ortholog-block-title", "Tracks"),
+        # RFP only by default (Håkon 2026-12-11); disome / RNA / SSU on request
         checkboxGroupInput(ns("modalities"), "Tracks", inline = TRUE,
                            choices = names(ortholog_modality_suffix),
-                           selected = c("disome", "RFP", "RNA")),
+                           selected = getOption("RiboCrypt.ortholog_modalities", "RFP")),
         rc_advanced_drawer(class = "rc-ortholog-advanced",
           # the checkbox is not listed: rc_advanced.js reads input.value ("on") when it scans checkboxes
           defaults = stats::setNames(list(20, 0), ns(c("flank", "retain_introns"))),
           numericInput(ns("flank"), "Leader / trailer codons", value = 20, min = 0, max = 200, step = 5),
           numericInput(ns("retain_introns"), "Retain introns up to (nt; 0 = annotation)", value = 0,
                        min = 0, max = 100, step = 1),
-          checkboxInput(ns("frames"), "Frame-coloured RFP tracks", value = FALSE)))
+          checkboxInput(ns("frames"), "Frame-coloured RFP tracks", value = FALSE)),
+        # motif row (Håkon 2026-12-11): built-in conserved motifs (XBP1u arrest peptide, ...) and own boxes, drawn
+        # over the reference codon axis like the paper's arrest-peptide box (R/ortholog_motifs.R)
+        rc_advanced_drawer(class = "rc-ortholog-motifs", label = "Motifs",
+          defaults = stats::setNames(list(""), ns("motifs")),
+          checkboxInput(ns("known_motifs"), "Known conserved motifs (e.g. XBP1u arrest peptide)", value = TRUE),
+          textAreaInput(ns("motifs"), "Own motifs, one per line: start-end label [@codon] [#RRGGBB], or PEPTIDE label",
+                        value = "", rows = 3, width = "100%",
+                        placeholder = "236-261 arrest peptide @260\nPPFLCQWG my motif #8fd3c7"),
+          tags$small(class = "text-muted", "Codons of the reference isoform; a peptide is found in the reference protein. Drawn as boxes above the tracks.")))
     ),
     mainPanel(width = 9, class = "rc-ortholog-main",
       uiOutput(ns("notice")),
@@ -126,6 +137,7 @@ ortholog_page_css <- function() {
   .rc-ortholog-block-tracks .shiny-options-group { display: flex; flex-wrap: wrap; gap: 4px 14px; }
   .rc-ortholog-block-tracks .checkbox-inline { margin: 0; padding-left: 0; }
   .rc-ortholog-side .rc-advanced { margin: 2px 0 0; }
+  .rc-ortholog-side .rc-ortholog-motifs textarea { font-family: var(--bs-font-monospace, monospace); font-size: 12.5px !important; }
   .rc-ortholog-side .rc-advanced-body { display: block; }
   .rc-ortholog-side .rc-advanced-body .form-group { width: 100%; }
   .rc-ortholog-go { display: block; width: 100%; font-weight: 600; font-size: 15px; padding: 8px 14px; border-radius: 12px; }
@@ -393,7 +405,22 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       )
       if (length(msgs)) div(class = "alert alert-info", lapply(msgs, p))
     })
-    plot_obj <- reactive(ortholog_plot(view_data(), frames = isTRUE(input$frames), is_cellphone = is_cellphone))
+    # motif row: built-in motifs of the reference gene + the user's boxes (typing is debounced)
+    motif_text <- shiny::debounce(reactive(input$motifs %||% ""), 600)
+    custom_motifs <- reactive({
+      parsed <- ortholog_motif_parse(motif_text())
+      if (length(parsed$bad)) showNotification(paste("Motif lines skipped:", paste(utils::head(parsed$bad, 3), collapse = "; ")),
+                                               type = "warning", duration = 5)
+      parsed$motifs
+    })
+    motifs <- reactive({
+      d <- view_data()
+      loci <- tryCatch(isolate(ref_loci()), error = function(e) NULL)
+      ortholog_motifs_resolve(d$ref, custom_motifs(), builtin = !isFALSE(input$known_motifs),
+                              other_loci = loci[setdiff(names(loci), d$ref$tx_id)])
+    })
+    plot_obj <- reactive(ortholog_plot(view_data(), frames = isTRUE(input$frames), is_cellphone = is_cellphone,
+                                       motifs = motifs()))
     output$plot_ui <- renderUI({
       if (plot_trigger() == 0L) return(rc_empty_state(
         "Choose a gene on the left: its tracks are drawn next to its orthologs in the species under 'Compare with'.",

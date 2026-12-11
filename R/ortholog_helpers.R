@@ -788,9 +788,10 @@ ortholog_identity_matrix <- function(alignments, xs) {
 #' @param data ortholog_view_data()
 #' @param frames logical, add frame-coloured stacked RFP bars per species
 #' @param is_cellphone logical, smaller figure on phones (all traces are SVG, no WebGL)
+#' @param motifs ortholog_motifs_resolve() table or NULL: a motif row (boxes, e.g. the XBP1u arrest peptide) on top
 #' @return plotly figure; its height (px) is in fig$height
 #' @keywords internal
-ortholog_plot <- function(data, frames = FALSE, is_cellphone = FALSE) {
+ortholog_plot <- function(data, frames = FALSE, is_cellphone = FALSE, motifs = NULL) {
   tracks <- data$tracks
   xs <- seq.int(min(tracks$x), max(tracks$x))
   colorscale <- list(c(0, "#ffffff"), c(1, "#0b2559"))
@@ -803,6 +804,10 @@ ortholog_plot <- function(data, frames = FALSE, is_cellphone = FALSE) {
   row_labels <- compact || is_cellphone
   tick_size <- if (is_cellphone) 10 else 11
   panels <- list(); rows <- numeric(); kind <- character()
+  if (!is.null(motifs) && (nrow(motifs) || length(attr(motifs, "missing")))) {
+    mp <- ortholog_motif_panel(motifs, xs, is_cellphone)
+    panels[[1L]] <- mp$panel; rows <- mp$lanes; kind <- "motif"
+  }
   for (s in data$species) {
     h <- ortholog_heatmap_matrix(tracks, s, xs)
     k <- nrow(h$z)
@@ -856,12 +861,13 @@ ortholog_plot <- function(data, frames = FALSE, is_cellphone = FALSE) {
   # Sizes in pixels: a track row is `unit` high, an identity row `id_row`, panels are `gap` apart. Few species: tall rows;
   # many (compact): the stack is kept near 1600 px (phones 1100) with rows of at least 20 px (phones 15), so the labels
   # (11 px) never touch and the gaps stay smaller than the rows they separate.
-  n_track_rows <- sum(rows[kind != "identity"])
+  n_track_rows <- sum(rows[!kind %in% c("identity", "motif")])
   unit <- if (is_cellphone) 45 else 60
   if (compact) unit <- max(if (is_cellphone) 15 else 20, min(if (is_cellphone) 26 else 34, (if (is_cellphone) 1100 else 1600) / max(1, n_track_rows)))
   id_row <- if (compact) (if (is_cellphone) 12 else 14) else max(14, 0.4 * unit)
   gap <- if (compact) 7 else if (is_cellphone) 10 else 14
   px <- ifelse(kind == "identity", rows * id_row, rows * unit)
+  px[kind == "motif"] <- rows[kind == "motif"] * (if (is_cellphone) 24 else 28)
   if (any(kind == "identity")) px[kind == "identity"] <- px[kind == "identity"] + (if (compact) 0 else 0.3 * unit)
   top <- 24; bottom <- if (is_cellphone) 46 else 52
   # plotly::subplot() cuts `margin` (a fraction of the figure) from both sides of every inner panel edge

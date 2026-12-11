@@ -27,7 +27,9 @@
   const dispName = r => (r && has(r.display)) ? r.display : r.name;
 
   // ---- geometry (pure) ----
+  // n = width of the circle in tip slots (span: emphasised species have wider slots; n_tips in old json files)
   function angle(y, n, gap) { return -Math.PI / 2 + 2 * Math.PI * (y + 0.5) / (n + gap); }
+  function span(tree) { return tree.span || tree.n_tips; }
   function pt(r, a) { return [+(r * Math.cos(a)).toFixed(2), +(r * Math.sin(a)).toFixed(2)]; }
   function arc(r, a0, a1) {
     const p0 = pt(r, a0), p1 = pt(r, a1), large = Math.abs(a1 - a0) > Math.PI ? 1 : 0, sweep = a1 > a0 ? 1 : 0;
@@ -41,7 +43,7 @@
   function branchPaths(tree) {
     const rr = d => G.R0 + d / tree.max_depth * (G.R1 - G.R0), out = {};
     tree.segments.forEach(([x, y, xe, ye, g]) => {
-      const a = angle(y, tree.n_tips, tree.gap), ae = angle(ye, tree.n_tips, tree.gap);
+      const a = angle(y, span(tree), tree.gap), ae = angle(ye, span(tree), tree.gap);
       const d = y === ye ? `M${pt(rr(x), a)}L${pt(rr(xe), a)}` : arc(rr(x), a, ae);
       out[g] = (out[g] || '') + d;
     });
@@ -129,7 +131,7 @@
     const svg = root.querySelector('#rc-home-atlas'), tip = root.querySelector('#rc-home-tooltip');
     useGeom(tree);
     const colours = Object.fromEntries(tree.groups.map(g => [g.name, g.colour]));
-    const n = tree.n_tips, gap = tree.gap, slot = 2 * Math.PI / (n + gap), icons = iconLayout(tree);
+    const n = span(tree), gap = tree.gap, slot = 2 * Math.PI / (n + gap), icons = iconLayout(tree);
     const hs = hoverScale(), hover = hs > G.HOVER_TOUCH;
     // the viewBox keeps the resting size; an enlarged icon may reach past it (the svg has overflow:visible, the card padding takes it)
     const view = tree.view || Math.ceil(Math.max(G.LAB + 160, ...icons.map(p => p.r + p.size / 2)) + 8);
@@ -193,7 +195,7 @@
         'text-anchor': left ? 'end' : 'start', 'dominant-baseline': 'middle',
         transform: `rotate(${(left ? deg + 180 : deg).toFixed(2)} ${p[0]} ${p[1]})` }, lLab, wheelName(t));
       if (t.scale && t.scale !== 1) lab.style.fontSize = `${(G.FS * t.scale).toFixed(2)}px`;   // emphasis of the most-studied species (build script)
-      const hit = el('path', { d: sector(G.R1 - 6, view, a - slot / 2, a + slot / 2), class: 'rc-home-hit',
+      const hit = el('path', { d: sector(G.R1 - 6, view, a - slot * (t.slot || 1) / 2, a + slot * (t.slot || 1) / 2), class: 'rc-home-hit',
         tabindex: off ? -1 : 0, role: 'button', 'aria-disabled': off ? 'true' : 'false',
         'aria-label': `${t.species}, ${t.group}: ${plural(t.libraries, 'library', 'libraries')}, ${plural(t.studies, 'study', 'studies')}` }, lHit);
       hit.style.setProperty('--rc-clade', colour);

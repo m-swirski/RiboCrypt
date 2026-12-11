@@ -99,7 +99,7 @@ boxes.forEach((a, i) => boxes.slice(0, i).forEach((b, k) => assert.ok(Math.abs(a
     assert.ok(r0 > H.G.LAB + 15 && r0 <= r1 + 0.2 && r1 <= r2 + 0.2, `leader ${k} runs outward from the name end`);
     assert.ok(r2 < lay[k].r && r2 > lay[k].r - lay[k].size / 2 - 12, `leader ${k} ends at its icon`);
     // first leg is radial at the middle of the run's names
-    const ys = ic.species.map(sp => tree.tips.find(t => t.species === sp).y), am = H.angle((Math.min(...ys) + Math.max(...ys)) / 2, tree.n_tips, tree.gap);
+    const ys = ic.species.map(sp => tree.tips.find(t => t.species === sp).y), am = H.angle((Math.min(...ys) + Math.max(...ys)) / 2, tree.span || tree.n_tips, tree.gap);
     assert.ok(Math.abs(Math.atan2(Math.sin(Math.atan2(p[1], p[0]) - am), Math.cos(Math.atan2(p[1], p[0]) - am))) < 0.01, `leader ${k} starts at its names`);
   });
   // the many Saccharomyces yeasts share one icon
@@ -145,7 +145,7 @@ boxes.forEach((a, i) => boxes.slice(0, i).forEach((b, k) => assert.ok(Math.abs(a
   const labEls = nodes.filter(n => (n.attrs.class || '').split(' ').includes('rc-home-label'));
   assert.strictEqual(labEls.length, tree.tips.length);
   labEls.forEach(l => assert.strictEqual(l.style.fontSize, want.get(l.textContent), `font size of ${l.textContent}`));
-  if (tree.emphasis) assert.strictEqual(want.get('H. sapiens'), `${(fs * tree.emphasis.top_scale).toFixed(2)}px`, 'human name emphasised');
+  if (tree.emphasis) assert.strictEqual(want.get('H. sapiens'), `${(fs * tree.emphasis.top_text_scale).toFixed(2)}px`, 'human name emphasised');
   const cr = new Node('details'); cr.setAttribute('id', 'rc-home-credits'); const para = new Node('p'); cr.appendChild(para);
   cr.querySelector = sel => sel === 'p' ? para : null; root.appendChild(cr);
   H.drawCredits(root, tree);

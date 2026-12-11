@@ -2,9 +2,12 @@
 
 ## Home wheel: most-studied species emphasised (2026-12-11)
 
-* Species with more than 1,000 Ribo-seq libraries (human, mouse, S. cerevisiae, E. coli) have a 1.15x larger name and
-  silhouette on the Home wheel, Homo sapiens 1.25x, as in paper Fig. 1A. Parameters (`BIG_LIBS`, `BIG_SCALE`,
-  `TOP_SPECIES`, `TOP_SCALE`) are shared with the paper script; stored in `atlas_tree.json` (`emphasis`, tip `scale`).
+* Species with more than 1,000 Ribo-seq libraries (human, mouse, S. cerevisiae, E. coli) are emphasised on the Home
+  wheel as in paper Fig. 1A: larger name (1.18x, Homo sapiens 1.35x), a wider slot on the circle so the larger name
+  touches no neighbour (1.3 / 1.5 tip slots; json `span`, tip `slot`), and a larger silhouette sized by ink instead of
+  by its box (raised to the upper-quartile visual weight of all icons, then 1.15x / 1.3x), so thin shapes such as the
+  standing human grow visibly. One source for the app and the paper: the `emphasis` block of `atlas_tree.json`
+  (numbers in `inst/scripts/build_home_atlas_tree.R`), which the paper script reads.
 
 ## Ortholog view: motif isoform by default (2026-12-11)
 

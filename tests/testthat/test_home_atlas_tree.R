@@ -6,7 +6,10 @@ test_that("atlas tree JSON: 125 tips in tree order with clades, segments inside 
   expect_equal(x$n_tips, length(x$tips))
   expect_gte(x$n_tips, 125)
   y <- vapply(x$tips, `[[`, 0, "y")
-  expect_equal(y, seq_along(y) - 1)
+  # position on the circle in tip slots: emphasised species have wider slots (slot), span = total width
+  slot <- vapply(x$tips, function(t) if (is.null(t$slot)) 1 else t$slot, 0)
+  expect_equal(y, cumsum(slot) - slot / 2 - 0.5, tolerance = 1e-3)
+  expect_equal(x$span, sum(slot), tolerance = 1e-6)
   sp <- vapply(x$tips, `[[`, "", "species")
   expect_false(anyDuplicated(sp) > 0)
   expect_true(all(vapply(x$tips, `[[`, "", "group") %in% groups))
@@ -14,7 +17,7 @@ test_that("atlas tree JSON: 125 tips in tree order with clades, segments inside 
   seg <- do.call(rbind, lapply(x$segments, unlist))
   expect_equal(ncol(seg), 5L)
   expect_true(all(seg[, c(1, 3)] >= 0 & seg[, c(1, 3)] <= x$max_depth))
-  expect_true(all(seg[, c(2, 4)] >= 0 & seg[, c(2, 4)] <= x$n_tips - 1))
+  expect_true(all(seg[, c(2, 4)] >= min(y) - 1e-3 & seg[, c(2, 4)] <= max(y) + 1e-3))
   expect_true(all(seg[, 1] == seg[, 3] | seg[, 2] == seg[, 4]))   # radial or arc
   expect_true(all(seg[, 5] %in% (seq_along(groups) - 1)))
   # every tip is reached by a branch at full depth
@@ -50,7 +53,7 @@ test_that("silhouettes are shipped, redistributable and credited; inst/home stay
 
 test_that("paper Fig. 1A layout is precomputed: every icon has a leader line, shared icons an arc, all inside the view", {
   x <- atlas_json()
-  expect_equal(x$version, 2L)
+  expect_equal(x$version, 3L)
   expect_true(all(c("R0", "R1", "B0", "BK", "LAB", "FS") %in% names(x$geom)))
   ic <- x$icons
   n <- lengths(lapply(ic, `[[`, "species"))
@@ -74,21 +77,30 @@ test_that("paper Fig. 1A layout is precomputed: every icon has a leader line, sh
   expect_lt(x$view, 720)   # a larger view shrinks the wheel on the page
 })
 
-test_that("most-studied species are emphasised as in paper Fig. 1A (same parameters, defaults 1000 / 1.15 / Homo sapiens 1.25)", {
+test_that("most-studied species are emphasised (one source for the wheel and paper Fig. 1A: the json's emphasis block)", {
   x <- atlas_json()
   em <- x$emphasis
-  expect_equal(em$min_libs, 1000); expect_equal(em$scale, 1.15)
-  expect_equal(em$top_species, "Homo sapiens"); expect_equal(em$top_scale, 1.25)
-  sc <- vapply(x$tips, function(t) if (is.null(t$scale)) 1 else t$scale, 0)
-  names(sc) <- vapply(x$tips, `[[`, "", "species")
-  expect_equal(sc[["Homo sapiens"]], em$top_scale)
-  expect_true(all(sc[c("Mus musculus", "Saccharomyces cerevisiae")] == em$scale))   # far above the threshold (E. coli is near it)
-  expect_true(all(sc[sc != 1] %in% c(em$scale, em$top_scale)))
+  expect_setequal(names(em), c("min_libs", "text_scale", "icon_scale", "slot", "top_species", "top_text_scale", "top_icon_scale", "top_slot", "icon_max"))
+  expect_equal(em$min_libs, 1000); expect_equal(em$top_species, "Homo sapiens")
+  # tasteful: the top species is the most prominent, nothing grows by more than half
+  expect_true(em$top_text_scale > em$text_scale && em$text_scale > 1 && em$top_text_scale <= 1.5)
+  expect_true(em$top_icon_scale > em$icon_scale && em$icon_scale > 1 && em$top_icon_scale <= 1.5)
+  sp <- vapply(x$tips, `[[`, "", "species")
+  sc <- stats::setNames(vapply(x$tips, function(t) if (is.null(t$scale)) 1 else t$scale, 0), sp)
+  slot <- stats::setNames(vapply(x$tips, function(t) if (is.null(t$slot)) 1 else t$slot, 0), sp)
+  expect_equal(sc[["Homo sapiens"]], em$top_text_scale); expect_equal(slot[["Homo sapiens"]], em$top_slot)
+  expect_true(all(sc[c("Mus musculus", "Saccharomyces cerevisiae")] == em$text_scale))   # far above the threshold (E. coli is near it)
+  expect_true(all(sc[sc != 1] %in% c(em$text_scale, em$top_text_scale)))
   expect_lte(sum(sc != 1), 10)   # only a handful of species pass 1000 libraries
-  # their icons are larger than an unemphasised icon of the same kind would be, and still clear the names and the view
-  ic <- x$icons; size <- vapply(ic, `[[`, 0, "size")
-  human <- which(vapply(ic, function(i) "Homo sapiens" %in% unlist(i$species), logical(1)))
-  expect_gt(size[human], 36)   # 30.8 unemphasised (2026-12-11 build)
+  # a larger name gets a slot at least as much wider, so it cannot touch its neighbours
+  expect_true(all(slot >= sc)); expect_equal(slot != 1, sc != 1)
+  # icons are sized by ink (visual weight = size * sqrt(opaque area)), so the thin standing human reads at least as large
+  # as its neighbours: taller than the chimpanzee icon, and the heaviest of the single-species mammal icons
+  ic <- x$icons; of <- function(s) ic[[which(vapply(ic, function(i) s %in% unlist(i$species), logical(1)))]]
+  height <- function(i) i$size * i$h / max(i$w, i$h)
+  expect_gt(height(of("Homo sapiens")), 1.3 * height(of("Pan troglodytes")))
+  expect_lte(of("Homo sapiens")$size, em$icon_max * 40 + 0.1)   # P$S0 = 40 in the build script
+  expect_gt(of("Mus musculus")$size, of("Macaca mulatta")$size)
 })
 
 test_that("home.js geometry, join and full tree drawing work in node", {

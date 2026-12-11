@@ -74,6 +74,23 @@ test_that("paper Fig. 1A layout is precomputed: every icon has a leader line, sh
   expect_lt(x$view, 720)   # a larger view shrinks the wheel on the page
 })
 
+test_that("most-studied species are emphasised as in paper Fig. 1A (same parameters, defaults 1000 / 1.15 / Homo sapiens 1.25)", {
+  x <- atlas_json()
+  em <- x$emphasis
+  expect_equal(em$min_libs, 1000); expect_equal(em$scale, 1.15)
+  expect_equal(em$top_species, "Homo sapiens"); expect_equal(em$top_scale, 1.25)
+  sc <- vapply(x$tips, function(t) if (is.null(t$scale)) 1 else t$scale, 0)
+  names(sc) <- vapply(x$tips, `[[`, "", "species")
+  expect_equal(sc[["Homo sapiens"]], em$top_scale)
+  expect_true(all(sc[c("Mus musculus", "Saccharomyces cerevisiae")] == em$scale))   # far above the threshold (E. coli is near it)
+  expect_true(all(sc[sc != 1] %in% c(em$scale, em$top_scale)))
+  expect_lte(sum(sc != 1), 10)   # only a handful of species pass 1000 libraries
+  # their icons are larger than an unemphasised icon of the same kind would be, and still clear the names and the view
+  ic <- x$icons; size <- vapply(ic, `[[`, 0, "size")
+  human <- which(vapply(ic, function(i) "Homo sapiens" %in% unlist(i$species), logical(1)))
+  expect_gt(size[human], 36)   # 30.8 unemphasised (2026-12-11 build)
+})
+
 test_that("home.js geometry, join and full tree drawing work in node", {
   node <- Sys.which("node")
   skip_if(!nzchar(node), "node not available")

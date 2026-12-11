@@ -192,6 +192,7 @@
       const lab = el('text', { x: p[0], y: p[1], class: 'rc-home-label' + (off ? ' rc-home-off' : ''), fill: off ? '#a9b3b1' : colour,
         'text-anchor': left ? 'end' : 'start', 'dominant-baseline': 'middle',
         transform: `rotate(${(left ? deg + 180 : deg).toFixed(2)} ${p[0]} ${p[1]})` }, lLab, wheelName(t));
+      if (t.scale && t.scale !== 1) lab.style.fontSize = `${(G.FS * t.scale).toFixed(2)}px`;   // emphasis of the most-studied species (build script)
       const hit = el('path', { d: sector(G.R1 - 6, view, a - slot / 2, a + slot / 2), class: 'rc-home-hit',
         tabindex: off ? -1 : 0, role: 'button', 'aria-disabled': off ? 'true' : 'false',
         'aria-label': `${t.species}, ${t.group}: ${plural(t.libraries, 'library', 'libraries')}, ${plural(t.studies, 'study', 'studies')}` }, lHit);

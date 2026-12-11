@@ -28,6 +28,14 @@ out <- if (length(args) >= 2) args[2] else "inst/home"
 allowed <- if (length(args) >= 3) trimws(strsplit(args[3], ",")[[1]]) else c("CC0", "PDM", "CC BY", "CC BY-SA")
 here <- local({ a <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)); if (length(a)) dirname(normalizePath(a[1])) else "inst/scripts" })
 icon_px <- 72L   # longest side of a shipped silhouette (pixels)
+# Emphasis of the most-studied species (Håkon 2026-12-11): name and silhouette of species with > BIG_LIBS libraries
+# (catalogue_species.tsv of the paper's data/refresh/fig1_tree, the count the figure shows; E. coli is near the
+# threshold, so build from that folder) BIG_SCALE times larger, TOP_SPECIES TOP_SCALE times. Same
+# environment variables and defaults as the paper figure (ribocrypt_paper scripts/fig1_tree/07f_species_tree_fig.R):
+# change both together so the Home wheel and Fig. 1A stay identical. Stored in atlas_tree.json ("emphasis", tip "scale").
+emphasis <- list(min_libs = as.numeric(Sys.getenv("BIG_LIBS", "1000")), scale = as.numeric(Sys.getenv("BIG_SCALE", "1.15")),
+                 top_species = Sys.getenv("TOP_SPECIES", "Homo sapiens"), top_scale = as.numeric(Sys.getenv("TOP_SCALE", "1.25")))
+emphasis_scale <- function(sp, libs) ifelse(sp == emphasis$top_species, emphasis$top_scale, ifelse(!is.na(libs) & libs > emphasis$min_libs, emphasis$scale, 1))
 
 # Clade colours of the paper figure (scripts/fig1_tree/07f_species_tree_fig.R)
 pal <- c(Mammals = "#c8502c", "Other vertebrates" = "#e6913a", Invertebrates = "#d8b13a", Plants = "#3f9b4f",
@@ -65,6 +73,8 @@ pp[is.na(credit) | !nzchar(credit), credit := contributor]
 tip[, sp := rename_sp(sp)]; cat_sp[, sp := rename_sp(sp)]; pp[, species := rename_sp(species)]
 stopifnot(all(tip$sp %in% cat_sp$sp), all(seg$group %in% names(pal)))
 tip[, group := cat_sp$group[match(sp, cat_sp$sp)]]
+tip[, emph := emphasis_scale(sp, cat_sp$libs[match(sp, cat_sp$sp)])]
+cat("emphasis:", tip[emph != 1, paste0(sp, " x", emph, collapse = ", ")], "\n")
 
 # Silhouette runs, as in the paper figure (scripts/fig1_tree/07f_species_tree_fig.R): a species with its own
 # species-level image keeps its own icon; neighbouring tips of one family without one share an icon (or neighbours that
@@ -74,7 +84,7 @@ ic <- merge(tip[, .(sp, y)], pp[nzchar(uuid), .(sp = species, uuid, image_title,
 ic[, ok := license %in% allowed]
 skipped <- ic[ok == FALSE]
 ic <- ic[ok == TRUE]
-ic[, `:=`(libs = cat_sp$libs[match(sp, cat_sp$sp)], genus = sub(" .*", "", sp))]
+ic[, `:=`(libs = cat_sp$libs[match(sp, cat_sp$sp)], genus = sub(" .*", "", sp), emph = tip$emph[match(sp, tip$sp)])]
 tax_f <- file.path(src, "cache", "taxonomy.tsv")   # NCBI taxonomy cache of the paper folder (family per species / genus)
 ic[, family := genus]
 if (file.exists(tax_f)) {
@@ -94,7 +104,7 @@ for (k in seq_len(nrow(ic))[-1]) {
 ic[, run := run]
 runs <- ic[order(-own, -libs), .(ym = mean(range(y)), ymin = min(y), ymax = max(y), n = .N, species = list(sp[order(y)]),
                                  uuid = uuid[1], title = image_title[1], licence = license[1], author = contributor[1],
-                                 licence_url = licence_url[1], file = file[1]), by = run][order(ymin)]
+                                 licence_url = licence_url[1], file = file[1], emph = max(emph)), by = run][order(ymin)]
 
 # Trim transparent borders and downscale (box average of alpha) to icon_px on the longest side
 shrink_icon <- function(f_in, f_out) {
@@ -132,7 +142,7 @@ tip_label <- c("Synechocystis pcc6803" = "Synechocystis")
 short_name <- function(x) ifelse(x %in% names(tip_label), tip_label[x], ifelse(grepl("^\\S+ \\S", x), sub("^(\\S)\\S* ", "\\1. ", x), x))
 pdf(NULL)   # Helvetica italic metrics (Arial has the same widths): width in points at FS pt = viewBox units at FS px
 tip[, w := vapply(short_name(sp), function(l) grid::convertWidth(grid::grobWidth(grid::textGrob(l,
-  gp = grid::gpar(fontsize = G$FS, fontface = "italic"))), "bigpts", valueOnly = TRUE), numeric(1))]
+  gp = grid::gpar(fontsize = G$FS * emph, fontface = "italic"))), "bigpts", valueOnly = TRUE), numeric(1)), by = emph]
 invisible(dev.off())
 ang <- function(y) -pi / 2 + 2 * pi * (y + 0.5) / (N + GAP)             # as angle() in home.js
 xy <- function(r, y) sprintf("%.1f,%.1f", r * cos(ang(y)), r * sin(ang(y)))
@@ -147,7 +157,7 @@ sep <- function(d, tr) vapply(seq_len(length(d) - 1), function(k)     # spacing 
   if (tr[k] == tr[k + 1]) (d[k] + d[k + 1]) / 2 + P$same else (if (tr[k] == 1) d[k] else d[k + 1]) / 2 + P$other, numeric(1))
 f <- 1
 for (it in 1:20) { if (sum(sep(runs$size * f, runs$track)) <= (N - 1) * sp_u * 0.97) break; f <- f * 0.95 }
-runs[, size := size * f]
+runs[, size := size * f * emph]   # emphasis after the common shrink (the repel and the outer-track pass make room)
 gapt <- sep(runs$size, runs$track) / sp_u; yi <- runs$ym
 for (it in 1:2000) { moved <- FALSE                                     # 1-D repel, order preserving
   for (k in seq_len(M - 1)) { dd <- yi[k + 1] - yi[k]
@@ -187,11 +197,12 @@ groups <- names(pal)
 json <- list(
   version = 2L,
   source = "RiboCrypt paper Fig. 1A: OTOL induced species tree (cladogram, no branch lengths), clade colours, PhyloPic silhouettes",
-  n_tips = N, gap = GAP, max_depth = max(seg$xend), geom = G, view = view,
+  n_tips = N, gap = GAP, max_depth = max(seg$xend), geom = G, view = view, emphasis = emphasis,
   groups = lapply(groups, function(g) list(name = g, colour = unname(pal[g]))),
   tips = lapply(seq_len(nrow(tip)), function(i) {
     x <- list(species = tip$sp[i], y = tip$y[i], group = tip$group[i])
     if (!is.na(tip_label[tip$sp[i]])) x$label <- unname(tip_label[tip$sp[i]])
+    if (tip$emph[i] != 1) x$scale <- tip$emph[i]   # name font size factor (emphasis)
     if (!is.null(aliases[[tip$sp[i]]])) x$aliases <- I(aliases[[tip$sp[i]]])
     x }),
   # segments: x, y, xend, yend (x = depth from the root, y = tip position), group index (0-based in groups)

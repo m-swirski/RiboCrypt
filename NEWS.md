@@ -1,5 +1,11 @@
 # RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
 
+## Home wheel: most-studied species emphasised (2026-12-11)
+
+* Species with more than 1,000 Ribo-seq libraries (human, mouse, S. cerevisiae, E. coli) have a 1.15x larger name and
+  silhouette on the Home wheel, Homo sapiens 1.25x, as in paper Fig. 1A. Parameters (`BIG_LIBS`, `BIG_SCALE`,
+  `TOP_SPECIES`, `TOP_SCALE`) are shared with the paper script; stored in `atlas_tree.json` (`emphasis`, tip `scale`).
+
 ## Ortholog view: motif isoform by default (2026-12-11)
 
 * When the selected gene has a built-in motif (`inst/motifs/known_motifs.csv`), the reference isoform defaults to one

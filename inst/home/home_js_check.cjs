@@ -139,6 +139,13 @@ boxes.forEach((a, i) => boxes.slice(0, i).forEach((b, k) => assert.ok(Math.abs(a
 {
   const labs = nodes.filter(n => /rc-home-label/.test(n.attrs.class || '')).map(n => n.textContent);
   assert.ok(labs.includes('Synechocystis') && !labs.includes('S. pcc6803') && labs.includes('H. sapiens'));
+  // emphasis (most-studied species): the tip's scale enlarges its name, every other name keeps the layer's font size
+  const nameOf = t => t.label || t.species.replace(/^(\S)\S* /, '$1. '), fs = tree.geom.FS;
+  const want = new Map(tree.tips.filter(t => t.scale && t.scale !== 1).map(t => [nameOf(t), `${(fs * t.scale).toFixed(2)}px`]));
+  const labEls = nodes.filter(n => (n.attrs.class || '').split(' ').includes('rc-home-label'));
+  assert.strictEqual(labEls.length, tree.tips.length);
+  labEls.forEach(l => assert.strictEqual(l.style.fontSize, want.get(l.textContent), `font size of ${l.textContent}`));
+  if (tree.emphasis) assert.strictEqual(want.get('H. sapiens'), `${(fs * tree.emphasis.top_scale).toFixed(2)}px`, 'human name emphasised');
   const cr = new Node('details'); cr.setAttribute('id', 'rc-home-credits'); const para = new Node('p'); cr.appendChild(para);
   cr.querySelector = sel => sel === 'p' ? para : null; root.appendChild(cr);
   H.drawCredits(root, tree);

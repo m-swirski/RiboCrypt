@@ -134,9 +134,25 @@ rc_select_simple_dependency <- function() {
 #' @param plot_selection character, Runs highlighted on the UMAP (NULL = none)
 #' @param filters list(global, columns) of the table
 #' @param state selection-group state (numbers the lassos)
-#' @return list(name, description, source)
+#' @param runs character, Runs of the current selection (for the smart name)
+#' @param metadata data.frame of the collection's libraries (for the smart name)
+#' @return list(name, description, source). The name is the smart name of the selection
+#' (rc_selection_smart_name: study, "<study>-sub", "HEK293-sub", ...) when one can be made, except for
+#' legend clicks (named by the clicked category); otherwise the names above.
 #' @keywords internal
-observatory_selection_hint <- function(event, plot_selection, filters, state) {
+observatory_selection_hint <- function(event, plot_selection, filters, state, runs = NULL, metadata = NULL) {
+  hint <- observatory_selection_hint_basic(event, plot_selection, filters, state)
+  if (identical(hint$source, "metadata") || is.null(hint$name)) return(hint)   # legend click names itself
+  smart <- if (length(runs) && !is.null(metadata)) {
+    tryCatch(rc_selection_smart_name(runs, metadata, rc_selgroups_names(state)), error = function(e) "")
+  } else ""
+  if (nzchar(smart)) hint$name <- smart
+  hint
+}
+
+#' @rdname observatory_selection_hint
+#' @keywords internal
+observatory_selection_hint_basic <- function(event, plot_selection, filters, state) {
   terms <- observatory_table_filter_terms(filters$columns, filters$global)
   n_plot <- length(plot_selection)
   from_event <- n_plot > 0L && !is.null(event) && length(unlist(event$idx)) == n_plot
@@ -168,27 +184,10 @@ observatory_named_selections <- function(snapshot) {
   stats::setNames(runs, make.unique(unname(labels)))
 }
 
+#' Auto-label of an Observatory selection: the smart minimal name (rc_selection_smart_name), "" if none
+#' @keywords internal
 observatory_selection_subset_label <- function(selected_runs, libraries_df) {
-  if (is.null(selected_runs) || length(selected_runs) == 0 || is.null(libraries_df) || nrow(libraries_df) == 0) {
-    return("")
-  }
-
-  selected_dt <- libraries_df[Run %in% as.character(selected_runs)]
-  if (nrow(selected_dt) == 0) return("")
-
-  first_unique_value <- function(column) {
-    if (!(column %in% colnames(selected_dt))) return(NULL)
-    values <- unique(as.character(selected_dt[[column]]))
-    values <- values[!is.na(values) & nzchar(values)]
-    if (length(values) == 1) values[[1]] else NULL
-  }
-
-  label_base <- first_unique_value("BioProject")
-  if (is.null(label_base)) label_base <- first_unique_value("CELL_LINE")
-  if (is.null(label_base)) label_base <- first_unique_value("TISSUE")
-  if (is.null(label_base)) return("")
-
-  paste(label_base, "subset")
+  rc_selection_smart_name(selected_runs, libraries_df)
 }
 
 observatory_priority_library_columns <- function(df) {
@@ -1390,7 +1389,8 @@ observatory_selector_server <- function(
       after_add = function() current_plot_selection(NULL),
       suggest = function() observatory_selection_hint(
         shiny::isolate(input$umap_view_selection), shiny::isolate(current_plot_selection()),
-        shiny::isolate(current_table_filters()), shiny::isolate(groups$state())))
+        shiny::isolate(current_table_filters()), shiny::isolate(groups$state()),
+        runs = shiny::isolate(current_selection()), metadata = shiny::isolate(libraries_df())))
     # The canvas shows what the server holds: the current selection (table filters change it too) ...
     shiny::observe({
       runs <- current_selection()

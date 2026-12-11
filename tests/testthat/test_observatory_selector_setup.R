@@ -447,7 +447,7 @@ test_that("observatory selector auto-labels UMAP selections by study first", {
       session$setInputs(`selector-libraries_umap_plot_selection` = c("SRR1", "SRR2"))
       session$flushReact()
 
-      expect_equal(selected_libraries$labels()[["1"]], "PRJ1 subset")
+      expect_equal(selected_libraries$labels()[["1"]], "PRJ1")
     }
   )
 })
@@ -485,7 +485,7 @@ test_that("observatory selector auto-labels UMAP selections by cell line when st
       session$setInputs(`selector-libraries_umap_plot_selection` = c("SRR1", "SRR5"))
       session$flushReact()
 
-      expect_equal(selected_libraries$labels()[["1"]], "HeLa subset")
+      expect_equal(selected_libraries$labels()[["1"]], "HeLa-sub")
     }
   )
 })
@@ -523,7 +523,7 @@ test_that("observatory selector auto-labels UMAP selections by tissue when study
       session$setInputs(`selector-libraries_umap_plot_selection` = c("SRR4", "SRR5"))
       session$flushReact()
 
-      expect_equal(selected_libraries$labels()[["1"]], "Cervix subset")
+      expect_equal(selected_libraries$labels()[["1"]], "Cervix-sub")
     }
   )
 })
@@ -631,7 +631,7 @@ test_that("observatory selector subset button commits plot and table state", {
       expect_equal(selected_libraries$data_table_selections()[["1"]], "SRR2")
       expect_equal(current_plot_selection(), "SRR2")
       expect_equal(filtered_libraries_df()$Run, "SRR2")
-      expect_equal(selected_libraries$labels()[["1"]], "PRJ1 subset")
+      expect_equal(selected_libraries$labels()[["1"]], "PRJ1-sub")
 
       empty_display_filters <- rep("", ncol(RiboCrypt:::observatory_format_libraries_df(fixture$libraries_df)))
       session$setInputs(
@@ -640,7 +640,7 @@ test_that("observatory selector subset button commits plot and table state", {
       )
       session$flushReact()
 
-      expect_equal(selected_libraries$labels()[["1"]], "PRJ1 subset")
+      expect_equal(selected_libraries$labels()[["1"]], "PRJ1-sub")
 
       session$setInputs(
         `selector-libraries_data_table_subset_runs` = list(

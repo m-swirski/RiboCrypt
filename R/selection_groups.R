@@ -303,9 +303,64 @@ rc_selgroups_client <- function(state, all_runs) {
 
 #' Default name of a group made from a selection: the one study / cell line / tissue it covers
 #' @keywords internal
-rc_selgroups_default_name <- function(runs, metadata) {
-  label <- tryCatch(observatory_selection_subset_label(runs, data.table::as.data.table(metadata)), error = function(e) "")
-  sub(" subset$", "", label %||% "")
+rc_selgroups_default_name <- function(runs, metadata, taken = character()) {
+  tryCatch(rc_selection_smart_name(runs, metadata, taken), error = function(e) "")
+}
+
+#' Metadata columns used for smart selection names, in tie-break order (most specific first)
+#' @keywords internal
+rc_selection_name_columns <- function() {
+  c("CELL_LINE", "Cell_type", "TISSUE", "Organ_system", "Cancer_type", "INHIBITOR")
+}
+
+#' Smart, minimal name of a selection of libraries
+#'
+#' One study (BioProject, else study_accession): all of it -> the study, part of it -> "<study>-sub".
+#' Otherwise the shared value (of \code{rc_selection_name_columns()}) whose full library set in
+#' \code{metadata} is smallest, i.e. the most informative: "HEK293" when the selection is all HEK293
+#' libraries, "HEK293-sub" when it is a part of them (a HEK293 subset is also a kidney subset, but HEK293
+#' says more). Empty / generic values ("", NA, "none", "primary", ...) never name a selection.
+#' Collisions with \code{taken} get a number: "HEK293-sub2", "HEK293-sub3".
+#' Vectorised over the metadata table (one pass per column, no per-library loop).
+#' @param runs character, Run ids of the selection
+#' @param metadata data.frame with column Run and metadata columns (the libraries of the open collection)
+#' @param taken character, names already in use
+#' @return character(1), "" when no name can be made (callers fall back to "Lasso k" etc.)
+#' @keywords internal
+rc_selection_smart_name <- function(runs, metadata, taken = character()) {
+  if (!length(runs) || is.null(metadata) || !NROW(metadata) || is.null(metadata[["Run"]])) return("")
+  all_runs <- as.character(metadata[["Run"]])
+  sel <- all_runs %in% as.character(runs)
+  if (!any(sel)) return("")
+  generic <- c("", "na", "none", "nan", "null", "unknown", "other", "others", "primary", "wt", "-", "missing", "not applicable")
+  shared <- function(column) {
+    v <- metadata[[column]]
+    if (is.null(v)) return(NULL)
+    v <- as.character(v)
+    s <- unique(v[sel])
+    if (length(s) != 1L || is.na(s) || tolower(trimws(s)) %in% generic) return(NULL)
+    list(value = s, total = sum(v == s, na.rm = TRUE))
+  }
+  n_sel <- sum(sel)
+  name <- ""
+  study_col <- intersect(c("BioProject", "study_accession"), names(metadata))
+  hit <- if (length(study_col)) shared(study_col[1]) else NULL
+  if (!is.null(hit)) {
+    name <- if (n_sel >= hit$total) hit$value else paste0(hit$value, "-sub")
+  } else {
+    hits <- Filter(Negate(is.null), lapply(intersect(rc_selection_name_columns(), names(metadata)), shared))
+    if (length(hits)) {
+      best <- hits[[which.min(vapply(hits, `[[`, numeric(1), "total"))]]   # first = most specific on ties
+      name <- if (n_sel >= best$total) best$value else paste0(best$value, "-sub")
+    }
+  }
+  if (!nzchar(name)) return("")
+  name <- substr(name, 1L, 56L)
+  taken <- as.character(taken)
+  if (!name %in% taken) return(name)
+  k <- 2L
+  while (paste0(name, k) %in% taken) k <- k + 1L
+  paste0(name, k)
 }
 
 # ---------------------------------------------------------------------------------- Shiny module

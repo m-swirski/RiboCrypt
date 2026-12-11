@@ -6,8 +6,10 @@
 #   Rscript tools/run_tests.R --changed             # files whose name shares a word with R/ files changed vs master
 #   Rscript tools/run_tests.R --files 'browser|megabrowser' --workers 4
 #   Rscript tools/run_tests.R --tier full --update-timings   # rewrite tools/test_timings.tsv from this run
+#   Rscript tools/run_tests.R --tier browser        # only the browser (end-to-end) files test_e2e_*.R: real app + headless
+#                                                   # Chromium, minutes; --browser adds them to any other tier
 #
-# Options: --tier fast|full (default fast), --files <regex on file name>, --changed [ref] (default master),
+# Options: --tier fast|full|browser (default fast), --browser, --files <regex on file name>, --changed [ref] (default master),
 #   --workers N (default min(12, cores/2)), --max-s S (fast tier cut, default 3), --pkg <dir> (default: this checkout),
 #   --out <tsv> (per-file results), --update-timings, --serial (no fork; for debugging).
 # Tiers are defined by measured run time (tools/test_timings.tsv), not by hand: a new file without a timing is in the
@@ -44,6 +46,10 @@ if (!is.null(changed)) {
 } else if (tier == "fast") {
   files <- files[is.na(secs[basename(files)]) | secs[basename(files)] <= max_s]
 }
+# Browser tier: test_e2e_*.R start the app and a browser; they skip unless RC_BROWSER_TESTS=1, which only
+# --tier browser / --browser set (fast and full tiers list them as skipped, at no cost).
+if (tier == "browser") files <- files[grepl("^test_e2e_", basename(files))]
+if (tier == "browser" || isTRUE(opt("--browser", FALSE))) Sys.setenv(RC_BROWSER_TESTS = "1")
 if (!length(files)) { message("no test files selected"); quit(status = 0) }
 ord <- order(-ifelse(is.na(secs[basename(files)]), 1, secs[basename(files)]))
 files <- files[ord]

@@ -632,13 +632,46 @@ ortholog_gene_loci <- function(res, gene_ids, retain_introns = 0L) {
   })
 }
 
-#' Default reference isoform: primary isoform, else the longest CDS
+#' Default reference isoform
+#'
+#' When the gene has a built-in motif (inst/motifs/known_motifs.csv, e.g. the XBP1u arrest peptide) and some
+#' isoforms carry it, the choice is restricted to those isoforms (Håkon 2026-12-11: XBP1 opens on XBP1u
+#' ENST00000216037 so the arrest-peptide box shows on first open). Then: primary isoform, else the longest CDS.
+#' @param loci named list of loci (ortholog_gene_loci())
+#' @param known ortholog_known_motifs() table, NULL or empty for no motif preference
 #' @keywords internal
-ortholog_default_isoform <- function(loci) {
+ortholog_default_isoform <- function(loci, known = ortholog_known_motifs()) {
   if (!length(loci)) return(NULL)
-  primary <- names(loci)[vapply(loci, `[[`, logical(1), "primary")]
+  with_motif <- ortholog_isoforms_with_motif(loci, known)
+  if (length(with_motif)) {
+    loci <- loci[with_motif]
+    # the isoform the motif was published on (same organism, motif at its published residues), if present
+    published <- attr(with_motif, "published")
+    if (length(published)) return(published[1])
+  }
+  primary <- names(loci)[vapply(loci, function(l) isTRUE(l$primary), logical(1))]
   if (length(primary)) return(primary[1])
-  names(loci)[which.max(vapply(loci, `[[`, numeric(1), "n_codons"))]
+  names(loci)[which.max(vapply(loci, function(l) as.numeric(l$n_codons %||% 0), numeric(1)))]
+}
+
+#' Isoforms of a gene that carry one of its built-in motifs (same peptide match as ortholog_motifs_resolve())
+#' @return character, names of loci (empty when the gene has no built-in motif or no isoform carries it), with
+#'  attribute "published": the subset with the motif exactly at its published residues in the published organism
+#' @keywords internal
+ortholog_isoforms_with_motif <- function(loci, known = ortholog_known_motifs()) {
+  if (!length(loci) || is.null(known) || !nrow(known)) return(character())
+  sym <- toupper(as.character(loci[[1]]$symbol %||% NA_character_))
+  if (!length(sym) || is.na(sym)) return(character())
+  hit <- vapply(strsplit(toupper(known$gene_symbol), "|", fixed = TRUE), function(a) sym %in% trimws(a), logical(1))
+  k <- known[hit & nzchar(known$peptide)]
+  if (!nrow(k)) return(character())
+  has <- vapply(loci, function(l) any(!is.na(vapply(k$peptide, ortholog_find_peptide, integer(1),
+                                                      protein = l$protein %||% ""))), logical(1))
+  published <- vapply(loci, function(l) {
+    p <- l$protein %||% ""
+    any(k$organism == (l$organism %||% "") & !is.na(k$start_aa) & substr(p, k$start_aa, k$end_aa) == k$peptide)
+  }, logical(1))
+  structure(names(loci)[has], published = names(loci)[has & published])
 }
 
 #' Candidate ortholog isoforms in a target organism, ranked by alignment score to the reference

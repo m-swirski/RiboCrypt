@@ -113,3 +113,41 @@ test_that("built-in motifs: peptides checked against the annotated proteins (202
   expect_identical(substr(prot$MifM_AS, 89, 89), "D")
   expect_identical(substr(prot$CGS1_MTO1, 94, 94), "S")
 })
+
+test_that("default reference isoform prefers an isoform carrying the gene's built-in motif", {
+  known <- data.table::data.table(motif_id = "AP", organism = "Homo sapiens", gene_symbol = "XBP1|XBP1u",
+    peptide = "KDPVPYQPPFLCQWGRHQPSWKPLMN", start_aa = 236L, end_aa = 261L, marker_aa = 260L, marker_label = "pause",
+    label = "arrest peptide", color = "#f2c94c", pmids = "1", note = "")
+  ap <- "KDPVPYQPPFLCQWGRHQPSWKPLMN"
+  loci <- list(
+    S = list(tx_id = "S", symbol = "XBP1", protein = paste0("M", strrep("A", 300)), primary = TRUE, n_codons = 302L),
+    U = list(tx_id = "U", symbol = "XBP1", protein = paste0("M", strrep("A", 200), ap), primary = FALSE, n_codons = 228L),
+    U2 = list(tx_id = "U2", symbol = "XBP1", protein = paste0("M", strrep("A", 100), ap), primary = FALSE, n_codons = 128L))
+  expect_identical(as.vector(RiboCrypt:::ortholog_isoforms_with_motif(loci, known)), c("U", "U2"))
+  # motif carriers only; among them the primary, else the longest CDS
+  expect_identical(RiboCrypt:::ortholog_default_isoform(loci, known), "U")
+  loci$U2$primary <- TRUE
+  expect_identical(RiboCrypt:::ortholog_default_isoform(loci, known), "U2")
+  # no motif preference: unchanged behaviour (primary, else longest)
+  expect_identical(RiboCrypt:::ortholog_default_isoform(loci, known = NULL), "S")
+  other <- lapply(loci, function(l) { l$symbol <- "ATF4"; l })
+  expect_identical(RiboCrypt:::ortholog_default_isoform(other, known), "S")
+  # gene with a motif that no isoform carries: unchanged
+  none <- loci[c("S")]; none$S2 <- none$S; none$S2$primary <- FALSE; none$S2$n_codons <- 999L
+  expect_identical(RiboCrypt:::ortholog_default_isoform(none, known), "S")
+  none$S$primary <- FALSE
+  expect_identical(RiboCrypt:::ortholog_default_isoform(none, known), "S2")
+  expect_null(RiboCrypt:::ortholog_default_isoform(list(), known))
+  # an isoform with the motif at its published residues in the published organism wins (XBP1u ENST00000216037
+  # over the longer ENST00000403532 that also carries it)
+  pub <- list(
+    L = list(tx_id = "L", organism = "Homo sapiens", symbol = "XBP1", protein = paste0("M", strrep("A", 239), ap), primary = FALSE, n_codons = 267L),
+    P = list(tx_id = "P", organism = "Homo sapiens", symbol = "XBP1", protein = paste0("M", strrep("A", 234), ap), primary = FALSE, n_codons = 262L))
+  expect_identical(attr(RiboCrypt:::ortholog_isoforms_with_motif(pub, known), "published"), "P")
+  expect_identical(RiboCrypt:::ortholog_default_isoform(pub, known), "P")
+  # other organism (ortholog numbering): no published isoform, longest carrier
+  mouse <- lapply(pub, function(l) { l$organism <- "Mus musculus"; l })
+  expect_identical(RiboCrypt:::ortholog_default_isoform(mouse, known), "L")
+  # the shipped table carries the XBP1u arrest peptide
+  expect_true(any(grepl("XBP1", RiboCrypt:::ortholog_known_motifs()$gene_symbol)))
+})

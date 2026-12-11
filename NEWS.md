@@ -1,5 +1,11 @@
 # RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
 
+## Ortholog view: motif isoform by default (2026-12-11)
+
+* When the selected gene has a built-in motif (`inst/motifs/known_motifs.csv`), the reference isoform defaults to one
+  that carries it (the isoform it was published on first, e.g. XBP1 -> ENST00000216037, XBP1u), so the motif box
+  shows on first open; other genes keep the default (primary isoform, else the longest CDS).
+
 ## Home wheel as in the paper figure (2026-12-10)
 
 * The species wheel on Home follows Fig. 1A of the paper: every silhouette is tied to its species name by a leader line,

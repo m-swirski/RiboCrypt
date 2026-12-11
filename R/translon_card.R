@@ -155,7 +155,10 @@ translon_card_body <- function(row, evidence, ti, conservation, ns, classic_url 
       jump("jump_ortholog", "Ortholog", "code-branch", "This gene next to its orthologs"),
       if (!is.null(classic_url)) tags$a(class = "btn btn-outline-secondary btn-sm", href = classic_url, target = "_blank",
                                         shiny::icon("up-right-from-square"), "Classic browser (zoomed)"),
-      if (structure) jump("jump_structure", "Structure", "cube", "Predicted protein structure")),
+      if (structure) jump("jump_structure", "Structure", "cube", "Predicted protein structure") else
+        tags$span(class = "btn btn-outline-secondary btn-sm disabled rc-structure-missing", `aria-disabled` = "true",
+                  title = structure_missing_text("T1")$detail, shiny::icon("cube"),
+                  structure_missing_text("T1")$title)),
     bslib::layout_columns(col_widths = bslib::breakpoints(sm = 12, lg = c(5, 7)),
       bslib::card(bslib::card_header("Translon"), dl,
                   if ("sequence_AA" %in% names(row)) tags$details(tags$summary("Protein sequence"),

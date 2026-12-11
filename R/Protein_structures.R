@@ -171,8 +171,9 @@ pdb_exists <- function(pdb_file) {
 
 coordinates_to_pep_id_path <- function(grl_coordinates, linker_dt, pep_dir) {
   stopifnot(is(linker_dt, "data.table"))
-  stopifnot(colnames(linker_dt) == c("ID", "coordinates"))
-  selected_linker <- linker_dt[coordinates == as.character(grl_coordinates),]
+  # extra columns are allowed (recomputed tables); without ID / coordinates there is no model to find
+  if (!all(c("ID", "coordinates") %in% colnames(linker_dt)) || length(grl_coordinates) != 1L) return("")
+  selected_linker <- linker_dt[coordinates == as.character(grl_coordinates) & !is.na(ID) & nzchar(ID), ]
   if (nrow(selected_linker) == 0) {
     print("Translon does not have a peptide linker ID, is there a longer one?")
     return("")
@@ -187,6 +188,12 @@ pep_id_to_path <- function(id, pep_dir) {
   hit <- indexed[names(indexed) == id]
   hit <- hit[file.exists(hit)]
   if (length(hit)) return(unname(hit))
+  # ids without any model (new translons): answer from the cached id list instead of scanning the
+  # legacy folders with a regex (150 s on the human folders)
+  if (!id %in% translon_structure_ids(pep_dir)) {
+    print("Linker peptide id found, but file does not exist!")
+    return("")
+  }
   regex_str <- paste0("^", id, "_unrelaxed_rank_001_alphafold2_ptm_.*\\.pdb$")
   pep_dirs <- translon_structure_dirs(pep_dir)
   paths <- unlist(lapply(pep_dirs, function(x)
@@ -205,12 +212,68 @@ protein_struct_plot <- function(selectedRegion, dynamicVisible, session, structu
 
 protein_struct_plot_internal <- function(selectedRegion, session, structureChoices = character()) {
   ns <- session$ns
+  if (!structure_paths_available(structureChoices)) return(structure_missing_ui(ns, selectedRegion))
   selector <- NULL
   if (length(structureChoices) > 1L) {
     choices <- stats::setNames(as.character(seq_along(structureChoices)), names(structureChoices))
     selector <- selectizeInput(ns("structureViewerSelector"), NULL, choices, width = "100%")
   }
   structure_viewer_ui(ns, title = sub("_.*", "", basename(selectedRegion)), variant_selector = selector)
+}
+
+#' Is at least one structure file of a lookup result on disk?
+#' @param paths result of get_protein_structure() (character, may be "" or empty)
+#' @noRd
+structure_paths_available <- function(paths) {
+  paths <- as.character(unlist(paths, use.names = FALSE))
+  any(!is.na(paths) & nzchar(paths) & file.exists(paths))
+}
+
+#' Text shown instead of the viewer when the clicked region has no structure model
+#' @param region clicked region (translon "T12" / "TC3", uORF "U1", peptide id or path, transcript id)
+#' @return list(title, detail)
+#' @noRd
+structure_missing_text <- function(region) {
+  region <- as.character(region %||% "")[1]
+  if (is.na(region)) region <- ""
+  local_model <- grepl(translon_name_regex(), region) || grepl("^U[0-9]+$", region) ||
+    grepl("^(ncRNA_)?pep[0-9]+", basename(region))
+  if (local_model) {
+    return(list(title = "Structure not computed yet",
+                detail = "No predicted protein structure model exists for this translon yet."))
+  }
+  list(title = "Structure not available",
+       detail = paste0("No AlphaFold DB or local protein structure model was found",
+                       if (nzchar(region)) paste0(" for ", region), "."))
+}
+
+#' Panel shown in place of the structure viewer when there is no model (same header + close button)
+#' @noRd
+structure_missing_ui <- function(ns, region) {
+  txt <- structure_missing_text(region)
+  tags$div(class = "rcs-root rcs-missing", id = ns("structure_viewer"),
+    structure_viewer_dependency(),
+    tags$div(class = "rcs-head",
+      tags$div(class = "rcs-icon", icon("cubes")),
+      tags$div(class = "rcs-titles", tags$div(class = "rcs-title", sub("_.*", "", basename(region %||% ""))),
+               tags$div(class = "rcs-sub")),
+      actionButton(ns("dynamicClose"), label = NULL, icon = icon("times"), class = "rcs-close",
+                   title = "Close protein structure")),
+    tags$div(class = "rcs-missing-msg", style = "padding:24px 16px;text-align:center",
+      tags$p(style = "font-weight:600;margin:0 0 4px", txt$title),
+      tags$p(class = "text-muted", style = "margin:0", txt$detail)))
+}
+
+#' Does a predicted translon (peptide id from the table column ID) have a structure model?
+#' @param id peptide id ("pep12", "ncRNA_pep3"), NA / "" / NULL when the table has none
+#' @param pep_dir protein_structure_predictions directory of the reference (need not exist)
+#' @return logical(1)
+#' @noRd
+translon_structure_available <- function(id, pep_dir) {
+  if (length(id) != 1L || is.na(id) || !nzchar(id) || length(pep_dir) != 1L) return(FALSE)
+  path <- ""
+  utils::capture.output(path <- pep_id_to_path(id, pep_dir))  # pep_id_to_path() prints its misses
+  structure_paths_available(path)
 }
 
 protein_clicked_info <- function(selectedRegion, tx, uniprot_id) {

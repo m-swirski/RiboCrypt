@@ -314,7 +314,9 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
           "No translon chosen. Click a row in Table, or search a pep ID above (example: pep1).", icon = "id-card",
           example = list(label = "pep1 (SAMD11 uORF)", href = "?level=translons&organism=Homo%20sapiens&translon=pep1")))
         url <- translon_classic_url(row, session)
-        has_structure <- "ID" %in% names(row) && grepl("^pep", row$ID %|NA|% "")
+        # Structure button only when a model exists; otherwise "Structure not computed yet" (translon_card_body)
+        has_structure <- "ID" %in% names(row) &&
+          translon_structure_available(row$ID %|NA|% "", file.path(refFolder(md()$df), "protein_structure_predictions"))
         bslib::card(bslib::card_header(tags$h4(translon_card_title(row), tags$small(class = "text-muted", row$coordinates))),
           translon_card_body(row, translon_evidence_items(row), ti(), conservation(), ns, url, has_structure),
           translon_usage_ui(ns("usage")))  # phase 3 F1: usage across libraries (translon_usage.R)
@@ -346,14 +348,15 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
       show_structure <- function(pep_id) {
         req(pep_id != "")
         pep_dir <- file.path(refFolder(md()$df), "protein_structure_predictions")
-        path <- pep_id_to_path(pep_id, pep_dir)
-        path <- ifelse(path == "", "No file found", path)
-        showNotification(paste0("Protein id: ", pep_id, " (", path, ")"))
-        if (path != "No file found") {
-          bslib::nav_select("view", "card")
-          updateTextInput(inputId = "selectedRegion", value = path)
-          shinyjs::runjs("window.scrollTo(0, document.body.scrollHeight);")
+        path <- pep_id_to_path(pep_id, pep_dir)[1]
+        if (!structure_paths_available(path)) {
+          showNotification(paste0(pep_id, ": ", structure_missing_text(pep_id)$title), type = "message")
+          return(invisible())
         }
+        showNotification(paste0("Protein id: ", pep_id, " (", path, ")"))
+        bslib::nav_select("view", "card")
+        updateTextInput(inputId = "selectedRegion", value = path)
+        shinyjs::runjs("window.scrollTo(0, document.body.scrollHeight);")
       }
       observeEvent(input$translon_id_click, show_structure(input$translon_id_click$id))
       df <- reactive(md()$df)

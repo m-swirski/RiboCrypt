@@ -90,6 +90,8 @@ rc_prerender_items <- function() {
     row("qc", "QC library page", "deferred", "RiboCrypt.qc_prerender", TRUE),
     row("translon_orthologs", "Ortholog table (Translon card conservation, Orthologs page)", "deferred",
         c("RiboCrypt.ortholog_prerender", "ribocrypt.translon_preload"), TRUE, verb = "loaded"),
+    row("ortholog_index", "All-species ortholog index (Orthologs page)", "deferred", "RiboCrypt.ortholog_index_prerender", TRUE,
+        verb = "loaded"),
     row("qc_collection", "QC collection and study tabs", "deferred", "RiboCrypt.qc_collection_prerender", FALSE),
     row("translon_atlas_views", "Translons atlas (counts and phone figures)", "deferred", "RiboCrypt.translon_atlas_views_prerender", FALSE),
     row("prewarm_observatory", "Select page modules", "session", "ribocrypt.observatory_prewarm", TRUE, verb = "prewarmed"),

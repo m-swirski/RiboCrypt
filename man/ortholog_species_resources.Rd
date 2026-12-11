@@ -4,7 +4,7 @@
 \alias{ortholog_species_resources}
 \title{Experiments, gene symbols and primary isoforms of one organism (cached)}
 \usage{
-ortholog_species_resources(organism, species, exps_dir)
+ortholog_species_resources(organism, species, exps_dir, index = NULL)
 }
 \description{
 Experiments, gene symbols and primary isoforms of one organism (cached)

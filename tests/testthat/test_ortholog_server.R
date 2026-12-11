@@ -3,14 +3,18 @@
 # phase 3), request -> gene, and auto-draw on isoform change. Species resources, loci and candidates are mocked: the
 # alignment / plotting helpers are covered in test_ortholog.R. No browser, no data on disk, < 2 s.
 
-ortholog_fixture <- function(env = parent.frame()) {
+ortholog_fixture <- function(env = parent.frame(), index = NULL, avail = NULL) {
   orgs <- c("Homo sapiens", "Mus musculus", "Rattus norvegicus", "Danio rerio")
   genes <- data.table::data.table(gene_id = c("ENSG01", "ENSG02", "ENSG03"), symbol = c("XBP1", "ATF4", NA))
   loci <- list(TX1 = list(tx_id = "TX1", protein = "MAAAK", primary = TRUE, n_codons = 6L),
                TX2 = list(tx_id = "TX2", protein = "MAK", primary = FALSE, n_codons = 4L))
   testthat::local_mocked_bindings(
     ortholog_species_table = function(name, organism) data.table::data.table(organism = orgs, name = paste0("all_merged-", orgs)),
-    ortholog_species_resources = function(organism, species, exps_dir) list(organism = organism, genes = genes),
+    ortholog_species_resources = function(organism, species, exps_dir, ...)
+      list(organism = organism, genes = genes, gene_table = unique(genes[, .(gene_id, symbol)])),
+    ortholog_species_index_read = function(...) index,
+    ortholog_available_species = function(...) avail,
+    ortholog_table_option = function(...) NULL,
     ortholog_gene_loci = function(res, gene, retain) loci,
     ortholog_target_candidates = function(target_res, ...)
       data.table::data.table(tx_id = paste0("T_", gsub(" ", "_", target_res$organism)), gene_id = "G", symbol = "Xbp1", source = "table", aa = 5L, score = 10),
@@ -84,5 +88,58 @@ test_that("auto-draw: a settled isoform change draws without a Plot press", {
     expect_identical(plot_trigger(), 2L)
     session$setInputs(ref_tx = "not-an-isoform"); session$elapse(500)
     expect_identical(plot_trigger(), 2L)
+  })
+})
+
+# ---- all-species index: "Compare with" lists only species with an ortholog, read filter, Add all -----------
+index_server_fixture <- function(env = parent.frame()) {
+  avail <- data.table::data.table(organism = c("Danio rerio", "Mus musculus", "Rattus norvegicus"),
+                                  n_genes = 1L, gene_id = c("Z1", "M1", "R1"), symbol = c("xbp1", "Xbp1", "Xbp1"),
+                                  rfp = c(3, 900, 40), rna = NA_real_, route = "ortholog table")
+  index <- list(species = data.table::data.table(organism = c("Homo sapiens", "Mus musculus", "Rattus norvegicus",
+                                                              "Danio rerio")), built_at = "t")
+  ortholog_fixture(env, index = index, avail = avail)
+}
+
+test_that("with the index, the species offered are those with an ortholog that pass the read filter", {
+  withr::local_options(RiboCrypt.ortholog_autoplot = FALSE)
+  fx <- index_server_fixture()
+  shiny::testServer(ortholog_server, args = list(all_exp = fx$all_exp, exps_dir = tempdir()), {
+    session$setInputs(ref_organism = "Homo sapiens", gene = "ENSG01", min_rfp = 10, only_orthologs = TRUE)
+    expect_setequal(pool(), c("Mus musculus", "Rattus norvegicus"))        # zebrafish: 3 reads < 10
+    expect_identical(default_targets(), c("Mus musculus", "Rattus norvegicus"))
+    session$setInputs(min_rfp = 0)
+    expect_setequal(pool(), c("Danio rerio", "Mus musculus", "Rattus norvegicus"))
+    session$setInputs(min_rfp = 100)
+    expect_identical(pool(), "Mus musculus")
+    session$setInputs(only_orthologs = FALSE)                               # every species with merged tracks
+    expect_setequal(pool(), c("Mus musculus", "Rattus norvegicus", "Danio rerio"))
+  })
+})
+
+test_that("Add all selects the whole pool, follows it while unchanged, and asks for a plot", {
+  withr::local_options(RiboCrypt.ortholog_autoplot = FALSE)
+  fx <- index_server_fixture()
+  sent <- list()
+  testthat::local_mocked_bindings(updateSelectizeInput = function(session, inputId, ...) {
+    a <- list(...); if (inputId == "targets" && "selected" %in% names(a)) sent[[length(sent) + 1L]] <<- a$selected
+  }, .package = "RiboCrypt")
+  shiny::testServer(ortholog_server, args = list(all_exp = fx$all_exp, exps_dir = tempdir()), {
+    session$setInputs(ref_organism = "Homo sapiens", gene = "ENSG01", min_rfp = 0, only_orthologs = TRUE,
+                      ref_tx = "TX1", modalities = "RFP", retain_introns = 0L, flank = 0L)
+    expect_identical(sent[[length(sent)]], c("Mus musculus", "Rattus norvegicus"))   # defaults on first fill
+    session$setInputs(add_all = 1)
+    expect_setequal(sent[[length(sent)]], c("Danio rerio", "Mus musculus", "Rattus norvegicus"))
+    expect_true(all_mode())
+    expect_true(wanted$plot)
+    expect_identical(plot_trigger(), 0L)                                    # not with the old selection
+    session$setInputs(targets = c("Danio rerio", "Mus musculus", "Rattus norvegicus"))
+    expect_identical(plot_trigger(), 1L)
+    session$setInputs(min_rfp = 10)                                          # pool shrinks: selection follows
+    expect_setequal(sent[[length(sent)]], c("Mus musculus", "Rattus norvegicus"))
+    session$setInputs(targets = "Mus musculus")                              # user edit leaves "all" mode
+    expect_false(all_mode())
+    session$setInputs(clear_targets = 1)
+    expect_identical(sent[[length(sent)]], character(0))
   })
 })

@@ -19,30 +19,53 @@ ortholog_ui <- function(id, label = "Ortholog") {
                                      "Orthologs come from the ortholog table of the reference collection, else from the same gene symbol.")))),
     sidebarLayout(
     sidebarPanel(width = 3, class = "rc-ortholog-side",
-      selectizeInput(ns("ref_organism"), "Reference organism", choices = NULL),
-      selectizeInput(ns("gene"), "Gene", choices = NULL,
-                     options = list(placeholder = "Type a gene symbol or id")),
-      selectInput(ns("ref_tx"), "Reference isoform", choices = NULL),
-      selectizeInput(ns("targets"), "Compare with", choices = NULL, multiple = TRUE),
-      uiOutput(ns("target_choices")),
-      checkboxGroupInput(ns("modalities"), "Tracks", inline = TRUE,
-                         choices = names(ortholog_modality_suffix),
-                         selected = c("disome", "RFP", "RNA")),
-      rc_advanced_drawer(class = "rc-ortholog-advanced",
-        # the checkbox is not listed: rc_advanced.js reads input.value ("on") when it scans checkboxes
-        defaults = stats::setNames(list(20, 0), ns(c("flank", "retain_introns"))),
-        numericInput(ns("flank"), "Leader / trailer codons", value = 20, min = 0, max = 200, step = 5),
-        numericInput(ns("retain_introns"), "Retain introns up to (nt; 0 = annotation)", value = 0,
-                     min = 0, max = 100, step = 1),
-        checkboxInput(ns("frames"), "Frame-coloured RFP tracks", value = FALSE)),
-      actionButton(ns("go"), "Update plot", class = "btn-primary")
+      # three blocks (design pass 2026-12-10): the reference gene, the species compared with it, what is drawn
+      div(class = "rc-ortholog-block rc-ortholog-block-ref",
+        div(class = "rc-ortholog-block-title", "Reference"),
+        selectizeInput(ns("ref_organism"), "Reference organism", choices = NULL),
+        selectizeInput(ns("gene"), "Gene", choices = NULL,
+                       options = list(placeholder = "Type a gene symbol or id")),
+        selectInput(ns("ref_tx"), "Reference isoform", choices = NULL)),
+      div(class = "rc-ortholog-block rc-ortholog-block-compare",
+        div(class = "rc-ortholog-block-title", "Other species"),
+        div(class = "rc-ortholog-targets",
+          selectizeInput(ns("targets"), "Compare with", choices = NULL, multiple = TRUE,
+                         options = list(placeholder = "Species with an ortholog of the gene", plugins = list("remove_button"))),
+          div(class = "rc-ortholog-target-actions",
+            actionButton(ns("add_all"), "Add all", icon = icon("layer-group"), class = "btn-outline-primary btn-sm",
+                         title = "Compare with every species in the list (all species with an ortholog that pass the read filter)"),
+            actionButton(ns("clear_targets"), "Clear", class = "btn-outline-secondary btn-sm")),
+          div(class = "rc-ortholog-filter",
+            numericInput(ns("min_rfp"), "Min. RFP reads on the ortholog", value = getOption("RiboCrypt.ortholog_min_rfp", 10),
+                         min = 0, step = 10),
+            checkboxInput(ns("only_orthologs"), "Only species with an ortholog", value = TRUE)),
+          uiOutput(ns("target_summary"))),
+        uiOutput(ns("target_choices"))),
+      div(class = "rc-ortholog-block rc-ortholog-block-tracks",
+        div(class = "rc-ortholog-block-title", "Tracks"),
+        checkboxGroupInput(ns("modalities"), "Tracks", inline = TRUE,
+                           choices = names(ortholog_modality_suffix),
+                           selected = c("disome", "RFP", "RNA")),
+        rc_advanced_drawer(class = "rc-ortholog-advanced",
+          # the checkbox is not listed: rc_advanced.js reads input.value ("on") when it scans checkboxes
+          defaults = stats::setNames(list(20, 0), ns(c("flank", "retain_introns"))),
+          numericInput(ns("flank"), "Leader / trailer codons", value = 20, min = 0, max = 200, step = 5),
+          numericInput(ns("retain_introns"), "Retain introns up to (nt; 0 = annotation)", value = 0,
+                       min = 0, max = 100, step = 1),
+          checkboxInput(ns("frames"), "Frame-coloured RFP tracks", value = FALSE))),
+      actionButton(ns("go"), "Update plot", class = "btn-primary rc-ortholog-go")
     ),
-    mainPanel(width = 9,
+    mainPanel(width = 9, class = "rc-ortholog-main",
       uiOutput(ns("notice")),
-      shinycssloaders::withSpinner(uiOutput(ns("plot_ui"))),
-      rc_scroll_x(tableOutput(ns("summary"))),  # wide table scrolls inside the page
-      conditionalPanel("output.has_view", ns = ns,
-        downloadButton(ns("download"), "Codon table (csv)", class = "btn-outline-secondary btn-sm"))
+      div(class = "rc-ortholog-plot", shinycssloaders::withSpinner(uiOutput(ns("plot_ui")))),
+      div(class = "rc-ortholog-result",
+        conditionalPanel("output.has_view", ns = ns,
+          div(class = "rc-ortholog-result-head",
+            tags$b("Alignments"), tags$small(" protein alignment of each ortholog to the reference isoform"),
+            downloadButton(ns("download"), "Codon table (csv)", class = "btn-outline-secondary btn-sm"))),
+        # outside the conditional panel: this output reads view_data() before the first plot request, which
+        # bindEvent(ignoreInit = TRUE) needs (a table hidden until has_view left the first plot empty)
+        rc_scroll_x(tableOutput(ns("summary"))))  # wide table scrolls inside the page
     )
   ))
 }
@@ -55,11 +78,82 @@ ortholog_page_css <- function() {
   .rc-ortholog-head h2.rc-page-title { font-size: 24px; font-weight: 650; margin: 10px 0 2px 0; letter-spacing: -.01em; }
   .rc-ortholog-head .rc-page-sub { color: var(--rc-muted, #74888a); font-size: 14px; margin: 0 0 14px 0; max-width: 78ch; }
   .rc-ortholog-help { margin-left: 6px; cursor: help; color: var(--rc-accent, #218477); }
-  .rc-ortholog-side .selectize-input { min-height: 38px; height: auto; }
+  /* sidebar: a white card (as Home / Contact / Select) of three blocks and the action */
+  .rc-ortholog-side { background: #fff; border: 1px solid var(--rc-border, #e2ebe8); border-radius: 16px; padding: 16px 16px 14px;
+    box-shadow: 0 6px 24px rgba(30, 71, 67, .06); color: var(--rc-ink, #253f47); min-height: 0; margin-bottom: 14px; }
+  .rc-ortholog-block { padding: 0 0 12px; margin: 0 0 12px; border-bottom: 1px solid var(--rc-border, #e2ebe8); }
+  .rc-ortholog-block-title { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; font-weight: 700;
+    color: var(--rc-accent, #218477); margin: 0 0 8px; }
+  .rc-ortholog-side .form-group { margin-bottom: 8px; width: 100%; }
+  .rc-ortholog-side label, .rc-ortholog-side .control-label { font-size: 13px !important; font-weight: 500; color: #4d6367; margin-bottom: 2px; }
+  .rc-ortholog-side .selectize-control.form-control { padding: 0; border: 0; min-height: 0; background: none; }
+  .rc-ortholog-side input.form-control, .rc-ortholog-side select.form-control, .rc-ortholog-side .form-select, .rc-ortholog-side .selectize-input {
+    font-size: 14px !important; padding: 5px 10px; min-height: 34px; height: auto; border-radius: 10px; border-color: #c3d2ce; box-shadow: none; }
+  .rc-ortholog-side select.form-control, .rc-ortholog-side select.form-select { padding-right: 30px; white-space: normal; }
   .rc-ortholog-side .selectize-input .item, .rc-ortholog-side .selectize-dropdown .option { white-space: normal; overflow-wrap: anywhere; }
-  .rc-ortholog-side .rc-advanced { margin: 0 0 12px 0; }
+  .rc-ortholog-side .selectize-dropdown { font-size: 13.5px; }
+  /* Compare with: chips; a long list (Add all) scrolls inside the box instead of pushing the page down */
+  .rc-ortholog-side .rc-ortholog-targets .selectize-control.multi .selectize-input,
+  .rc-ortholog-side .rc-ortholog-targets .selectize-control.multi .selectize-input.has-items { max-height: 190px; overflow-y: auto; padding: 5px 6px 2px !important; }
+  .rc-ortholog-targets .selectize-control.multi .selectize-input > .item { font-size: 12.5px; line-height: 1.3; margin: 0 4px 4px 0;
+    padding: 2px 22px 2px 8px; border-radius: 8px; background: #eef5f3; color: #253f47; border: 0; }
+  .rc-ortholog-targets .selectize-control.multi .selectize-input > .item .remove { border-left: 0; padding: 2px 6px 0; color: #74888a; }
+  .rc-ortholog-targets .selectize-control.multi .selectize-input > .item .remove:hover { background: #dcebe7; color: #1b6f64; }
+  .rc-ortholog-target-actions { display: flex; gap: 6px; margin: -2px 0 10px 0; }
+  .rc-ortholog-side .btn-sm { font-size: 13px; padding: 4px 11px; }
+  .rc-ortholog-side .btn-outline-secondary { color: #253f47; border-color: #c3d2ce; background: #fff; }
+  .rc-ortholog-side .btn-outline-secondary:hover { background: #f2f8f6; color: #1b6f64; border-color: var(--rc-accent, #218477); }
+  /* filter: the label and its number on one line, the checkbox under it */
+  .rc-ortholog-filter { display: block; }
+  .rc-ortholog-filter .form-group { margin-bottom: 4px; }
+  .rc-ortholog-filter .form-group:first-child { display: flex; align-items: center; gap: 8px; }
+  .rc-ortholog-filter .form-group:first-child > label { flex: 1 1 auto; margin: 0; }
+  .rc-ortholog-filter .form-group:first-child > input { flex: 0 0 84px; width: 84px; text-align: right; }
+  .rc-ortholog-side .checkbox, .rc-ortholog-side .checkbox-inline { font-size: 13.5px; margin-top: 0; margin-bottom: 0; }
+  .rc-ortholog-side .checkbox label, .rc-ortholog-side .checkbox-inline { font-size: 13.5px !important; color: #253f47; font-weight: 400; }
+  .rc-ortholog-summary { color: #3c5157; font-size: 12.5px; line-height: 1.4; margin: 8px 0 0; padding: 7px 10px; border-radius: 10px;
+    background: var(--rc-surface, #f6faf8); border: 1px solid var(--rc-border, #e2ebe8); }
+  .rc-ortholog-summary b { color: #1b6f64; font-variant-numeric: tabular-nums; }
+  .rc-ortholog-isoforms { margin-top: 10px; }
+  .rc-ortholog-isoforms > summary { cursor: pointer; font-weight: 500; font-size: 13px; color: #4b7972; margin-bottom: 6px; }
+  .rc-ortholog-isoforms > summary:hover { color: var(--rc-accent, #218477); }
+  .rc-ortholog-isoforms[open] { max-height: 340px; overflow-y: auto; padding-right: 4px; }
+  .rc-ortholog-isoforms .help-block { font-size: 12.5px; }
+  /* tracks: the block title is the label */
+  .rc-ortholog-block-tracks { border-bottom: 0; padding-bottom: 0; }
+  .rc-ortholog-block-tracks .shiny-input-checkboxgroup > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .rc-ortholog-block-tracks .shiny-options-group { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .rc-ortholog-block-tracks .checkbox-inline { margin: 0; padding-left: 0; }
+  .rc-ortholog-side .rc-advanced { margin: 2px 0 0; }
   .rc-ortholog-side .rc-advanced-body { display: block; }
   .rc-ortholog-side .rc-advanced-body .form-group { width: 100%; }
+  .rc-ortholog-go { display: block; width: 100%; font-weight: 600; font-size: 15px; padding: 8px 14px; border-radius: 12px; }
+  /* the action stays in view while the sidebar scrolls (long species list, open isoform choices) */
+  .rc-ortholog-go { position: sticky; bottom: 0; margin-top: 12px; box-shadow: 0 -10px 10px 4px #fff, 0 8px 0 6px #fff; }
+  /* result: the plot in a frame, the alignment table as a quiet card */
+  .rc-ortholog-plot { border: 1px solid var(--rc-border, #e2ebe8); border-radius: 16px; background: #fff; padding: 8px 8px 4px; min-height: 120px; overflow: hidden; }
+  .rc-ortholog-result { margin-top: 14px; }
+  .rc-ortholog-result-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-bottom: 4px; color: var(--rc-ink, #253f47); }
+  .rc-ortholog-result-head b { font-size: 16px; }
+  .rc-ortholog-result-head small { color: var(--rc-muted, #74888a); font-size: 13px; flex: 1 1 220px; }
+  .rc-ortholog-result-head .btn { font-size: 13px; padding: 4px 11px; color: #253f47; border-color: #c3d2ce; background: #fff; }
+  .rc-ortholog-result-head .btn:hover { background: #f2f8f6; color: #1b6f64; border-color: var(--rc-accent, #218477); }
+  .rc-ortholog-result table { font-size: 13px; color: var(--rc-ink, #253f47); margin-bottom: 0; white-space: nowrap; }
+  .rc-ortholog-result table th { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--rc-muted, #74888a); font-weight: 600;
+    border-bottom: 1px solid var(--rc-border, #e2ebe8); }
+  .rc-ortholog-result table td { padding: 5px 10px; border-color: #eef3f1; font-variant-numeric: tabular-nums; }
+  .rc-ortholog-result table td:first-child { font-style: italic; }
+  @media (min-width: 992px) { .rc-ortholog-side { position: sticky; top: calc(var(--rc-ctx-h, 52px) + 12px);
+    max-height: calc(100vh - var(--rc-ctx-h, 52px) - 24px); overflow-y: auto; } }
+  @media (max-width: 767px) {
+    .rc-ortholog-head h2.rc-page-title { font-size: 22px; }
+    .rc-ortholog-side { padding: 14px 14px 12px; }
+    .rc-ortholog-side .rc-ortholog-targets .selectize-control.multi .selectize-input { max-height: 150px; }
+    .rc-ortholog-isoforms[open] { max-height: 380px; }
+    .rc-ortholog-go { position: static; box-shadow: none; }
+    .rc-ortholog-side .btn-sm { padding: 6px 12px; }
+    .rc-ortholog-plot { padding: 4px 2px 2px; border-radius: 12px; }
+  }
   ")))
 }
 
@@ -83,6 +177,9 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
     blocked <- !is.null(rc_access_context())
     species <- ortholog_species_table(all_exp$name, all_exp$organism)
     organisms <- unique(species$organism)
+    # all-species index (R/ortholog_species_index.R): species with an ortholog of the gene, read filter, fast
+    # resources and loci. NULL (no index file): every species with merged tracks is offered, as before.
+    index <- if (!blocked) tryCatch(ortholog_species_index_read(), error = function(e) NULL)
     is_cellphone <- rc_session_is_cellphone(session)
 
     observe({
@@ -107,17 +204,18 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
     })
     # Plot when ready (speed budget, app v2 phase 3): a Plot press or a request that arrives before the
     # selectors are filled used to be dropped (the page stayed empty until Plot was pressed again).
-    wanted <- reactiveValues(plot = FALSE, gene = NULL, first_done = FALSE)
+    wanted <- reactiveValues(plot = FALSE, gene = NULL, targets = NULL, first_done = FALSE)
     plot_trigger <- reactiveVal(0L)
     observeEvent(input$go, wanted$plot <- TRUE)
     observe({
       req(wanted$plot)
       locus <- ref_locus()                               # gene and isoform selected and consistent
-      req(ortholog_plot_ready(wanted$gene, input$gene, input$targets, wanted$first_done,
-                              ortholog_default_targets(organisms, ref_res()$organism)))
+      req(ortholog_plot_ready(wanted$gene, input$gene, input$targets, wanted$first_done, default_targets()))
+      # "Add all": drawn once the client sent the new selection (not with the previous one)
+      req(is.null(wanted$targets) || setequal(input$targets, wanted$targets))
       chosen_targets()
       isolate({
-        wanted$plot <- FALSE; wanted$gene <- NULL; wanted$first_done <- TRUE
+        wanted$plot <- FALSE; wanted$gene <- NULL; wanted$targets <- NULL; wanted$first_done <- TRUE
         plot_trigger(plot_trigger() + 1L)
       })
     })
@@ -125,7 +223,7 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
     flank <- reactive(as.integer(min(200, max(0, input$flank %||% 0, na.rm = TRUE))))
     ref_res <- reactive({
       req(!blocked, input$ref_organism %in% organisms)
-      ortholog_species_resources(input$ref_organism, species, exps_dir)
+      ortholog_species_resources(input$ref_organism, species, exps_dir, index = index)
     })
 
     observeEvent(ref_res(), {
@@ -136,9 +234,72 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       if (is.na(default)) default <- g$gene_id[which(toupper(g$symbol) == "XBP1")[1]]
       if (is.na(default)) default <- g$gene_id[1]
       updateSelectizeInput(session, "gene", choices = choices, selected = default, server = TRUE)
+      if (is.null(index)) {
+        others <- setdiff(organisms, ref_res()$organism)
+        updateSelectizeInput(session, "targets", choices = others,
+                             selected = ortholog_default_targets(organisms, ref_res()$organism))
+      }
+    })
+
+    # ---- "Compare with": species with an ortholog of the gene (index), read filter, Add all ----------
+    # avail: ortholog_available_species() for the selected gene (all species at once, ~0.1 s); pool: the species
+    # offered (with an ortholog, merged RFP reads on it >= min_rfp); the selection follows the pool: kept where
+    # possible, defaults when nothing is left, the whole pool after "Add all" until the user changes it.
+    avail <- reactive({
+      req(!is.null(index), input$gene)
+      g <- ref_res()$gene_table
+      sym <- g$symbol[match(input$gene, g$gene_id)]
+      ortholog_available_species(index, ref_res()$organism, input$gene, sym, ortholog_table_option(table_source()),
+                                 organisms = intersect(organisms, index$species$organism))
+    })
+    pool <- reactive({
       others <- setdiff(organisms, ref_res()$organism)
-      updateSelectizeInput(session, "targets", choices = others,
-                           selected = ortholog_default_targets(organisms, ref_res()$organism))
+      if (is.null(index) || isFALSE(input$only_orthologs)) return(others)
+      intersect(ortholog_filter_species(avail(), input$min_rfp), others)
+    })
+    default_targets <- reactive({
+      if (is.null(index)) return(ortholog_default_targets(organisms, ref_res()$organism))
+      ortholog_default_targets(pool(), ref_res()$organism, avail())
+    })
+    all_mode <- reactiveVal(FALSE)
+    observeEvent(list(pool(), avail()), {
+      req(!is.null(index))
+      p <- pool()
+      a <- avail()
+      labels <- if (!is.null(a) && nrow(a)) {
+        lab <- ortholog_species_labels(a[organism %in% p])
+        c(lab, stats::setNames(setdiff(p, lab), setdiff(p, lab)))
+      } else stats::setNames(p, p)
+      cur <- isolate(input$targets)
+      sel <- if (isolate(all_mode())) p else intersect(cur, p)
+      if (!length(sel)) sel <- default_targets()
+      updateSelectizeInput(session, "targets", choices = labels[order(names(labels))], selected = sel)
+    }, ignoreNULL = FALSE)
+    observeEvent(input$add_all, {
+      all_mode(TRUE)
+      p <- pool()
+      updateSelectizeInput(session, "targets", selected = p)
+      if (length(p)) wanted$targets <- p
+      wanted$plot <- TRUE  # an explicit request for the comparison: drawn once the selection arrived
+    })
+    observeEvent(input$clear_targets, {
+      all_mode(FALSE)
+      updateSelectizeInput(session, "targets", selected = character(0))
+    })
+    observeEvent(input$targets, {
+      if (isolate(all_mode()) && !setequal(input$targets, isolate(pool()))) all_mode(FALSE)
+    }, ignoreNULL = FALSE, ignoreInit = TRUE)
+    output$target_summary <- renderUI({
+      if (is.null(index)) return(NULL)
+      a <- avail(); p <- pool()
+      g <- ref_res()$gene_table; sym <- g$symbol[match(input$gene, g$gene_id)]
+      gene_lab <- if (is.na(sym)) input$gene else sym
+      n_unindexed <- length(setdiff(setdiff(organisms, ref_res()$organism), index$species$organism))
+      # one text node per part (textContent stays the plain sentence); the two counts that matter are bold
+      tags$p(class = "rc-ortholog-summary", HTML(sprintf(
+        "<b>%d</b> of %d species have an ortholog of %s; <b>%d</b> pass the read filter.%s", nrow(a),
+        length(setdiff(organisms, ref_res()$organism)), htmltools::htmlEscape(gene_lab), length(intersect(a$organism, p)),
+        if (n_unindexed) sprintf(" %d species %s not in the species index.", n_unindexed, if (n_unindexed == 1L) "is" else "are") else "")))
     })
 
     ref_loci <- reactive({
@@ -169,7 +330,8 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
 
     target_res <- reactive({
       targets <- intersect(input$targets, organisms)
-      stats::setNames(lapply(targets, ortholog_species_resources, species = species, exps_dir = exps_dir), targets)
+      stats::setNames(lapply(targets, ortholog_species_resources, species = species, exps_dir = exps_dir,
+                             index = index), targets)
     })
     # Ortholog table product: the collection of the reference organism (when it is the active
     # collection), else options(RiboCrypt.ortholog_table =), else same-symbol matching.
@@ -184,13 +346,17 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
     })
     output$target_choices <- renderUI({
       cand <- candidates()
-      tagList(lapply(names(cand), function(o) {
+      if (!length(cand)) return(NULL)
+      items <- lapply(names(cand), function(o) {
         cd <- cand[[o]]
         if (!nrow(cd)) return(helpText(o, ": no ortholog candidate found"))
         labels <- sprintf("%s %s (%d aa, score %.0f, %s)", cd$symbol, cd$tx_id, cd$aa, cd$score, cd$source)
         selectInput(session$ns(paste0("cand_", make.names(o))), paste(o, "ortholog / isoform"),
                     choices = stats::setNames(cd$tx_id, labels), selected = cd$tx_id[1])
-      }))
+      })
+      # many species (e.g. after "Add all"): the isoform choices fold away
+      tags$details(class = "rc-ortholog-isoforms", open = if (length(cand) <= 3L) NA else NULL,
+                   tags$summary(sprintf("Ortholog isoforms (%d species)", length(cand))), tagList(items))
     })
     chosen_targets <- reactive({
       cand <- candidates()

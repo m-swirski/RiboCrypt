@@ -28,7 +28,7 @@ ortholog_candidate_genes(
 data.table(gene_id, symbol, source, type)
 }
 \description{
-First from the ortholog table (if given and it has hits), else the same gene symbol
-(case-insensitive).
+First from the ortholog table (if given and it has hits), then through a hub organism (human, mouse)
+of the table when the pair itself is absent, else (same kingdom only) the same gene symbol (case-insensitive).
 }
 \keyword{internal}

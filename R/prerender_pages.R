@@ -31,6 +31,11 @@ rc_app_prerender <- function(all_exp, all_exp_meta, metadata, browser_options) {
     if (!rc_translon_ortholog_prerender(rc_read_experiment(sp, validate = FALSE), browser_options))
       rc_init_unavailable("no ortholog table (<collection>/app_products/ortholog_table.fst or options(RiboCrypt.ortholog_table))")
   })
+  # All-species ortholog index (R/ortholog_species_index.R, ~2 s): species with an ortholog of a gene, fast loci
+  rc_init_step(item = "ortholog_index", defer = TRUE, expr = {
+    if (is.null(ortholog_species_index_read()))
+      rc_init_unavailable("no all-species ortholog index (options(RiboCrypt.ortholog_species_index) or <processed_data>/ortholog_tables/ortholog_species_index/)")
+  })
   # Atlas in numbers: tables and default plots (desktop and phone), shared by all sessions
   rc_init_step(item = "census", unavailable = no_metadata, defer = TRUE,
                expr = census_prerender(metadata, all_exp, all_exp_meta$name))

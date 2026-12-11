@@ -70,6 +70,7 @@ ortholog_ui <- function(id, label = "Ortholog") {
     mainPanel(width = 9, class = "rc-ortholog-main",
       uiOutput(ns("notice")),
       div(class = "rc-ortholog-plot", shinycssloaders::withSpinner(uiOutput(ns("plot_ui")))),
+      uiOutput(ns("motif_note")),
       div(class = "rc-ortholog-result",
         conditionalPanel("output.has_view", ns = ns,
           div(class = "rc-ortholog-result-head",
@@ -137,6 +138,8 @@ ortholog_page_css <- function() {
   .rc-ortholog-block-tracks .shiny-options-group { display: flex; flex-wrap: wrap; gap: 4px 14px; }
   .rc-ortholog-block-tracks .checkbox-inline { margin: 0; padding-left: 0; }
   .rc-ortholog-side .rc-advanced { margin: 2px 0 0; }
+  .rc-ortholog-motif-note { color: var(--rc-muted, #74888a); font-size: 13px; margin: 6px 4px 0; }
+  .rc-ortholog-motif-note .fa { margin-right: 5px; color: var(--rc-accent, #218477); }
   .rc-ortholog-side .rc-ortholog-motifs textarea { font-family: var(--bs-font-monospace, monospace); font-size: 12.5px !important; }
   .rc-ortholog-side .rc-advanced-body { display: block; }
   .rc-ortholog-side .rc-advanced-body .form-group { width: 100%; }
@@ -419,6 +422,7 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       ortholog_motifs_resolve(d$ref, custom_motifs(), builtin = !isFALSE(input$known_motifs),
                               other_loci = loci[setdiff(names(loci), d$ref$tx_id)])
     })
+    output$motif_note <- renderUI(if (plot_trigger() > 0L) ortholog_motif_note(motifs()))
     plot_obj <- reactive(ortholog_plot(view_data(), frames = isTRUE(input$frames), is_cellphone = is_cellphone,
                                        motifs = motifs()))
     output$plot_ui <- renderUI({

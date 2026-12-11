@@ -804,7 +804,7 @@ ortholog_plot <- function(data, frames = FALSE, is_cellphone = FALSE, motifs = N
   row_labels <- compact || is_cellphone
   tick_size <- if (is_cellphone) 10 else 11
   panels <- list(); rows <- numeric(); kind <- character()
-  if (!is.null(motifs) && (nrow(motifs) || length(attr(motifs, "missing")))) {
+  if (!is.null(motifs) && nrow(motifs)) {
     mp <- ortholog_motif_panel(motifs, xs, is_cellphone)
     panels[[1L]] <- mp$panel; rows <- mp$lanes; kind <- "motif"
   }

@@ -56,6 +56,8 @@ test_that("resolve: built-in motifs follow the gene (any species), custom motifs
   rs <- ortholog_motifs_resolve(xbp1s, other_loci = list(TXU = list(protein = xbp1u_human)))
   expect_identical(nrow(rs), 0L)
   expect_match(attr(rs, "missing"), "arrest peptide: not on TXS \\(on TXU\\)")
+  expect_match(as.character(ortholog_motif_note(rs)), "Choose that isoform")
+  expect_null(ortholog_motif_note(r))
   # other genes: nothing built in
   expect_identical(nrow(ortholog_motifs_resolve(list(symbol = "ACTB", protein = "MDDDIAALVVDNGSGMCK"))), 0L)
   # custom
@@ -93,4 +95,21 @@ test_that("ortholog_plot draws the motif row on top (box, label, marker), SVG on
   expect_identical(as.character(b$layout$yaxis$ticktext), "Motifs")
   # nothing to show: no row
   expect_identical(ortholog_plot(data, motifs = ortholog_motifs_resolve(list(symbol = "G", protein = "AAA")))$height, base$height)
+})
+
+test_that("built-in motifs: peptides checked against the annotated proteins (2026-12-11)", {
+  k <- ortholog_known_motifs()
+  # annotated proteins of the app references (SecM AAC73208, TnaC AAC76730, MifM CAE01460, CGS1 AT3G01120.1 prefix)
+  prot <- list(SecM_AS = paste0("VSGILTRWRQFGKRYFWPHLLLGMVAASLGLPALSNAAEPNAPAKATTRNHEPSAKVNFGQLALLEANTRRPNSNYSVDYWHQHAIRTVIRH",
+                                "LSFAMAPQTLPVAEESLPLQAQHLALLDTLSALLTQEGTPSEKGYRIDYAHFTPQAKFSTPVWISQAQGIRAGPQRLT"),
+               TnaC_AP = "MNILHICVTSKWFNIDNKIVDHRP",
+               MifM_AS = "MTMFVESINDVLFLVDFFTIILPALTAIGIAFLLRECRAGEQWKSKRTDEHQTVFHINRTDFLIIIYHRITTWIRKVFRMNSPVNDEEDAGSLLL",
+               CGS1_MTO1 = "MAVSSFQCPTIFSSSSISGFQCRSDPDLVGSPVGGSSRRRVHASAGISSSFTGDAGLSSRILRFPPNFVRQLSIKARRNCSNIGVAQIVAAKWSNNPSS")
+  for (id in names(prot)) {
+    x <- k[motif_id == id]
+    expect_identical(ortholog_find_peptide(x$peptide, prot[[id]], 0), x$start_aa, info = id)
+  }
+  expect_identical(substr(prot$SecM_AS, 165, 165), "G")
+  expect_identical(substr(prot$MifM_AS, 89, 89), "D")
+  expect_identical(substr(prot$CGS1_MTO1, 94, 94), "S")
 })

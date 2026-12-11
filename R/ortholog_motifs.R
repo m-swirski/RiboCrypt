@@ -172,7 +172,7 @@ ortholog_motif_lanes <- function(start, end) {
 }
 
 #' Plotly panel of the motif row
-#' @param motifs ortholog_motifs_resolve() table (at least one row, or a "missing" note)
+#' @param motifs ortholog_motifs_resolve() table (at least one row; its "missing" notes are shown by the page)
 #' @param xs numeric, the reference axis (columns of the heatmaps)
 #' @return list(panel, lanes)
 #' @keywords internal
@@ -203,14 +203,18 @@ ortholog_motif_panel <- function(motifs, xs, is_cellphone = FALSE) {
       }
     }
   }
-  missing <- attr(motifs, "missing")
-  if (length(missing)) {
-    p <- plotly::add_trace(p, x = min(xs), y = lanes - 0.5, type = "scatter", mode = "text",
-                           text = paste(missing, collapse = "; "), textposition = "middle right",
-                           textfont = list(size = 11, color = "#74888a"), hoverinfo = "skip", showlegend = FALSE)
-  }
   p <- plotly::layout(p, yaxis = list(range = c(lanes, 0), showgrid = FALSE, zeroline = FALSE, ticks = "",
                                       tickvals = (seq_len(lanes) - 0.5)[1], ticktext = "Motifs",
                                       tickfont = list(size = if (is_cellphone) 10 else 11, color = ink), fixedrange = TRUE))
   list(panel = p, lanes = lanes)
+}
+
+#' Note under the ortholog plot: built-in motifs of the gene that are not on the reference isoform, custom peptides
+#' not found (attribute "missing" of ortholog_motifs_resolve())
+#' @keywords internal
+ortholog_motif_note <- function(motifs) {
+  missing <- attr(motifs, "missing")
+  if (!length(missing)) return(NULL)
+  shiny::tags$p(class = "rc-ortholog-motif-note", shiny::icon("circle-info"),
+                paste0(paste(missing, collapse = "; "), ". Choose that isoform under Reference isoform to see the box."))
 }

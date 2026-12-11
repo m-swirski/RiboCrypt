@@ -88,12 +88,16 @@ test_that("Select page: simple card first, everything else behind Advanced with 
   for (id in old) expect_gt(pos(sprintf('id="%s"', id)), 0, label = id)
   ids <- regmatches(ui, gregexpr('id="obs-[^"]+"', ui))[[1]]
   expect_false(any(duplicated(ids)), info = paste(ids[duplicated(ids)], collapse = " "))
-  # ... and sit after the Advanced toggle, inside blocks that are hidden until it is pressed
+  # ... and sit inside the blocks that are hidden until Advanced is pressed (2026-12-10: the Groups card with the
+  # "Make groups" dropdown before the Compare card, the library table after the map; test_select_advanced_layout.R)
   toggle <- pos('class="rc-select-more-toggle"')
   expect_gt(toggle, pos('id="obs-subset_builder-levels"'))
+  adv <- gregexpr('class="[^"]*rc-select-adv-only', ui)[[1]]
+  expect_length(adv, 2L)
+  groups_end <- pos('class="rc-simple rc-card"')
+  in_adv <- function(p) (p > adv[1] && p < groups_end) || p > adv[2]
   for (id in setdiff(old, c("obs-dff", "obs-color_by", "obs-umap_view")))
-    expect_gt(pos(sprintf('id="%s"', id)), toggle, label = id)
-  expect_equal(lengths(regmatches(ui, gregexpr("rc-select-adv-only", ui, fixed = TRUE))), 2L)
+    expect_true(in_adv(pos(sprintf('id="%s"', id))), label = id)
   expect_match(ui, 'aria-expanded="false"', fixed = TRUE)
   expect_lt(pos("rc-select-side"), pos("rc-select-main"))      # the action card comes before the map (phones: on top)
   # tab values the server and old links use

@@ -111,8 +111,8 @@ rc_selection_simple_ui <- function(id, top = NULL, bottom = NULL) {
     choices = stats::setNames("", placeholder), options = list(placeholder = placeholder))
   shiny::div(class = "rc-simple rc-card",
     top,
-    shiny::uiOutput(ns("simple_status"), class = "rc-simple-status"),
-    shiny::div(class = "rc-simple-compare",
+    shiny::uiOutput(ns("simple_status"), class = "rc-simple-status rc-select-basic-only"),
+    shiny::div(class = "rc-simple-compare rc-select-basic-only",
       shiny::div(class = "rc-simple-title",
         title = "Pick one value to look at only those libraries, or two values to compare them. More than 2 groups, other fields and Run lists: Advanced.",
         shiny::tags$b("Compare"), shiny::tags$small(class = "text-muted", " optional"),
@@ -123,7 +123,7 @@ rc_selection_simple_ui <- function(id, top = NULL, bottom = NULL) {
         shiny::div(class = "rc-simple-vs", "vs"),
         shiny::div(class = "rc-simple-value", pick("simple_b", "Group B", "none")))),
     shiny::uiOutput(ns("levels")),
-    bottom)
+    if (!is.null(bottom)) shiny::div(class = "rc-select-basic-only", bottom))
 }
 
 #' Selection panel UI ("Advanced" of the Select page): the sources that make groups, as tabs
@@ -188,14 +188,39 @@ rc_selection_panel_ui <- function(id, groups_ui, templates = NULL, map = NULL) {
 #' "Groups" card of the Select page: new group from the highlight, the group list, set operations
 #' @param id module id of rc_subset_builder_server()
 #' @param groups_ui UI of the selection groups (rc_selgroups_ui())
+#' @param tools UI at the right of the card title (Select, Advanced: the "Make groups" dropdown,
+#' rc_selection_builder_dropdown())
 #' @keywords internal
-rc_selection_groups_card <- function(id, groups_ui) {
+rc_selection_groups_card <- function(id, groups_ui, tools = NULL) {
   ns <- shiny::NS(id)
   shiny::div(class = "rc-selection-groups rc-card",
-    shiny::div(class = "rc-selection-head", shiny::tags$b("Groups"),
-      shiny::tags$small(class = "text-muted", " the libraries every analysis page uses.")),
+    shiny::div(class = "rc-selection-head rc-select-adv-head",
+      shiny::div(class = "rc-select-adv-title", shiny::tags$b("Groups"),
+        shiny::tags$small(class = "text-muted", " the libraries every analysis page uses.")),
+      tools),
     groups_ui,
     shiny::tags$small(class = "text-muted rc-level-coverage", shiny::textOutput(ns("level_coverage"), inline = TRUE)))
+}
+
+#' "Make groups" dropdown of the Select page (Advanced, 2026-12-10): the group sources of rc_selection_panel_ui()
+#' (templates, metadata filter, Run list, clusters, save, map options) in a panel that opens over the page
+#'
+#' A <details> element: the inputs stay in the page (bound, readable by the server, URL settings and share links)
+#' while the panel is closed. inst/js/rc_select_simple.js closes it on Escape / a click outside and tells Shiny
+#' that the outputs inside became visible.
+#' @param id module id of rc_subset_builder_server()
+#' @param templates,map UI of the "Templates" and "Map" tabs (NULL = no such tab)
+#' @param builder_id id of the <details> element
+#' @keywords internal
+rc_selection_builder_dropdown <- function(id, templates = NULL, map = NULL, builder_id = NULL) {
+  shiny::tags$details(class = "rc-select-adv-builder", id = builder_id,
+    shiny::tags$summary(class = "btn btn-outline-primary btn-sm rc-select-adv-builder-toggle",
+      title = "Make groups from a template, a metadata filter, a Run list or heatmap clusters",
+      shiny::icon("wand-magic-sparkles"), shiny::tags$span("Make groups"),
+      shiny::tags$span(class = "rc-select-adv-caret", `aria-hidden` = "true")),
+    shiny::div(class = "rc-select-adv-builder-menu", role = "group", `aria-label` = "Make groups",
+      shiny::tags$button(type = "button", class = "btn-close rc-select-adv-builder-close", `aria-label` = "Close"),
+      rc_selection_panel_ui(id, groups_ui = NULL, templates = templates, map = map)))
 }
 
 #' Compact "Copy link" button of the metadata filter (the link text is kept in a visually hidden

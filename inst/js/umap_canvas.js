@@ -344,8 +344,11 @@
     var w = Math.floor(this.stage.clientWidth);
     if (!w) return;
     this.early();
-    // phones: at most 70 % of the viewport; desktop: the whole plot stays inside the first screen
-    var h = this.phone ? Math.round(Math.min(w, window.innerHeight * 0.7)) : Math.round(Math.max(380, Math.min(680, w * 0.9, window.innerHeight - 330)));
+    // phones: at most 60 % of the viewport; desktop: the plot stays inside the first screen, in Select's Advanced
+    // with the start of the library table below it (2026-12-10: shorter, was max(380, min(680, 0.9 w, vh - 330)))
+    var adv = !!(this.root.closest && this.root.closest(".rc-select-page.rc-adv-open"));
+    var h = this.phone ? Math.round(Math.min(w * 0.9, window.innerHeight * 0.6))
+                       : Math.round(Math.max(320, Math.min(580, w * 0.72, window.innerHeight - (adv ? 560 : 420))));
     this.root.classList.toggle("rc-umap-narrow", this.root.clientWidth < 700);
     if (!force && w === this.w && h === this.h) return;
     var dpr = window.devicePixelRatio || 1; this.w = w; this.h = h; this.dpr = dpr;

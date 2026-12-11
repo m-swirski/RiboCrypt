@@ -191,7 +191,7 @@ rc_selection_panel_ui <- function(id, groups_ui, templates = NULL, map = NULL) {
 #' @param tools UI at the right of the card title (Select, Advanced: the "Make groups" dropdown,
 #' rc_selection_builder_dropdown())
 #' @keywords internal
-rc_selection_groups_card <- function(id, groups_ui, tools = NULL) {
+rc_selection_groups_card <- function(id, groups_ui, tools = NULL, open_slot = FALSE) {
   ns <- shiny::NS(id)
   shiny::div(class = "rc-selection-groups rc-card",
     shiny::div(class = "rc-selection-head rc-select-adv-head",
@@ -199,7 +199,10 @@ rc_selection_groups_card <- function(id, groups_ui, tools = NULL) {
         shiny::tags$small(class = "text-muted", " the libraries every analysis page uses.")),
       tools),
     groups_ui,
-    shiny::tags$small(class = "text-muted rc-level-coverage", shiny::textOutput(ns("level_coverage"), inline = TRUE)))
+    shiny::tags$small(class = "text-muted rc-level-coverage", shiny::textOutput(ns("level_coverage"), inline = TRUE)),
+    # Select page, Advanced (Håkon 2026-12-11): the simple card (restore notice, "Open in Single locus", "Other views")
+    # moves in here (inst/js/rc_select_simple.js), so Advanced shows one card instead of two
+    if (isTRUE(open_slot)) shiny::div(class = "rc-select-adv-open-slot"))
 }
 
 #' "Make groups" dropdown of the Select page (Advanced, 2026-12-10): the group sources of rc_selection_panel_ui()

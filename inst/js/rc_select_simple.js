@@ -15,8 +15,19 @@
     var d = builderOf(page);
     if (d && d.open !== open) d.open = open;  // the "toggle" event does the rest
   }
+  // Advanced (Håkon 2026-12-11): the simple card (Compare parts hidden by CSS; restore notice, "Open in Single locus",
+  // "Other views" left) moves into the Groups card, back on "Back to basic". Moving keeps the Shiny bindings.
+  function placeSimple(page, open) {
+    var card = page.querySelector(".rc-simple");
+    var slot = page.querySelector(".rc-select-adv-open-slot");
+    var home = page.querySelector(".rc-select-simple-home");
+    if (!card || !slot || !home) return;
+    var target = open ? slot : home;
+    if (card.parentNode !== target) target.appendChild(card);
+  }
   function set(page, open) {
     page.classList.toggle("rc-adv-open", open);
+    placeSimple(page, open);
     if (!open) setBuilder(page, false);
     var b = page.querySelector(".rc-select-more-toggle");
     if (b) b.setAttribute("aria-expanded", open ? "true" : "false");
@@ -54,7 +65,7 @@
       }
     });
   }
-  window.rcSelectSimple = { opensAdvanced: opensAdvanced, init: init, set: set, setBuilder: setBuilder };
+  window.rcSelectSimple = { opensAdvanced: opensAdvanced, init: init, set: set, setBuilder: setBuilder, placeSimple: placeSimple };
   if (typeof document !== "undefined") {
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
     if (window.jQuery) jQuery(document).on("shiny:sessioninitialized", init);

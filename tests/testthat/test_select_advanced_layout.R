@@ -124,3 +124,17 @@ test_that("design pass: the Advanced toggle has one label per state and the map 
   expect_match(css, ".rc-select-page.rc-adv-open .rc-select-more-opened { display: inline; }", fixed = TRUE)
   expect_match(css, ".rc-select-page.rc-adv-open .rc-select-note { display: none; }", fixed = TRUE)
 })
+
+test_that("Advanced: the simple card (Open in Single locus / Other views) moves into the Groups card (2026-12-11)", {
+  card <- as.character(rc_selection_groups_card("sb", shiny::div(), open_slot = TRUE))
+  expect_match(card, "rc-select-adv-open-slot", fixed = TRUE)
+  expect_false(grepl("rc-select-adv-open-slot", as.character(rc_selection_groups_card("sb", shiny::div())), fixed = TRUE))
+  ui <- as.character(observatory_selector_ui("sel", data.table::data.table(name = "all_samples-Homo_sapiens", samples = 1L),
+                                             c(default_experiment_meta = "all_samples-Homo_sapiens")))
+  # the slot sits in the Groups card, the simple card in its home before Advanced opens
+  expect_lt(regexpr("rc-select-adv-open-slot", ui), regexpr("rc-select-simple-home", ui))
+  expect_match(ui, "rc-select-simple-home\">\\s*<div class=\"rc-simple rc-card")
+  js <- paste(readLines(system.file("js", "rc_select_simple.js", package = "RiboCrypt")), collapse = "\n")
+  expect_match(js, "placeSimple(page, open);", fixed = TRUE)
+  expect_match(js, "var target = open ? slot : home;", fixed = TRUE)
+})

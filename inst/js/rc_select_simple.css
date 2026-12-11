@@ -65,8 +65,11 @@
 .rc-select-adv-groups .rc-selection-groups { margin-top: 0; position: relative; }
 .rc-select-adv-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px 10px; flex-wrap: wrap; }
 .rc-select-adv-title { flex: 1 1 180px; min-width: 0; }
-/* the Compare card keeps only the restore notice and the "Open in" actions */
+/* the Compare card keeps only the restore notice and the "Open in" actions; it sits inside the Groups card (2026-12-11) */
 .rc-select-page.rc-adv-open .rc-simple { padding: 10px 12px; gap: 8px; border-radius: 10px; }
+.rc-select-adv-open-slot:empty { display: none; }
+.rc-select-adv-open-slot { border-top: 1px solid #eef0f2; margin-top: 8px; padding-top: 8px; }
+.rc-select-page.rc-adv-open .rc-select-adv-open-slot .rc-simple { border: 0; padding: 0; background: none; box-shadow: none; }
 .rc-select-page.rc-adv-open .rc-simple .rc-level-chooser { border-top: 0; padding-top: 0; }
 .rc-select-page.rc-adv-open .rc-select-more-toggle { margin-top: 0; }
 .rc-select-page.rc-adv-open .rc-select-more-hint { display: none; }

@@ -63,7 +63,8 @@ observatory_selector_ui <- function(id, meta_experiment_list, browser_options, m
   # Simple by default (SELECT_DESIGN.md, 2026-12-08): species, one card (status, Compare A vs B, "Open in Single
   # locus", one template) and the map with "Colour by" only. Every other control keeps its id and server code and
   # is shown by the "Advanced" toggle (groups card in place of the Compare card, with "Make groups" = templates, filters,
-  # Run lists, map options as a dropdown; library table below the map).
+  # Run lists, map options as a dropdown; library table below the map). Advanced (2026-12-11): the Compare card is
+  # gone; its "Open in Single locus" / "Other views" move into the Groups card.
   umap_dims <- shiny::div(class = "rc-select-dims-box",
     # Higher-dimensional UMAPs are a power-user view (design 2026-12-04): same inputs and defaults; the drawer opens
     # by itself when a link / bookmark sets a non-default dimensionality or axis.
@@ -98,8 +99,10 @@ observatory_selector_ui <- function(id, meta_experiment_list, browser_options, m
           shiny::div(class = "rc-select-adv-only rc-select-adv-groups",
             rc_selection_groups_card(ns("subset_builder"), rc_selgroups_ui(ns("groups")),
               tools = rc_selection_builder_dropdown(ns("subset_builder"), templates = observatory_presets_ui(ns, "templates"),
-                                                    map = umap_dims, builder_id = ns("builder")))),
-          rc_selection_simple_ui(ns("subset_builder"), top = observatory_presets_ui(ns, "notice"), bottom = observatory_presets_ui(ns, "default")),
+                                                    map = umap_dims, builder_id = ns("builder")), open_slot = TRUE)),
+          # Advanced moves the simple card into the Groups card (.rc-select-adv-open-slot) and back on "Back to basic"
+          shiny::div(class = "rc-select-simple-home",
+            rc_selection_simple_ui(ns("subset_builder"), top = observatory_presets_ui(ns, "notice"), bottom = observatory_presets_ui(ns, "default"))),
           shiny::tags$button(type = "button", class = "rc-select-more-toggle", id = ns("advanced"), `aria-expanded` = "false",
             `aria-controls` = ns("advanced_body"),
             # one label per state (CSS shows one): the open page offers the way back

@@ -91,6 +91,7 @@ bottom_panel_shiny <- function(mainPlotControls, templates = NULL) {
     ncustom = length(custom_bigwig_panels[[1]])
   )
   bottom_panel$explain_expected <- explain_data$expected
+  bottom_panel$explain_data <- explain_data  # R5-04/09: window card + export of the current view
   bottom_panel$mappability_shading <- mappability_shading_controller(
     controls$mappability_shading, df, annotation_list$display_range,
     controls$mappability_shading_threshold %||% rc_mappability_shading_threshold()

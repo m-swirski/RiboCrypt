@@ -25,6 +25,7 @@
 #' @noRd
 explain_layer_choices <- function(store = NULL) {
   ch <- c("Window status" = "status", "Expected E on P-sites" = "expected",
+          "Residual log2 O/E" = "residual",
           "AlphaFold pLDDT" = "plddt", "UniProt features" = "features")
   if (!is.null(store$translons)) ch <- c(ch, "Translon calls" = "translons")
   if (isTRUE(store$has_paraloc)) ch <- c(ch, "Localisation signals (Paralloc)" = "paraloc")
@@ -380,7 +381,7 @@ explain_locus_data <- function(explain, display_range,
   if (is.null(store) || !isTRUE(explain$active) || !length(explain$ids)) return(NULL)
   layers <- explain$layers
   display <- unlist(display_range, use.names = FALSE)
-  out <- list(status = list(), expected = list(), plddt = list(), features = list(),
+  out <- list(status = list(), windows = list(), expected = list(), plddt = list(), features = list(),
               translons = list(), paraloc = list(), meta = store$meta, ids = character())
   for (id in explain$ids) {
     if (!(id %in% names(explain$tx_exons))) next
@@ -402,11 +403,13 @@ explain_locus_data <- function(explain, display_range,
     out$ids <- c(out$ids, id)
     slane <- length(out$ids)  # store lanes stay contiguous when ids without store data are skipped
     label <- paste0(d$tx$gene, " (", id, ")")
-    if (any(c("status", "expected") %in% layers) && !is.null(d$windows)) {
+    if (any(c("status", "expected", "residual") %in% layers) && !is.null(d$windows)) {
       w <- d$windows
-      if ("status" %in% layers) {
+      if (any(c("status", "residual") %in% layers)) {
         p <- explain_map_ranges(w$start, w$end, map)
-        if (nrow(p)) out$status[[id]] <- data.table(p, w[p$id], lane = slane, label = label)
+        # R5-04/05/09: tx_id + gene identify a window for the evidence card, residual lane and export
+        if (nrow(p)) out$windows[[id]] <- data.table(p, w[p$id], lane = slane, label = label,
+                                                    tx_id = id, gene = as.character(d$tx$gene))
       }
       if ("expected" %in% layers) out$expected[[id]] <- explain_expected_segments(d, map)
     }
@@ -425,7 +428,13 @@ explain_locus_data <- function(explain, display_range,
   out$paraloc <- rbindlist(out$paraloc)
   if (nrow(out$paraloc)) out$paraloc_meta <- store$paraloc$meta
   if (!length(out$ids) && !nrow(out$translons) && !nrow(out$paraloc)) return(NULL)
-  out$status <- rbindlist(out$status)
+  out$windows <- rbindlist(out$windows)
+  out$status <- if ("status" %in% layers) out$windows else out$windows[0]
+  out$residual <- if ("residual" %in% layers) out$windows else out$windows[0]
+  out$layers <- layers
+  out$observed <- explain$observed
+  out$store_version <- store$meta$version
+  out$store_dir <- store$dir
   out$expected <- rbindlist(out$expected)
   if (nrow(out$expected)) {
     data.table::setattr(out$expected, "provenance", explain_expected_provenance(store$meta, explain$observed))
@@ -604,7 +613,7 @@ explain_feature_lane_colors <- function() {
 #' Traces are plain lists (already in plotly.js form), so the panel never goes
 #' through plotly_build (the slow part for a few thousand bars).
 #' @noRd
-explain_bar_traces <- function(dt, category, colors, y, base, hover) {
+explain_bar_traces <- function(dt, category, colors, y, base, hover, customdata = NULL) {
   traces <- list()
   for (cat_name in intersect(names(colors), unique(category))) {
     sel <- which(category == cat_name)
@@ -614,6 +623,7 @@ explain_bar_traces <- function(dt, category, colors, y, base, hover) {
       hoverinfo = "text", textposition = "none", showlegend = FALSE, orientation = "v",
       marker = list(color = unname(colors[cat_name]), line = list(width = 0)),
       xaxis = "x", yaxis = "y")
+    if (!is.null(customdata)) traces[[length(traces)]]$customdata <- I(customdata[sel])
   }
   traces
 }
@@ -673,6 +683,7 @@ explain_panel_label <- function(text, hover = NULL) {
 explain_lane_role <- function(label) {
   roles <- c(
     Explain = "Window status: model output (observed vs atlas expectation E per window)",
+    `O/E` = "Residual log2((O+1)/(E+1)) per window: model output (observed minus expected on a log scale); not evidence by itself",
     pLDDT = "AlphaFold pLDDT: independent evidence, not used in E",
     UniProt = "UniProt features: context only, not used in E",
     ORFs = "Translon calls: called dORF/doORF are an E term (used in model); other calls are independent evidence",
@@ -703,6 +714,9 @@ explain_status_panel <- function(ex, display_range) {
   # optional E-term bit mask (store v1.18+): integer column `terms`, levels meta$term_levels (bit k = 2^(k-1))
   terms <- explain_decode_terms(dt$terms, meta$term_levels)
   hover <- paste0(hover, ifelse(nzchar(terms), paste0("<br>E terms: ", terms), ""))
+  # R5-07: one-study vs recurrent, as far as the store supports it; R5-04: click opens the evidence card
+  hover <- paste0(hover, "<br>Replication: ", explain_window_replication(status, status_all)$label,
+                  "<br><i>Click for the window evidence card</i>")
   # optional per-type ribbon colours (store v1.18+: meta$type_colors, e.g. the called dORF term)
   category <- status
   tc <- meta$type_colors
@@ -713,7 +727,7 @@ explain_status_panel <- function(ex, display_range) {
   cols <- c(explain_status_colors(meta), tc[setdiff(names(tc), names(explain_status_colors(meta)))])
   nl <- max(dt$lane)
   traces <- explain_bar_traces(dt, category, cols, rep(0.9, nrow(dt)),
-                               nl - dt$lane + 0.05, hover)
+                               nl - dt$lane + 0.05, hover, customdata = explain_window_customdata(dt))
   explain_panel(traces, display_range, "Explain", c(0, nl))
 }
 
@@ -836,6 +850,7 @@ explain_bottom_panels <- function(ex, display_range) {
   if (is.null(ex)) return(list())
   panels <- list()
   if (nrow(ex$status)) panels$explain_status <- explain_status_panel(ex, display_range)
+  if (!is.null(ex$residual) && nrow(ex$residual)) panels$explain_residual <- explain_residual_panel(ex, display_range)
   if (nrow(ex$plddt)) panels$explain_plddt <- explain_plddt_panel(ex, display_range)
   if (nrow(ex$features)) panels$explain_features <- explain_features_panel(ex, display_range)
   if (!is.null(ex$translons) && nrow(ex$translons)) {
@@ -974,6 +989,7 @@ explain_settings_ui <- function(ns) {
       checkboxGroupInput(ns("explain_layers"), NULL, choices = explain_layer_choices(tl),
                          selected = c("status", "expected", "exons"), inline = TRUE),
       explain_fit_note_ui(stores),
+      explain_export_ui(ns),
       explain_status_legend_store(stores),
       explain_translons_legend_ui(tl$translons$meta),
       if (isTRUE(tl$has_paraloc)) paraloc_legend_ui(Filter(Negate(is.null), lapply(stores, function(s) s$paraloc))[[1]]$meta)))
@@ -1034,7 +1050,7 @@ explain_organism_observer <- function(input, session, df) {
 
 #' Stable ids of all explainability layers, in link order (QA4-02).
 #' @noRd
-explain_layer_ids <- function() c("status", "expected", "plddt", "features", "translons", "paraloc", "exons")
+explain_layer_ids <- function() c("status", "expected", "residual", "plddt", "features", "translons", "paraloc", "exons")
 
 #' Default layer selection of a new explainability view.
 #' @noRd

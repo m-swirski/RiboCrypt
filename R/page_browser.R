@@ -321,6 +321,7 @@ browser_server <- function(id, all_experiments, env, df, experiments,
       arrival_pending <- rc_browser_arrival_server(input, session, kickoff, rv, gene_name_list = gene_name_list)
       sel$connect_arrival(arrival_pending)
       rc_browser_share_server(input, session, sel)
+      explain_window_server(input, output, session, bottom_panel)  # R5-04/09 (data only when unlocked)
 
       return(rv)
     }

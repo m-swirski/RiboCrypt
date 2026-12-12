@@ -10,7 +10,7 @@ unlocked_session <- function(unlocked = TRUE) {
 
 test_that("QA4-02: link encodes the layer selection with stable ids (all-on, defaults, two-track preset)", {
   all_on <- RiboCrypt:::explain_layer_ids()
-  expect_equal(all_on, c("status", "expected", "plddt", "features", "translons", "paraloc", "exons"))
+  expect_equal(all_on, c("status", "expected", "residual", "plddt", "features", "translons", "paraloc", "exons"))
   presets <- list(all_on, RiboCrypt:::explain_layer_defaults(), c("plddt", "status"), character())
   base <- list(dff = "exp", gene = "G", tx = "TX1", explain_mode = TRUE)
   urls <- shiny::isolate(vapply(presets, function(l) {
@@ -35,7 +35,7 @@ test_that("QA4-02: link encodes the layer selection with stable ids (all-on, def
   s <- unlocked_session()
   inp <- c(base, list(explain_layers = all_on, experimental_unlock_code = dummy))
   url <- shiny::withReactiveDomain(s, shiny::isolate(RiboCrypt:::make_url_from_inputs_parameters(inp)))
-  expect_match(url, "explain_layers=status,expected,plddt,features,translons,paraloc,exons", fixed = TRUE)
+  expect_match(url, "explain_layers=status,expected,residual,plddt,features,translons,paraloc,exons", fixed = TRUE)
   expect_false(grepl(dummy, url, fixed = TRUE))
   expect_false(grepl("unlock", url, fixed = TRUE))
 })

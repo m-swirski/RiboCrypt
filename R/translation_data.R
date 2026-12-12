@@ -420,8 +420,15 @@ translation_functions_write_csv <- function(table, fn, filters, file) {
 
 # ---- Stable tab ids (DESIGN 2.1): the server compares ids, never labels. Old labels stay accepted as
 # aliases (tests, scripts, saved states that sent the label as mode).
-translation_tab_ids <- function() c(gene = 'Gene', functions = 'What functions are suggested?',
+translation_tab_ids <- function() c(gene = 'Gene', functions = 'Functions',
+  partners = 'Partners', contrasts = 'Contrasts', atlas = 'Atlas')
+# Labels used before the page frame redesign (step 10); still accepted as mode values (old links, tests).
+translation_tab_legacy_labels <- function() c(functions = 'What functions are suggested?',
   partners = 'Which genes move together?', contrasts = 'What changed?', atlas = 'Species overview')
+# Question shown as a subtitle inside each tab, so the old labels stay recognisable.
+translation_tab_questions <- function() c(gene = 'What is known and predicted for one gene?',
+  functions = 'What functions are suggested?', partners = 'Which genes move together?',
+  contrasts = 'What changed between two conditions?', atlas = 'What data is the atlas built from?')
 
 translation_mode_id <- function(x) {
   if (is.null(x) || length(x) != 1L || is.na(x)) return('')
@@ -429,6 +436,8 @@ translation_mode_id <- function(x) {
   if (x %in% names(ids)) return(x)
   hit <- match(x, ids)
   if (!is.na(hit)) return(names(ids)[hit])
+  legacy <- translation_tab_legacy_labels(); hit <- match(x, legacy)
+  if (!is.na(hit)) return(names(legacy)[hit])
   x
 }
 

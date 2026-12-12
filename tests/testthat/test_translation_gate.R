@@ -37,7 +37,7 @@ test_that("locked session: notice only, no data outputs, no file reads", {
     expect_false(grepl("Secretus", gate, fixed = TRUE))
     for (o in c("overview_summary", "overview_qc", "overview_coverage", "overview_exclusions", "status",
                 "pairs", "differential", "differential_table", "neighbours", "candidates", "members",
-                "download"))
+                "download", "methods_card", "precomputed_list", "fit_status", "fit_gate"))
       expect_error(output[[paste0("translation-", o)]], info = o)
     # forcing inputs from the client changes nothing
     session$setInputs(`translation-species` = "Secretus specius", `translation-fit` = 1)

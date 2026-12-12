@@ -9,7 +9,7 @@ translation_ui <- function(id) {
 }
 
 translation_body_ui <- function(id) {
-  ns<-shiny::NS(id)
+  ns<-shiny::NS(id);lab<-translation_tab_ids();q<-translation_tab_questions()
   shiny::tagList(
     shiny::tags$style('.translation-unit-picker .selectize-input, .translation-context-picker .selectize-input {max-height:160px; overflow-y:auto;} .translation-unit-picker .selectize-dropdown-content {max-height:220px;} .translation-overview-cards {display:flex;flex-wrap:wrap;gap:12px;margin:12px 0;} .translation-overview-card {padding:12px 18px;border:1px solid #ddd;border-radius:6px;min-width:150px;} .translation-overview-card strong {display:block;font-size:25px;}'),
     shiny::sidebarLayout(shiny::sidebarPanel(
@@ -38,7 +38,8 @@ translation_body_ui <- function(id) {
       shiny::checkboxInput(ns('descriptive'),'Descriptive effects only',TRUE),
       shiny::checkboxInput(ns('replication'),'Independent biological replicates reviewed',FALSE),
       shiny::checkboxInput(ns('paired'),'RNA/Ribo originate from the same biological material',FALSE),
-      shiny::actionButton(ns('fit'),'Run differential TE'),shiny::uiOutput(ns('fit_gate')),
+      shiny::actionButton(ns('fit'),'Show precomputed contrast'),shiny::uiOutput(ns('fit_gate')),
+      shiny::uiOutput(ns('precomputed_list')),
       shiny::tags$hr(),
       shiny::conditionalPanel(condition='!input.descriptive',ns=ns,shiny::sliderInput(ns('fdr'),'Adjusted FDR',min=0,max=0.2,value=.05,step=.005)),
       shiny::conditionalPanel(condition='input.descriptive',ns=ns,shiny::helpText(style='font-size:12px;','Descriptive mode: no test is run, so FDR and significance do not apply; only the |ΔTE| display filter below is used.')),
@@ -51,26 +52,27 @@ translation_body_ui <- function(id) {
       width=3),
     shiny::mainPanel(shiny::tabsetPanel(id=ns('mode'),
       # Stable ids (value=): the server compares ids, labels may change (translation_tab_ids()).
-      shiny::tabPanel('Gene',value='gene',icon=shiny::icon('dna'),translation_scope_note('atlas','full saved atlas, all contexts'),
+      # Order and default (step 10): Gene first and selected; Contrasts keeps its sidebar controls.
+      shiny::tabPanel(lab[['gene']],value='gene',icon=shiny::icon('dna'),translation_tab_question(q[['gene']]),translation_scope_note('atlas','full saved atlas, all contexts'),
         shiny::uiOutput(ns('gene_view'))),
-      shiny::tabPanel('Species overview',value='atlas',icon=shiny::icon('earth-americas'),translation_scope_note('atlas'),shiny::uiOutput(ns('overview_summary')),
-        shiny::fluidRow(shiny::column(6,plotly::plotlyOutput(ns('overview_qc'),height='340px')),shiny::column(6,plotly::plotlyOutput(ns('overview_coverage'),height='340px'))),
-        rc_table_output(ns('overview_exclusions'))),
-      shiny::tabPanel('What changed?',value='contrasts',icon=shiny::icon('code-compare'),
-        shiny::uiOutput(ns('match_summary')),rc_table_output(ns('pairs')),
-        shiny::uiOutput(ns('fit_status')),plotly::plotlyOutput(ns('differential'),height='480px'),
-        shiny::uiOutput(ns('selected_effect')),plotly::plotlyOutput(ns('replicates'),height='300px'),
-        rc_table_output(ns('differential_table'))),
-      shiny::tabPanel('Which genes move together?',value='partners',icon=shiny::icon('circle-nodes'),shiny::uiOutput(ns('atlas_note')),
-        plotly::plotlyOutput(ns('profiles'),height='350px'),
-        plotly::plotlyOutput(ns('network'),height='420px'),rc_table_output(ns('neighbours'))),
-      shiny::tabPanel('What functions are suggested?',value='functions',icon=shiny::icon('lightbulb'),translation_scope_note('atlas','full saved atlas, all contexts'),
+      shiny::tabPanel(lab[['functions']],value='functions',icon=shiny::icon('lightbulb'),translation_tab_question(q[['functions']]),translation_scope_note('atlas','full saved atlas, all contexts'),
         shiny::p('Candidate ranks are hypotheses, not probabilities or candidate-level significance. Negative coordination can support a regulatory relationship.'),
         shiny::selectizeInput(ns('pathway'),'Pathway (optional; clears gene filtering)',choices=NULL),
         shiny::uiOutput(ns('functions_controls')),
         rc_table_output(ns('candidates')),plotly::plotlyOutput(ns('term_performance'),height='400px'),
         shiny::uiOutput(ns('members_frame'))),
-      selected='atlas'),width=9)))
+      shiny::tabPanel(lab[['partners']],value='partners',icon=shiny::icon('circle-nodes'),translation_tab_question(q[['partners']]),shiny::uiOutput(ns('atlas_note')),
+        plotly::plotlyOutput(ns('profiles'),height='350px'),
+        plotly::plotlyOutput(ns('network'),height='420px'),rc_table_output(ns('neighbours'))),
+      shiny::tabPanel(lab[['contrasts']],value='contrasts',icon=shiny::icon('code-compare'),translation_tab_question(q[['contrasts']]),
+        shiny::uiOutput(ns('match_summary')),rc_table_output(ns('pairs')),
+        shiny::uiOutput(ns('fit_status')),plotly::plotlyOutput(ns('differential'),height='480px'),
+        shiny::uiOutput(ns('selected_effect')),plotly::plotlyOutput(ns('replicates'),height='300px'),
+        rc_table_output(ns('differential_table'))),
+      shiny::tabPanel(lab[['atlas']],value='atlas',icon=shiny::icon('earth-americas'),translation_tab_question(q[['atlas']]),translation_scope_note('atlas'),shiny::uiOutput(ns('overview_summary')),
+        shiny::fluidRow(shiny::column(6,plotly::plotlyOutput(ns('overview_qc'),height='340px')),shiny::column(6,plotly::plotlyOutput(ns('overview_coverage'),height='340px'))),
+        rc_table_output(ns('overview_exclusions')),shiny::uiOutput(ns('methods_card'))),
+      selected='gene'),width=9)))
 }
 
 .translation_cache <- new.env(parent=emptyenv())
@@ -233,6 +235,11 @@ translation_data_server <- function(input, output, session, browser_options=NULL
         shiny::p('Curated correspondence is metadata-supported; exact biological material is not established for every pair. Counts-ready pairs pass additional pairing, CDS and context-support gates before atlas inclusion.'),
         shiny::p(paste('Reference atlas:',x$counts[['atlas_pairs']],'pairs; minimum CLR-count R²',x$reference_cutoff,'. Differential QC filters narrow this available cohort; they do not rebuild the saved GO reference.')))
     })
+    output$methods_card<-shiny::renderUI({
+      shiny::req(mode()=='atlas');check_scope(header())
+      f<-file.path(base(),'release.json');rel<-if(file.exists(f))tryCatch(jsonlite::read_json(f),error=function(e)NULL) else NULL
+      translation_methods_card(rel)
+    })
     output$overview_qc<-plotly::renderPlotly({
       shiny::req(mode()=='atlas');x<-overview();z<-x$pairs;z<-z[is.finite(z$matched_R2),];z$cohort<-ifelse(z$included_in_primary,'In reference atlas','Outside reference atlas')
       plotly::plot_ly(z,x=~matched_R2,color=~cohort,type='histogram',nbinsx=35) |>
@@ -251,25 +258,15 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     })
     output$pairs<-rc_render_table({u<-selected_units();rc_table(u,page_length=5L)})
     active_key<-shiny::reactiveVal(NULL)
-    result<-shiny::reactiveVal(NULL);fit_message<-shiny::reactiveVal('Select a study and run a descriptive or replicate-aware differential analysis.')
+    result<-shiny::reactiveVal(NULL);fit_message<-shiny::reactiveVal('Select a study and a precomputed contrast (listed in the sidebar), then press Show precomputed contrast.')
     selected_gene<-shiny::reactiveVal(NULL)
-    task<-NULL
-    if(nrow(index)>0L && requireNamespace('future',quietly=TRUE) && requireNamespace('promises',quietly=TRUE) && utils::packageVersion('shiny')>='1.8.1') {
-      fit_function<-translation_fit
-      task<-shiny::ExtendedTask$new(function(payload) {
-        promises::future_promise({fit_function(payload)},globals=list(fit_function=fit_function,payload=payload),packages='DESeq2',seed=TRUE)
-      })
-      shiny::observeEvent(task$status(),{
-        status<-task$status()
-        if(status=='running')fit_message('Fitting in a background worker; atlas browsing remains available.')
-        if(status=='success'){
-          ans<-task$result();if(!identical(ans$source_key,active_key()))return();result(ans);fit_message(paste('Finished:',ans$retained_features,'features.',ans$model))
-          # Disk result cache is isolated by the app's configured cohort release.
-          if(isTRUE(ans$cacheable))try(saveRDS(ans,file.path(base(),'fit_cache',paste0(ans$source_key,'.rds'))),silent=TRUE)
-        }
-        if(status=='error')tryCatch(task$result(),error=function(e)fit_message(conditionMessage(e)))
-      })
-    }
+    # Precomputed only (Håkon 2026-12-12): the server never fits a model live. A contrast is shown
+    # when the release holds its result (fit_cache/<key>.rds, listed in descriptive_precompute_audit.csv);
+    # any other request gets a 'not precomputed in this release' note. Nothing is written to the release.
+    output$precomputed_list<-shiny::renderUI({
+      shiny::req(mode()=='contrasts');rc_access_check()
+      translation_precomputed_list_ui(translation_precomputed_contrasts(base(),input$study,input$cohort_context))
+    })
     shiny::observeEvent(input$fit,{
       rc_access_check();result(NULL)
       tryCatch({
@@ -278,20 +275,17 @@ translation_data_server <- function(input, output, session, browser_options=NULL
         if(!isTRUE(input$descriptive)){inf<-translation_inference_ready(u,input$reference,input$comparison,review_current()$replication);if(!isTRUE(inf$ok))stop(inf$reason)}
         if(!isTRUE(input$descriptive)&&(!isTRUE(input$replication)||any(table(factor(u$condition,levels=c(input$reference,input$comparison)))<2L)))stop('Confirm at least two independent biological units per condition before inference.')
         if(!isTRUE(input$descriptive) && length(unique(u$context))>1L)stop('Select a single biological context before differential inference.')
+        cacheable<-!custom_pairs&&is.null(input$mapping)&&is.null(rc_access_context())
+        if(!cacheable)stop(translation_not_precomputed_text(custom=TRUE))
         p<-pairs()
         payload<-list(Ribo=p$Ribo[,u$biosample_id,drop=FALSE],RNA=p$RNA[,u$biosample_id,drop=FALSE],units=u,
-                      reference=input$reference,comparison=input$comparison,descriptive=input$descriptive,cacheable=!custom_pairs&&is.null(input$mapping)&&is.null(rc_access_context()),
+                      reference=input$reference,comparison=input$comparison,descriptive=input$descriptive,cacheable=cacheable,
                       reviewed_replication=review_current()$replication,paired=review_current()$paired,batch=if(length(unique(u$study))>1L)'study' else NULL,genes=p$genes,count_region=p$count_region)
-        if(payload$paired && !isTRUE(input$replication))stop('Review independent biological replication before requesting an exact-material paired model.')
-        if(payload$paired && !custom_pairs && is.null(input$mapping))stop('Upload a reviewed same-material mapping; the default atlas does not establish specimen identity.')
         payload$source_key<-digest::digest(list(payload,source=bundle()$source_run,reference=p$reference,engine=body(translation_fit)),algo='sha256')
         active_key(payload$source_key);selected_gene(NULL)
-        cache<-file.path(base(),'fit_cache');dir.create(cache,showWarnings=FALSE)
-        path<-file.path(cache,paste0(payload$source_key,'.rds'))
-        if(isTRUE(payload$cacheable) && file.exists(path)){ans<-readRDS(path);result(ans);fit_message('Loaded cached differential analysis.');return()}
-        if(is.null(task))stop('Install future and promises, and use Shiny >= 1.8.1 for background fits.')
-        if(inherits(future::plan(),'sequential'))future::plan(future::multisession,workers=I(1))
-        task$invoke(payload)
+        ans<-translation_precomputed_result(base(),payload$source_key)
+        if(is.null(ans))stop(translation_not_precomputed_text())
+        result(ans);fit_message('Loaded precomputed contrast.')
       },error=function(e)fit_message(conditionMessage(e)))
     })
     # Any change of cohort or contrast settings invalidates the shown fit (QA4-11: no stale export)
@@ -718,3 +712,53 @@ translation_display_table <- function(z, descriptive) {
 
 # QA6 lead D: |ΔTE| is a magnitude; a negative or blank filter means no filter (0), never NA evidence
 translation_effect_cutoff <- function(x) {x<-suppressWarnings(as.numeric(x));if(length(x)!=1L||!is.finite(x)||x<0)0 else x}
+
+# ---- Precomputed-only contrasts and page frame (redesign steps 10 and Contrasts, 2026-12-12)
+translation_tab_question <- function(x) shiny::h4(class='translation-tab-question text-muted',style='margin-top:8px;',x)
+
+translation_not_precomputed_text <- function(custom=FALSE) {
+  if(isTRUE(custom))return('Not precomputed in this release: contrasts from an uploaded mapping or a custom paired-count object are not computed on this server; only the precomputed contrasts listed in the sidebar can be shown.')
+  'Not precomputed in this release: this study, context, arm and option combination has no stored result, and the server does not run new fits. Choose one of the precomputed contrasts listed in the sidebar (all eligible pairs, descriptive effects).'
+}
+
+# Rows of descriptive_precompute_audit.csv whose cached result exists; optionally one study / context.
+translation_precomputed_contrasts <- function(directory, study=NULL, context=NULL) {
+  empty<-data.frame(study=character(),context=character(),reference=character(),comparison=character(),units=integer(),cache_key=character())
+  if(is.null(directory)||length(directory)!=1L||is.na(directory))return(empty)
+  f<-file.path(directory,'descriptive_precompute_audit.csv');if(!file.exists(f))return(empty)
+  a<-as.data.frame(data.table::fread(f,colClasses=list(character=c('study','context','reference','comparison','cache_key'))))
+  if(!nrow(a)||!all(names(empty)%in%names(a)))return(empty)
+  if('status'%in%names(a))a<-a[a$status%in%'cached_descriptive',,drop=FALSE]
+  a<-a[file.exists(file.path(directory,'fit_cache',paste0(a$cache_key,'.rds'))),,drop=FALSE]
+  if(length(study)==1L&&!is.na(study)&&nzchar(study))a<-a[a$study==study,,drop=FALSE]
+  if(length(context)==1L&&!is.na(context)&&nzchar(context))a<-a[a$context==context,,drop=FALSE]
+  rownames(a)<-NULL;a[,names(empty),drop=FALSE]
+}
+
+# A stored result for a cache key, or NULL; never fits.
+translation_precomputed_result <- function(directory, key) {
+  if(is.null(directory)||length(key)!=1L||is.na(key)||!grepl('^[0-9a-f]{16,128}$',key))return(NULL)
+  f<-file.path(directory,'fit_cache',paste0(key,'.rds'))
+  if(!file.exists(f))return(NULL)
+  readRDS(f)
+}
+
+translation_precomputed_list_ui <- function(x) {
+  if(!nrow(x))return(shiny::helpText(style='font-size:12px;','No precomputed contrast for this study/context in this release.'))
+  ctx<-ifelse(x$context=='__all__','all contexts',x$context)
+  shiny::helpText(style='font-size:12px;',shiny::strong('Precomputed contrasts (all eligible pairs, descriptive):'),
+    shiny::tags$ul(style='padding-left:16px;margin:2px 0;',lapply(seq_len(nrow(x)),function(i)shiny::tags$li(sprintf('%s vs %s (%s; %d profiles)',x$comparison[i],x$reference[i],ctx[i],as.integer(x$units[i]))))))
+}
+
+# Methods card of the Atlas tab: app-side algorithm descriptions only.
+translation_methods_card <- function(release=NULL) {
+  go<-if(is.list(release)&&!is.null(release$go_snapshot))paste(unlist(release$go_snapshot),collapse=' ') else 'not recorded in this release'
+  key<-if(is.list(release)&&!is.null(release$build_key))as.character(release$build_key)[1] else if(is.list(release)&&!is.null(release$release))as.character(release$release)[1] else NULL
+  shiny::tags$details(open=NA,class='translation-methods-card',style='margin-top:12px;',shiny::tags$summary(shiny::strong('Methods')),
+    shiny::p(shiny::strong('Translational efficiency (TE). '),translation_te_method_text()),
+    shiny::p(shiny::strong('Partners. '),translation_neighbour_method_text()),
+    shiny::p(shiny::strong('Function suggestions. '),'For each Gene Ontology term with at least a minimal number of measured members, every gene is scored by its mean absolute TE correlation to the term members (degree normalised) and ranked among non-members; known members get a held-out percentile (leave-one-member-out). Only terms whose members are recovered with held-out AUROC > 0.8 are scored. Evidence tiers: Primary = top 1% of the term and coherent with the members; TE-specific = Primary and not suggested by RNA; Robust = TE-specific and passing all alternative TE definitions. Ranks are hypotheses, not probabilities.'),
+    shiny::p(shiny::strong('Random-set statistic. '),'z compares the gene\'s summed correlation weight to the term members with the exact mean and variance for the same number of genes drawn without replacement from all other genes; p is one-sided normal and q is Benjamini-Hochberg over all non-member gene-term pairs of the scored terms. Pairs are dependent, so q ranks rather than certifies.'),
+    shiny::p(shiny::strong('Contrasts. '),'Precomputed descriptive log ratios (Ribo, RNA and their difference) per study and context arm pair; no replication statistics, often one profile per arm. The server does not run new fits.'),
+    shiny::p(class='text-muted',style='font-size:12px;',paste0('GO snapshot: ',go,if(!is.null(key))paste0(' · release: ',key) else '')))
+}

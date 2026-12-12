@@ -225,7 +225,19 @@ rc_browser_share_server <- function(input, session, sel = NULL) {
     if (is.null(sub)) return(clipboard_url_text(input, session, mode = "browser"))
     collection <- tryCatch(name(a$collection), error = function(e) NULL)
     rc_browser_selection_share_url(input, getHostFromURL(session), sub, collection)
-  }))
+  }), note = shiny::reactive(rc_browser_share_note(input)))
+}
+
+#' Warning shown when Tracks "Copy link" leaves out part of the view (pure; tested)
+#' @param input list or reactivevalues with the browser inputs
+#' @return NULL, or the message: the custom annotation track (free text) is not put in links
+#' @noRd
+rc_browser_share_note <- function(input) {
+  if (isTRUE(input$custom_annot) && nzchar(trimws(input$custom_annot_regions %||% ""))) {
+    return(paste("Link copied without the custom annotation track: its regions are not included in links.",
+                 "Send the regions separately (Settings > Custom annotation track)."))
+  }
+  NULL
 }
 
 #' Share link of Tracks drawing a selection (pure; tested)

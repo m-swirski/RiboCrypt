@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "go_snapshot": "org.Hs.eg.db 3.20.0 (fixture)",
+  "build_utc": "2026-12-12T00:00:00Z",
+  "source_run": "fixture",
+  "build_code": [],
+  "files": ["function_terms.fst", "function_scores.fst", "gene_summary.fst"],
+  "tiers_present": ["robust", "te_specific", "primary", "exploratory"],
+  "statistics_present": false
+}

@@ -5,7 +5,7 @@ test_that("Translation 'move together' method text describes the algorithm, not 
   expect_false(grepl("Cenik", te))
   expect_match(te, "centred log-ratios", fixed = TRUE)
   expect_match(te, "residual", fixed = TRUE)
-  expect_identical(RiboCrypt:::translation_te_method_text("custom TE definition"), "custom TE definition")
+  expect_false(grepl("custom TE definition", RiboCrypt:::translation_te_method_text("custom TE definition"), fixed = TRUE))  # stored definitions are ignored
   nb <- RiboCrypt:::translation_neighbour_method_text()
   expect_match(nb, "2 cov(x, y) / (var(x) + var(y))", fixed = TRUE)
   expect_match(nb, "TE_rho", fixed = TRUE); expect_match(nb, "RNA_rho", fixed = TRUE)

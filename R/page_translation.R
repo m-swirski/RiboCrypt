@@ -64,8 +64,9 @@ translation_body_ui <- function(id) {
       shiny::tabPanel('What functions are suggested?',icon=shiny::icon('lightbulb'),translation_scope_note('atlas','full saved atlas, all contexts'),
         shiny::p('Candidate ranks are hypotheses, not probabilities or candidate-level significance. Negative coordination can support a regulatory relationship.'),
         shiny::selectizeInput(ns('pathway'),'Pathway (optional; clears gene filtering)',choices=NULL),
+        shiny::uiOutput(ns('functions_controls')),
         rc_table_output(ns('candidates')),plotly::plotlyOutput(ns('term_performance'),height='400px'),
-        rc_table_output(ns('members'))),
+        shiny::uiOutput(ns('members_frame'))),
       selected='Species overview'),width=9)))
 }
 
@@ -333,7 +334,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     neighbours_try<-shiny::reactive({shiny::req(input$mode=='Which genes move together?');rc_access_check();shiny::req(input$gene,input$contexts)
       tryCatch(list(rows=translation_neighbours(bundle(),input$gene,input$contexts,translation_neighbour_count(input$n_neighbours)),message=NULL),error=function(e)list(rows=NULL,message=conditionMessage(e)))})
     neighbours<-shiny::reactive({x<-neighbours_try();shiny::req(is.null(x$message));x$rows})
-    output$atlas_note<-shiny::renderUI({shiny::req(input$mode=='Which genes move together?');b<-bundle();shiny::tagList(translation_scope_note('atlas',paste(length(input$contexts),'selected contexts')),shiny::p('Explore coordinated and opposing translation patterns across cell types and tissues. Neighbours reflect the selected contexts; GO predictions use the full reference atlas.'),shiny::tags$details(shiny::tags$summary('Method and data source'),shiny::p(translation_te_method_text(b$TE_definition)),shiny::p(translation_neighbour_method_text()),shiny::p(paste0('Pooling: ',b$pooling),shiny::br(),paste('Source release:',basename(b$source_run))),shiny::p(translation_method_reference())))})
+    output$atlas_note<-shiny::renderUI({shiny::req(input$mode=='Which genes move together?');b<-bundle();shiny::tagList(translation_scope_note('atlas',paste(length(input$contexts),'selected contexts')),shiny::p('Explore coordinated and opposing translation patterns across cell types and tissues. Neighbours reflect the selected contexts; GO predictions use the full reference atlas.'),shiny::tags$details(shiny::tags$summary('Method and data source'),shiny::p(translation_te_method_text()),shiny::p(translation_neighbour_method_text()),shiny::p(paste0('Pooling: ',b$pooling),shiny::br(),paste('Source release:',basename(b$source_run))),shiny::p(translation_method_reference())))})
     output$neighbours<-rc_render_table({x<-neighbours_try();shiny::validate(shiny::need(is.null(x$message),x$message));rc_table(x$rows,page_length=10L)})
     output$profiles<-plotly::renderPlotly({
       shiny::req(input$mode=='Which genes move together?');b<-bundle();n<-neighbours();ids<-c(input$gene,head(n$gene_id,5));x<-b$TE[ids,input$contexts,drop=FALSE]
@@ -352,21 +353,67 @@ translation_data_server <- function(input, output, session, browser_options=NULL
       plotly::add_trace(p,data=nodes,x=~x,y=~y,type='scatter',mode='markers',inherit=FALSE,color=~rho,colors=c('#3b6fb6','#f6f6f6','#d84a3a'),text=~paste(label,'signed TE rho:',signif(rho,3)),hoverinfo='text',showlegend=FALSE) |>
         plotly::layout(xaxis=list(visible=FALSE),yaxis=list(visible=FALSE,scaleanchor='x'))
     })
+    # Function products of schema v1 (NULL on older releases: the old view stays).
+    functions<-shiny::reactive({check_scope(header());translation_functions_read(base())})
+    fn_filters<-shiny::reactive(list(novel_only=if(is.null(input$fn_novel_only))TRUE else isTRUE(input$fn_novel_only),
+      strict=isTRUE(input$fn_strict),min_tier=if(is.null(input$fn_tier)||!nzchar(input$fn_tier))'primary' else input$fn_tier))
+    output$functions_controls<-shiny::renderUI({
+      shiny::req(input$mode=='What functions are suggested?');fn<-functions()
+      if(is.null(fn))return(shiny::div(class='alert alert-info',translation_functions_needs_release_note()))
+      t<-translation_function_tiers()[1:4,];f<-shiny::isolate(fn_filters())
+      shiny::tagList(shiny::fluidRow(
+        shiny::column(3,shiny::checkboxInput(session$ns('fn_novel_only'),'Novel only (not in the GO snapshot)',f$novel_only)),
+        shiny::column(3,shiny::checkboxInput(session$ns('fn_strict'),'Strict novel (no broader or similar term annotated)',f$strict)),
+        shiny::column(4,shiny::selectInput(session$ns('fn_tier'),'Evidence tier',choices=stats::setNames(t$tier,paste(t$label,'and better')),selected=f$min_tier)),
+        shiny::column(2,shiny::downloadButton(session$ns('functions_download'),'CSV'))),
+        shiny::tags$details(shiny::tags$summary(paste('Evidence tiers; GO snapshot:',if(is.null(fn$manifest$go_snapshot))'unknown' else fn$manifest$go_snapshot)),
+          shiny::tags$ul(lapply(seq_len(nrow(translation_function_tiers())),function(i){x<-translation_function_tiers()[i,];shiny::tags$li(shiny::strong(x$label),': ',x$definition)})),
+          shiny::p('Novel = the gene-term pair is absent from this GO snapshot, not unknown to the literature. Ranks are not probabilities.')))
+    })
     candidates<-shiny::reactive({
-      shiny::req(input$mode=='What functions are suggested?');rc_access_check();b<-go_bundle();z<-if(isTRUE(input$broad))b$candidates else b$retained
+      shiny::req(input$mode=='What functions are suggested?');rc_access_check();fn<-functions()
+      if(!is.null(fn)) {
+        f<-fn_filters()
+        if(!is.null(input$pathway)&&nzchar(input$pathway))return(translation_term_candidates(fn,input$pathway,f$novel_only,f$strict,f$min_tier))
+        shiny::req(input$gene);return(translation_gene_functions(fn,input$gene,f$novel_only,f$strict,f$min_tier))
+      }
+      b<-go_bundle();z<-if(isTRUE(input$broad))b$candidates else b$retained
       if(!is.null(input$pathway)&&nzchar(input$pathway))z<-z[z$GO_ID==input$pathway,] else {shiny::req(input$gene);z<-z[z$gene_id==input$gene,]}
       z
     })
-    output$candidates<-rc_render_table({z<-as.data.frame(candidates());shiny::validate(shiny::need(nrow(z)>0,translation_go_empty_message(input$broad,input$pathway)));cols<-intersect(c('symbol','gene_id','GO_name','GO_ID','TE_rank','TE_percentile','RNA_percentile','term_TE_AUROC','term_RNA_AUROC','TE_mean_abs_rho','all_models_pass'),names(z));rc_table(z[,cols,drop=FALSE],selection='single',page_length=10L)})
+    candidates_table<-shiny::reactive({
+      z<-candidates();fn<-functions()
+      if(!is.null(fn))return(translation_functions_display(z,fn))
+      z<-as.data.frame(z);cols<-intersect(c('symbol','gene_id','GO_name','GO_ID','TE_rank','TE_percentile','RNA_percentile','term_TE_AUROC','term_RNA_AUROC','TE_mean_abs_rho','all_models_pass'),names(z));z[,cols,drop=FALSE]
+    })
+    output$candidates<-rc_render_table({z<-candidates_table();fn<-functions()
+      empty<-if(is.null(fn))translation_go_empty_message(input$broad,input$pathway) else {f<-fn_filters();translation_functions_empty_message(f$min_tier,f$novel_only,f$strict)}
+      shiny::validate(shiny::need(nrow(z)>0,empty));rc_table(z,selection='single',page_length=10L)})
+    output$functions_download<-shiny::downloadHandler(filename=function()'translation_function_suggestions.csv',content=function(file){
+      rc_access_check(capability='download');fn<-functions();if(is.null(fn))stop(translation_functions_needs_release_note())
+      f<-fn_filters();translation_functions_write_csv(candidates_table(),fn,c(list(gene=if(nzchar(input$pathway%||%''))'' else input$gene,term=input$pathway%||%''),f),file)})
     shiny::observeEvent(input$candidates_rows_selected,{i<-input$candidates_rows_selected;if(length(i)){g<-candidates()$gene_id[i[1]];shiny::updateSelectizeInput(session,'gene',selected=g)}})
     output$term_performance<-plotly::renderPlotly({shiny::req(input$mode=='What functions are suggested?');b<-go_bundle();z<-b$terms;plotly::plot_ly(z,x=~RNA_AUROC,y=~TE_AUROC,text=~paste(GO_name,GO_ID,'members:',n_genes),type='scattergl',mode='markers') |>
       plotly::layout(xaxis=list(title='RNA leave-one-gene-out AUROC'),yaxis=list(title='TE leave-one-gene-out AUROC'),shapes=list(list(type='line',x0=0,y0=0,x1=1,y1=1,line=list(dash='dash',color='gray'))))})
-    output$members<-rc_render_table({
-      shiny::req(input$mode=='What functions are suggested?');b<-go_bundle();term<-input$pathway
+    members_term<-shiny::reactive({
+      term<-input$pathway
       if(is.null(term)||!nzchar(term)){z<-candidates();shiny::req(nrow(z)>0);term<-z$GO_ID[1]}
+      term
+    })
+    term_members<-shiny::reactive({shiny::req(input$mode=='What functions are suggested?');fn<-functions();shiny::req(!is.null(fn));translation_term_members(fn,members_term())})
+    output$members_frame<-shiny::renderUI({
+      shiny::req(input$mode=='What functions are suggested?')
+      if(is.null(functions()))return(rc_table_output(session$ns('members')))
+      m<-term_members()
+      shiny::tags$details(class='translation-known-members',shiny::tags$summary(translation_term_members_summary(m)),rc_table_output(session$ns('members')))
+    })
+    output$members<-rc_render_table({
+      shiny::req(input$mode=='What functions are suggested?')
+      if(!is.null(functions()))return(rc_table(translation_term_members_display(term_members()),page_length=10L))
+      b<-go_bundle();term<-members_term()
       m<-b$memberships[b$memberships$GO_ID==term,];m$status<-'Known GO member';rc_table(m,page_length=10L)
     })
-    invisible(list(base=base))
+    invisible(list(base=base,functions=functions,candidates=candidates,candidates_table=candidates_table,term_members=term_members))
 }
 
 #' Preview the Translation analysis page

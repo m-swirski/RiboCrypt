@@ -23,21 +23,17 @@ translation_read_bundle <- function(directory) {
   x
 }
 
-# Plain-language method text of the "Which genes move together?" view. The TE
-# definition string stored in a release can carry an older, person-named label;
-# releases from the standard atlas pipeline (ILR regression residuals) get the
-# description of the computation instead.
+# Plain-language method text of the "Which genes move together?" view. The page always shows this
+# app-side description: the TE definition string stored in a release (atlas_core.rds$TE_definition)
+# is ignored, because older releases carry a person-named label in it.
 translation_te_method_text <- function(definition = NULL) {
-  standard <- paste0(
+  paste0(
     'TE per gene and matched Ribo-seq/RNA-seq library pair: genes with at least 1 CPM in at least 70% of the ',
     'libraries of both assays are kept (replication-dependent histone genes excluded; all other genes are summed ',
     'into one "others" part); counts are converted to centred log-ratios (CLR) per library; per pair, the Ribo-seq ',
     'log-ratios are regressed on the RNA-seq log-ratios (least squares in isometric log-ratio coordinates) and the ',
     'residual, mapped back to CLR, is the TE (translation not explained by mRNA level). Gene set and gene order are ',
     'fixed for the release.')
-  if (is.null(definition) || length(definition) != 1L || is.na(definition) || !nzchar(definition) ||
-      grepl('ILR regression', definition, fixed = TRUE)) return(standard)
-  as.character(definition)
 }
 
 translation_neighbour_method_text <- function() {
@@ -231,4 +227,183 @@ translation_filter_pair_qc <- function(units, minimum = .188, enabled = TRUE, in
   keep<-is.finite(score)&score>=minimum
   if(isTRUE(include_unscored))keep<-keep|!is.finite(score)
   units[keep,,drop=FALSE]
+}
+
+# ---- Function suggestions (schema v1 products: function_manifest.json, function_terms.fst,
+# function_scores.fst, gene_summary.fst). Pure readers and filters; the app only filters stored rows.
+# Called only from translation_data_server(), which starts after the 'translation' unlock.
+translation_functions_files <- function()
+  c(manifest = 'function_manifest.json', terms = 'function_terms.fst', scores = 'function_scores.fst',
+    genes = 'gene_summary.fst')
+
+.translation_functions_cache <- new.env(parent = emptyenv())
+
+# NULL when the release has no function products (older releases keep the old view).
+translation_functions_read <- function(dir) {
+  if (is.null(dir) || length(dir) != 1L || is.na(dir) || !nzchar(dir) || !dir.exists(dir)) return(NULL)
+  paths <- file.path(dir, translation_functions_files())
+  if (!all(file.exists(paths))) return(NULL)
+  dir <- normalizePath(dir); info <- file.info(paths)
+  key <- paste(dir, paste(info$size, as.numeric(info$mtime), collapse = ','), sep = '|')
+  if (exists(key, .translation_functions_cache, inherits = FALSE))
+    return(get(key, .translation_functions_cache, inherits = FALSE))
+  manifest <- jsonlite::fromJSON(paths[1], simplifyVector = TRUE)
+  if (!identical(suppressWarnings(as.integer(manifest$schema_version)), 1L))
+    stop('Unsupported Translation function schema version: ', format(manifest$schema_version), call. = FALSE)
+  rd <- function(p, need) {
+    z <- data.table::setDT(fst::read_fst(p))
+    miss <- setdiff(need, names(z))
+    if (length(miss)) stop(basename(p), ' lacks columns: ', paste(miss, collapse = ', '), call. = FALSE)
+    z
+  }
+  terms <- rd(paths[2], c('GO_ID', 'GO_name', 'ontology', 'n_members', 'TE_AUROC', 'RNA_AUROC', 'term_cluster'))
+  scores <- rd(paths[3], c('gene_id', 'symbol', 'GO_ID', 'novelty_class', 'evidence_tier', 'TE_percentile',
+                           'RNA_percentile', 'TE_minus_RNA_percentile', 'TE_mean_abs_rho'))
+  genes <- rd(paths[4], c('gene_id', 'symbol', 'n_GO_terms', 'go_unannotated'))
+  if (anyDuplicated(terms$GO_ID) || anyDuplicated(genes$gene_id)) stop('Duplicated GO_ID or gene_id in function products.')
+  x <- list(manifest = manifest, terms = terms, scores = scores, genes = genes, dir = dir, release = basename(dir))
+  rm(list = ls(.translation_functions_cache), envir = .translation_functions_cache)  # one release per process
+  assign(key, x, .translation_functions_cache)
+  x
+}
+
+# Evidence tiers, best first (schema v1 order); known-member tiers come after the novel ones.
+translation_function_tiers <- function() data.frame(
+  tier = c('robust', 'te_specific', 'primary', 'exploratory', 'known_recovered', 'known_not_recovered'),
+  label = c('Robust', 'TE-specific', 'Primary', 'Exploratory', 'Known, recovered', 'Known, not recovered'),
+  definition = c(
+    'TE-specific under the main TE definition and under three alternative TE definitions (pair-weighted, reversed gene order, plain log ratio).',
+    'Primary, and the RNA percentile is at most 0.5 (RNA co-expression does not suggest the term).',
+    'Top 1% of non-members by summed TE co-variation weight to the term members, and coherent (mean |rho| to the members exceeds the members\' own mean |rho| to each other).',
+    'Top 5% of non-members by the same score, no coherence requirement.',
+    'Annotated member; held out from the term and scored like a candidate, held-out percentile at least 0.99.',
+    'Annotated member; held-out percentile below 0.99.'),
+  stringsAsFactors = FALSE)
+
+translation_function_tier_label <- function(tier) {
+  t <- translation_function_tiers(); out <- t$label[match(tier, t$tier)]
+  out[is.na(out)] <- as.character(tier[is.na(out)]); out
+}
+
+translation_function_status <- function(novelty_class, evidence_tier) {
+  out <- c(novel_new = 'Novel', novel_refines_broader = 'Novel, refines a known broader term',
+           novel_similar_term = 'Novel, similar term annotated', novel_unannotated_gene = 'Novel, GO-unannotated gene')[novelty_class]
+  known <- novelty_class %in% 'known_member'
+  out[known] <- ifelse(evidence_tier[known] %in% 'known_recovered', 'Known member, recovered', 'Known member, not recovered')
+  out[is.na(out)] <- 'Unclassified'
+  unname(out)
+}
+
+# Shared filter + ranking (tier, then q_random if present, then TE minus RNA percentile, then mean |rho|).
+translation_functions_filter <- function(z, novel_only = TRUE, strict = FALSE, min_tier = 'primary') {
+  tiers <- translation_function_tiers()$tier[1:4]
+  if (!min_tier %in% tiers) stop('Unknown evidence tier: ', min_tier)
+  novel_tiers <- tiers[seq_len(match(min_tier, tiers))]
+  strict_classes <- c('novel_new', 'novel_unannotated_gene')
+  is_known <- z$novelty_class == 'known_member'
+  keep <- !is_known & z$evidence_tier %in% novel_tiers
+  if (isTRUE(strict)) keep <- keep & z$novelty_class %in% strict_classes
+  if (!isTRUE(novel_only)) keep <- keep | is_known
+  z <- z[keep]
+  translation_functions_rank(z)
+}
+
+translation_functions_rank <- function(z) {
+  if (!nrow(z)) return(z)
+  tr <- match(z$evidence_tier, translation_function_tiers()$tier)
+  q <- if ('q_random' %in% names(z)) z$q_random else rep(NA_real_, nrow(z))
+  z[order(tr, q, -z$TE_minus_RNA_percentile, -z$TE_mean_abs_rho, na.last = TRUE)]
+}
+
+# Near-duplicate terms (same term_cluster) collapse to the best-ranked row per gene; similar_terms counts the rest.
+translation_functions_collapse <- function(z, terms) {
+  if (!nrow(z)) return(cbind(z, similar_terms = integer()))
+  z <- data.table::copy(z)
+  cl <- terms$term_cluster[match(z$GO_ID, terms$GO_ID)]
+  z[, cluster_key_ := ifelse(is.na(cl), paste0('t:', GO_ID), paste0('c:', cl))]
+  z[, rank_ := seq_len(.N)]
+  z[, similar_terms := .N - 1L, by = .(gene_id, cluster_key_)]
+  z <- z[z[, .I[which.min(rank_)], by = .(gene_id, cluster_key_)]$V1]
+  data.table::setorderv(z, 'rank_')
+  z[, c('cluster_key_', 'rank_') := NULL]
+  z
+}
+
+translation_gene_functions <- function(fn, gene_id, novel_only = TRUE, strict = FALSE, min_tier = 'primary', collapse = TRUE) {
+  want <- gene_id
+  z <- translation_functions_filter(fn$scores[fn$scores$gene_id %in% want], novel_only, strict, min_tier)
+  if (isTRUE(collapse)) z <- translation_functions_collapse(z, fn$terms)
+  z
+}
+
+translation_term_candidates <- function(fn, GO_ID, novel_only = TRUE, strict = FALSE, min_tier = 'primary',
+                                        unannotated_only = FALSE) {
+  want <- GO_ID
+  z <- translation_functions_filter(fn$scores[fn$scores$GO_ID %in% want], novel_only, strict, min_tier)
+  if (isTRUE(unannotated_only)) z <- z[z$novelty_class == 'novel_unannotated_gene']
+  z
+}
+
+# Known members of a term with the held-out percentile (member removed from the term and scored like a candidate).
+translation_term_members <- function(fn, GO_ID) {
+  want <- GO_ID
+  z <- data.table::copy(fn$scores[fn$scores$GO_ID %in% want & fn$scores$novelty_class == 'known_member'])
+  z[, held_out_percentile := TE_percentile]
+  z[, recovered := evidence_tier == 'known_recovered']
+  z[order(-held_out_percentile, na.last = TRUE)]
+}
+
+translation_term_members_summary <- function(m)
+  sprintf('Known members (%d of %d recovered by held-out score)', sum(m$recovered, na.rm = TRUE), nrow(m))
+
+# Display table (one row per gene x term); columns follow DESIGN 2.2 Card A.
+translation_functions_display <- function(z, fn) {
+  t <- fn$terms[match(z$GO_ID, fn$terms$GO_ID)]
+  pct <- function(x) round(x, 4)
+  out <- data.frame(Gene = ifelse(is.na(z$symbol) | !nzchar(z$symbol), z$gene_id, z$symbol), gene_id = z$gene_id,
+    Term = t$GO_name, GO_ID = z$GO_ID, Ontology = t$ontology,
+    Status = translation_function_status(z$novelty_class, z$evidence_tier),
+    `Evidence tier` = translation_function_tier_label(z$evidence_tier), check.names = FALSE, stringsAsFactors = FALSE)
+  if ('similar_terms' %in% names(z)) out$Term <- ifelse(z$similar_terms > 0, sprintf('%s (+%d similar)', out$Term, z$similar_terms), out$Term)
+  if (all(c('partners_in_term', 'partners_expected') %in% names(z)))
+    out$`Closest partners in term` <- ifelse(is.na(z$partners_in_term), NA_character_,
+      sprintf('%d of 50 (%.1f expected)', as.integer(z$partners_in_term), z$partners_expected))
+  out$`Mean |rho| to members` <- z$TE_mean_abs_rho
+  if ('member_mean_abs_rho' %in% names(z)) out$`Members' own mean |rho|` <- z$member_mean_abs_rho
+  out$`TE percentile` <- pct(z$TE_percentile); out$`RNA percentile` <- pct(z$RNA_percentile)
+  if ('q_random' %in% names(z)) out$`q (random-set null)` <- signif(z$q_random, 3)
+  out$`Term TE AUROC` <- t$TE_AUROC; out$`Term RNA AUROC` <- t$RNA_AUROC
+  out
+}
+
+translation_term_members_display <- function(m) {
+  data.frame(Gene = ifelse(is.na(m$symbol) | !nzchar(m$symbol), m$gene_id, m$symbol), gene_id = m$gene_id,
+    Status = translation_function_status(m$novelty_class, m$evidence_tier),
+    `Held-out TE percentile` = round(m$held_out_percentile, 4), `RNA percentile` = round(m$RNA_percentile, 4),
+    check.names = FALSE, stringsAsFactors = FALSE)
+}
+
+translation_functions_empty_message <- function(min_tier = 'primary', novel_only = TRUE, strict = FALSE) {
+  lab <- translation_function_tier_label(min_tier)
+  what <- if (isTRUE(strict)) 'strict novel function' else if (isTRUE(novel_only)) 'novel function' else 'function'
+  paste0('No ', what, ' passed the ', lab, ' tier. This is not evidence that the gene has no function.',
+         if (isTRUE(novel_only)) ' Next: choose a lower evidence tier or untick Novel only to see known members.' else
+           ' Next: choose a lower evidence tier.')
+}
+
+translation_functions_needs_release_note <- function()
+  'Novel-only filter and evidence tiers need Translation release te_release_20261201_strand_fn1 or newer.'
+
+# CSV of the visible table with a '#' header: release, GO snapshot, filters, tier definitions.
+translation_functions_write_csv <- function(table, fn, filters, file) {
+  t <- translation_function_tiers()
+  snap <- if (is.null(fn$manifest$go_snapshot)) 'unknown' else as.character(fn$manifest$go_snapshot)
+  hdr <- c(paste('# Translation function suggestions, release', fn$release),
+           paste('# GO snapshot:', snap),
+           paste0('# Filters: ', paste(names(filters), vapply(filters, function(v) paste(as.character(v), collapse = ','), character(1)), sep = '=', collapse = '; ')),
+           '# Ranks are not probabilities: percentiles rank a gene among the non-members of a term.',
+           paste0('# Tier ', t$label, ': ', t$definition))
+  writeLines(hdr, file)
+  data.table::fwrite(as.data.frame(table), file, append = TRUE, col.names = TRUE)
+  invisible(file)
 }

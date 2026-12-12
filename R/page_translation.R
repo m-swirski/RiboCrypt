@@ -24,6 +24,9 @@ translation_body_ui <- function(id) {
       shiny::checkboxInput(ns('pair_qc'),'Filter pairs by RNA–Ribo correlation QC',TRUE),
       shiny::conditionalPanel(condition='input.pair_qc',ns=ns,
         shiny::numericInput(ns('pair_r2_min'),'Minimum matched RNA–Ribo R² (CLR counts)',value=.188,min=0,max=1,step=.01),
+        shiny::helpText(class='translation-r2-help',style='font-size:12px;','R² is a QC statistic: how well the RNA and Ribo profiles of a pair agree across genes (CLR counts). ',
+          'It flags pairs that disagree; a high R² is not proof that both came from the same biological material. ',
+          'The default 0.188 is the cutoff of the saved reference atlas (Species overview histogram).'),
         shiny::checkboxInput(ns('include_unscored'),'Include pairs without a QC score',FALSE)),
       shiny::checkboxInput(ns('all_units'),'Use all eligible matched biosamples',TRUE),
       shiny::uiOutput(ns('unit_count')),
@@ -175,7 +178,8 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     })
     selected_units<-shiny::reactive({u<-eligible_units();if(isTRUE(input$all_units))return(u);shiny::req(input$units);u[u$biosample_id %in% input$units,,drop=FALSE]})
     # QA4-11: say which filter removed the pairs
-    output$unit_count<-shiny::renderUI({u<-eligible_units();shiny::p(translation_qc_explain(context_units(),u,minimum=input$pair_r2_min,enabled=isTRUE(input$pair_qc),include_unscored=isTRUE(input$include_unscored)),' Biological replicates stay separate.')})
+    output$unit_count<-shiny::renderUI({u<-eligible_units();shiny::p(translation_qc_explain(context_units(),u,minimum=input$pair_r2_min,enabled=isTRUE(input$pair_qc),include_unscored=isTRUE(input$include_unscored)),' Biological replicates stay separate.',
+      shiny::br(),translation_qc_arm_counts(context_units(),u))})
     # QA4-11: Run only when both arms have selected profiles; export only for a current fit
     fit_ready<-shiny::reactive(translation_fit_ready(tryCatch(selected_units(),error=function(e)data.frame()),input$reference,input$comparison))
     shiny::observe(shiny::updateActionButton(session,'fit',disabled=!isTRUE(fit_ready()$ok)))
@@ -426,4 +430,11 @@ translation_balance_ui <- function(b) {
   shiny::div(class='translation-balance',shiny::tags$table(class='table table-condensed',style='width:auto;font-size:12px;margin:6px 0;',
     shiny::tags$thead(shiny::tags$tr(shiny::tags$th('Context'),shiny::tags$th('n reference'),shiny::tags$th('n comparison'))),shiny::tags$tbody(rows)),
     if(length(b$warnings))shiny::div(class='alert alert-warning',style='padding:6px 10px;font-size:12px;',lapply(b$warnings,shiny::div)))
+}
+
+# QA4-15: profiles per condition before -> after pair QC
+translation_qc_arm_counts <- function(before, after) {
+  cond<-function(x)if(nrow(x)&&'condition'%in%names(x))x$condition else character()
+  lv<-sort(unique(cond(before)));lv<-lv[!is.na(lv)&nzchar(lv)];if(!length(lv))return('Per condition before \u2192 after QC: none.')
+  paste0('Per condition before \u2192 after QC: ',paste(vapply(lv,function(x)sprintf('%s %d \u2192 %d',x,sum(cond(before)==x),sum(cond(after)==x)),character(1)),collapse='; '),'.')
 }

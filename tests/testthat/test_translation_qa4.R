@@ -44,3 +44,9 @@ test_that('QA4-13: n per arm x context and a warning for a context or batch in o
   expect_match(as.character(translation_balance_ui(b)),'alert-warning',fixed=TRUE)
   expect_null(translation_balance_ui(translation_context_balance(u[0,],'WT','KO')))
 })
+
+test_that('QA4-15: R² help says QC not identity, with before/after arm counts',{
+  html<-as.character(translation_body_ui('te'))
+  expect_match(html,'R² is a QC statistic',fixed=TRUE);expect_match(html,'not proof that both came from the same biological material',fixed=TRUE)
+  u<-qa4_units();expect_identical(translation_qc_arm_counts(u,translation_filter_pair_qc(u,minimum=.45)),'Per condition before → after QC: KO 3 → 1; WT 4 → 2.')
+})

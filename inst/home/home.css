@@ -63,3 +63,6 @@
 .rc-home-common{color:#bfe0da;font-style:normal}.rc-home-row .rc-home-common{color:#74888a;font-size:12px}
 .rc-home-info{display:grid;grid-template-columns:auto 1fr;gap:1px 8px;margin:6px 0 2px;font-size:11.5px}
 .rc-home-info dt{color:#bfe0da;font-weight:400}.rc-home-info dd{margin:0;overflow-wrap:anywhere}
+
+/* QA round 2, item 16: the pickers carry visually hidden labels; no extra space under the headings */
+.rc-home-side label.control-label { margin: 0; }

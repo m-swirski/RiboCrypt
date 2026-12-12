@@ -121,3 +121,31 @@ test_that("QA2-05/06: Run list import reports left-out Runs, empty groups and co
       expect_identical(rc_subset_group_names(session$getReturned()$subset()), c("A", "B"))
     })
 })
+
+test_that("QA3-04: an edit hides the old Run list preview at once and a quick click applies the edited text", {
+  known <- c("SRR14421803", "SRR14421804")
+  libs <- data.table::data.table(Run = known)
+  shown <- character()
+  testthat::local_mocked_bindings(showNotification = function(ui, ...) { shown <<- c(shown, paste(ui)); NULL }, .package = "shiny")
+  shiny::testServer(rc_subset_builder_server,
+    args = list(libraries_df = shiny::reactive(libs), organism = shiny::reactive("Homo sapiens")), {
+      old <- "SRR14421803,A\nSRR000000000,A"
+      session$setInputs(paste = old, label = ""); session$elapse(600)
+      expect_match(as.character(output$import_report$html), "SRR000000000", fixed = TRUE)
+      # edited text arrives: the old preview is gone before the 500 ms debounce has produced a new one
+      session$setInputs(paste = "SRR14421804,B")
+      expect_false(grepl("SRR000000000", paste(as.character(output$import_report$html), collapse = ""), fixed = TRUE))
+      # quick click: the textarea value on the server is still the old text, the click carries the edited one
+      session$setInputs(paste = old)
+      session$setInputs(use_paste = list(text = "SRR14421803,clean\nSRR14421804,clean", n = 1))
+      expect_identical(rc_subset_group_names(session$getReturned()$subset()), "clean")
+      expect_false(any(grepl("SRR000000000", shown, fixed = TRUE)))
+      session$setInputs(paste = "SRR14421803,clean\nSRR14421804,clean"); session$elapse(600)   # the text arrives late
+      expect_false(grepl("SRR000000000", paste(as.character(output$import_report$html), collapse = ""), fixed = TRUE))
+    })
+  expect_identical(rc_paste_submitted_text(list(text = "a", n = 1), "b"), "a")
+  expect_identical(rc_paste_submitted_text(1, "b"), "b")
+  b <- gsub("&#39;", "'", as.character(rc_paste_apply_button(shiny::NS("x"), "Use")), fixed = TRUE)
+  expect_match(b, "Shiny.setInputValue('x-use_paste', {text: a ? a.value", fixed = TRUE)
+  expect_match(b, "getElementById('x-import_report'); if (r) r.innerHTML = ''", fixed = TRUE)
+})

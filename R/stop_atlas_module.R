@@ -339,7 +339,10 @@ stop_atlas_server <- function(id = "stop_atlas", subset = shiny::reactive(NULL),
         d <- data.table::copy(shown_table())
         num <- vapply(d, is.double, logical(1))
         for (j in names(d)[num]) data.table::set(d, j = j, value = signif(d[[j]], 5))
-        data.table::fwrite(d, file)
+        # "# key: value" lines: scale / normalisation, collection, RiboCrypt version (QA 2026-12-12 #14)
+        view <- input$view %||% "contexts"
+        rc_export_write_csv(d, file, stop_atlas_csv_provenance(view, pause_measure(), ranked_measure(), collection(), subset(),
+                                                               meta(), used()$Run))
       })
     # QA-13: the pause scale (Absolute / Relative) travels with the share link and is restored from it
     shiny::observeEvent(request(), {
@@ -365,4 +368,41 @@ stop_atlas_share_settings <- function(pause_scale) {
 stop_atlas_request_scale <- function(r) {
   if (!is_rc_view_request(r) || !identical(r$level, "stop_atlas")) return(NULL)
   switch(rc_view_request_setting(r, "scale") %||% "", absolute = "pause", relative = "pause_rel", NULL)
+}
+
+#' Provenance of the stop codon page CSV (QA 2026-12-12 #14)
+#'
+#' The download carries "# key: value" lines (rc_export_write_csv()): which pause scale the values use, the
+#' collection, the libraries used and the RiboCrypt version, as the export menu of the codon atlas.
+#' @param view character, shown tab (contexts / ranked / profile / species / genes)
+#' @param pause_measure "pause_rel" or "pause" (Pause shown)
+#' @param ranked_measure measure of the ranked view (pause_rel / pause / leak / trailer)
+#' @param collection,subset,metadata as rc_export_provenance()
+#' @param runs character, Runs used (after the filters), or NULL
+#' @return rc_export_provenance() list
+#' @keywords internal
+stop_atlas_csv_provenance <- function(view, pause_measure, ranked_measure = pause_measure, collection = NULL, subset = NULL,
+                                      metadata = NULL, runs = NULL) {
+  scale <- function(m) switch(m %||% "",
+    pause_rel = "pause: log2 relative to all stop codons of the same library (Relative to the library's stops)",
+    pause = "pause: log2 of P-sites on the last sense codon over the CDS codon mean (Absolute)",
+    leak = "in-frame leakage: % of CDS level", trailer = "footprints after the stop: % of CDS level (all frames)", m)
+  norm <- switch(view %||% "contexts",
+    contexts = paste0(scale(pause_measure), "; leakage and footprints after the stop: % of CDS level"),
+    ranked = scale(ranked_measure),
+    profile = "P-sites around the stop, each gene scaled to its CDS level (codons -50 to -11), median over studies",
+    species = "collection-wide per organism: pause_rel = log2 relative to all stops; trailer = % of CDS (selection not applied)",
+    genes = "readthrough gene table, collection-wide (selection not applied)", "")
+  n_studies <- NULL
+  if (!is.null(runs) && !is.null(metadata)) {
+    col <- rc_study_column(metadata)
+    if (!is.null(col)) {
+      st <- as.character(metadata[[col]])[match(runs, as.character(metadata$Run))]
+      n_studies <- length(unique(st[!is.na(st) & nzchar(st)]))
+    }
+  }
+  rc_export_provenance(page = "Stop codons and readthrough", collection = collection, subset = subset, metadata = metadata,
+                       sentence = paste0("Stop codon page, view: ", view %||% "contexts", "."), normalisation = norm,
+                       n_libraries = if (!is.null(runs)) length(unique(runs)), n_studies = n_studies,
+                       request = rc_view_request("stop_atlas", subset))
 }

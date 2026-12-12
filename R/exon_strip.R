@@ -138,7 +138,7 @@ exon_strip_panel <- function(sd, display_range) {
 #' @noRd
 exon_strip_controller <- function(input, tx_grl, explain = NULL, collapsed_introns_width = 0) {
   explain_on <- isTRUE(browser_input_or_default(input, "explain_mode", FALSE)) &&
-    "exons" %in% browser_input_or_default(input, "explain_layers", c("status", "expected", "exons"))
+    "exons" %in% explain_layers_selected(input)
   if (!isTRUE(browser_input_or_default(input, "exon_strip", FALSE)) && !explain_on) {
     return(list(active = FALSE))
   }

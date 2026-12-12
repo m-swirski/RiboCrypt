@@ -189,3 +189,99 @@ test_that("translon analysis is gated by the tab and ignores collapse and group 
     expect_equal(calls, 2L)
   })
 })
+
+test_that("QA7-H01: regrouping the same runs changes the translon cache key", {
+  runs <- c("a", "b", "c")
+  before <- data.table(Run = runs, cluster = c("G1", "G1", "G1"))
+  after <- data.table(Run = runs, cluster = c("DMSO", "Thaps", "DMSO"))
+  expect_false(identical(megabrowser_translon_group_key(before, runs), megabrowser_translon_group_key(after, runs)))
+  expect_identical(megabrowser_translon_group_key(after, runs), megabrowser_translon_group_key(copy(after), runs))
+})
+
+test_that("QA7-H01: statistics and exports follow the current group mapping", {
+  panel <- data.table(gene_names = c("T", "CDS"), type = "cds", rect_starts = c(1L, 5L), rect_ends = c(2L, 10L))
+  testthat::local_mocked_bindings(megabrowser_translon_panel = function(...) panel,
+    load_collection = function(...) stop("not used"), .package = "RiboCrypt")
+  raw <- matrix(c(2, 3), 10, 2, byrow = TRUE, dimnames = list(NULL, c("a", "b")))
+  grouping <- reactiveVal(data.table(Run = c("a", "b"), cluster = c("Old", "Old")))
+  shiny::testServer(function(input, output, session) {
+    controller <- reactive(list(annotation = list(CDS = NULL), table_hash = "h", table_plot_hash = "p", id = "tx"))
+    table <- reactive(list(table = raw))
+    workspace <- list(custom = reactiveVal(list()), raw = reactive(raw), regions = reactive(list()))
+    analysis <- megabrowser_translon_outputs(input, output, session, controller, table,
+      reactive(list(meta = grouping())), workspace)
+  }, {
+    session$setInputs(mb_tabs = "Translon enrichment", translon_pair = "R1/R2")
+    expect_setequal(analysis()$statistics$Group, "Old")
+    grouping(data.table(Run = c("a", "b"), cluster = c("DMSO", "Thaps")))
+    session$flushReact()
+    expect_setequal(analysis()$statistics$Group, c("DMSO", "Thaps"))
+    expect_setequal(analysis()$ratios$Group, c("DMSO", "Thaps"))
+  })
+})
+
+test_that("QA7-H03: user regions survive a redraw of the same transcript and are kept per transcript", {
+  shiny::testServer(function(input, output, session) {
+    ctrl <- reactiveVal(list(id = "tx1", table_hash = "h1", table_plot_hash = "p1", viewMode = FALSE,
+                             display_region = IRanges::IRanges(1, 100)))
+    controller <- reactive(ctrl())
+    workspace <- megabrowser_translon_workspace(controller, reactive(list(table = matrix(0, 100, 1))))
+  }, {
+    workspace$custom(list(megabrowser_user_region("40:80", "QA-window", 100)))
+    expect_length(workspace$custom(), 1)
+    ctrl(modifyList(ctrl(), list(table_hash = "h1")))   # Update plot, nothing changed
+    session$flushReact()
+    expect_length(workspace$custom(), 1)
+    ctrl(modifyList(ctrl(), list(id = "tx2", table_hash = "h2")))
+    session$flushReact()
+    expect_length(workspace$custom(), 0)
+    ctrl(modifyList(ctrl(), list(id = "tx1", table_hash = "h1")))
+    session$flushReact()
+    expect_equal(workspace$custom()[[1]]$labels, "QA-window")
+  })
+})
+
+test_that("QA7-H05: duplicate user-region labels are rejected and picker labels stay distinct", {
+  expect_error(megabrowser_user_region("100:140", "UR1", 200, existing = c("UR1", "ENST1")), "already used")
+  expect_equal(megabrowser_user_region("100:140", "UR2", 200, existing = "UR1")$labels, "UR2")
+  shiny::testServer(function(input, output, session) {
+    custom <- reactiveVal(list())
+    megabrowser_user_region_events(input, session, custom, reactive(matrix(1, 200, 2)))
+  }, {
+    session$setInputs(translon_add_region = 1, translon_region_coordinates = "40:80", translon_region_label = "UR1", translon_region_save = 1)
+    session$setInputs(translon_add_region = 2, translon_region_coordinates = "100:140", translon_region_label = "UR1", translon_region_save = 2)
+    expect_length(custom(), 1)
+    expect_match(output$translon_region_error$html, "already used")
+  })
+  pairs <- data.table(Pair = c("R2/R1", "R3/R1", "R2/R3"), Numerator = c("R2", "R3", "R2"), Denominator = c("R1", "R1", "R3"))
+  choices <- megabrowser_translon_pair_choices(pairs, c(R1 = "ENST1", R2 = "UR1", R3 = "UR1"))
+  expect_false(anyDuplicated(names(choices)) > 0)
+  expect_false(any(names(choices) == "UR1 / UR1"))
+})
+
+test_that("QA7-H06/H07: empty or failed results explain why and disable the exports", {
+  failed <- megabrowser_translon_state(function() validate(need(FALSE,
+    "At least two distinct coding regions are needed. Enable predicted translons and press Update plot.")))
+  expect_false(failed$ok)
+  expect_match(failed$reason, "Enable predicted translons")
+  empty <- megabrowser_translon_state(function() list(ratios = data.table()))
+  expect_false(empty$ok)
+  expect_match(empty$reason, "No eligible libraries")
+  expect_true(megabrowser_translon_state(function() list(ratios = data.table(Ratio = 1)))$ok)
+  panel <- data.table(gene_names = "CDS", type = "cds", rect_starts = 5L, rect_ends = 10L)
+  testthat::local_mocked_bindings(megabrowser_translon_panel = function(...) panel, .package = "RiboCrypt")
+  raw <- matrix(2, 10, 2, dimnames = list(NULL, c("a", "b")))
+  scripts <- character()
+  testthat::local_mocked_bindings(runjs = function(code) scripts <<- c(scripts, code),
+    toggleState = function(...) invisible(NULL), .package = "shinyjs")
+  shiny::testServer(function(input, output, session) {
+    controller <- reactive(list(annotation = list(CDS = NULL), table_hash = "h", table_plot_hash = "p", id = "tx"))
+    workspace <- list(custom = reactiveVal(list()), raw = reactive(raw), regions = reactive(list()))
+    megabrowser_translon_outputs(input, output, session, controller, reactive(list(table = raw)),
+      reactive(list(meta = data.table(Run = c("a", "b"), cluster = "x"))), workspace)
+  }, {
+    session$setInputs(mb_tabs = "Translon enrichment")
+    expect_match(output$translon_status$html, "Enable predicted translons")
+    expect_true(any(grepl("aria-disabled', \"true\"", scripts, fixed = TRUE)))
+  })
+})

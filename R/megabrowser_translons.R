@@ -156,7 +156,7 @@ megabrowser_translon_analysis <- function(controller, table, grouped, custom = l
 
 #' Strict one-based inclusive coordinates for an additional transcript region.
 #' @noRd
-megabrowser_user_region <- function(coordinates, label, limit) {
+megabrowser_user_region <- function(coordinates, label, limit, existing = character()) {
   coordinates <- trimws(coordinates)
   if (length(coordinates) != 1L || is.na(coordinates) || !grepl("^[0-9]+(\\s*:\\s*[0-9]+)?$", coordinates))
     stop("Enter a position or start:end, for example 40 or 40:80.", call. = FALSE)
@@ -167,5 +167,16 @@ megabrowser_user_region <- function(coordinates, label, limit) {
   if (bounds[1] > bounds[2]) stop("Start must not exceed end.", call. = FALSE)
   label <- trimws(label)
   if (length(label) != 1L || is.na(label) || !nzchar(label)) stop("Enter a region label.", call. = FALSE)
+  if (label %in% existing) stop(paste0("Label '", label, "' is already used; enter a unique label."), call. = FALSE)
   list(labels = label, kind = "User defined", ranges = IRanges::IRanges(bounds[1], bounds[2]))
+}
+
+#' Effective run-to-group (and study) mapping of the analysed libraries (QA7-H01 cache key)
+#' @noRd
+megabrowser_translon_group_key <- function(meta, runs) {
+  groups <- megabrowser_display_groups(meta, runs)
+  membership <- rep(NA_character_, length(runs))
+  membership[unlist(groups, use.names = FALSE)] <- rep(names(groups), lengths(groups))
+  study <- megabrowser_run_studies(meta, runs)
+  paste(runs, membership, if (is.null(study)) "" else study, sep = "=", collapse = ";")
 }

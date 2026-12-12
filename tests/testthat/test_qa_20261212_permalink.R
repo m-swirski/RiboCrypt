@@ -101,3 +101,18 @@ test_that("QA-12: a QC Read lengths link opens Read lengths, without the Library
   expect_equal(qc_request_target(rc_view_request("qc", run = "SRR1"))$tab, "library")
   expect_equal(qc_request_target(rc_view_request("qc"))$tab, "collection")
 })
+
+test_that("QA-11: a translon Card without pep ID is shared by its coordinates and reopens", {
+  coords <- "2L:66603-66612:+;2L:66676-66686:+"
+  x <- data.table::data.table(ID = c("", "PEP1"), coordinates = c(coords, "2L:1-9:+"), gene = c("dbr", "g2"))
+  expect_equal(translon_share_id(x[1]), coords)
+  expect_equal(translon_share_id(x[2]), "PEP1")
+  expect_null(translon_share_id(NULL))
+  r <- rc_view_request("translons", organism = "Drosophila melanogaster", translon = translon_share_id(x[1]))
+  back <- app_share_link_parse(app_share_link_url(r))$request
+  expect_equal(back$translon, coords)
+  expect_equal(translon_request_row(x, back$translon)$gene, "dbr")
+  # a table without an ID column is still addressed by coordinates
+  expect_equal(translon_request_row(x[, !"ID"], coords)$gene, "dbr")
+  expect_null(translon_request_row(x, NA_character_))
+})

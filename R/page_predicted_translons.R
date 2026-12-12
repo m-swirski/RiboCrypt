@@ -430,9 +430,7 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
       current_view <- reactive({
         org <- tryCatch(organism(), error = function(e) NULL)
         if (is.null(org)) return(rc_view_request("translons"))
-        id <- selected()$ID
-        rc_view_request("translons", organism = org,
-                        translon = if (length(id) == 1L && !is.na(id) && nzchar(id)) as.character(id))
+        rc_view_request("translons", organism = org, translon = translon_share_id(selected()))
       })
       list(subset_out = usage$subset_out, view_request = reactive(view_request()), current_view = current_view)
     }
@@ -531,13 +529,24 @@ translon_request_experiment <- function(organism, experiments, current = NULL) {
   if (length(experiments)) experiments[1] else NULL
 }
 
+#' Translon id of a share link: the pep ID, else the coordinates (NULL without a row)
+#' @param row one-row data.table of the translon table, or NULL
+#' @keywords internal
+translon_share_id <- function(row) {
+  ok <- function(v) length(v) == 1L && !is.na(v) && nzchar(as.character(v))
+  if (is.null(row)) return(NULL)
+  if (ok(row$ID)) return(as.character(row$ID))
+  # QA-11: translons without a pep ID (e.g. fly uORFs) are addressed by their coordinates (translon_request_row())
+  if (ok(row$coordinates)) as.character(row$coordinates) else NULL
+}
+
 #' Row of a translon id (pep ID, case-insensitive; else exact coordinates) in a prepared table, or NULL
 #' @param x translon table (translon_prepare_table)
 #' @param id character(1)
 #' @keywords internal
 translon_request_row <- function(x, id) {
-  if (!"ID" %in% names(x) || !is.character(id) || length(id) != 1L) return(NULL)
-  i <- which(toupper(as.character(x$ID)) == toupper(id))
+  if (!is.character(id) || length(id) != 1L || is.na(id)) return(NULL)
+  i <- if ("ID" %in% names(x)) which(toupper(as.character(x$ID)) == toupper(id)) else integer()  # QA-11: tables without pep IDs
   # translons without a pep ID are addressed by their coordinates (gene card links)
   if (!length(i) && "coordinates" %in% names(x)) i <- which(as.character(x$coordinates) == id)
   if (length(i)) x[i[1]] else NULL

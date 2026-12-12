@@ -174,6 +174,8 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
           metalocus_windows(points[metalocus_sample(length(points), n)], tx(), window)
         },
         upload = {
+          validate(need(metalocus_upload_given(region_lines()),
+                        "No regions given: paste region IDs or coordinates, or choose a file."))
           regions <- metalocus_parse_regions(region_lines())
           validate(need(nrow(regions) > 0, "No valid region in the upload"))
           gene_names <- if (any(regions$kind == "id")) get_gene_name_categories(collection()) else NULL
@@ -204,6 +206,8 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
                      input$window, input$max_loci, subset_hash(), cache = "session") %>%
       bindEvent(input$aggregate)
 
+    aggregated_source <- reactiveVal(NULL)
+    observeEvent(input$aggregate, aggregated_source(input$source), priority = 10)
     counts <- reactive({
       if (input$source == "stored") {
         # product contract: the precomputed library-major matrix when it is a hit, else the same live
@@ -211,6 +215,8 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
         return(metalocus_counts_get(rc_collection_dir(collection()), files()[[req(input$motif)]], input$motif,
                                     groups()$Run, input$window))
       }
+      # errors of another input mode do not leak into this one (QA 2026-12-12 r3 #12)
+      validate(need(identical(aggregated_source(), input$source), "Press 'Update plot' to aggregate this input."))
       agg <- aggregated()
       keep <- agg$positions >= input$window[1] & agg$positions <= input$window[2]
       validate(need(any(keep), "Press 'Update plot' for the new window"))

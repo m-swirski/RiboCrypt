@@ -367,3 +367,11 @@ metalocus_loci_rows <- function(agg, group = NULL, normalise = "share", at = 0:2
   o <- order(-score)
   list(values = libmatrix_normalise(m[o, , drop = FALSE], normalise), score = score[o], counts = m[o, , drop = FALSE])
 }
+
+#' Was any upload line given? (pure; an empty upload gets its own message, QA 2026-12-12 r3 #12)
+#' @param lines character, file lines and pasted text
+#' @keywords internal
+metalocus_upload_given <- function(lines) {
+  lines <- unlist(strsplit(as.character(lines %||% character()), "\n"))
+  any(nzchar(trimws(lines)))
+}

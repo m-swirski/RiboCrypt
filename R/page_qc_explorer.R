@@ -13,6 +13,8 @@ qc_request_target <- function(r) {
   if (!is.list(r) || !identical(r$level, "qc")) return(NULL)
   one <- function(x) if (is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)) x else NULL
   run <- one(r$run); study <- one(r$study)
+  # QA-12: a link to the Read lengths tab (tab=readlengths) opens that tab
+  if (identical(one(r$tab), "readlengths")) return(list(run = run, study = study, tab = "readlengths"))
   if (is.null(run) && is.null(study)) return(list(run = NULL, study = NULL, tab = "collection"))
   list(run = run, study = study, tab = if (!is.null(run)) "library" else "study")
 }

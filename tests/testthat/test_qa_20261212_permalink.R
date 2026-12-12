@@ -87,3 +87,17 @@ test_that("QA-18: the Meta-loci link names the open chart and replay selects it"
     expect_null(session$userData$views$meta_loci()$tab)
   })
 })
+
+test_that("QA-12: a QC Read lengths link opens Read lengths, without the Library tab's run", {
+  shiny::testServer(qa_views_server, {
+    session$setInputs(`qc-tabs` = "library", `qc-run` = "ERR2812352")
+    expect_equal(session$userData$views$qc()$run, "ERR2812352")
+    session$setInputs(`qc-tabs` = "readlengths")
+    r <- session$userData$views$qc()
+    expect_null(r$run); expect_equal(r$tab, "readlengths")
+    back <- app_share_link_parse(app_share_link_url(r, collection = "all_samples-Homo_sapiens"))$request
+    expect_equal(qc_request_target(back)$tab, "readlengths")
+  })
+  expect_equal(qc_request_target(rc_view_request("qc", run = "SRR1"))$tab, "library")
+  expect_equal(qc_request_target(rc_view_request("qc"))$tab, "collection")
+})

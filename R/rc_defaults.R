@@ -155,11 +155,21 @@ rc_megabrowser_arrival_server <- function(input, output, session, df, subset, re
   # No library reaches the minimum read count (QA 2026-12-12 #04): the table is a validation error
   # (megabrowser_min_count_empty_condition()); show the empty state instead of the last drawn counts.
   empty_min <- shiny::reactiveVal(NULL)
+  # Any other failed request ends in one terminal state (QA 2026-12-12 r3 #15): the busy note and the
+  # previous row count go, the error is shown once and the previous heatmap is labelled stale.
+  fail_msg <- shiny::reactiveVal(NULL)
   shiny::observe({
-    e <- tryCatch({ table_all(); NULL }, rc_min_count_empty = function(e) e, error = function(e) NULL)
+    e <- tryCatch({ table_all(); NULL }, rc_min_count_empty = function(e) e, error = function(e) e)
     if (is.null(e)) return()
-    empty_min(e$min_count)
-    state("empty")
+    if (inherits(e, "rc_min_count_empty")) {
+      empty_min(e$min_count)
+      state("empty")
+      return()
+    }
+    msg <- conditionMessage(e)
+    if (!length(msg) || !nzchar(msg[1])) return()  # req(): not a failure
+    fail_msg(msg[1])
+    state("failed")
   })
   shiny::observeEvent(input$rc_lower_min_count, {
     shiny::updateNumericInput(session, "min_count", value = 0)
@@ -186,6 +196,9 @@ rc_megabrowser_arrival_server <- function(input, output, session, df, subset, re
     if (identical(st, "empty")) return(tagList(rc_states_css(), line, rc_empty_state(
       megabrowser_min_count_empty_text(empty_min()), icon = "filter",
       button = shiny::actionButton(ns("rc_lower_min_count"), "Show all libraries (minimum 0) and redraw", class = "btn-primary"))))
+    if (identical(st, "failed")) return(tagList(rc_states_css(), rc_error_state(
+      text = paste("The heatmap was not updated:", fail_msg() %||% "the request failed.",
+                   "Any heatmap still shown is from the previous request (stale)."))))
     shown <- if (identical(st, "drawn")) tryCatch(ncol(table()$table), error = function(e) NA_integer_) else NA_integer_
     tagList(rc_states_css(), line, busy,
             rc_dropped_note(shown, n, "are below the minimum count at this locus or have no coverage data"))

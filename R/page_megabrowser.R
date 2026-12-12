@@ -45,6 +45,7 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
             metadata_input_select(ns, metadata, TRUE, label = "Order libraries by"),
             gene_input_select(ns, label = "Order by another gene", id = "other_gene"),
             textInput(ns("ratio_interval"), label = "Order by region ratio (a:b;x:y)", value = NULL),
+            uiOutput(ns("ratio_interval_problem")),
             metadata_input_select(ns, metadata, FALSE, label = "Enrichment test on", id = "enrichment_term",
                                   selected = enrichment_test_types[1], add = enrichment_test_types)),
           rc_settings_section("Heatmap", icon_name = "table-cells",
@@ -201,6 +202,11 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       # refills the gene list; drawing before crashed with "Empty transcript isoform given"): the press
       # is replayed when the new species' isoform is selected (megabrowser_draw_gate()).
       draw <- megabrowser_draw_gate(input, df, tx, reactive(rv$curval))
+      # Inline check of the region-ratio interval before any draw (QA 2026-12-12 r3 #15)
+      output$ratio_interval_problem <- renderUI({
+        problem <- megabrowser_ratio_interval_problem(input$ratio_interval)
+        if (!is.null(problem)) tags$p(class = "rc-note text-danger", role = "alert", problem)
+      })
       controller <- reactive(mb_controller_shiny(input, df, gene_name_list, cds, tx)) %>%
         bindCache(browser_controller_cache_version(), input_to_list(input)) %>%
         bindEvent(draw(), ignoreInit = FALSE, ignoreNULL = TRUE)

@@ -225,6 +225,12 @@ test_that("translon lane: discovery, lazy per-transcript reads, junction split, 
   grl <- GRangesList(TX1 = tx1, TX2 = tx2)
   expect_equal(RiboCrypt:::explain_candidate_ids(store, c("TX2"), grl, GRangesList(), layers = "translons"), "TX2")
   expect_length(RiboCrypt:::explain_candidate_ids(store, c("TX2"), grl, GRangesList(), layers = "status"), 0)
+  # QA6-06: genomic view + all isoforms (include_overlapping) used BiocGenerics::range (not exported)
+  region <- GRangesList(GRanges("chr1", IRanges(900, 2200), "-"))
+  expect_setequal(RiboCrypt:::explain_candidate_ids(store, "TX2", grl, region, include_overlapping = TRUE,
+                                                    layers = c("status", "translons")), c("TX1", "TX2"))
+  spans <- RiboCrypt:::explain_store_spans(store, grl, c("TX1", "TX2"))
+  expect_equal(start(spans), c(1001L, 2001L)); expect_equal(end(spans), c(1500L, 2100L))
   explain <- list(active = TRUE, ids = c("TX1"), layers = c("status", "translons"), tx_exons = grl["TX1"])
   display <- GRangesList(TX1 = genomic_display(tx1))
   ex <- RiboCrypt:::explain_locus_data(explain, display, store)

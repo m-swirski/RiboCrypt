@@ -266,7 +266,7 @@ explain_store_spans <- function(store, tx_grl, known = names(store$row)) {
   spans <- store$cache[[key]]
   if (is.null(spans)) {
     ids <- intersect(known, names(tx_grl))
-    spans <- unlist(BiocGenerics::range(tx_grl[ids]))
+    spans <- unlist(range(tx_grl[ids]))
     assign(key, spans, envir = store$cache)
   }
   spans

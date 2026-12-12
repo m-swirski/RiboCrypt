@@ -169,3 +169,95 @@ tfb_row_order <- function(evidence_tier, TE_minus_RNA_percentile, TE_mean_abs_rh
   order(match(evidence_tier, tfb_tier_levels()), -TE_minus_RNA_percentile,
         -TE_mean_abs_rho, na.last = TRUE)
 }
+
+#' Random-set statistic of gene x term pairs (closed form, no permutation)
+#' For gene i and a term with n members, the summed weight T = sum over members j of W[i, j] is compared with
+#' the exact mean and variance of the summed weight to n genes drawn without replacement from the N - 1
+#' other genes: mean n * mu_i, variance n * s2_i * (N - 1 - n) / (N - 2), with mu_i and s2_i the
+#' population mean and variance of row i without its diagonal. Members get NA.
+#' @param W symmetric N x N weight matrix
+#' @param M N x K 0/1 membership indicator (matrix or Matrix), rows in the order of W
+#' @return list(z, p) N x K matrices; p is one-sided (upper) normal
+#' @noRd
+tfb_random_set_z <- function(W, M) {
+  N <- nrow(W); stopifnot(ncol(W) == N, nrow(M) == N)
+  d <- diag(W)
+  mu <- (rowSums(W) - d) / (N - 1)
+  s2 <- pmax((rowSums(W * W) - d^2) / (N - 1) - mu^2, 0)
+  Tm <- W %*% M  # M may be a sparse Matrix (S4 dispatch); Md is its dense indicator
+  Tm <- if (is.matrix(Tm)) Tm else methods::as(Tm, 'matrix')
+  Md <- if (is.matrix(M)) M else methods::as(M, 'matrix')
+  n <- as.numeric(colSums(Md))
+  mean_m <- outer(mu, n)
+  var_m <- outer(s2, n * (N - 1 - n) / (N - 2))
+  z <- (Tm - mean_m) / sqrt(var_m)
+  z[Md != 0] <- NA_real_
+  z[!is.finite(z)] <- NA_real_
+  list(z = z, p = stats::pnorm(z, lower.tail = FALSE))
+}
+
+#' Benjamini-Hochberg q of a p matrix over all non-NA entries (one family)
+#' @noRd
+tfb_bh_matrix <- function(p) {
+  q <- p; ok <- !is.na(p)
+  q[ok] <- stats::p.adjust(p[ok], method = 'BH')
+  q
+}
+
+#' Tier calibration from predictions made with older labels (P5)
+#' @param temporal rows of TE top-1% predictions with later_annotation_addition, coherence_pass, RNA_percentile
+#' @param per_term per-term table with n_candidates, n_later_additions, RNA_top1_count, RNA_top1_later_hits
+#' @noRd
+tfb_tier_calibration <- function(temporal, per_term, rna_max = 0.5) {
+  t <- data.table::as.data.table(temporal)
+  is_true <- function(x) !is.na(x) & x
+  base <- sum(per_term$n_later_additions) / sum(per_term$n_candidates)
+  row <- function(tier, sel, n_terms) {
+    n <- sum(sel); k <- sum(is_true(t$later_annotation_addition[sel]))
+    data.table::data.table(tier = tier, n_predictions_old_labels = as.integer(n), n_later_annotated = as.integer(k),
+      hit_rate = if (n) k / n else NA_real_, baseline_rate = base,
+      fold_over_baseline = if (n && base > 0) (k / n) / base else NA_real_, n_terms = as.integer(n_terms))
+  }
+  prim <- is_true(t$top_1_percent) & is_true(t$coherence_pass)
+  tes <- prim & !is.na(t$RNA_percentile) & t$RNA_percentile <= rna_max
+  nt <- data.table::uniqueN(t$GO_ID)
+  rna <- data.table::data.table(tier = 'rna_top_1_percent', n_predictions_old_labels = as.integer(sum(per_term$RNA_top1_count)),
+    n_later_annotated = as.integer(sum(per_term$RNA_top1_later_hits)),
+    hit_rate = sum(per_term$RNA_top1_later_hits) / sum(per_term$RNA_top1_count), baseline_rate = base,
+    fold_over_baseline = (sum(per_term$RNA_top1_later_hits) / sum(per_term$RNA_top1_count)) / base,
+    n_terms = as.integer(nrow(per_term)))
+  rob <- data.table::data.table(tier = 'robust', n_predictions_old_labels = NA_integer_, n_later_annotated = NA_integer_,
+    hit_rate = NA_real_, baseline_rate = base, fold_over_baseline = NA_real_, n_terms = NA_integer_)
+  rbind(rob, row('te_specific', tes, nt), row('primary', prim, nt), row('te_top_1_percent', is_true(t$top_1_percent), nt), rna)
+}
+
+#' Per-gene table of the precomputed descriptive contrasts (P4), sorted by gene
+#' @param results list of cached contrast results (each with $table, $units, $reference, $comparison)
+#' @param audit data.frame with study, context, cache_key (one row per result, same order)
+#' @noRd
+tfb_gene_contrasts <- function(results, audit) {
+  stopifnot(length(results) == nrow(audit))
+  out <- data.table::rbindlist(lapply(seq_along(results), function(k) {
+    r <- results[[k]]; z <- data.table::as.data.table(r$table)
+    cond <- r$units$condition
+    z <- z[, list(gene_id = as.character(gene_id), RNA_log2FC = as.numeric(RNA_log2FC), Ribo_log2FC = as.numeric(Ribo_log2FC),
+                  deltaTE = as.numeric(deltaTE), mean_RNA = as.numeric(mean_RNA), mean_Ribo = as.numeric(mean_Ribo))]
+    z[, `:=`(cache_key = audit$cache_key[k], study = audit$study[k], context = audit$context[k],
+             comparison = r$comparison, reference = r$reference,
+             n_comparison = as.integer(sum(cond %in% r$comparison)), n_reference = as.integer(sum(cond %in% r$reference)))]
+    z[, deltaTE_rank_in_contrast := as.integer(data.table::frank(-abs(deltaTE), ties.method = 'min', na.last = 'keep'))]
+    z
+  }))
+  data.table::setcolorder(out, c('gene_id', 'cache_key', 'study', 'context', 'comparison', 'reference', 'n_comparison',
+                                 'n_reference', 'RNA_log2FC', 'Ribo_log2FC', 'deltaTE', 'mean_RNA', 'mean_Ribo',
+                                 'deltaTE_rank_in_contrast'))
+  data.table::setorderv(out, c('gene_id', 'cache_key'))
+  out[]
+}
+
+#' Row ranges per gene of a gene-sorted table (1-based, inclusive)
+#' @noRd
+tfb_gene_index <- function(gene_id) {
+  r <- rle(gene_id); to <- cumsum(r$lengths)
+  data.table::data.table(gene_id = r$values, from = as.integer(to - r$lengths + 1L), to = as.integer(to))
+}

@@ -177,7 +177,10 @@ translation_data_server <- function(input, output, session, browser_options=NULL
       shiny::updateSelectInput(session,'study',choices=c('All studies'='__all__',stats::setNames(studies,studies)),selected=if(any(has_contrast))studies[which(has_contrast)[1]] else studies[1])
     })
     study_units<-shiny::reactive({shiny::req(input$study);u<-pair_metadata();if(input$study!='__all__')u<-u[!is.na(u$study)&u$study==input$study,,drop=FALSE];if(!'context'%in%names(u))u$context<-'Unspecified';u})
-    shiny::observeEvent(study_units(),{u<-study_units();cs<-sort(unique(u$context));cs<-cs[!is.na(cs)&nzchar(cs)];shiny::updateSelectInput(session,'cohort_context',choices=c('All contexts'='__all__',stats::setNames(cs,cs)),selected=if(length(cs)==1L)cs else '__all__')})
+    preselect<-shiny::reactiveValues(context=NULL,reference=NULL,comparison=NULL)  # from Gene card D
+    shiny::observeEvent(study_units(),{u<-study_units();cs<-sort(unique(u$context));cs<-cs[!is.na(cs)&nzchar(cs)]
+      sel<-if(!is.null(preselect$context)&&preselect$context%in%c('__all__',cs))preselect$context else if(length(cs)==1L)cs else '__all__'
+      shiny::updateSelectInput(session,'cohort_context',choices=c('All contexts'='__all__',stats::setNames(cs,cs)),selected=sel)})
     context_units<-shiny::reactive({u<-study_units();if(!is.null(input$cohort_context)&&input$cohort_context!='__all__')u<-u[!is.na(u$context)&u$context==input$cohort_context,,drop=FALSE];u})
     # QA6-01: an invalid or blank cutoff is a validation message, never an error inside an observer
     # (stop() there ended the session: edits were accepted but nothing recomputed again)
@@ -220,9 +223,11 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     shiny::observeEvent(eligible_units(),{
       cs<-sort(unique(eligible_units()$condition));cs<-cs[!is.na(cs)&nzchar(cs)]
       if(!length(cs)){shiny::updateSelectInput(session,'reference',choices=character(),selected=character());shiny::updateSelectInput(session,'comparison',choices=character(),selected=character());return()}
-      ref<-if('WT'%in%cs)'WT' else cs[1]
+      ref<-if('WT'%in%cs)'WT' else cs[1];cmp<-head(setdiff(cs,ref),1)
+      if(!is.null(preselect$reference)&&all(c(preselect$reference,preselect$comparison)%in%cs)){ref<-preselect$reference;cmp<-preselect$comparison
+        preselect$context<-NULL;preselect$reference<-NULL;preselect$comparison<-NULL}
       shiny::updateSelectInput(session,'reference',choices=cs,selected=ref)
-      shiny::updateSelectInput(session,'comparison',choices=cs,selected=head(setdiff(cs,ref),1))
+      shiny::updateSelectInput(session,'comparison',choices=cs,selected=cmp)
     })
     output$status<-shiny::renderUI({
       if(!nrow(index))return(shiny::p('No Translation dataset configured. Set translation_data_dir or RIBOCRYPT_TRANSLATION_DIR.'))
@@ -238,7 +243,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     output$methods_card<-shiny::renderUI({
       shiny::req(mode()=='atlas');check_scope(header())
       f<-file.path(base(),'release.json');rel<-if(file.exists(f))tryCatch(jsonlite::read_json(f),error=function(e)NULL) else NULL
-      translation_methods_card(rel)
+      translation_methods_card(rel,translation_tier_calibration(base()))
     })
     output$overview_qc<-plotly::renderPlotly({
       shiny::req(mode()=='atlas');x<-overview();z<-x$pairs;z<-z[is.finite(z$matched_R2),];z$cohort<-ifelse(z$included_in_primary,'In reference atlas','Outside reference atlas')
@@ -281,7 +286,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
         payload<-list(Ribo=p$Ribo[,u$biosample_id,drop=FALSE],RNA=p$RNA[,u$biosample_id,drop=FALSE],units=u,
                       reference=input$reference,comparison=input$comparison,descriptive=input$descriptive,cacheable=cacheable,
                       reviewed_replication=review_current()$replication,paired=review_current()$paired,batch=if(length(unique(u$study))>1L)'study' else NULL,genes=p$genes,count_region=p$count_region)
-        payload$source_key<-digest::digest(list(payload,source=bundle()$source_run,reference=p$reference,engine=body(translation_fit)),algo='sha256')
+        payload$source_key<-digest::digest(list(payload,source=bundle()$source_run,reference=p$reference,engine=translation_fit_engine()),algo='sha256')
         active_key(payload$source_key);selected_gene(NULL)
         ans<-translation_precomputed_result(base(),payload$source_key)
         if(is.null(ans))stop(translation_not_precomputed_text())
@@ -439,7 +444,8 @@ translation_data_server <- function(input, output, session, browser_options=NULL
         rc_table_output(ns('gene_functions')),shiny::uiOutput(ns('gene_term_detail_frame')),
         card_b,
         shiny::h4('Translation across contexts'),shiny::uiOutput(ns('gene_contexts_text')),
-        plotly::plotlyOutput(ns('gene_contexts'),height='360px'))
+        plotly::plotlyOutput(ns('gene_contexts'),height='360px'),
+        shiny::uiOutput(ns('gene_contrasts_frame')))
     })
     gene_tiles<-shiny::reactive({shiny::req(gene_in_atlas(),gene_has_products());f<-gene_filters()
       translation_gene_tiles(functions(),input$gene,f$min_tier,f$strict,f$include_moderate)})
@@ -487,7 +493,24 @@ translation_data_server <- function(input, output, session, browser_options=NULL
         plotly::add_trace(y=~RNA,name='RNA') |>
         plotly::layout(xaxis=list(title='Context (sorted by TE)',tickangle=-45),yaxis=list(title='Centred per gene (CLR scale)'))
     })
-    invisible(list(base=base,functions=functions,candidates=candidates,candidates_table=candidates_table,term_members=term_members,
+    # Card D: largest precomputed translational changes (gene_contrasts.fst, release fn2+); row click opens
+    # the contrast in the Contrasts tab with study/context/arms preselected (stored result, no fit).
+    gene_contrasts<-shiny::reactive({shiny::req(gene_in_atlas());translation_gene_contrasts(base(),input$gene)})
+    output$gene_contrasts_frame<-shiny::renderUI({
+      z<-gene_contrasts();if(is.null(z))return(NULL)
+      shiny::tagList(shiny::h4('Largest translational changes'),
+        shiny::p(class='text-muted',style='font-size:12px;','Precomputed contrasts with the largest |deltaTE| for this gene: descriptive log ratios, no test; many contrasts have one profile per arm. Select a row to open the contrast.'),
+        if(!nrow(z))shiny::p('No precomputed contrast measures this gene.') else rc_table_output(session$ns('gene_contrasts')))
+    })
+    output$gene_contrasts<-rc_render_table({z<-gene_contrasts();shiny::req(nrow(z)>0);rc_table(translation_gene_contrasts_display(z),selection='single',page_length=10L)})
+    shiny::observeEvent(input$gene_contrasts_rows_selected,{
+      i<-input$gene_contrasts_rows_selected;z<-gene_contrasts();shiny::req(length(i)==1L,i<=nrow(z));r<-z[i,]
+      preselect$context<-r$context;preselect$reference<-r$reference;preselect$comparison<-r$comparison
+      shiny::updateSelectInput(session,'study',selected=r$study);shiny::updateSelectInput(session,'cohort_context',selected=r$context)
+      shiny::updateSelectInput(session,'reference',selected=r$reference);shiny::updateSelectInput(session,'comparison',selected=r$comparison)
+      shiny::updateTabsetPanel(session,'mode',selected='contrasts')
+    })
+    invisible(list(base=base,gene_contrasts=gene_contrasts,preselect=preselect,functions=functions,candidates=candidates,candidates_table=candidates_table,term_members=term_members,
                    mode=mode,gene_tiles=gene_tiles,gene_fn_rows=gene_fn_rows,gene_detail=gene_detail,gene_partners=gene_partners,gene_contexts=gene_contexts))
 }
 
@@ -751,7 +774,7 @@ translation_precomputed_list_ui <- function(x) {
 }
 
 # Methods card of the Atlas tab: app-side algorithm descriptions only.
-translation_methods_card <- function(release=NULL) {
+translation_methods_card <- function(release=NULL, calibration=NULL) {
   go<-if(is.list(release)&&!is.null(release$go_snapshot))paste(unlist(release$go_snapshot),collapse=' ') else 'not recorded in this release'
   key<-if(is.list(release)&&!is.null(release$build_key))as.character(release$build_key)[1] else if(is.list(release)&&!is.null(release$release))as.character(release$release)[1] else NULL
   shiny::tags$details(open=NA,class='translation-methods-card',style='margin-top:12px;',shiny::tags$summary(shiny::strong('Methods')),
@@ -760,5 +783,10 @@ translation_methods_card <- function(release=NULL) {
     shiny::p(shiny::strong('Function suggestions. '),'For each Gene Ontology term with at least a minimal number of measured members, every gene is scored by its mean absolute TE correlation to the term members (degree normalised) and ranked among non-members; known members get a held-out percentile (leave-one-member-out). Only terms whose members are recovered with held-out AUROC > 0.8 are scored. Evidence tiers: Primary = top 1% of the term and coherent with the members; TE-specific = Primary and not suggested by RNA; Robust = TE-specific and passing all alternative TE definitions. Ranks are hypotheses, not probabilities.'),
     shiny::p(shiny::strong('Random-set statistic. '),'z compares the gene\'s summed correlation weight to the term members with the exact mean and variance for the same number of genes drawn without replacement from all other genes; p is one-sided normal and q is Benjamini-Hochberg over all non-member gene-term pairs of the scored terms. Pairs are dependent, so q ranks rather than certifies.'),
     shiny::p(shiny::strong('Contrasts. '),'Precomputed descriptive log ratios (Ribo, RNA and their difference) per study and context arm pair; no replication statistics, often one profile per arm. The server does not run new fits.'),
+    if(!is.null(calibration)&&nrow(calibration))shiny::tagList(shiny::p(shiny::strong('Tier calibration. '),'Predictions made with older GO labels and checked against the current snapshot (share later annotated; baseline = random gene-term pairs).'),
+      shiny::tags$table(class='table table-condensed',style='font-size:12px;width:auto;',shiny::tags$tr(lapply(c('Tier','Predictions','Later annotated','Rate','Fold over baseline'),shiny::tags$th)),
+        lapply(seq_len(nrow(calibration)),function(i){r<-calibration[i,];shiny::tags$tr(shiny::tags$td(c(robust='Robust',te_specific='TE-specific',primary='Primary',te_top_1_percent='TE top 1% (any)',rna_top_1_percent='RNA top 1% (comparison)')[[r$tier]] %||% r$tier),
+          shiny::tags$td(if(is.na(r$n_predictions_old_labels))'not calibrated' else format(r$n_predictions_old_labels,big.mark=',')),shiny::tags$td(if(is.na(r$n_later_annotated))'' else r$n_later_annotated),
+          shiny::tags$td(if(is.na(r$hit_rate))'' else sprintf('%.2f%%',100*r$hit_rate)),shiny::tags$td(if(is.na(r$fold_over_baseline))'' else sprintf('%.1f',r$fold_over_baseline)))}))),
     shiny::p(class='text-muted',style='font-size:12px;',paste0('GO snapshot: ',go,if(!is.null(key))paste0(' · release: ',key) else '')))
 }

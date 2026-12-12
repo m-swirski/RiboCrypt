@@ -27,7 +27,7 @@ for(study in sort(unique(na.omit(p$units$study)))) {
    payload<-list(Ribo=p$Ribo[,selected$biosample_id,drop=FALSE],RNA=p$RNA[,selected$biosample_id,drop=FALSE],units=selected,
       reference=ref,comparison=cmp,descriptive=TRUE,cacheable=TRUE,
       reviewed_replication=FALSE,paired=FALSE,batch=NULL,genes=p$genes,count_region=p$count_region)
-   payload$source_key<-digest::digest(list(payload,source=bundle$source_run,reference=p$reference,engine=body(translation_fit)),algo='sha256')
+   payload$source_key<-digest::digest(list(payload,source=bundle$source_run,reference=p$reference,engine=translation_fit_engine()),algo='sha256')
    path<-file.path(cache,paste0(payload$source_key,'.rds'));t<-proc.time()[3]
    ans<-tryCatch({if(file.exists(path))readRDS(path) else {z<-translation_fit(payload);saveRDS(z,path);z}},error=function(e)e)
    audit[[length(audit)+1L]]<-data.frame(study=study,context=ctx,reference=ref,comparison=cmp,units=nrow(selected),

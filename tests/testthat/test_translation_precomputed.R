@@ -84,3 +84,10 @@ test_that('page frame: new labels, Gene is the default tab, questions kept as su
   expect_match(m, 'org.Hs.eg.db 3.22.0', fixed = TRUE); expect_match(m, 'Benjamini-Hochberg', fixed = TRUE)
   expect_false(grepl('denois', paste(html, m), ignore.case = TRUE))
 })
+
+test_that('contrast cache key engine ignores source references (load_all and installed give one key)', {
+  e <- translation_fit_engine()
+  expect_null(attr(e, 'srcref')); expect_null(attr(e, 'wholeSrcref'))
+  f <- eval(parse(text = paste(deparse(translation_fit), collapse = '\n'), keep.source = TRUE))
+  expect_identical(digest::digest(body(utils::removeSource(f)), algo = 'sha256'), digest::digest(e, algo = 'sha256'))
+})

@@ -144,7 +144,7 @@ test_that("locked session: Gene and Functions tab outputs serve no data and no p
       for (o in c("gene_view", "gene_header", "gene_tiles", "gene_functions", "gene_term_detail_frame",
                   "gene_term_detail", "gene_partners", "gene_contexts", "gene_contexts_text",
                   "functions_controls", "candidates", "members_frame", "members", "term_performance",
-                  "functions_download"))
+                  "functions_download", "gene_contrasts_frame", "gene_contrasts"))
         expect_error(output[[paste0("translation-", o)]], info = paste(m, o))
     }
     expect_match(paste(unlist(output$`translation-gate`), collapse = " "), "Custom access only", fixed = TRUE)

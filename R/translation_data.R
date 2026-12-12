@@ -381,6 +381,7 @@ translation_functions_display <- function(z, fn) {
   out$`Mean |rho| to members` <- z$TE_mean_abs_rho
   if ('member_mean_abs_rho' %in% names(z)) out$`Members' own mean |rho|` <- z$member_mean_abs_rho
   out$`TE percentile` <- pct(z$TE_percentile); out$`RNA percentile` <- pct(z$RNA_percentile)
+  if ('z_random' %in% names(z)) out$`z (random-set)` <- round(z$z_random, 2)
   if ('q_random' %in% names(z)) out$`q (random-set null)` <- signif(z$q_random, 3)
   out$`Term TE AUROC` <- t$TE_AUROC; out$`Term RNA AUROC` <- t$RNA_AUROC
   out
@@ -516,3 +517,44 @@ translation_gene_outside_atlas_message <- function(gene_id, n_genes)
 
 translation_gene_needs_release_note <- function()
   'Gene overview needs Translation release te_release_20261201_strand_fn1 or newer. Co-moving partners are shown below.'
+
+# ---- Statistics products (release fn2+): tier calibration (P5) and per-gene contrasts (P4). Read only from
+# translation_data_server() (after the unlock); NULL when the release does not have them.
+translation_tier_calibration <- function(dir) {
+  f <- file.path(dir %||% '', 'tier_calibration.csv')
+  if (length(f) != 1L || !file.exists(f)) return(NULL)
+  as.data.frame(data.table::fread(f, integer64 = 'double'))
+}
+
+translation_tier_calibration_text <- function(cal, tier) {
+  if (is.null(cal) || !nrow(cal) || !tier %in% cal$tier) return(NULL)
+  r <- cal[cal$tier == tier, , drop = FALSE][1, ]
+  if (is.na(r$hit_rate)) return('Not calibrated: this tier was not computed for the older annotation snapshot.')
+  sprintf('Of %s predictions of this kind made with older GO labels, %s (%.2f%%) were annotated later; random gene-term pairs: %.3f%% (%.0f-fold).',
+          format(r$n_predictions_old_labels, big.mark = ','), format(r$n_later_annotated, big.mark = ','), 100 * r$hit_rate,
+          100 * r$baseline_rate, r$fold_over_baseline)
+}
+
+translation_gene_contrast_files <- function() c(rows = 'gene_contrasts.fst', index = 'gene_contrasts_index.fst')
+
+# Largest |deltaTE| precomputed contrasts of one gene (ranged fst read through the index).
+translation_gene_contrasts <- function(dir, gene_id, n = 10L) {
+  if (is.null(dir) || length(gene_id) != 1L || is.na(gene_id)) return(NULL)
+  p <- file.path(dir, translation_gene_contrast_files())
+  if (!all(file.exists(p))) return(NULL)
+  idx <- fst::read_fst(p[2])  # data.frame: no data.table scoping of gene_id
+  hit <- idx[idx$gene_id == gene_id, , drop = FALSE]
+  if (!nrow(hit)) return(data.frame())
+  z <- fst::read_fst(p[1], from = hit$from[1], to = hit$to[1])
+  stopifnot(all(z$gene_id == gene_id))
+  z <- z[order(-abs(z$deltaTE)), , drop = FALSE]; rownames(z) <- NULL
+  utils::head(z, n)
+}
+
+translation_gene_contrasts_display <- function(z) {
+  ctx <- ifelse(z$context == '__all__', 'all contexts', z$context)
+  data.frame(Study = z$study, Context = ctx, Comparison = paste(z$comparison, 'vs', z$reference),
+    `n per arm` = paste0(z$n_comparison, ' / ', z$n_reference), `RNA log2FC` = signif(z$RNA_log2FC, 3),
+    `Ribo log2FC` = signif(z$Ribo_log2FC, 3), deltaTE = signif(z$deltaTE, 3),
+    `Rank in contrast` = z$deltaTE_rank_in_contrast, check.names = FALSE, stringsAsFactors = FALSE)
+}

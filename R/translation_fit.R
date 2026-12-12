@@ -73,3 +73,7 @@ translation_fit <- function(payload) {
        model=if(descriptive)'Descriptive log ratios with 0.5 normalized-count pseudocount; no significance' else if(isTRUE(payload$paired))'sample + assay + treatment:Ribo indicator' else 'condition + assay + treatment:Ribo indicator; optional batch',
        source_key=payload$source_key,cacheable=isTRUE(payload$cacheable))
 }
+
+# Engine part of the contrast cache key: the fit body without source references, so a key is the same
+# under devtools::load_all (keeps srcref) and an installed package (keys of the precomputed releases).
+translation_fit_engine <- function() body(utils::removeSource(translation_fit))

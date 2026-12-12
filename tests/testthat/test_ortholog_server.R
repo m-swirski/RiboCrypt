@@ -143,3 +143,26 @@ test_that("Add all selects the whole pool, follows it while unchanged, and asks 
     expect_identical(sent[[length(sent)]], character(0))
   })
 })
+
+test_that("QA2-01: a read cutoff above every species empties choices and selection (no error, no stale scope)", {
+  withr::local_options(RiboCrypt.ortholog_autoplot = FALSE)
+  fx <- index_server_fixture()
+  sent <- list()
+  testthat::local_mocked_bindings(updateSelectizeInput = function(session, inputId, ...) {
+    a <- list(...); if (inputId == "targets") sent[[length(sent) + 1L]] <<- a
+  }, .package = "RiboCrypt")
+  shiny::testServer(ortholog_server, args = list(all_exp = fx$all_exp, exps_dir = tempdir()), {
+    session$setInputs(ref_organism = "Homo sapiens", gene = "ENSG01", min_rfp = 10, only_orthologs = TRUE)
+    session$setInputs(targets = c("Mus musculus", "Rattus norvegicus"))
+    session$setInputs(min_rfp = 4000000)
+    expect_identical(pool(), character(0))
+    last <- sent[[length(sent)]]
+    expect_length(last$choices, 0L)
+    expect_length(last$selected, 0L)
+    expect_match(as.character(output$target_summary$html), "<b>0</b> pass the read filter", fixed = TRUE)
+    session$setInputs(min_rfp = 100)                                   # back: only mouse passes and is offered
+    last <- sent[[length(sent)]]
+    expect_identical(unname(last$choices), "Mus musculus")
+    expect_identical(last$selected, "Mus musculus")
+  })
+})

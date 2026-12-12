@@ -289,7 +289,10 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       cur <- isolate(input$targets)
       sel <- if (isolate(all_mode())) p else intersect(cur, p)
       if (!length(sel)) sel <- default_targets()
-      updateSelectizeInput(session, "targets", choices = labels[order(names(labels))], selected = sel)
+      # QA round 2, 01: a cutoff that leaves no species errored here (order(NULL)) and the update was lost, so the
+      # count, the choices and the below-cutoff selection stayed; an empty pool now empties choices and selection
+      choices <- if (length(labels)) labels[order(names(labels))] else character(0)
+      updateSelectizeInput(session, "targets", choices = choices, selected = sel)
     }, ignoreNULL = FALSE)
     observeEvent(input$add_all, {
       all_mode(TRUE)

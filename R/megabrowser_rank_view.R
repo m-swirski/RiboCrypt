@@ -719,7 +719,9 @@ megabrowser_layout_mid <- function(plot, layout, info) {
   }
   if (layout$colorbar_below && length(plot$x$data) && !is.null(plot$x$data[[1]]$colorbar)) {
     bar <- plot$x$data[[1]]$colorbar
-    bar$title$text <- gsub("<br>", " ", bar$title$text, fixed = TRUE)
+    # frame colouring gives a plain string title (other modes a list(text = ...)); `$` on a string errors
+    title <- if (is.list(bar$title)) bar$title$text else bar$title
+    bar$title <- list(text = if (is.null(title)) "" else gsub("<br>", " ", paste(title, collapse = " "), fixed = TRUE))
     plot$x$data[[1]]$colorbar <- utils::modifyList(bar, list(orientation = "h", x = 0.02, xanchor = "left", y = -0.05, yanchor = "top",
       len = 0.16, lenmode = "fraction", thickness = 10, ypad = 0, xpad = 0, title = list(side = "top", font = list(size = 11))))
   }

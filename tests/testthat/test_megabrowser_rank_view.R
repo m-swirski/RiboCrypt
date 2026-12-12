@@ -243,6 +243,12 @@ test_that("layout options: ORF model lane, relative x axis, colour bar below, ax
   expect_identical(info$margins, list(l = 66, r = 8))
   p <- megabrowser_layout_mid(heat, on, info)$x
   expect_identical(p$data[[1]]$colorbar$orientation, "h"); expect_lt(p$data[[1]]$colorbar$y, 0)
+  # colour by frame: the colorbar title is a plain string, not list(text = ...) (crashed with "$ operator is invalid")
+  heat_str <- plotly::plotly_build(heat); heat_str$x$data[[1]]$colorbar$title <- "Frame<br>0 / 1 / 2"
+  ps <- megabrowser_layout_mid(heat_str, on, info)$x
+  expect_identical(ps$data[[1]]$colorbar$title$text, "Frame 0 / 1 / 2"); expect_identical(ps$data[[1]]$colorbar$orientation, "h")
+  heat_null <- plotly::plotly_build(heat); heat_null$x$data[[1]]$colorbar$title <- NULL
+  expect_identical(megabrowser_layout_mid(heat_null, on, info)$x$data[[1]]$colorbar$title$text, "")
   expect_equal(p$layout$xaxis$tickvals, 11 + c(0))
   expect_false(p$layout$margin$autoexpand); expect_identical(p$layout$margin$l, 66)
   texts <- vapply(p$layout$annotations, function(a) a$text, "")

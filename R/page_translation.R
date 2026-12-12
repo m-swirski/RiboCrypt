@@ -40,8 +40,9 @@ translation_body_ui <- function(id) {
       shiny::checkboxInput(ns('paired'),'RNA/Ribo originate from the same biological material',FALSE),
       shiny::actionButton(ns('fit'),'Run differential TE'),shiny::uiOutput(ns('fit_gate')),
       shiny::tags$hr(),
-      shiny::sliderInput(ns('fdr'),'Adjusted FDR',min=0,max=0.2,value=.05,step=.005),
-      shiny::numericInput(ns('effect'),'Minimum |ΔTE| (log₂)',value=.5,min=0,step=.1),
+      shiny::conditionalPanel(condition='!input.descriptive',ns=ns,shiny::sliderInput(ns('fdr'),'Adjusted FDR',min=0,max=0.2,value=.05,step=.005)),
+      shiny::conditionalPanel(condition='input.descriptive',ns=ns,shiny::helpText(style='font-size:12px;','Descriptive mode: no test is run, so FDR and significance do not apply; only the |ΔTE| display filter below is used.')),
+      shiny::numericInput(ns('effect'),'Minimum |ΔTE| (log₂; display filter only)',value=.5,min=0,step=.1),
       shiny::uiOutput(ns('download_ui'))),
       shiny::conditionalPanel(condition="input.mode !== 'Species overview'",ns=ns,shiny::tags$details(shiny::tags$summary('Atlas settings (Reference atlas)'),
         shiny::div(class='translation-context-picker',shiny::selectizeInput(ns('contexts'),'Atlas contexts',choices=NULL,multiple=TRUE)),
@@ -266,7 +267,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     shiny::observeEvent(list(input$species,input$mapping,input$pair_qc,input$pair_r2_min,input$include_unscored,input$study,input$cohort_context,
                              input$all_units,input$units,input$reference,input$comparison,input$descriptive,input$replication,input$paired),{active_key(NULL);result(NULL)},ignoreInit=TRUE)
     output$download_ui<-shiny::renderUI(translation_download_control(session$ns('download'),!is.null(result())))
-    output$fit_status<-shiny::renderUI({r<-result();shiny::tagList(if(!is.null(r))translation_scope_note('study',translation_result_scope(r)),shiny::p(fit_message()))})
+    output$fit_status<-shiny::renderUI({r<-result();shiny::tagList(if(!is.null(r))translation_scope_note('study',translation_result_scope(r)),if(!is.null(r))shiny::p(shiny::strong(translation_direction_label(r))),shiny::p(fit_message()))})
     filtered<-shiny::reactive({
       rc_access_check();r<-result();shiny::req(r);z<-r$table
       z$Evidence<-if(r$descriptive)ifelse(abs(z$deltaTE)>=input$effect,'Effect filter passed','Below effect filter') else
@@ -275,7 +276,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     })
     output$differential<-plotly::renderPlotly({
       z<-filtered();r<-result();p<-plotly::plot_ly(z,x=~RNA_log2FC,y=~Ribo_log2FC,key=~gene_id,type='scattergl',mode='markers',color=~Evidence,
-        text=~paste(symbol,gene_id,'ΔTE:',signif(deltaTE,3),'FDR:',signif(FDR,3)),hoverinfo='text',source=session$ns('dte'))
+        text=~paste(symbol,gene_id,'ΔTE:',signif(deltaTE,3),'FDR:',translation_fdr_text(FDR,r$descriptive)),hoverinfo='text',source=session$ns('dte'))
       plotly::event_register(plotly::layout(p,xaxis=list(title=paste0('RNA log₂ fold change (',r$comparison,' / ',r$reference,')')),
         yaxis=list(title=paste0('Ribo log₂ fold change (',r$comparison,' / ',r$reference,')')),
         shapes=list(list(type='line',xref='x',yref='y',x0=-15,y0=-15,x1=15,y1=15,line=list(dash='dash',color='gray')))),'plotly_click')
@@ -290,7 +291,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
       # Use a validated study-specific experiment when it is available.
       u<-r$units;exp<-if('ribo_experiment'%in%names(u))u$ribo_experiment[1] else ''
       link<-if(nzchar(exp))make_rc_url(gene_id=g,exp=exp,host=getHostFromURL(session),plot_on_start=TRUE) else NULL
-      shiny::tagList(shiny::strong(paste(z$symbol,g)),shiny::p(paste('ΔTE:',signif(z$deltaTE,3),'95% interval:',signif(z$CI_low,3),'to',signif(z$CI_high,3),'FDR:',signif(z$FDR,3))),
+      shiny::tagList(shiny::strong(paste(z$symbol,g)),shiny::p(paste('ΔTE:',signif(z$deltaTE,3),'95% interval:',signif(z$CI_low,3),'to',signif(z$CI_high,3),'FDR:',translation_fdr_text(z$FDR,r$descriptive))),
         shiny::p(r$normalization,paste('Regions:',r$regions)),if(!is.null(link))shiny::a('Open footprints in RiboCrypt',href=link,target='_blank'))
     })
     output$replicates<-plotly::renderPlotly({
@@ -438,3 +439,8 @@ translation_qc_arm_counts <- function(before, after) {
   lv<-sort(unique(cond(before)));lv<-lv[!is.na(lv)&nzchar(lv)];if(!length(lv))return('Per condition before \u2192 after QC: none.')
   paste0('Per condition before \u2192 after QC: ',paste(vapply(lv,function(x)sprintf('%s %d \u2192 %d',x,sum(cond(before)==x),sum(cond(after)==x)),character(1)),collapse='; '),'.')
 }
+
+# QA4-16: one direction for every effect: comparison minus reference (log2)
+translation_direction_label <- function(r) sprintf('Effects are %s minus %s (comparison minus reference, log\u2082): RNA, Ribo and \u0394TE > 0 mean higher in %s than in %s.%s',
+  r$comparison,r$reference,r$comparison,r$reference,if(isTRUE(r$descriptive))' Descriptive mode: FDR and significance do not apply.' else '')
+translation_fdr_text <- function(fdr, descriptive) if(isTRUE(descriptive))rep('not applicable (descriptive)',length(fdr)) else as.character(signif(fdr,3))

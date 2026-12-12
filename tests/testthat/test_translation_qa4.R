@@ -50,3 +50,14 @@ test_that('QA4-15: R² help says QC not identity, with before/after arm counts',
   expect_match(html,'R² is a QC statistic',fixed=TRUE);expect_match(html,'not proof that both came from the same biological material',fixed=TRUE)
   u<-qa4_units();expect_identical(translation_qc_arm_counts(u,translation_filter_pair_qc(u,minimum=.45)),'Per condition before → after QC: KO 3 → 1; WT 4 → 2.')
 })
+
+test_that('QA4-16: results are comparison minus reference; descriptive mode hides FDR',{
+  r<-list(reference='WT',comparison='KO',descriptive=TRUE)
+  expect_match(translation_direction_label(r),'KO minus WT (comparison minus reference',fixed=TRUE)
+  expect_match(translation_direction_label(r),'FDR and significance do not apply',fixed=TRUE)
+  expect_false(grepl('do not apply',translation_direction_label(modifyList(r,list(descriptive=FALSE))),fixed=TRUE))
+  expect_identical(translation_fdr_text(c(NA,.01),TRUE),rep('not applicable (descriptive)',2))
+  expect_identical(translation_fdr_text(.0123456,FALSE),'0.0123')
+  html<-as.character(translation_body_ui('te'))
+  expect_match(html,'data-display-if="!input.descriptive"',fixed=TRUE);expect_match(html,'display filter only',fixed=TRUE)
+})

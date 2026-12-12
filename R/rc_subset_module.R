@@ -84,7 +84,8 @@ rc_subset_builder_ui <- function(id) {
                                placeholder = "SRR1234567,control\nSRR1234568,stress", rows = 5, width = "100%"),
           shiny::fileInput(ns("upload"), "or upload a .csv / .tsv / .txt list or a saved .json subset",
                            accept = c(".csv", ".tsv", ".txt", ".json")),
-          shiny::actionButton(ns("use_paste"), "Use pasted list", class = "btn-primary")),
+          shiny::actionButton(ns("use_paste"), "Use pasted list", class = "btn-primary"),
+          shiny::uiOutput(ns("import_report"))),
       tab("Saved", icon = "floppy-disk",
           shiny::tags$p("Download the active subset as JSON and upload it later (Paste / upload tab)."),
           shiny::downloadButton(ns("download_json"), "Download subset (JSON)"),
@@ -139,13 +140,32 @@ rc_subset_builder_server <- function(id, libraries_df, organism,
     set_active <- function(x, default_label) {
       if (is.null(x)) return(invisible(NULL))
       if (nzchar(trimws(input$label %||% ""))) x$label <- trimws(input$label) else x$label <- default_label
-      unknown <- attr(x, "unknown")
-      if (length(unknown)) shiny::showNotification(sprintf("%d run(s) not in this organism's collection were ignored: %s",
-        length(unknown), paste(utils::head(unknown, 5), collapse = ", ")), type = "warning")
+      report <- rc_subset_import_report(x)
+      import_report(report)
+      if (length(report)) shiny::showNotification(paste(report, collapse = " "), type = "warning", duration = 10)
       active(x)
     }
     guarded <- function(expr) tryCatch(expr, error = function(e) {
+      import_report(paste("Not applied:", conditionMessage(e)))
       shiny::showNotification(conditionMessage(e), type = "error"); NULL
+    })
+    # what the last Run list / upload import left out, kept next to the import controls (QA round 2, 05 / 06)
+    import_report <- shiny::reactiveVal(character())
+    # before applying: the same report for the pasted text as it stands (debounced), so rejected Runs and
+    # conflicting groups are visible before "Use as selection"
+    paste_now <- shiny::debounce(shiny::reactive(input$paste %||% ""), 500)
+    applied_paste <- shiny::reactiveVal(NULL)
+    paste_preview <- shiny::reactive({
+      t <- paste_now()
+      if (!nzchar(trimws(t)) || identical(t, applied_paste())) return(character())
+      x <- tryCatch(rc_subset_from_text(t, organism(), known_runs(), label = "Pasted subset"), error = function(e) NULL)
+      rc_subset_import_report(x, verb = "Will import")
+    })
+    output$import_report <- shiny::renderUI({
+      r <- paste_preview()
+      if (!length(r)) r <- import_report()
+      if (!length(r)) return(NULL)
+      shiny::div(class = "alert alert-warning rc-import-report", role = "status", lapply(r, shiny::div))
     })
 
     shiny::observe({
@@ -276,6 +296,7 @@ rc_subset_builder_server <- function(id, libraries_df, organism,
 
     shiny::observeEvent(input$use_paste, {
       if (!nzchar(trimws(input$paste %||% ""))) return(shiny::showNotification("Paste Run ids first.", type = "warning"))
+      applied_paste(input$paste)
       set_active(guarded(rc_subset_from_text(input$paste, organism(), known_runs(), label = "Pasted subset")), "Pasted subset")
     })
     shiny::observeEvent(input$upload, {

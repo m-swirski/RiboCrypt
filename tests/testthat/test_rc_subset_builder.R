@@ -93,3 +93,31 @@ test_that("a subset sent from a level replaces the active one with a 2 s notific
       expect_identical(shown[[1]][[2]], 2)
     })
 })
+
+test_that("QA2-05/06: Run list import reports left-out Runs, empty groups and conflicts, before and after applying", {
+  known <- c("SRR14421803", "SRR14421804")
+  x <- rc_subset_from_text("SRR14421803\tControl\nSRR000000000\tMissing", "Homo sapiens", known_runs = known)
+  r <- rc_subset_import_report(x)
+  expect_identical(r[1], "Imported 1 of 2 listed Runs into 1 group.")
+  expect_true(any(grepl("Not in this collection (left out): SRR000000000.", r, fixed = TRUE)))
+  expect_true(any(grepl("Not created (no imported Run): group 'Missing'.", r, fixed = TRUE)))
+  y <- rc_subset_from_text("SRR14421803,A\nSRR14421803,B\nSRR14421804,B", "Homo sapiens", known_runs = known)
+  expect_identical(y$groups, list(A = "SRR14421803", B = "SRR14421804"))      # policy: the first group listed wins
+  expect_true(any(grepl("Listed in two groups, kept in the first: SRR14421803 in 'A' (not 'B').", rc_subset_import_report(y), fixed = TRUE)))
+  expect_identical(rc_subset_import_report(rc_subset_from_text("SRR14421803,A\nSRR14421804,B", "Homo sapiens", known_runs = known)),
+                   character())
+  libs <- data.table::data.table(Run = known)
+  testthat::local_mocked_bindings(showNotification = function(...) NULL, .package = "shiny")
+  shiny::testServer(rc_subset_builder_server,
+    args = list(libraries_df = shiny::reactive(libs), organism = shiny::reactive("Homo sapiens")), {
+      session$setInputs(paste = "SRR14421803,A\nSRR14421803,B\nSRR14421804,B", label = "")
+      session$elapse(600)
+      before <- as.character(output$import_report$html)
+      expect_match(before, "Will import 2 of 2 listed Runs", fixed = TRUE)          # visible before applying
+      expect_match(before, "kept in the first: SRR14421803 in", fixed = TRUE)
+      session$setInputs(use_paste = 1); session$elapse(600)
+      after <- as.character(output$import_report$html)
+      expect_match(after, "Imported 2 of 2 listed Runs", fixed = TRUE)              # stays after applying
+      expect_identical(rc_subset_group_names(session$getReturned()$subset()), c("A", "B"))
+    })
+})

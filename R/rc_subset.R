@@ -213,6 +213,10 @@ rc_subset_from_text <- function(text, organism, known_runs = NULL, label = "Uplo
   group <- vapply(parts, function(p) if (length(p) > 1L) paste(p[-1L], collapse = " ") else label, character(1))
   header <- tolower(run) %in% c("run", "runs", "library", "sample")
   run <- run[!header]; group <- group[!header]
+  # a Run listed in several groups stays in the first one; the others are reported (QA round 2, 06)
+  first_group <- group[match(run, run)]
+  conflict <- unique(data.frame(run = run, kept = first_group, dropped = group, stringsAsFactors = FALSE)[group != first_group, ])
+  groups_in <- unique(group)
   keep <- !duplicated(run)
   run <- run[keep]; group <- group[keep]
   unknown <- character()
@@ -223,7 +227,31 @@ rc_subset_from_text <- function(text, organism, known_runs = NULL, label = "Uplo
   x <- rc_subset(split(run, factor(group, levels = unique(group))), organism, source = source,
                  label = label, recipe = list(n_input = length(lines)))
   attr(x, "unknown") <- unknown
+  attr(x, "conflicts") <- conflict
+  attr(x, "n_input") <- length(unique(c(run, unknown)))
+  attr(x, "empty_groups") <- setdiff(groups_in, unique(group))
   x
+}
+
+#' What an import kept and what it left out (Run list / upload, QA round 2, 05 and 06)
+#' @param x rc_subset_from_text() result
+#' @param verb "Imported" (applied) or "Will import" (preview before applying)
+#' @return character lines, empty when every listed Run was imported as listed
+#' @keywords internal
+rc_subset_import_report <- function(x, verb = "Imported") {
+  if (is.null(x)) return(character())
+  unknown <- attr(x, "unknown") %||% character()
+  conflicts <- attr(x, "conflicts")
+  empty <- attr(x, "empty_groups") %||% character()
+  n_in <- attr(x, "n_input") %||% length(rc_subset_runs(x))
+  if (!length(unknown) && (is.null(conflicts) || !nrow(conflicts)) && !length(empty)) return(character())
+  few <- function(v) paste0(paste(utils::head(v, 10), collapse = ", "), if (length(v) > 10) sprintf(" and %d more", length(v) - 10) else "")
+  c(sprintf("%s %d of %d listed Runs into %d %s.", verb, length(rc_subset_runs(x)), n_in, length(x$groups),
+            if (length(x$groups) == 1L) "group" else "groups"),
+    if (length(unknown)) sprintf("Not in this collection (left out): %s.", few(unknown)),
+    if (length(empty)) sprintf("Not created (no imported Run): %s.", few(sprintf("group '%s'", empty))),
+    if (!is.null(conflicts) && nrow(conflicts))
+      sprintf("Listed in two groups, kept in the first: %s.", few(sprintf("%s in '%s' (not '%s')", conflicts$run, conflicts$kept, conflicts$dropped))))
 }
 
 #' Subset from named selections (Observatory UMAP / table selections)

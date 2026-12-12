@@ -107,3 +107,16 @@ test_that("QC jump buttons use the names of the naming contract", {
   expect_match(html, "Open in Tracks", fixed = TRUE); expect_match(html, "Open study", fixed = TRUE)
   expect_false(grepl("Open in browser", html, fixed = TRUE))
 })
+
+test_that("QA 16/17: table accessibility script hides the scroll-body header copy, names filters, keyboard row actions", {
+  js <- RiboCrypt:::rc_row_actions_js()
+  expect_match(js, ".dataTables_scrollBody thead').attr('aria-hidden', 'true')", fixed = TRUE)
+  expect_match(js, "'Filter ' + name", fixed = TRUE)
+  expect_match(js, "'Open actions for '", fixed = TRUE)
+  expect_match(js, "e.key !== 'Enter'", fixed = TRUE)
+  node <- Sys.which("node")
+  skip_if(!nzchar(node), "Node.js is required for the syntax check")
+  f <- tempfile(fileext = ".js"); writeLines(js, f)
+  out <- suppressWarnings(system2(node, c("--check", shQuote(f)), stdout = TRUE, stderr = TRUE))
+  expect_null(attr(out, "status"), info = paste(out, collapse = "\n"))
+})

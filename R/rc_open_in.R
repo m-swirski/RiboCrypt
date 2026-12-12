@@ -101,6 +101,35 @@ rc_row_actions_js <- function(tables = rc_row_action_tables()) {
     for (var i = 0; i < heads.length && i < 80; i++) if (heads[i] && !(heads[i] in cells)) cells[heads[i]] = text(data[i]).slice(0, 200);
     Shiny.setInputValue('rc_row_action', {table: id, cells: cells, n: Date.now()}, {priority: 'event'});
   });
+  // Accessibility of every DataTable (QA 2026-12-12 issues 16, 17). scrollX keeps a zero-height copy of the
+  // header (and its filter row) inside the body table: hide that copy from screen readers and Tab. Name the
+  // per-column filters and the search box. Rows with actions get a keyboard target (Tab + Enter / Space).
+  function rcA11y(settings){
+    if (!jQuery.fn.dataTable) return;
+    var api = new jQuery.fn.dataTable.Api(settings), w = jQuery(api.table().container());
+    w.find('.dataTables_scrollBody thead').attr('aria-hidden', 'true')
+      .find('input,select,button,a,[tabindex]').attr('tabindex', '-1');
+    var heads = api.columns().header().toArray().map(function(h){ return (h.textContent || '').trim(); });
+    var head = w.find('.dataTables_scrollHead thead');
+    if (!head.length) head = jQuery(api.table().header());
+    head.find('tr').last().children('td,th').each(function(i){
+      var name = heads[i] || ('column ' + (i + 1));
+      jQuery(this).find('input,select').each(function(){ if (!this.getAttribute('aria-label')) this.setAttribute('aria-label', 'Filter ' + name); });
+    });
+    w.find('.dataTables_filter input').each(function(){ if (!this.getAttribute('aria-label')) this.setAttribute('aria-label', 'Search table'); });
+    var id = w.closest('.datatables').attr('id');
+    if (id && cfg[id]) jQuery(api.table().body()).children('tr').each(function(){
+      var first = jQuery(this).children('td').first();
+      if (!first.length || first.hasClass('dataTables_empty')) return;
+      this.setAttribute('tabindex', '0');
+      this.setAttribute('aria-label', 'Open actions for ' + (first.text() || '').trim());
+    });
+  }
+  jQuery(document).on('draw.dt init.dt', function(e, settings){ try { rcA11y(settings); } catch (err) {} });
+  jQuery(document).on('keydown', '.datatables table.dataTable tbody tr[tabindex=0]', function(e){
+    if (e.target !== this || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault(); jQuery(this).trigger('click');
+  });
   var css = document.createElement('style');
   css.textContent = Object.keys(cfg).map(function(id){ return '#' + id + ' table.dataTable tbody tr'; }).join(',') + '{cursor:pointer}' +
     '.rc-row-hint{color:var(--rc-muted,#6b7c7a);font-size:.95rem;margin:-4px 0 10px 0}';

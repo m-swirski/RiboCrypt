@@ -278,3 +278,22 @@ megabrowser_paper_preset <- function() {
   list(kmer = 12L, region_type = "leader+cds", min_count = 100L, normalization = "region_share",
        cap_quantile = 0.98)
 }
+
+#' Minimum reads per library of a Heatmap share link (`min_reads=`), NULL when absent or invalid (QA-08)
+#' @param r rc_view_request
+#' @return numeric(1) >= 0 or NULL
+#' @keywords internal
+megabrowser_request_min_reads <- function(r) {
+  v <- suppressWarnings(as.numeric(rc_view_request_setting(r, "min_reads")))
+  if (length(v) == 1L && !is.na(v) && v >= 0) v else NULL
+}
+
+#' Share-link setting of the Heatmap's minimum reads per library: only a non-default value (UI default 100; QA-08)
+#' @param min_count input value of the Heatmap
+#' @return list(min_reads = ) or empty list
+#' @keywords internal
+megabrowser_share_settings <- function(min_count) {
+  v <- suppressWarnings(as.numeric(min_count))
+  if (length(v) != 1L || is.na(v) || v < 0 || v == 100) return(list())
+  list(min_reads = format(v, scientific = FALSE, trim = TRUE))
+}

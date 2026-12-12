@@ -589,7 +589,13 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
           req(FALSE)
         }
         if (isTRUE(locus$fallback)) showNotification(locus$notice, type = "warning", duration = 8)
-        go_to_locus(locus)
+        # QA-08: the link's minimum reads per library; the numeric input reaches the server debounced,
+        # so the plot waits for it
+        min_reads <- megabrowser_request_min_reads(r)
+        if (!is.null(min_reads) && !identical(as.numeric(isolate(input$min_count)), min_reads)) {
+          updateNumericInput(session, "min_count", value = min_reads)
+          shinyjs::delay(700, go_to_locus(locus))
+        } else go_to_locus(locus)
       })
       # Select a gene / isoform (list(gene, tx)) and plot it: used by incoming requests and the Fig. 6C preset
       go_to_locus <- function(locus) {

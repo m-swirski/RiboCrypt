@@ -331,7 +331,8 @@ rc_level_current_views <- function(input, state) {
   list(
     single_locus = shiny::reactive({
       tx <- input[["browser_allsamp-tx"]]
-      if (ok(tx)) rc_view_request("single_locus", state$subset(), locus = tx, target = "megabrowser")
+      if (ok(tx)) rc_view_request("single_locus", state$subset(), locus = tx, target = "megabrowser",
+                                  settings = megabrowser_share_settings(input[["browser_allsamp-min_count"]]))  # QA-08
     }),
     meta_loci = shiny::reactive({
       s <- rc_metalocus_input_locus_set(input[["metalocus-source"]], input[["metalocus-motif"]],

@@ -42,3 +42,17 @@ test_that("QA-02: the Differential link names study, contrast, plot and measures
     expect_null(session$userData$views$global()$settings)
   })
 })
+
+test_that("QA-08: the Heatmap link keeps a non-default minimum reads per library", {
+  expect_equal(megabrowser_share_settings(1000), list(min_reads = "1000"))
+  expect_equal(megabrowser_share_settings(100), list())
+  expect_equal(megabrowser_share_settings(NULL), list())
+  r <- rc_view_request("single_locus", locus = "ENST1", settings = megabrowser_share_settings(1000))
+  back <- app_share_link_parse(app_share_link_url(r))$request
+  expect_identical(megabrowser_request_min_reads(back), 1000)
+  expect_null(megabrowser_request_min_reads(rc_view_request("single_locus", locus = "ENST1")))
+  shiny::testServer(qa_views_server, {
+    session$setInputs(`browser_allsamp-tx` = "ENST1", `browser_allsamp-min_count` = 1000)
+    expect_match(app_share_link_url(session$userData$views$single_locus()), "min_reads=1000", fixed = TRUE)
+  })
+})

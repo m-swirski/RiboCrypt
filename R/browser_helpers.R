@@ -356,6 +356,22 @@ browser_extend_display_range <- function(grl, leader_extension, trailer_extensio
   grl
 }
 
+#' Problem with the "Genomic region" field (pure; QA 2026-12-12 r3 #20)
+#'
+#' Syntax only (the chromosome is checked against the annotation later): shown once, inline under the
+#' field, and checked before the Tracks controller closes Settings or reads data.
+#' @param text character or NULL, input$genomic_region
+#' @return NULL when empty or valid, else one sentence with one simple valid example
+#' @keywords internal
+browser_genomic_region_problem <- function(text) {
+  if (is.null(text) || length(text) != 1L || is.na(text) || !nzchar(trimws(text))) return(NULL)
+  example <- " Example: chr22:19000000-19001000:+ (several regions: separate with ';')."
+  gr <- tryCatch(suppressWarnings(as(trimws(unlist(strsplit(text, ";"))), "GRanges")), error = function(e) NULL)
+  if (is.null(gr) || !length(gr)) return(paste0("Genomic region '", text, "' is not chr:start-end:strand.", example))
+  if (any(BiocGenerics::start(gr) < 1)) return(paste0("Genomic region positions start at 1 ('", text, "').", example))
+  NULL
+}
+
 genomic_string_to_grl <- function(genomic_string, display_region, max_size = 1e6,
                                   viewMode, extendLeaders, extendTrailers,
                                   collapsed_introns_width = 0, type = "region") {

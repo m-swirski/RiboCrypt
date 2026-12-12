@@ -11,7 +11,8 @@ New here? The [Showcase](#showcase) at the end of this page opens published resu
 Five short recipes. Each link opens the app in the state of its last step.
 
 1. **Is my gene translated in a tissue, and does it have a uORF?** Search the gene in the box of the bar (or on
-   Home). In Select, filter Tissue = liver and press "Use as subset". Read the Heatmap: one row per library; then
+   Home). In Select, set Compare By = Tissue and Group A = liver (or open "Advanced", "Make groups" > Filter, keep
+   Tissue = liver and press "Use as selection"). Read the Heatmap: one row per library; then
    look for its uORFs in Translons. [ATF4 heatmap, all human libraries](?level=single_locus&mode=heatmap&locus=ENST00000337304&collection=all_samples-Homo_sapiens)
 2. **Do two conditions or inhibitors differ?** In Select, filter Inhibitor and split into groups by it. Open
    Meta-loci (start codons) to compare the groups. Open Global, tab Differential, and keep "within study" on.

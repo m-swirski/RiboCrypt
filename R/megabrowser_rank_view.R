@@ -849,6 +849,58 @@ megabrowser_fig6c_preset <- function() {
                    colorbar_below = TRUE, axis_title = TRUE, rank_stats = TRUE))
 }
 
+#' Defaults of the rank view controls (megabrowser_rank_controls()), the state a preset resets
+#' @keywords internal
+megabrowser_rank_view_defaults <- function() {
+  list(rank_by = "", rank_stretch = FALSE, rank_breaks = "90", anchor_fc = FALSE, anchor_region = "",
+       anchor_rows = "0-50", anchor_clip = 4, anchor_bin = 1, rank_smooth = 0, rank_ratio = "", view_window = "",
+       sidebar_right = FALSE, sidebar_width = 8, model_top = FALSE, model_regions = "", profile_dark = FALSE,
+       x_origin = "", colorbar_below = FALSE, axis_title = FALSE, rank_stats = FALSE)
+}
+
+#' Full control state of a paper preset (QA7-H04)
+#'
+#' Every preset sets the same controls: the ones it does not use are reset to their defaults, so a preset
+#' gives the same state from a clean page and after another preset or hand edits (Fig. 2D after Fig. 6C
+#' kept the ISR ranking, anchor fold change and 3-nt position bin).
+#' @param preset "fig2d" (megabrowser_paper_preset()) or "fig6c" (megabrowser_fig6c_preset())
+#' @param default_normalization the page's default normalization (first megabrowser normalization)
+#' @return list(settings = Settings inputs, view = rank view inputs (megabrowser_rank_view_defaults() names))
+#' @keywords internal
+megabrowser_preset_state <- function(preset = c("fig2d", "fig6c"),
+                                     default_normalization = unname(megabrowser_normalizations())[1]) {
+  preset <- match.arg(preset)
+  view <- megabrowser_rank_view_defaults()
+  settings <- list(region_type = "leader+cds", min_count = 100L, kmer = 1L, frame = FALSE,
+                   normalization = default_normalization, relative_reference = FALSE,
+                   collapsed_clusters = FALSE, collapsed_translons = FALSE)
+  if (preset == "fig2d") {
+    p <- megabrowser_paper_preset()
+    settings[c("region_type", "min_count", "kmer", "normalization")] <- list(p$region_type, p$min_count, p$kmer, p$normalization)
+    settings$relative_reference <- TRUE
+  } else {
+    p <- megabrowser_fig6c_preset()
+    settings <- utils::modifyList(settings, p$settings)
+    view <- utils::modifyList(view, p$view[intersect(names(p$view), names(view))])
+  }
+  list(settings = settings, view = view)
+}
+
+#' Send a preset state (megabrowser_preset_state()) to the inputs
+#' @keywords internal
+megabrowser_apply_preset_state <- function(session, state) {
+  values <- c(state$settings, state$view)
+  for (id in names(values)) {
+    v <- values[[id]]
+    if (id == "kmer") updateSliderInput(session, id, value = v)
+    else if (id %in% c("region_type", "normalization", "rank_by")) updateSelectizeInput(session, id, selected = v)
+    else if (is.logical(v)) updateCheckboxInput(session, id, value = v)
+    else if (is.numeric(v)) updateNumericInput(session, id, value = v)
+    else updateTextInput(session, id, value = v)
+  }
+  invisible(values)
+}
+
 #' The rank view controls of the View options drawer
 #' @keywords internal
 megabrowser_rank_controls <- function(ns) {
@@ -928,19 +980,8 @@ megabrowser_rank_server <- function(input, session, df, metadata_plus, controlle
                        type = "warning", duration = 10)
       return()
     }
-    s <- preset$settings; v <- preset$view
-    updateSelectizeInput(session, "region_type", selected = s$region_type)
-    updateNumericInput(session, "min_count", value = s$min_count)
-    updateSliderInput(session, "kmer", value = s$kmer)
-    updateCheckboxInput(session, "frame", value = s$frame)
-    for (box in c("collapsed_clusters", "collapsed_translons")) updateCheckboxInput(session, box, value = FALSE)
-    updateSelectizeInput(session, "rank_by", selected = v$rank_by)
-    for (box in c("rank_stretch", "anchor_fc", "sidebar_right", "model_top", "profile_dark", "colorbar_below", "axis_title", "rank_stats"))
-      updateCheckboxInput(session, box, value = v[[box]])
-    for (text in c("rank_breaks", "anchor_region", "anchor_rows", "rank_ratio", "view_window", "model_regions", "x_origin"))
-      updateTextInput(session, text, value = v[[text]])
-    for (number in c("anchor_clip", "anchor_bin", "rank_smooth", "sidebar_width"))
-      updateNumericInput(session, number, value = v[[number]])
+    v <- preset$view
+    megabrowser_apply_preset_state(session, megabrowser_preset_state("fig6c"))
     if (v$enrichment_metadata %in% names(metadata_plus()))
       updateSelectizeInput(session, "enrichment_metadata", selected = v$enrichment_metadata,
                            choices = c("Grouping" = "grouping", stats::setNames(names(metadata_plus()), names(metadata_plus()))), server = TRUE)

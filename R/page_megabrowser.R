@@ -293,12 +293,8 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       observe(shinyjs::toggleClass("workspace", "mega-paper-layout", condition = isTRUE(rank_options()$layout$below)))
       # Paper preset: the Methods definitions of "Megabrowser stratified by condition" (Fig. 2D).
       observeEvent(input$paper_preset, {
-        preset <- megabrowser_paper_preset()
-        updateSliderInput(session, "kmer", value = preset$kmer)
-        updateSelectizeInput(session, "region_type", selected = preset$region_type)
-        updateNumericInput(session, "min_count", value = preset$min_count)
-        updateSelectizeInput(session, "normalization", selected = preset$normalization)
-        updateCheckboxInput(session, "relative_reference", value = TRUE)
+        # QA7-H04: the full state, Fig. 6C-only controls (ranking, anchor fold change, position bin) reset
+        megabrowser_apply_preset_state(session, megabrowser_preset_state("fig2d"))
         showNotification("Paper preset set: press Plot to redraw.", type = "message")
       })
       output$subset_active <- reactive(!is.null(active_subset()))

@@ -312,3 +312,39 @@ test_that("view window: autoscale / double-click show the top profile over the f
   no_win <- attr(megabrowser_anchor_fold_change(tab, rank_counts(obj), anchor = c(8L, 12L)), "anchor_profiles")
   expect_null(plotly::plotly_build(megabrowser_anchor_profile_plot(no_win, full))$x$layout$yaxis$range)
 })
+
+test_that("QA7-H04: paper presets set the full control state, independent of the previous preset", {
+  d2 <- megabrowser_preset_state("fig2d"); c6 <- megabrowser_preset_state("fig6c")
+  # both presets set the same controls, so applying one fully replaces the other
+  expect_setequal(names(d2$settings), names(c6$settings))
+  expect_setequal(names(d2$view), names(c6$view))
+  expect_setequal(names(d2$view), names(megabrowser_rank_view_defaults()))
+  apply_state <- function(before, st) utils::modifyList(before, c(st$settings, st$view))
+  clean <- c(list(region_type = "cds", min_count = 0, kmer = 3L, frame = TRUE, normalization = "zscore",
+                  relative_reference = FALSE, collapsed_clusters = TRUE, collapsed_translons = TRUE),
+             megabrowser_rank_view_defaults())
+  expect_identical(apply_state(apply_state(clean, c6), d2), apply_state(clean, d2))
+  expect_identical(apply_state(apply_state(clean, d2), c6), apply_state(clean, c6))
+  # Fig. 2D: no ISR ranking, no anchor fold change, 1-nt position bin; its own definitions kept
+  expect_identical(d2$view$rank_by, ""); expect_false(d2$view$anchor_fc); expect_equal(d2$view$anchor_bin, 1)
+  expect_identical(d2$settings$kmer, 12L); expect_true(d2$settings$relative_reference)
+  expect_identical(d2$settings$normalization, "region_share")
+  # Fig. 6C: its view, colour not relative to a reference group, default normalization
+  expect_identical(c6$view$rank_by, "ISR_noATF4"); expect_true(c6$view$anchor_fc); expect_equal(c6$view$anchor_bin, 3L)
+  expect_false(c6$settings$relative_reference)
+  expect_identical(c6$settings$normalization, unname(megabrowser_normalizations())[1])
+  # the defaults are the UI's initial values
+  html <- as.character(megabrowser_rank_controls(shiny::NS("mb")))
+  expect_match(html, 'id="mb-rank_breaks" type="text" class="shiny-input-text form-control" value="90"', fixed = TRUE)
+  expect_match(html, 'id="mb-anchor_bin" type="number" class="shiny-input-number form-control" value="1"', fixed = TRUE)
+})
+
+test_that("QA7-H04: the preset applier sends every control of the state", {
+  sent <- list()
+  session <- shiny::MockShinySession$new()
+  session$sendInputMessage <- function(inputId, message) sent[[inputId]] <<- message
+  megabrowser_apply_preset_state(session, megabrowser_preset_state("fig2d"))
+  st <- megabrowser_preset_state("fig2d")
+  expect_setequal(names(sent), c(names(st$settings), names(st$view)))
+  expect_identical(sent$rank_by$value, ""); expect_false(sent$anchor_fc$value); expect_equal(as.numeric(sent$anchor_bin$value), 1)
+})

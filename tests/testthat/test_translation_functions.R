@@ -5,10 +5,12 @@ fn_fixture_dir <- function(with_functions = TRUE) {
   if (with_functions) file.copy(file.path(src, RiboCrypt:::translation_functions_files()), dir)
   ids <- c('ENSG00000128272', 'ENSG00000070669', 'ENSG00000135069', 'ENSG00000999999', 'ENSG00000175197')
   sym <- c('ATF4', 'ASNS', 'PSAT1', 'UNK1', 'DDIT3')
-  TE <- matrix(seq_len(20) / 3, 5, 4, dimnames = list(ids, paste0('c', 1:4)))
+  # non-degenerate profiles: ASNS coordinated with ATF4, PSAT1 opposing (Gene tab partners and member rho)
+  TE <- rbind(c(1, 2, 3, 4), c(1.1, 2.2, 2.9, 4.1), c(4, 3, 2.2, 1), c(1, 3, 2, 4), c(2, 1, 4, 3))
+  dimnames(TE) <- list(ids, paste0('c', 1:4))
   saveRDS(list(), file.path(dir, 'atlas.rds'))
   saveRDS(list(version = 1L, species = 'Homo sapiens', genes = 5, contexts = 4, source_experiments = character()), file.path(dir, 'dataset.rds'))
-  saveRDS(list(version = 1L, species = 'Homo sapiens', TE = TE, RNA = TE, genes = data.frame(gene_id = ids, symbol = sym),
+  saveRDS(list(version = 1L, species = 'Homo sapiens', TE = TE, RNA = TE[, 4:1], genes = data.frame(gene_id = ids, symbol = sym),
                source_experiments = character(), TE_definition = 'Smith-style ILR regression', pooling = 'x', source_run = 'run'),
           file.path(dir, 'atlas_core.rds'))
   saveRDS(list(terms = data.frame(GO_ID = 'GO:0006520', GO_name = 'amino acid metabolic process', TE_AUROC = .88, RNA_AUROC = .82, n_genes = 300L),
@@ -158,4 +160,92 @@ test_that('a locked session reads none of the function products', {
     expect_identical(reads, 0L)
   })
   assign('wrong', numeric(), envir = .rc_experimental_env)
+})
+
+# ---- Stable tab ids (DESIGN step 1) and Gene tab (steps 8-9)
+test_that('tab ids: labels are aliases, the server compares ids only', {
+  expect_identical(translation_mode_id('What functions are suggested?'), 'functions')
+  expect_identical(translation_mode_id('Species overview'), 'atlas')
+  expect_identical(translation_mode_id('gene'), 'gene'); expect_identical(translation_mode_id(NULL), '')
+  ids <- names(translation_tab_ids())
+  expect_identical(ids, c('gene', 'functions', 'partners', 'contrasts', 'atlas'))
+  html <- as.character(translation_body_ui('te'))
+  for (id in ids) expect_match(html, sprintf('data-value="%s"', id), fixed = TRUE)
+  src <- paste(deparse(translation_data_server), collapse = '\n')
+  for (l in translation_tab_ids()) expect_false(grepl(paste0("=='", l, "'"), src, fixed = TRUE), info = l)
+  # a relabelled tab still drives the same logic: the server only sees the id
+  d <- fn_fixture_dir(); on.exit(unlink(d, recursive = TRUE))
+  local_mocked_bindings(translation_tab_ids = function() c(gene = 'G', functions = 'Renamed functions', partners = 'P',
+                                                          contrasts = 'C', atlas = 'A'))
+  shiny::testServer(fn_data_module, args = list(browser_options = c(translation_data_dir = d)), {
+    session$setInputs(species = 'Homo sapiens', mode = 'functions', gene = fn_atf4, pathway = '')
+    expect_identical(srv$mode(), 'functions'); expect_identical(srv$candidates()$GO_ID, c('GO:0036499', 'GO:0006520'))
+    session$setInputs(mode = 'Renamed functions'); expect_identical(srv$mode(), 'functions')
+  })
+})
+
+test_that('pure Gene tab helpers: tiles, member rho, partners, contexts', {
+  d <- fn_fixture_dir(); on.exit(unlink(d, recursive = TRUE)); fn <- translation_functions_read(d)
+  b <- readRDS(file.path(d, 'atlas_core.rds'))
+  x <- translation_gene_tiles(fn, fn_atf4)
+  g <- fn$genes[fn$genes$gene_id == fn_atf4]
+  expect_identical(x$novel, g$n_novel_primary); expect_identical(x$known, '1 of 1')
+  expect_identical(x$partner, g$top_partner); expect_identical(x$badge, '120 known GO terms')
+  expect_identical(translation_gene_tiles(fn, fn_atf4, 'te_specific')$novel, g$n_novel_te_specific)
+  expect_identical(translation_gene_tiles(fn, fn_atf4, strict = TRUE)$novel, g$n_novel_strict)
+  expect_identical(translation_gene_tiles(fn, fn_atf4, 'exploratory')$novel, 3L)   # no stored column: collapsed rows
+  expect_identical(translation_gene_tiles(fn, 'ENSG00000999999')$badge, 'GO-unannotated gene')
+  expect_null(translation_gene_tiles(fn, 'ENSG_NOT'))
+  det <- translation_gene_term_detail(b, fn, fn_atf4, 'GO:0006520')
+  expect_identical(det$Member, c('PSAT1', 'ASNS'))          # sorted by |TE rho|
+  z <- b$TE[c(fn_atf4, 'ENSG00000135069'), ]; z <- z - rowMeans(z)
+  expect_equal(det$TE_rho[1], 2 * sum(z[1, ] * z[2, ]) / (sum(z[1, ]^2) + sum(z[2, ]^2)))
+  expect_lt(det$TE_rho[1], 0); expect_gt(det$TE_rho[2], 0.9)
+  p <- translation_gene_partners(b, fn_atf4, 2L, 1L)
+  expect_identical(p$Partner, c('ASNS', 'UNK1', 'PSAT1')); expect_identical(p$Direction, c('Coordinated', 'Coordinated', 'Opposing'))
+  cx <- translation_gene_contexts(b, fn_atf4)
+  expect_identical(cx$context, paste0('c', 4:1)); expect_equal(sum(cx$TE), 0)
+  expect_identical(translation_gene_contexts_text(cx, 1L), 'Highest TE: c4 (+1.50). Lowest TE: c1 (-1.50).')
+})
+
+test_that('Gene tab: tiles equal gene_summary, row click gives the member detail, partners and contexts', {
+  d <- fn_fixture_dir(); on.exit(unlink(d, recursive = TRUE))
+  shiny::testServer(fn_data_module, args = list(browser_options = c(translation_data_dir = d)), {
+    session$setInputs(species = 'Homo sapiens', mode = 'gene', gene = fn_atf4)
+    g <- srv$functions()$genes[gene_id == fn_atf4]
+    html <- output$gene_view$html
+    expect_match(html, 'Predicted functions', fixed = TRUE); expect_match(html, 'Co-moving partners', fixed = TRUE)
+    tiles <- output$gene_tiles$html
+    for (v in c(g$n_novel_primary, sprintf('%d of %d', g$n_known_recovered, g$n_scored_member_terms),
+                formatC(g$TE_sd, format = 'f', digits = 2), g$top_partner, formatC(g$top_partner_rho, format = 'f', digits = 2),
+                formatC(g$TE_RNA_sd_ratio, format = 'f', digits = 2)))
+      expect_match(tiles, as.character(v), fixed = TRUE)
+    expect_match(output$gene_header$html, '120 known GO terms', fixed = TRUE)
+    expect_identical(srv$gene_fn_rows()$GO_ID, c('GO:0036499', 'GO:0006520'))
+    expect_false(any(srv$gene_fn_rows()$novelty_class == 'known_member'))
+    expect_error(srv$gene_detail())                       # nothing selected yet
+    session$setInputs(gene_functions_rows_selected = 2L)
+    expect_identical(srv$gene_detail()$GO_ID, 'GO:0006520')
+    expect_identical(srv$gene_detail()$rows$Member, c('PSAT1', 'ASNS'))
+    expect_match(output$gene_term_detail_frame$html, 'amino acid metabolic process', fixed = TRUE)
+    expect_identical(srv$gene_partners()$Partner[1], 'ASNS')
+    expect_match(output$gene_contexts_text$html, 'Highest TE: c4', fixed = TRUE)
+    session$setInputs(gene_fn_tier = 'robust')
+    expect_error(output$gene_functions, 'No novel function passed the Robust tier. This is not evidence that the gene has no function')
+    session$setInputs(gene = 'ENSG_NOT')
+    expect_match(output$gene_view$html, 'ENSG_NOT is not in the 5-gene atlas: expression or variance filter', fixed = TRUE)
+    expect_error(srv$gene_partners())
+  })
+})
+
+test_that('Gene tab on an old release: needs-release note plus partners only', {
+  d <- fn_fixture_dir(FALSE); on.exit(unlink(d, recursive = TRUE))
+  shiny::testServer(fn_data_module, args = list(browser_options = c(translation_data_dir = d)), {
+    session$setInputs(species = 'Homo sapiens', mode = 'gene', gene = fn_atf4)
+    html <- output$gene_view$html
+    expect_match(html, 'Gene overview needs Translation release te_release_20261201_strand_fn1 or newer', fixed = TRUE)
+    expect_match(html, 'Co-moving partners', fixed = TRUE); expect_false(grepl('Predicted functions', html, fixed = TRUE))
+    expect_identical(nrow(srv$gene_partners()), 4L)
+    expect_error(srv$gene_tiles()); expect_error(srv$gene_fn_rows())
+  })
 })

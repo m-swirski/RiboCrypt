@@ -120,3 +120,35 @@ test_that("the Translation body renders while its tab is hidden (unlock on Home,
   expect_length(gate, 1L)
   expect_false(gate[[1]]$suspendWhenHidden)
 })
+
+test_that("locked session: Gene and Functions tab outputs serve no data and no product is read", {
+  withr::local_options(RiboCrypt.experimental_unlock = NULL, RiboCrypt.experimental_unlock_file = NULL)
+  d <- translation_gate_dir()
+  src <- testthat::test_path("fixtures", "translation_functions")
+  file.copy(file.path(src, translation_functions_files()), d)
+  v <- experimental_unlock_setup(gate_dummy)
+  reads <- 0L
+  local_mocked_bindings(translation_cached_read = function(path) { reads <<- reads + 1L; stop("read") },
+                        translation_functions_read = function(dir) { reads <<- reads + 1L; stop("read") })
+  local_mocked_bindings(read_fst = function(...) { reads <<- reads + 1L; stop("read") }, .package = "fst")
+  shiny::testServer(function(input, output, session) {
+    experimental_session_init(session, v, now = function() 1e6)
+    translation_server("translation", c(translation_data_dir = d))
+  }, {
+    session$flushReact()
+    for (m in c("gene", "functions", "Gene")) {
+      session$setInputs(`translation-species` = "Secretus specius", `translation-mode` = m,
+                        `translation-gene` = "ENSG00000128272", `translation-pathway` = "GO:0006520",
+                        `translation-gene_functions_rows_selected` = 1L, `translation-fn_novel_only` = FALSE)
+      session$flushReact()
+      for (o in c("gene_view", "gene_header", "gene_tiles", "gene_functions", "gene_term_detail_frame",
+                  "gene_term_detail", "gene_partners", "gene_contexts", "gene_contexts_text",
+                  "functions_controls", "candidates", "members_frame", "members", "term_performance",
+                  "functions_download"))
+        expect_error(output[[paste0("translation-", o)]], info = paste(m, o))
+    }
+    expect_match(paste(unlist(output$`translation-gate`), collapse = " "), "Custom access only", fixed = TRUE)
+    expect_identical(reads, 0L)
+  })
+  assign("wrong", numeric(), envir = .rc_experimental_env)
+})

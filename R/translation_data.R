@@ -407,3 +407,92 @@ translation_functions_write_csv <- function(table, fn, filters, file) {
   data.table::fwrite(as.data.frame(table), file, append = TRUE, col.names = TRUE)
   invisible(file)
 }
+
+# ---- Stable tab ids (DESIGN 2.1): the server compares ids, never labels. Old labels stay accepted as
+# aliases (tests, scripts, saved states that sent the label as mode).
+translation_tab_ids <- function() c(gene = 'Gene', functions = 'What functions are suggested?',
+  partners = 'Which genes move together?', contrasts = 'What changed?', atlas = 'Species overview')
+
+translation_mode_id <- function(x) {
+  if (is.null(x) || length(x) != 1L || is.na(x)) return('')
+  x <- as.character(x); ids <- translation_tab_ids()
+  if (x %in% names(ids)) return(x)
+  hit <- match(x, ids)
+  if (!is.na(hit)) return(names(ids)[hit])
+  x
+}
+
+# ---- Gene tab (DESIGN 2.2). Pure helpers: lookups in stored products and rho of one gene against a few
+# rows of the stored TE / RNA matrices (atlas_core); no model fit.
+translation_gene_rho <- function(M, gene_id, ids) {
+  ids <- ids[ids %in% rownames(M) & ids != gene_id]
+  if (!gene_id %in% rownames(M) || !length(ids)) return(stats::setNames(numeric(), character()))
+  x <- M[c(gene_id, ids), , drop = FALSE]; z <- x - rowMeans(x)
+  v <- rowSums(z^2); r <- 2 * drop(z[-1, , drop = FALSE] %*% z[1, ]) / (v[-1] + v[1])
+  r[!is.finite(r) | v[-1] <= 1e-8 | v[1] <= 1e-8] <- NA_real_
+  stats::setNames(r, ids)
+}
+
+# Members of a term with the strongest signed TE rho to the gene (all atlas contexts).
+translation_gene_term_detail <- function(bundle, fn, gene_id, GO_ID, n = 20L) {
+  m <- translation_term_members(fn, GO_ID)
+  want <- gene_id; m <- m[m$gene_id != want]
+  te <- translation_gene_rho(bundle$TE, gene_id, m$gene_id); rna <- translation_gene_rho(bundle$RNA, gene_id, m$gene_id)
+  out <- data.frame(Member = ifelse(is.na(m$symbol) | !nzchar(m$symbol), m$gene_id, m$symbol), gene_id = m$gene_id,
+    TE_rho = unname(te[m$gene_id]), RNA_rho = unname(rna[m$gene_id]),
+    `Held-out TE percentile` = round(m$held_out_percentile, 4), check.names = FALSE, stringsAsFactors = FALSE)
+  out <- out[order(-abs(out$TE_rho), na.last = TRUE), , drop = FALSE]
+  rownames(out) <- NULL
+  utils::head(out, n)
+}
+
+# Top coordinated and opposing partners over all atlas contexts (existing neighbour score).
+translation_gene_partners <- function(bundle, gene_id, n_pos = 10L, n_neg = 5L) {
+  z <- translation_neighbours(bundle, gene_id, colnames(bundle$TE), n = nrow(bundle$TE))
+  z <- z[is.finite(z$TE_rho)]
+  pos <- z[z$TE_rho > 0]; pos <- utils::head(pos[order(-pos$TE_rho)], n_pos)
+  neg <- z[z$TE_rho < 0]; neg <- utils::head(neg[order(neg$TE_rho)], n_neg)
+  out <- rbind(pos, neg)
+  data.frame(Partner = ifelse(is.na(out$symbol) | !nzchar(out$symbol), out$gene_id, out$symbol), gene_id = out$gene_id,
+             Direction = out$direction, TE_rho = out$TE_rho, RNA_rho = out$RNA_rho, stringsAsFactors = FALSE)
+}
+
+# TE and RNA of one gene per context, centred per gene, sorted by TE (highest first).
+translation_gene_contexts <- function(bundle, gene_id) {
+  te <- bundle$TE[gene_id, ]; rna <- bundle$RNA[gene_id, colnames(bundle$TE)]
+  z <- data.frame(context = colnames(bundle$TE), TE = unname(te - mean(te)), RNA = unname(rna - mean(rna)),
+                  stringsAsFactors = FALSE)
+  z <- z[order(-z$TE), , drop = FALSE]; rownames(z) <- NULL
+  z
+}
+
+translation_gene_contexts_text <- function(z, k = 3L) {
+  k <- min(k, nrow(z)); f <- function(i) paste0(z$context[i], ' (', sprintf('%+.2f', z$TE[i]), ')', collapse = ', ')
+  paste0('Highest TE: ', f(seq_len(k)), '. Lowest TE: ', f(rev(utils::tail(seq_len(nrow(z)), k))), '.')
+}
+
+translation_gene_badge <- function(row) {
+  if (is.null(row) || !nrow(row)) return('')
+  if (isTRUE(row$go_unannotated)) 'GO-unannotated gene' else sprintf('%d known GO terms', as.integer(row$n_GO_terms))
+}
+
+# Tile values from gene_summary; the novel count follows the selected tier (stored count when one exists for
+# that tier, else the number of collapsed rows of the gene at that tier).
+translation_gene_tiles <- function(fn, gene_id, min_tier = 'primary', strict = FALSE) {
+  want <- gene_id; g <- fn$genes[fn$genes$gene_id %in% want]
+  if (!nrow(g)) return(NULL)
+  col <- if (isTRUE(strict)) (if (min_tier == 'primary') 'n_novel_strict' else '') else paste0('n_novel_', min_tier)
+  novel <- if (col %in% names(g)) as.integer(g[[col]]) else nrow(translation_gene_functions(fn, gene_id, TRUE, strict, min_tier))
+  num <- function(x, d = 2) if (is.null(x) || is.na(x)) 'NA' else formatC(x, format = 'f', digits = d)
+  list(novel = novel, tier = translation_function_tier_label(min_tier),
+       known = sprintf('%d of %d', as.integer(g$n_known_recovered), as.integer(g$n_scored_member_terms)),
+       te_sd = num(g$TE_sd), te_sd_percentile = num(100 * g$TE_sd_percentile, 0), te_rna_ratio = num(g$TE_RNA_sd_ratio),
+       partner = if (is.na(g$top_partner)) 'none' else g$top_partner, partner_rho = num(g$top_partner_rho),
+       badge = translation_gene_badge(g), transcript_id = if ('transcript_id' %in% names(g)) g$transcript_id else NA_character_)
+}
+
+translation_gene_outside_atlas_message <- function(gene_id, n_genes)
+  sprintf('%s is not in the %s-gene atlas: expression or variance filter.', gene_id, format(n_genes, big.mark = ','))
+
+translation_gene_needs_release_note <- function()
+  'Gene overview needs Translation release te_release_20261201_strand_fn1 or newer. Co-moving partners are shown below.'

@@ -66,8 +66,8 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
               actionButton(ns("select_all_btn"), "All libraries", icon = icon("check"),
                            class = "btn btn-sm btn-outline-secondary", title = "Select all libraries")),
             if (include_library_controls) tagList(
-              prettySwitch(ns("unique_align"), "Unique mappers only", value = FALSE, status = "success", fill = TRUE),
-              prettySwitch(ns("dual_mappers"), "Unique + all mappers (both)", value = FALSE, status = "success", fill = TRUE),
+              rc_pretty_switch(ns("unique_align"), "Unique mappers only", value = FALSE, status = "success", fill = TRUE),
+              rc_pretty_switch(ns("dual_mappers"), "Unique + all mappers (both)", value = FALSE, status = "success", fill = TRUE),
               # With a selection made in Select, Tracks draws one track per selection group (selection_tracks_routing.R)
               checkboxInput(ns("use_selection"), "Draw the active selection (one track per group)", TRUE))),
           rc_settings_section("Coverage display", icon_name = "chart-column",
@@ -132,9 +132,9 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
       div(class = "rc-tool rc-tool-select", tx_input_select(ns, FALSE, all_isoforms, browser_options["default_isoform"])),
       div(class = "rc-tool", plot_button(ns("go"))),
       div(class = "rc-tool rc-tool-switches",
-        prettySwitch(ns("viewMode"), "Genomic view", value = viewMode, status = "success", fill = TRUE),
-        prettySwitch(ns("other_tx"), "All isoforms", value = full_annotation, status = "success", fill = TRUE),
-        prettySwitch(ns("collapsed_introns"), "Collapse introns", value = FALSE, status = "success", fill = TRUE))
+        rc_pretty_switch(ns("viewMode"), "Genomic view", value = viewMode, status = "success", fill = TRUE),
+        rc_pretty_switch(ns("other_tx"), "All isoforms", value = full_annotation, status = "success", fill = TRUE),
+        rc_pretty_switch(ns("collapsed_introns"), "Collapse introns", value = FALSE, status = "success", fill = TRUE))
     ),
     if (include_library_controls) uiOutput(ns("selection_status")),
     # Colour of selection-group tracks (Håkon 2026-12-03): reading frames (default) or the group colour;

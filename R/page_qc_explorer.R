@@ -260,6 +260,10 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
     example_run <- shiny::reactiveVal(NULL)
     output$example_note <- shiny::renderUI({
       if (!is.null(example_run()) && identical(input$run, example_run())) return(rc_qc_example_note())
+      want <- pending()$run
+      # a requested Run of another collection (search box, cross-species): say it is loading, not "pick a library"
+      if (!is.null(want) && !isTRUE(want %in% tab()$Run)) return(rc_loading_note(sprintf(
+        "Opening %s: loading the collection that holds it.", want)))
       if (!isTRUE(input$run %in% tab()$Run)) qc_pick_library_state()
     })
     # Arrivals: rc_view_request(level = "qc", run = / study =)

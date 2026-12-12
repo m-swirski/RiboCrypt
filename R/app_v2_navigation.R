@@ -169,14 +169,19 @@ rc_apply_view_request <- function(state, r, session = shiny::getDefaultReactiveD
     state$subset_back(r$subset)
   }
   # a QC request for a library of another organism (search box) opens that organism's collection
+  switched_from <- NULL
   if (identical(r$level, "qc") && !is.null(r$organism)) {
     active <- tryCatch(as.character(BiocGenerics::organism(shiny::isolate(state$collection()))), error = function(e) NULL)
     if (!identical(active, r$organism) && !is.null(state$collection_request)) {
+      switched_from <- active
+      # the shared species moves at once (header, Tracks) and marks the collection switch as in flight, so a
+      # late event of the old species (a held or still loading collection) cannot undo it (QA 2026-12-12 #03)
+      if (!is.null(state$species)) rc_species_set(state, r$organism, pending_collection = TRUE)
       n <- (shiny::isolate(state$collection_request())$n %||% 0L) + 1L
       state$collection_request(list(name = paste0("all_samples-", gsub(" ", "_", r$organism)), n = n))
     }
   }
-  rc_back_link_note(state, r, session)  # phase 3 T6: remember the page the jump came from
+  rc_back_link_note(state, r, session, switched_from = switched_from)  # phase 3 T6: remember the page the jump came from
   state$request(r)
   rc_history_note_request(state, r, session)  # phase 3 T3/T5: the address bar holds the view's link
   rc_switch_tab(session, rc_view_request_tab(r))

@@ -90,7 +90,7 @@ rc_back_link_origin <- function(r, current_tab, target_tab, label = NULL, previo
 #' @param session root shiny session
 #' @return the origin (invisible)
 #' @keywords internal
-rc_back_link_note <- function(state, r, session = shiny::getDefaultReactiveDomain()) {
+rc_back_link_note <- function(state, r, session = shiny::getDefaultReactiveDomain(), switched_from = NULL) {
   if (is.null(state$origin) || is.null(session)) return(invisible(NULL))
   tryCatch({
     input <- session$input
@@ -106,14 +106,21 @@ rc_back_link_note <- function(state, r, session = shiny::getDefaultReactiveDomai
     session$userData$rc_request_tab <- target
     state$origin(o)
     if (!is.null(o) && !identical(current, target) && isTRUE(getOption("RiboCrypt.arrival_notice", TRUE)))
-      shiny::showNotification(rc_arrival_text(r, o), duration = 3, type = "message", session = session)
+      shiny::showNotification(rc_arrival_text(r, o, switched_from), duration = if (is.null(switched_from)) 3 else 6, type = "message", session = session)
     invisible(o)
   }, error = function(e) invisible(NULL))
 }
 
 #' Arrival notice of a jump
 #' @keywords internal
-rc_arrival_text <- function(r, origin) paste0("Opened ", rc_view_request_label(r), " from ", origin$label, ".")
+#' @param switched_from character(1) or NULL: organism of the collection that was open when the request
+#'   names another organism (the collection is still loading: say so instead of "Opened", QA 2026-12-12 #03)
+rc_arrival_text <- function(r, origin, switched_from = NULL) {
+  if (!is.null(switched_from) && !is.null(r$organism))
+    return(paste0("Opening ", rc_view_request_label(r), ": switching species from ", switched_from, " to ",
+                  r$organism, " (its collection is loading)."))
+  paste0("Opened ", rc_view_request_label(r), " from ", origin$label, ".")
+}
 
 #' Back-link row (rendered under the context bar)
 #' @param origin NULL or list(tab, label)

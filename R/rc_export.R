@@ -107,7 +107,7 @@ rc_export_subset_description <- function(x) {
 rc_export_link <- function(prov, base = "") {
   if (!is_rc_view_request(prov$request)) return(list(url = NA_character_, complete = TRUE))
   q <- app_share_link_query(prov$request, prov$collection)
-  list(url = app_share_link_url(prov$request, base = base, collection = prov$collection),
+  list(url = app_share_link_url(prov$request, base = base, collection = prov$collection, explicit_scope = TRUE),
        complete = !"subset_hash" %in% names(q))
 }
 

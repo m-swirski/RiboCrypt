@@ -224,7 +224,7 @@ rc_select_restore_state <- function(json, organism, collection, known_runs) {
 
 #' URL parameters that carry a selection (the same list is in inst/js/umap_selection_restore.js; a test compares them)
 #' @keywords internal
-rc_select_restore_url_keys <- function() c("subset", "subset_hash", "run", "runs", "study", "selection", "selections", "explorer_recipe", "libraries")
+rc_select_restore_url_keys <- function() c("subset", "subset_hash", "run", "runs", "study", "selection", "selections", "explorer_recipe", "libraries", "scope")
 
 #' Does the URL carry a selection? (share links, Observatory URLs, explorer recipes)
 #' @param query named list (parsed query string); `hash` character(1) URL hash

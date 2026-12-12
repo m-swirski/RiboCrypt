@@ -27,7 +27,7 @@
   }
   // Does a URL carry a selection (share link, Observatory URL, explorer recipe)? Asked at page load, before the app
   // rewrites the URL: a selection that arrives by URL is never replaced by the stored one.
-  var URL_KEYS = ["subset", "subset_hash", "run", "runs", "study", "selection", "selections", "explorer_recipe", "libraries"];
+  var URL_KEYS = ["subset", "subset_hash", "run", "runs", "study", "selection", "selections", "explorer_recipe", "libraries", "scope"];
   function urlHasSelection(search, hash) {
     var names = [];
     try {

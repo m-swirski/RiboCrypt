@@ -9,7 +9,7 @@
 #    [&locus_set=<source>:<id>] [&anchor=start|stop]
 #    [&run=<Run>] [&study=<accession>] [&translon=<id>] [&organism=<Genus species>]
 #    [&tab=<page sub-tab>] [&from=<level the user came from>]
-#    [&subset=<gzip+base64url rc_subset JSON> | &subset_hash=<hash>]
+#    [&subset=<gzip+base64url rc_subset JSON> | &subset_hash=<hash> | &scope=all (result link without a subset)]
 #    [&collection=<experiment name> | &org=<Genus species> (alias, read only)]
 # Old forms that keep working (tests in test_app_share_link.R): "?level=...&target=...", "#MegaBrowser?motif=",
 # old tab hashes (rc_legacy_tab_redirects()), "#Observatory?explorer_recipe=", "#Observatory?obs_state=",
@@ -20,10 +20,14 @@
 #' @param request rc_view_request
 #' @param collection character, name of the active collection (e.g. "all_samples-Homo_sapiens") or NULL
 #' @param max_subset_chars integer, larger packed subsets travel as their hash only
+#' @param explicit_scope logical, TRUE for result permalinks (Copy link, CSV "# view", methods): a view
+#'  without a subset gets `scope=all`, so opening it never applies the recipient's saved selection
+#'  (QA round 3, 01). Address-bar URLs keep FALSE: an ordinary entry may resume the last selection.
 #' @return named character
 #' @keywords internal
-app_share_link_query <- function(request, collection = NULL, max_subset_chars = 4000L) {
+app_share_link_query <- function(request, collection = NULL, max_subset_chars = 4000L, explicit_scope = FALSE) {
   q <- rc_view_request_to_query(request, max_subset_chars = max_subset_chars)
+  if (isTRUE(explicit_scope) && !any(c("subset", "subset_hash") %in% names(q))) q["scope"] <- "all"
   if (length(collection) == 1L && !is.na(collection) && nzchar(collection)) q["collection"] <- collection
   q
 }
@@ -34,8 +38,8 @@ app_share_link_query <- function(request, collection = NULL, max_subset_chars = 
 #' @param base character, URL before the query ("" = relative link, as in the tutorial)
 #' @return character URL
 #' @keywords internal
-app_share_link_url <- function(request, base = "", collection = NULL, max_subset_chars = 4000L) {
-  q <- app_share_link_query(request, collection, max_subset_chars)
+app_share_link_url <- function(request, base = "", collection = NULL, max_subset_chars = 4000L, explicit_scope = FALSE) {
+  q <- app_share_link_query(request, collection, max_subset_chars, explicit_scope = explicit_scope)
   paste0(sub("[?#].*$", "", base), "?",
          paste(names(q), vapply(q, utils::URLencode, character(1), reserved = TRUE, repeated = TRUE), sep = "=", collapse = "&"))
 }
@@ -105,7 +109,7 @@ app_share_link_server <- function(id, request = shiny::reactive(NULL), collectio
       }
       col <- collection()
       if (!is.null(col) && !is.character(col)) col <- name(col)
-      url <- app_share_link_url(r, base = getHostFromURL(session), collection = col)
+      url <- app_share_link_url(r, base = getHostFromURL(session), collection = col, explicit_scope = TRUE)
       }
       last(url)
       msg <- if (!is.null(note)) tryCatch(note(), error = function(e) NULL)

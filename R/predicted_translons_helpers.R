@@ -328,12 +328,14 @@ render_translon_datatable <- function(data, session, add_links = TRUE, selection
         extend = "csv",
         text = "CSV (page)",
         filename = "current",
+        action = translon_settled_export_action("csv"),
         exportOptions = list(modifier = list(page = "current"), columns = ":visible")
       ),
       list(
         extend = "excel",
         text = "Excel (page)",
         filename = "current",
+        action = translon_settled_export_action("excel"),
         exportOptions = list(modifier = list(page = "current"), columns = ":visible")
       )
     ),
@@ -343,7 +345,7 @@ render_translon_datatable <- function(data, session, add_links = TRUE, selection
       className = "dt-id"
     ))),
     # JS callback: fire event when clicking on ID cells
-    callback = DT::JS(translon_simplified_callback(names(data), ns), sprintf("
+    callback = DT::JS(translon_simplified_callback(names(data), ns), translon_pending_tracker_js(), sprintf("
       var tbl = table.table().node();
       $(tbl).on('click.dt', 'td.dt-id', function() {
         var info    = table.cell(this).index();         // {row, column}
@@ -362,3 +364,41 @@ render_translon_datatable <- function(data, session, add_links = TRUE, selection
 }
 
 translon_name_regex <- function() "^(?:TC|T)\\d+$"
+
+#' Page exports of the translon table wait for a pending filter (QA round 2, 03)
+#'
+#' The table is server-side: after a column filter or search is typed, DataTables keeps the previous page
+#' until the server answers, and a client-side "CSV (page)" export clicked in between saved that old page.
+#' translon_pending_tracker_js() marks the table pending from the moment a filter / search box changes (or a
+#' request is sent) until the next draw; translon_settled_export_action() runs the normal Buttons export
+#' at once when nothing is pending, else after that draw (the button is disabled meanwhile; at most 15 s).
+#' @param kind "csv" or "excel"
+#' @return DT::JS
+#' @keywords internal
+translon_settled_export_action <- function(kind = c("csv", "excel")) {
+  kind <- match.arg(kind)
+  DT::JS(sprintf("function(e, dt, node, config, cb) {
+  var self = this, base = $.fn.dataTable.ext.buttons['%sHtml5'] || $.fn.dataTable.ext.buttons['%s'];
+  var run = function() { base.action.call(self, e, dt, node, config, cb); };
+  var $t = $(dt.table().node());
+  if (!$t.data('rcPending')) return run();
+  var done = false, $b = $(node).addClass('disabled').attr('aria-busy', 'true');
+  var fire = function() {
+    if (done) return; done = true; clearTimeout(tm); dt.off('draw.rcexport');
+    $b.removeClass('disabled').removeAttr('aria-busy'); run();
+  };
+  var tm = setTimeout(fire, 15000);
+  dt.on('draw.rcexport', function() { if (!$t.data('rcPending')) fire(); });
+}", kind, kind))
+}
+
+#' @rdname translon_settled_export_action
+#' @keywords internal
+translon_pending_tracker_js <- function() {
+  "(function(table) {
+  var $n = $(table.table().node()), $c = $(table.table().container());
+  $c.on('input.rcpending', 'thead input, .dataTables_filter input, .dt-search input', function() { $n.data('rcPending', true); });
+  table.on('preXhr.dt', function() { $n.data('rcPending', true); });
+  table.on('draw.dt', function() { $n.data('rcPending', false); });
+})(table);"
+}

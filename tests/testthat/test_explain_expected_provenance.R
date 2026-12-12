@@ -42,3 +42,9 @@ test_that("QA4-03: settings note says the expectation is an atlas expectation", 
   expect_match(html, "not fitted to the selected study", fixed = TRUE)
   expect_match(html, "v118m: merged Homo sapiens atlas (all libraries), unique mappers", fixed = TRUE)
 })
+
+test_that("QA4-04: status legend says 'understood' = attributed by the model, not mechanism proven", {
+  html <- as.character(RiboCrypt:::explain_status_legend_ui(list(status_levels = c("understood", "unknown"))))
+  expect_match(html, "attributed by this model", fixed = TRUE)
+  expect_match(html, "not a proven mechanism", fixed = TRUE)
+})

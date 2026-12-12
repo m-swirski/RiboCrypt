@@ -585,7 +585,11 @@ explain_status_legend_ui <- function(meta) {
                                "vertical-align:middle; background:", tc[[s]], ";")),
       if (!is.null(tl) && !is.na(tl[s])) tl[[s]] else s)))
   }
-  tags$div(class = "explain-status-legend", style = "font-size:12px;", tags$b("Window status: "), items)
+  tags$div(class = "explain-status-legend", style = "font-size:12px;", tags$b("Window status: "), items,
+           # QA4-04: status words are model attributions, not proven mechanisms
+           tags$div(class = "explain-status-meaning", style = "font-size:11px; color:#555;",
+                    "\"Understood\" = attributed by this model's terms, not a proven mechanism; ",
+                    "hover a window for its O, E, assigned type and E terms."))
 }
 
 #' Feature lane colours.

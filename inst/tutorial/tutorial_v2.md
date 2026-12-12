@@ -70,8 +70,9 @@ score of every library becomes a metric in Global.
 One number per library over the whole transcriptome: pause scores (for example Pro-Pro or stop codon), frame
 share, region shares and gene-set scores. Plot any two metrics against each other, coloured by group; a lasso
 selection can be sent back to Select as a new subset. The Differential tab compares a reference group with
-another (within a study when possible) for metrics and genes. Differential expression and Translation are in
-the same menu, and so is the **Codon atlas**: relative codon dwell times at the A, P and E sites from one model
+another (within a study when possible) for metrics and genes. Differential expression and the **Codon atlas** are
+in the same menu; Translation there is a collaborator page (custom access: it needs an access code), the public
+alternative is the Differential tab. The **Codon atlas** shows relative codon dwell times at the A, P and E sites from one model
 per library, as a genetic-code table, per amino acid, between subset groups (with the study as the unit),
 across species and for single libraries.
 

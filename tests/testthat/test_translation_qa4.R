@@ -1,0 +1,26 @@
+# QA round 4 (2026-12-12), Translation page items
+qa4_units <- function() data.frame(biosample_id=paste0('b',1:7),condition=rep(c('WT','KO'),c(4,3)),
+  context=c('HeLa','HeLa','HEK293','HEK293','HeLa','HeLa','HeLa'),study=c('s1','s1','s1','s1','s1','s1','s2'),
+  matched_R2=c(.5,.6,.3,NA,.4,.2,.9))
+
+test_that('QA4-11: Run is disabled when an arm is empty and says which filter removed the pairs',{
+  u<-qa4_units();none<-translation_filter_pair_qc(u,minimum=1)
+  expect_false(translation_fit_ready(none,character(),character())$ok)
+  expect_match(translation_fit_ready(none,character(),character())$reason,'0 profiles',fixed=TRUE)
+  r<-translation_fit_ready(u[u$condition=='WT',],'WT','KO');expect_false(r$ok);expect_match(r$reason,'comparison arm has 0',fixed=TRUE)
+  expect_true(translation_fit_ready(u,'WT','KO')$ok)
+  expect_false(translation_fit_ready(u,'WT','WT')$ok)
+  msg<-translation_qc_explain(u,none,minimum=1)
+  expect_match(msg,'0 eligible of 7 profiles',fixed=TRUE)
+  expect_match(msg,'Minimum R² = 1 removed 6 pairs',fixed=TRUE)
+  expect_match(msg,'1 pair without a QC score excluded',fixed=TRUE)
+  expect_match(translation_qc_explain(u,u,enabled=FALSE),'pair QC off',fixed=TRUE)
+})
+
+test_that('QA4-11: the export is not a live link before a current fit',{
+  off<-as.character(translation_download_control('te-download',FALSE))
+  expect_false(grepl('shiny-download-link',off,fixed=TRUE));expect_match(off,'disabled',fixed=TRUE)
+  expect_match(as.character(translation_download_control('te-download',TRUE)),'shiny-download-link',fixed=TRUE)
+  html<-as.character(translation_body_ui('te'))
+  expect_false(grepl('id="te-download"',html,fixed=TRUE));expect_match(html,'te-download_ui',fixed=TRUE)
+})

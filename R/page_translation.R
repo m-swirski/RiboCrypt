@@ -34,11 +34,11 @@ translation_body_ui <- function(id) {
       shiny::checkboxInput(ns('descriptive'),'Descriptive effects only',TRUE),
       shiny::checkboxInput(ns('replication'),'Independent biological replicates reviewed',FALSE),
       shiny::checkboxInput(ns('paired'),'RNA/Ribo originate from the same biological material',FALSE),
-      shiny::actionButton(ns('fit'),'Run differential TE'),
+      shiny::actionButton(ns('fit'),'Run differential TE'),shiny::uiOutput(ns('fit_gate')),
       shiny::tags$hr(),
       shiny::sliderInput(ns('fdr'),'Adjusted FDR',min=0,max=0.2,value=.05,step=.005),
       shiny::numericInput(ns('effect'),'Minimum |ΔTE| (log₂)',value=.5,min=0,step=.1),
-      shiny::downloadButton(ns('download'),'Download differential results')),
+      shiny::uiOutput(ns('download_ui'))),
       shiny::conditionalPanel(condition="input.mode !== 'Species overview'",ns=ns,shiny::tags$details(shiny::tags$summary('Atlas settings'),
         shiny::div(class='translation-context-picker',shiny::selectizeInput(ns('contexts'),'Atlas contexts',choices=NULL,multiple=TRUE)),
         shiny::numericInput(ns('n_neighbours'),'Neighbours to display',value=30,min=5,max=100),
@@ -173,7 +173,12 @@ translation_data_server <- function(input, output, session, browser_options=NULL
       shiny::updateSelectizeInput(session,'units',choices=stats::setNames(u$biosample_id,paste(u$biosample_id,u$condition,u$context,sep=' · ')),selected=selected,server=TRUE)
     })
     selected_units<-shiny::reactive({u<-eligible_units();if(isTRUE(input$all_units))return(u);shiny::req(input$units);u[u$biosample_id %in% input$units,,drop=FALSE]})
-    output$unit_count<-shiny::renderUI({u<-eligible_units();shiny::p(paste(nrow(u),'eligible of',nrow(context_units()),'profiles after pairing QC. Biological replicates stay separate.'))})
+    # QA4-11: say which filter removed the pairs
+    output$unit_count<-shiny::renderUI({u<-eligible_units();shiny::p(translation_qc_explain(context_units(),u,minimum=input$pair_r2_min,enabled=isTRUE(input$pair_qc),include_unscored=isTRUE(input$include_unscored)),' Biological replicates stay separate.')})
+    # QA4-11: Run only when both arms have selected profiles; export only for a current fit
+    fit_ready<-shiny::reactive(translation_fit_ready(tryCatch(selected_units(),error=function(e)data.frame()),input$reference,input$comparison))
+    shiny::observe(shiny::updateActionButton(session,'fit',disabled=!isTRUE(fit_ready()$ok)))
+    output$fit_gate<-shiny::renderUI({r<-fit_ready();if(!isTRUE(r$ok))shiny::p(class='text-warning',r$reason)})
     shiny::observeEvent(eligible_units(),{
       cs<-sort(unique(eligible_units()$condition));cs<-cs[!is.na(cs)&nzchar(cs)]
       if(!length(cs)){shiny::updateSelectInput(session,'reference',choices=character(),selected=character());shiny::updateSelectInput(session,'comparison',choices=character(),selected=character());return()}
@@ -232,8 +237,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
       rc_access_check();result(NULL)
       tryCatch({
         u<-selected_units();u<-u[u$condition %in% c(input$reference,input$comparison),,drop=FALSE]
-        if(!nrow(u))stop('No biological units in this contrast.')
-        if(length(input$reference)!=1L||length(input$comparison)!=1L||identical(input$reference,input$comparison))stop('Select distinct reference and comparison conditions.')
+        ready<-translation_fit_ready(u,input$reference,input$comparison);if(!isTRUE(ready$ok))stop(ready$reason)
         if(!isTRUE(input$descriptive)&&(!isTRUE(input$replication)||any(table(factor(u$condition,levels=c(input$reference,input$comparison)))<2L)))stop('Confirm at least two independent biological units per condition before inference.')
         if(!isTRUE(input$descriptive) && length(unique(u$context))>1L)stop('Select a single biological context before differential inference.')
         p<-pairs()
@@ -252,7 +256,10 @@ translation_data_server <- function(input, output, session, browser_options=NULL
         task$invoke(payload)
       },error=function(e)fit_message(conditionMessage(e)))
     })
-    shiny::observeEvent(list(input$species,input$mapping,input$pair_qc,input$pair_r2_min,input$include_unscored),{active_key(NULL);result(NULL)},ignoreInit=TRUE)
+    # Any change of cohort or contrast settings invalidates the shown fit (QA4-11: no stale export)
+    shiny::observeEvent(list(input$species,input$mapping,input$pair_qc,input$pair_r2_min,input$include_unscored,input$study,input$cohort_context,
+                             input$all_units,input$units,input$reference,input$comparison,input$descriptive,input$replication,input$paired),{active_key(NULL);result(NULL)},ignoreInit=TRUE)
+    output$download_ui<-shiny::renderUI(translation_download_control(session$ns('download'),!is.null(result())))
     output$fit_status<-shiny::renderUI(shiny::p(fit_message()))
     filtered<-shiny::reactive({
       rc_access_check();r<-result();shiny::req(r);z<-r$table
@@ -287,7 +294,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
       plotly::plot_ly(z,x=~condition,y=~value,color=~assay,text=~biosample_id,type='scatter',mode='markers') |>
         plotly::layout(yaxis=list(title='Assay-normalized abundance, log₂(count + 0.5)'))
     })
-    output$download<-shiny::downloadHandler(filename=function()'differential_TE.csv',content=function(file){rc_access_check(capability='download');data.table::fwrite(filtered(),file)})
+    output$download<-shiny::downloadHandler(filename=function()'differential_TE.csv',content=function(file){rc_access_check(capability='download');if(is.null(result()))stop('Run a differential fit for the current settings first.');data.table::fwrite(filtered(),file)})
     neighbours<-shiny::reactive({shiny::req(input$mode=='Which genes move together?');rc_access_check();shiny::req(input$gene,input$contexts);translation_neighbours(bundle(),input$gene,input$contexts,max(5L,min(100L,as.integer(input$n_neighbours))))})
     output$atlas_note<-shiny::renderUI({shiny::req(input$mode=='Which genes move together?');b<-bundle();shiny::tagList(shiny::p('Explore coordinated and opposing translation patterns across cell types and tissues. Neighbours reflect the selected contexts; GO predictions use the full reference atlas.'),shiny::tags$details(shiny::tags$summary('Method and data source'),shiny::p(b$TE_definition,shiny::br(),b$pooling,shiny::br(),paste('Source release:',basename(b$source_run)))))})
     output$neighbours<-rc_render_table(rc_table(neighbours(),page_length=10L))
@@ -337,4 +344,42 @@ ribocrypt_translation_app <- function(data_dir=Sys.getenv('RIBOCRYPT_TRANSLATION
   shiny::shinyApp(shiny::fluidPage(shiny::titlePanel('RiboCrypt · Translation'),
     shiny::tabsetPanel(translation_ui('translation'))),
     function(input,output,session){translation_server('translation',c(translation_data_dir=data_dir,translation_pairs_file=if(is.null(paired_counts_file))'' else paired_counts_file),gate=FALSE)},options=options)
+}
+
+# QA4-11: profiles per arm of the selected contrast
+translation_arm_counts <- function(units, reference, comparison) {
+  cond<-if(nrow(units)&&'condition'%in%names(units))units$condition else character()
+  one<-function(x)if(length(x)==1L&&!is.na(x)&&nzchar(x))sum(cond%in%x) else 0L
+  c(reference=one(reference),comparison=one(comparison))
+}
+
+# QA4-11: can a fit be requested? list(ok, reason)
+translation_fit_ready <- function(units, reference, comparison) {
+  if(length(reference)!=1L||length(comparison)!=1L||is.na(reference)||is.na(comparison)||!nzchar(reference)||!nzchar(comparison)||identical(reference,comparison)) {
+    if(!nrow(units))return(list(ok=FALSE,reason='Run disabled: 0 profiles selected; relax the pair filters above.'))
+    return(list(ok=FALSE,reason='Run disabled: select distinct reference and comparison conditions.'))
+  }
+  n<-translation_arm_counts(units,reference,comparison)
+  if(any(n==0L))return(list(ok=FALSE,reason=sprintf('Run disabled: %s has 0 selected profiles (reference %s: %d, comparison %s: %d).',
+    if(n[['reference']]==0L)'the reference arm' else 'the comparison arm',reference,n[['reference']],comparison,n[['comparison']])))
+  list(ok=TRUE,reason='')
+}
+
+# QA4-11: which pair filter removed profiles
+translation_qc_explain <- function(before, after, minimum=.188, enabled=TRUE, include_unscored=FALSE) {
+  head<-sprintf('%d eligible of %d profiles',nrow(after),nrow(before))
+  if(!isTRUE(enabled)||!nrow(before))return(paste0(head,if(!isTRUE(enabled))' (pair QC off).' else '.'))
+  if(is.null(minimum)||!length(minimum))minimum<-.188
+  score<-if('matched_R2'%in%names(before))before$matched_R2 else rep(NA_real_,nrow(before))
+  low<-sum(is.finite(score)&score<minimum);unscored<-if(isTRUE(include_unscored))0L else sum(!is.finite(score))
+  why<-c(if(low)sprintf('Minimum R\u00b2 = %s removed %d pair%s',format(minimum),low,if(low==1L)'' else 's'),
+         if(unscored)sprintf('%d pair%s without a QC score excluded (Include pairs without a QC score is off)',unscored,if(unscored==1L)'' else 's'))
+  paste0(head,if(length(why))paste0(': ',paste(why,collapse='; ')) else '','.')
+}
+
+# QA4-11: the export is a live link only for a fit of the current settings
+translation_download_control <- function(id, current) {
+  if(isTRUE(current))return(shiny::downloadButton(id,'Download differential results'))
+  shiny::tags$button(type='button',class='btn btn-default disabled',disabled=NA,title='Run a differential fit for the current settings first.',
+    shiny::icon('download'),'Download differential results (run a fit first)')
 }

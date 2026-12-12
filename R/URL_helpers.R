@@ -77,8 +77,7 @@ make_url_from_inputs_parameters <-function(input, go = TRUE, settings = "/?",
         if (isTRUE(input$mappability_shading)) paste("mappability_shading", TRUE, sep = "="),
         if (isTRUE(input$junction_track)) paste("junction_track", TRUE, sep = "="),
         if (isTRUE(input$exon_strip)) paste("exon_strip", TRUE, sep = "="),
-        if (isTRUE(input$explain_mode) && experimental_feature_enabled(feature = "explain"))
-          paste("explain_mode", TRUE, sep = "="),
+        explain_url_params(input),  # view only (mode + stable layer ids), never a code
         paste("colors", input$colors, sep = "="),
         paste("summary_track", input$summary_track, sep = "="),
         paste("summary_track_type", input$summary_track_type, sep = "="),
@@ -550,7 +549,7 @@ browser_specific_url_checker <- function(target = c("auto", "browser", "observat
         for (tag in c("viewMode", "other_tx", "add_uorfs", "add_translon",
                       "add_translons_transcode", "summary_track",
                       "log_scale", "log_scale_protein","phyloP", "mapability", "exon_strip",
-                      "collapsed_introns", "unique_align", "local_y_max", "explain_mode",
+                      "collapsed_introns", "unique_align", "local_y_max",
                       "mappability_shading", "dual_mappers", "junction_track")) {
           value <- query[tag][[1]]
           # old links can carry both mapper modes: restore one (dual wins, as the plot did)
@@ -560,6 +559,8 @@ browser_specific_url_checker <- function(target = c("auto", "browser", "observat
             updateCheckboxInput(inputId = tag, value = as.logical(value))
           }
         }
+        # explainability view: gated, restored once the session is unlocked (QA4-01/02)
+        explain_pending_request_server(input, session, explain_url_request(query))
       }
 
       # User info is checked through browser

@@ -992,3 +992,86 @@ explain_organism_observer <- function(input, session, df) {
     }
   })
 }
+
+# ---- explainability view in links (QA4 01/02) -----------------------------
+
+#' Stable ids of all explainability layers, in link order (QA4-02).
+#' @noRd
+explain_layer_ids <- function() c("status", "expected", "plddt", "features", "translons", "paraloc", "exons")
+
+#' Default layer selection of a new explainability view.
+#' @noRd
+explain_layer_defaults <- function() c("status", "expected", "exons")
+
+#' Link value of a layer selection: stable ids in canonical order, "none" for an empty selection.
+#' @noRd
+explain_layers_encode <- function(layers) {
+  layers <- intersect(explain_layer_ids(), as.character(unlist(layers)))
+  if (!length(layers)) "none" else paste(layers, collapse = ",")
+}
+
+#' Layer selection from a link value (unknown ids dropped; NULL value = defaults).
+#' @noRd
+explain_layers_decode <- function(value) {
+  if (is.null(value) || !length(value) || is.na(value[1])) return(explain_layer_defaults())
+  ids <- trimws(strsplit(utils::URLdecode(as.character(value[1])), ",", fixed = TRUE)[[1]])
+  if (identical(ids, "none")) return(character())
+  intersect(explain_layer_ids(), ids)
+}
+
+#' Link parameters of the explainability view (empty unless on and unlocked).
+#' Never contains an access code: only the view (mode + layer ids).
+#' @noRd
+explain_url_params <- function(input, enabled = experimental_feature_enabled(feature = "explain")) {
+  if (!isTRUE(enabled) || !isTRUE(input$explain_mode)) return(NULL)
+  c(paste("explain_mode", TRUE, sep = "="),
+    paste("explain_layers", explain_layers_encode(input$explain_layers %||% explain_layer_defaults()), sep = "="))
+}
+
+#' Requested explainability view of a link (NULL when the link does not ask for it).
+#' @noRd
+explain_url_request <- function(query) {
+  if (!isTRUE(as.logical(query[["explain_mode"]]))) return(NULL)
+  list(layers = explain_layers_decode(query[["explain_layers"]]))
+}
+
+#' Text of the notice shown while a link's explainability view waits for an unlock.
+#' @noRd
+explain_pending_notice_text <- function() {
+  where <- if (experimental_unlock_on_home()) "on the Home page (Collaborator access)" else "in the Browser settings"
+  paste0("This link opens the explainability tracks. Unlock to see the explainability tracks (", where,
+         "); until then the ordinary Tracks view is shown.")
+}
+
+#' Keep a link's requested explainability view until the session is unlocked, then
+#' restore it (mode + layers) after the gated settings are rendered (QA4-01).
+#' While locked an explicit notice says why the view is not shown; no data is read.
+#' @param request explain_url_request() result (NULL: nothing pending).
+#' @noRd
+explain_pending_request_server <- function(input, session, request) {
+  if (is.null(request)) return(invisible(NULL))
+  pending <- shiny::reactiveVal(request)
+  notice_id <- "rc_explain_pending"
+  shown <- FALSE
+  shiny::observe({
+    rq <- pending()
+    if (is.null(rq)) return()
+    if (!experimental_feature_enabled(session, "explain")) {
+      if (!shown) {
+        shiny::showNotification(explain_pending_notice_text(), duration = NULL, id = notice_id,
+                                type = "warning", session = session)
+        shown <<- TRUE
+      }
+      return()
+    }
+    # unlocked: the settings UI is (re)rendered in this flush; restore after it is sent
+    apply <- function() {
+      shiny::updateCheckboxInput(session, "explain_mode", value = TRUE)
+      shiny::updateCheckboxGroupInput(session, "explain_layers", selected = rq$layers)
+      if (shown) shiny::removeNotification(notice_id, session = session)
+    }
+    session$onFlushed(apply, once = TRUE)
+    pending(NULL)
+  })
+  invisible(pending)
+}

@@ -18,6 +18,7 @@ translation_body_ui <- function(id) {
       shiny::conditionalPanel(condition="input.mode !== 'Species overview'",ns=ns,shiny::selectizeInput(ns('gene'),'Gene',choices=NULL)),
       shiny::conditionalPanel(condition="input.mode === 'What changed?'",ns=ns,
       shiny::tags$hr(),
+      translation_scope_note('study'),
       shiny::selectInput(ns('study'),'Study for differential analysis',choices=NULL),
       shiny::selectInput(ns('cohort_context'),'Cell/tissue context for differential analysis',choices=NULL),
       shiny::checkboxInput(ns('pair_qc'),'Filter pairs by RNA–Ribo correlation QC',TRUE),
@@ -39,13 +40,13 @@ translation_body_ui <- function(id) {
       shiny::sliderInput(ns('fdr'),'Adjusted FDR',min=0,max=0.2,value=.05,step=.005),
       shiny::numericInput(ns('effect'),'Minimum |ΔTE| (log₂)',value=.5,min=0,step=.1),
       shiny::uiOutput(ns('download_ui'))),
-      shiny::conditionalPanel(condition="input.mode !== 'Species overview'",ns=ns,shiny::tags$details(shiny::tags$summary('Atlas settings'),
+      shiny::conditionalPanel(condition="input.mode !== 'Species overview'",ns=ns,shiny::tags$details(shiny::tags$summary('Atlas settings (Reference atlas)'),
         shiny::div(class='translation-context-picker',shiny::selectizeInput(ns('contexts'),'Atlas contexts',choices=NULL,multiple=TRUE)),
         shiny::numericInput(ns('n_neighbours'),'Neighbours to display',value=30,min=5,max=100),
         shiny::checkboxInput(ns('broad'),'Include broader exploratory GO candidates',FALSE))),
       width=3),
     shiny::mainPanel(shiny::tabsetPanel(id=ns('mode'),
-      shiny::tabPanel('Species overview',icon=shiny::icon('earth-americas'),shiny::uiOutput(ns('overview_summary')),
+      shiny::tabPanel('Species overview',icon=shiny::icon('earth-americas'),translation_scope_note('atlas'),shiny::uiOutput(ns('overview_summary')),
         shiny::fluidRow(shiny::column(6,plotly::plotlyOutput(ns('overview_qc'),height='340px')),shiny::column(6,plotly::plotlyOutput(ns('overview_coverage'),height='340px'))),
         rc_table_output(ns('overview_exclusions'))),
       shiny::tabPanel('What changed?',icon=shiny::icon('code-compare'),
@@ -56,7 +57,7 @@ translation_body_ui <- function(id) {
       shiny::tabPanel('Which genes move together?',icon=shiny::icon('circle-nodes'),shiny::uiOutput(ns('atlas_note')),
         plotly::plotlyOutput(ns('profiles'),height='350px'),
         plotly::plotlyOutput(ns('network'),height='420px'),rc_table_output(ns('neighbours'))),
-      shiny::tabPanel('What functions are suggested?',icon=shiny::icon('lightbulb'),
+      shiny::tabPanel('What functions are suggested?',icon=shiny::icon('lightbulb'),translation_scope_note('atlas','full saved atlas, all contexts'),
         shiny::p('Candidate ranks are hypotheses, not probabilities or candidate-level significance. Negative coordination can support a regulatory relationship.'),
         shiny::selectizeInput(ns('pathway'),'Pathway (optional; clears gene filtering)',choices=NULL),
         rc_table_output(ns('candidates')),plotly::plotlyOutput(ns('term_performance'),height='400px'),
@@ -260,7 +261,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     shiny::observeEvent(list(input$species,input$mapping,input$pair_qc,input$pair_r2_min,input$include_unscored,input$study,input$cohort_context,
                              input$all_units,input$units,input$reference,input$comparison,input$descriptive,input$replication,input$paired),{active_key(NULL);result(NULL)},ignoreInit=TRUE)
     output$download_ui<-shiny::renderUI(translation_download_control(session$ns('download'),!is.null(result())))
-    output$fit_status<-shiny::renderUI(shiny::p(fit_message()))
+    output$fit_status<-shiny::renderUI({r<-result();shiny::tagList(if(!is.null(r))translation_scope_note('study',translation_result_scope(r)),shiny::p(fit_message()))})
     filtered<-shiny::reactive({
       rc_access_check();r<-result();shiny::req(r);z<-r$table
       z$Evidence<-if(r$descriptive)ifelse(abs(z$deltaTE)>=input$effect,'Effect filter passed','Below effect filter') else
@@ -296,7 +297,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     })
     output$download<-shiny::downloadHandler(filename=function()'differential_TE.csv',content=function(file){rc_access_check(capability='download');if(is.null(result()))stop('Run a differential fit for the current settings first.');data.table::fwrite(filtered(),file)})
     neighbours<-shiny::reactive({shiny::req(input$mode=='Which genes move together?');rc_access_check();shiny::req(input$gene,input$contexts);translation_neighbours(bundle(),input$gene,input$contexts,max(5L,min(100L,as.integer(input$n_neighbours))))})
-    output$atlas_note<-shiny::renderUI({shiny::req(input$mode=='Which genes move together?');b<-bundle();shiny::tagList(shiny::p('Explore coordinated and opposing translation patterns across cell types and tissues. Neighbours reflect the selected contexts; GO predictions use the full reference atlas.'),shiny::tags$details(shiny::tags$summary('Method and data source'),shiny::p(b$TE_definition,shiny::br(),b$pooling,shiny::br(),paste('Source release:',basename(b$source_run)))))})
+    output$atlas_note<-shiny::renderUI({shiny::req(input$mode=='Which genes move together?');b<-bundle();shiny::tagList(translation_scope_note('atlas',paste(length(input$contexts),'selected contexts')),shiny::p('Explore coordinated and opposing translation patterns across cell types and tissues. Neighbours reflect the selected contexts; GO predictions use the full reference atlas.'),shiny::tags$details(shiny::tags$summary('Method and data source'),shiny::p(b$TE_definition,shiny::br(),b$pooling,shiny::br(),paste('Source release:',basename(b$source_run)))))})
     output$neighbours<-rc_render_table(rc_table(neighbours(),page_length=10L))
     output$profiles<-plotly::renderPlotly({
       shiny::req(input$mode=='Which genes move together?');b<-bundle();n<-neighbours();ids<-c(input$gene,head(n$gene_id,5));x<-b$TE[ids,input$contexts,drop=FALSE]
@@ -382,4 +383,20 @@ translation_download_control <- function(id, current) {
   if(isTRUE(current))return(shiny::downloadButton(id,'Download differential results'))
   shiny::tags$button(type='button',class='btn btn-default disabled',disabled=NA,title='Run a differential fit for the current settings first.',
     shiny::icon('download'),'Download differential results (run a fit first)')
+}
+
+# QA4-12: the page uses three different cohorts; name the one each control/result uses.
+# The Global Tracks selection (app header) never applies here.
+translation_scopes <- function() c(global='Global Tracks selection',study='Differential study/contrast',atlas='Reference atlas')
+translation_scope_note <- function(scope=c('study','atlas'), detail=NULL) {
+  scope<-match.arg(scope);lab<-translation_scopes()[[scope]]
+  text<-if(scope=='study')'counts of the study and contrast chosen below; ' else 'the saved species reference atlas; '
+  shiny::p(class='translation-scope text-muted',style='margin:4px 0;font-size:12px;',shiny::strong(paste0('Scope: ',lab)),
+    if(length(detail)&&nzchar(detail))paste0(' (',detail,')'),'. Uses ',text,'the ',translation_scopes()[['global']],' in the app header does not apply on this page.')
+}
+translation_result_scope <- function(r) {
+  u<-r$units;st<-if(!is.null(u$study))unique(u$study[!is.na(u$study)]) else character()
+  ctx<-if(!is.null(u$context))unique(u$context[!is.na(u$context)]) else character()
+  paste0('study ',if(length(st))paste(st,collapse=', ') else 'unknown','; ',r$comparison,' vs ',r$reference,'; ',
+    if(length(ctx)==1L)paste('context',ctx) else paste(length(ctx),'contexts'),'; ',nrow(u),' profiles')
 }

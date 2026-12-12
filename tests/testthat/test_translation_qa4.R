@@ -24,3 +24,12 @@ test_that('QA4-11: the export is not a live link before a current fit',{
   html<-as.character(translation_body_ui('te'))
   expect_false(grepl('id="te-download"',html,fixed=TRUE));expect_match(html,'te-download_ui',fixed=TRUE)
 })
+
+test_that('QA4-12: the three scopes are named in the UI and on a result',{
+  html<-as.character(translation_body_ui('te'))
+  for(lab in c('Global Tracks selection','Differential study/contrast','Reference atlas'))expect_match(html,lab,fixed=TRUE)
+  expect_match(as.character(translation_scope_note('atlas')),'Scope: Reference atlas',fixed=TRUE)
+  r<-list(units=qa4_units(),reference='WT',comparison='KO')
+  expect_identical(translation_result_scope(r),'study s1, s2; KO vs WT; 2 contexts; 7 profiles')
+  expect_match(paste(deparse(body(translation_data_server)),collapse=' '),'translation_result_scope(r)',fixed=TRUE)
+})

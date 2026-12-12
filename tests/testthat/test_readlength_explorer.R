@@ -110,3 +110,27 @@ test_that("module: selection, quality filter, grouping, click -> library callbac
   })
   expect_null(opened)
 })
+
+test_that("QA3-08: the per-length CSV starts with collection, scope, aggregation and version lines", {
+  d <- rl_toy()
+  sub <- shiny::reactiveVal(NULL)
+  shiny::testServer(readlength_explorer_server, args = list(data = shiny::reactive(d), subset = sub,
+                                                            collection = shiny::reactive("all_samples-Homo_sapiens")), {
+    session$setInputs(value = "share", group_by = "study", sort_by = "main_length", mapper = "unique", quality = "off")
+    session$setInputs(mapper = "all")
+    f <- output$download
+    tab <- rc_export_read_csv(f)
+    prov <- attr(tab, "provenance")
+    expect_identical(prov[["collection"]], "all_samples-Homo_sapiens")
+    expect_match(prov[["source"]], "^RiboCrypt ")
+    expect_match(prov[["content"]], "scope: all libraries of the collection", fixed = TRUE)
+    expect_match(prov[["content"]], "reads: all mappers", fixed = TRUE)
+    expect_match(prov[["normalisation"]], "the study is the unit", fixed = TRUE)
+    expect_identical(prov[["libraries"]], "6"); expect_identical(prov[["studies"]], "3")
+    expect_true("read_length" %in% names(tab))
+    sub(rc_subset(list(a = c("R1", "R2")), "Homo sapiens", label = "PRJ sel")); session$flushReact()
+    prov <- attr(rc_export_read_csv(output$download), "provenance")
+    expect_match(prov[["content"]], "the current selection 'PRJ sel'", fixed = TRUE)
+    expect_identical(prov[["selection"]], "PRJ sel")
+  })
+})

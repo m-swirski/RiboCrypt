@@ -70,9 +70,11 @@ readlength_explorer_clicked_run <- function(binned, rows, y) {
 #' @param subset reactive, rc_subset or NULL (all libraries)
 #' @param on_run function(run): called when a library row is clicked (the QC section opens its library card)
 #' @param max_rows heatmap rows before binning (NULL: 600 desktop, 300 phone)
+#' @param collection reactive, ORFik experiment / collection name or NULL (provenance of the CSV)
 #' @return list(trust = reactive data.table, clicked = reactive Run)
 #' @keywords internal
-readlength_explorer_server <- function(id, data, subset = shiny::reactive(NULL), on_run = function(run) NULL, max_rows = NULL) {
+readlength_explorer_server <- function(id, data, subset = shiny::reactive(NULL), on_run = function(run) NULL, max_rows = NULL,
+                                       collection = shiny::reactive(NULL)) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
     is_phone <- rc_session_is_cellphone(session)
@@ -150,8 +152,36 @@ readlength_explorer_server <- function(id, data, subset = shiny::reactive(NULL),
         d <- data.table::copy(trust())
         num <- vapply(d, is.double, logical(1))
         for (j in names(d)[num]) data.table::set(d, j = j, value = signif(d[[j]], 4))
-        data.table::fwrite(d, file)
+        # "# key: value" lines: collection, selection / scope, aggregation, RiboCrypt version (QA round 3, 08)
+        rc_export_write_csv(d, file, readlength_explorer_csv_provenance(collection(), subset(), mapper(),
+          input$quality %||% "off", nrow(mats()$share), data.table::uniqueN(rows()$study), data()$organism))
       })
     list(trust = trust, clicked = shiny::reactive(clicked()), binned = binned)
   })
+}
+
+#' Provenance of the Read lengths per-length CSV (QA round 3, 08)
+#'
+#' The file carries "# key: value" lines (rc_export_write_csv()): collection, the selection the summary covers
+#' (or all libraries of the collection), how libraries and studies are aggregated, reads and quality filter,
+#' and the RiboCrypt version / commit.
+#' @param collection,subset as rc_export_provenance()
+#' @param mapper "all" or "unique"
+#' @param quality quality preset id ("off" = no filter)
+#' @param n_libraries,n_studies libraries and studies summarised
+#' @param organism character or NULL
+#' @return rc_export_provenance() list
+#' @keywords internal
+readlength_explorer_csv_provenance <- function(collection, subset, mapper, quality = "off", n_libraries = NULL,
+                                               n_studies = NULL, organism = NULL) {
+  scope <- if (is.null(subset)) "scope: all libraries of the collection (no selection)" else
+    paste0("scope: the current selection '", subset$label %||% "selection", "' (not a single study)")
+  rc_export_provenance(page = "QC > Read lengths", collection = collection, subset = subset, organism = organism,
+    n_libraries = n_libraries, n_studies = n_studies,
+    sentence = paste0("Per-length summary of the read lengths; ", scope, "; reads: ",
+                      if (identical(mapper, "unique")) "unique mappers" else "all mappers",
+                      "; quality filter: ", quality %||% "off", "."),
+    normalisation = paste("share = P-sites of the length / all P-sites of the library; frame0 = frame-0 P-sites / P-sites",
+                          "of the length; median over the libraries of a study, then median and quartiles over studies",
+                          "(the study is the unit)"))
 }

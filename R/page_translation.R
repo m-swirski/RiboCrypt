@@ -423,14 +423,46 @@ translation_context_balance <- function(units, reference, comparison) {
       if(all(u$condition[v==x]==reference))paste('the reference arm',reference) else paste('the comparison arm',comparison),tolower(what)),character(1),USE.NAMES=FALSE)
   }
   bcol<-intersect(c('batch','study'),names(u))[1]
-  list(table=tab,warnings=c(one_arm(ctx,'Context'),if(!is.na(bcol))one_arm(u[[bcol]],if(bcol=='batch')'Batch' else 'Study (batch)')))
+  b<-list(table=tab,warnings=c(one_arm(ctx,'Context'),if(!is.na(bcol))one_arm(u[[bcol]],if(bcol=='batch')'Batch' else 'Study (batch)')))
+  translation_design_audit(b,u,ctx,reference,comparison)
+}
+# R5-14: design audit of arms x context / study, warnings only (no blocking). Adds arms, audit_warnings,
+# notes and summary to a translation_context_balance() result; its table and warnings are unchanged.
+translation_design_audit <- function(b, u, ctx, reference, comparison) {
+  scol<-intersect(c('study','batch'),names(u))[1]
+  st<-if(is.na(scol))rep(NA_character_,nrow(u)) else ifelse(is.na(u[[scol]])|!nzchar(as.character(u[[scol]])),NA_character_,as.character(u[[scol]]))
+  arm_lab<-c(reference=reference,comparison=comparison)
+  arms<-data.frame(arm=names(arm_lab),condition=unname(arm_lab),
+    n=vapply(arm_lab,function(a)sum(u$condition==a),integer(1),USE.NAMES=FALSE),
+    n_studies=vapply(arm_lab,function(a)length(unique(st[u$condition==a&!is.na(st)])),integer(1),USE.NAMES=FALSE),row.names=NULL)
+  w<-character()
+  for(i in seq_len(nrow(arms))){
+    a<-arms[i,];if(a$n==0L)next
+    if(a$n==1L)w<-c(w,sprintf('%s arm %s has 1 profile: no within-arm replication.',a$arm,a$condition))
+    else if(!is.na(scol)&&a$n_studies==1L)w<-c(w,sprintf('%s arm %s comes from 1 study: replication within one study only.',a$arm,a$condition))
+  }
+  if(all(arms$n>0L)&&max(arms$n)/min(arms$n)>=3)
+    w<-c(w,sprintf('Unbalanced arms: %d vs %d profiles (ratio %.1f).',arms$n[1],arms$n[2],max(arms$n)/min(arms$n)))
+  sl<-unique(st[!is.na(st)])
+  if(length(sl)>=2L&&all(vapply(sl,function(x)length(unique(u$condition[st%in%x]))<2L,logical(1))))
+    w<-c(w,'Every study contributes to only one arm: arm and study are completely confounded.')
+  cells<-rbind(data.frame(context=b$table$context,arm='reference',n=b$table$reference),data.frame(context=b$table$context,arm='comparison',n=b$table$comparison))
+  one<-cells[cells$n==1L,,drop=FALSE]
+  notes<-if(nrow(one))sprintf('Context "%s" has 1 profile in the %s arm %s.',one$context,one$arm,arm_lab[one$arm]) else character()
+  nw<-length(b$warnings)+length(w)
+  b$arms<-arms;b$audit_warnings<-w;b$notes<-notes
+  b$summary<-sprintf('Design audit: 2 arms, %d vs %d profiles, %d %s, %d %s; %d %s.',arms$n[1],arms$n[2],
+    length(sl),if(length(sl)==1L)'study' else 'studies',nrow(b$table),if(nrow(b$table)==1L)'context' else 'contexts',nw,if(nw==1L)'warning' else 'warnings')
+  b
 }
 translation_balance_ui <- function(b) {
   if(!nrow(b$table))return(NULL)
   rows<-lapply(seq_len(nrow(b$table)),function(i)shiny::tags$tr(shiny::tags$td(b$table$context[i]),shiny::tags$td(b$table$reference[i]),shiny::tags$td(b$table$comparison[i])))
-  shiny::div(class='translation-balance',shiny::tags$table(class='table table-condensed',style='width:auto;font-size:12px;margin:6px 0;',
+  shiny::div(class='translation-balance',if(length(b$summary))shiny::div(class='translation-audit-summary',style='font-size:12px;margin-top:6px;',shiny::strong(b$summary)),
+    shiny::tags$table(class='table table-condensed',style='width:auto;font-size:12px;margin:6px 0;',
     shiny::tags$thead(shiny::tags$tr(shiny::tags$th('Context'),shiny::tags$th('n reference'),shiny::tags$th('n comparison'))),shiny::tags$tbody(rows)),
-    if(length(b$warnings))shiny::div(class='alert alert-warning',style='padding:6px 10px;font-size:12px;',lapply(b$warnings,shiny::div)))
+    if(length(c(b$warnings,b$audit_warnings)))shiny::div(class='alert alert-warning',style='padding:6px 10px;font-size:12px;',lapply(c(b$warnings,b$audit_warnings),shiny::div)),
+    if(length(b$notes))shiny::div(class='translation-audit-notes text-muted',style='font-size:12px;',lapply(paste('Note:',b$notes),shiny::div)))
 }
 
 # QA4-15: profiles per condition before -> after pair QC

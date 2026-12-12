@@ -192,6 +192,9 @@ test_that("controller: chips, preset click, restore with notice, save and forget
     expect_identical(rc_selgroups_names(groups$state()), "mine")
     expect_match(out$notice(), "Restored your last selection: 1 group, 2 libraries.")
     expect_identical(out$armed(), "coll")
+    # QA2-07: a selection applied by another route (Run list import) replaces the restore notice
+    groups$state(rc_selgroups_add(rc_selgroups_empty(), "SRR1", "A")); session$flushReact()
+    expect_null(out$notice())
     session$setInputs(preset_click = list(id = "frozen_chx", nonce = 1))
     expect_identical(rc_selgroups_names(groups$state()), c("frozen", "chx")); expect_null(out$notice())
     expect_identical(utils::tail(ops(), 1), "save")

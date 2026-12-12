@@ -371,6 +371,7 @@ observatory_presets_controller <- function(input, output, session, libraries_df,
   url_selection <- rc_select_restore_url_has_selection(shiny::isolate(shiny::getQueryString(session)),
                                                        shiny::isolate(session$clientData$url_hash))
   message_restore <- function(...) session$sendCustomMessage("rcSelectRestore", list(...))
+  restored <- NULL                       # the state the restore notice describes
   shiny::observeEvent(libraries_df(), {
     name <- collection()
     if (identical(armed(), name)) return()
@@ -388,6 +389,7 @@ observatory_presets_controller <- function(input, output, session, libraries_df,
       st <- rc_select_restore_state(r$json, organism(), name, as.character(libraries_df()$Run))
       if (!is.null(st)) {
         groups$state(st)
+        restored <<- st
         n <- length(unique(unlist(lapply(st$groups, function(g) g$runs), use.names = FALSE)))
         notice(sprintf("Restored your last selection: %d %s, %s libraries.", length(st$groups),
                        if (length(st$groups) == 1L) "group" else "groups", format(n, big.mark = ",")))
@@ -400,7 +402,8 @@ observatory_presets_controller <- function(input, output, session, libraries_df,
     if (!identical(armed(), name)) return()
     json <- rc_select_restore_json(groups$state(), organism(), name)
     if (is.null(json)) message_restore(op = "forget", collection = name) else message_restore(op = "save", collection = name, json = json)
-    if (!length(groups$state()$groups)) notice(NULL)
+    # QA round 2, 07: the restore notice describes the restored groups only; any other selection replaces it
+    if (!length(groups$state()$groups) || !identical(groups$state(), restored)) notice(NULL)
   }, ignoreInit = TRUE)
   output$restore_notice <- shiny::renderUI({
     text <- notice()

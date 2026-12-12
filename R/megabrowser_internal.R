@@ -33,6 +33,8 @@ compute_collection_table_shiny <- function(mainPlotControls,
 }
 
 mb_controller_shiny <- function(input, df, gene_name_list, cds, tx) {
+  # Validate cheap text inputs before anything reads data (QA 2026-12-12 r3 #15)
+  get_ratio_interval(isolate(input$ratio_interval))
   click_plot_browser_allsamp_controller(input, df, gene_name_list, cds, tx)
 }
 
@@ -954,27 +956,48 @@ validate_enrichment_term <- function(enrichment_term, clusters, ratio_interval, 
   invisible(NULL)
 }
 
+#' Problem with a region-ratio interval input (pure; QA 2026-12-12 r3 #15)
+#'
+#' Checked before the heatmap controller reads anything, and live under the input, so a reversed or
+#' malformed interval never dispatches a data read.
+#' @param ratio_interval character or NULL, e.g. "5:10;20:30"
+#' @return NULL when valid (or empty), else one sentence for the user
+#' @keywords internal
+megabrowser_ratio_interval_problem <- function(ratio_interval) {
+  if (!isTruthy(ratio_interval)) return(NULL)
+  example <- " Example: 10:20;30:40 (positions in the region, smaller first)."
+  parts <- trimws(unlist(strsplit(ratio_interval, ";")))
+  if (!length(parts) || any(!nzchar(parts)) || length(parts) > 2)
+    return(paste0("Region ratio takes one interval or two separated by ';'.", example))
+  temp <- strsplit(parts, ":|-")
+  if (any(lengths(temp) > 2) || any(lengths(temp) == 0))
+    return(paste0("Malformed interval '", ratio_interval, "'.", example))
+  temp <- lapply(temp, function(x) if (length(x) == 1) rep(x, 2) else x)
+  num <- suppressWarnings(as.numeric(unlist(temp)))
+  if (anyNA(num) || any(!is.finite(num)))
+    return(paste0("Interval positions must be numbers ('", ratio_interval, "').", example))
+  if (any(num < 1)) return(paste0("Interval positions start at 1 ('", ratio_interval, "').", example))
+  m <- matrix(num, nrow = 2)
+  rev <- which(m[1, ] > m[2, ])
+  if (length(rev)) return(paste0("Reversed interval ", paste(parts[rev], collapse = ", "),
+                                 ": write the smaller position first.", example))
+  NULL
+}
+
 #' Given ratio interval user input, format correctly
 #' @param ratio_interval character or NULL, if defined character, will format it
-#' @return a numeric interval, if input !isTruthy, returns NULL
+#' @return a numeric interval, if input !isTruthy, returns NULL. An invalid input raises a Shiny
+#'  validation condition (class "rc_ratio_interval_invalid"; an ordinary error outside Shiny).
 #' @noRd
 get_ratio_interval <- function(ratio_interval) {
-  if (isTruthy(ratio_interval)) {
-    split_ratio <- unlist(strsplit(ratio_interval, ";"))
-
-    temp_interval <- strsplit(split_ratio, ":|-")
-    single_input <- lengths(temp_interval) == 1
-    if (any(lengths(temp_interval) > 2)) stop("Malformed sort in interval input!")
-    if(any(single_input)) {
-      temp_interval[which(single_input)] <- lapply(temp_interval[which(single_input)], function(x) rep(x, 2))
-    }
-    temp_interval <- as.numeric(unlist(temp_interval))
-
-    if (anyNA(temp_interval)) stop("Malformed sort in interval input!")
-    ratio_interval <- temp_interval
-  } else ratio_interval <- NULL
-
-  return(ratio_interval)
+  problem <- megabrowser_ratio_interval_problem(ratio_interval)
+  if (!is.null(problem))
+    stop(structure(class = c("rc_ratio_interval_invalid", "validation", "shiny.silent.error", "error", "condition"),
+                   list(message = problem, call = NULL)))
+  if (!isTruthy(ratio_interval)) return(NULL)
+  temp_interval <- strsplit(trimws(unlist(strsplit(ratio_interval, ";"))), ":|-")
+  temp_interval <- lapply(temp_interval, function(x) if (length(x) == 1) rep(x, 2) else x)
+  as.numeric(unlist(temp_interval))
 }
 
 #' Small, discreet side notification when the collection, megafst and metadata disagree

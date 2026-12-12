@@ -98,6 +98,7 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
                              numericInput(ns("extendTrailers"), "Extend 3' (nt)", 0)),
             numericInput(ns("collapsed_introns_width"), "Intron flank kept when collapsed (nt)", introns_width),
             textInput(ns("genomic_region"), "Genomic region (chr:start-end:strand)", ""),
+            uiOutput(ns("genomic_region_problem")),
             textInput(ns("zoom_range"), "Zoom to (start:end)", ""),
             textInput(ns("customSequence"), "Highlight sequence (e.g. ATG, motif)", "",
                       placeholder = "e.g. ATG, CTG RRACH"),
@@ -278,6 +279,10 @@ browser_server <- function(id, all_experiments, env, df, experiments,
       sel <- browser_selection_server(input, session, selection, df, all_exp, gene_name_list, rv, id)
 
       # Main plot controller, this code is only run if 'plot' is pressed
+      output$genomic_region_problem <- renderUI({
+        problem <- browser_genomic_region_problem(input$genomic_region)
+        if (!is.null(problem)) tags$p(class = "rc-note text-danger", role = "alert", problem)
+      })
       mainPlotControls <- reactive({ req(input$tx); click_plot_browser_main_controller(input, tx, cds, libs, df, user_info,
                                                                                          selection = sel$active()) }) %>%
         bindCache(browser_controller_cache_version(), input_to_list(input, user_info()),

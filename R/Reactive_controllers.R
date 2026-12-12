@@ -70,6 +70,11 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
                                                explorer_dataset = NULL, explorer_cache = NULL,
                                                selection = NULL) {
   {
+    # Malformed genomic region: one inline error under the field, Settings stay open (QA 2026-12-12 r3 #20)
+    if (!is.null(browser_genomic_region_problem(isolate(input$genomic_region)))) {
+      try(shinyjs::removeClass(id = "floating_settings", class = "hidden"), silent = TRUE)
+      shiny::req(FALSE)
+    }
     time_before <- controller_init(input, id = "Browser")
     y_range <- browser_validate_y_range(input$y_range)
     browser_validate_zoom_range(input$zoom_range)  # before any data is read or drawn (QA 2026-12-12 #09)

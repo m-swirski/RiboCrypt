@@ -45,6 +45,7 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
             metadata_input_select(ns, metadata, TRUE, label = "Order libraries by"),
             gene_input_select(ns, label = "Order by another gene", id = "other_gene"),
             textInput(ns("ratio_interval"), label = "Order by region ratio (a:b;x:y)", value = NULL),
+            uiOutput(ns("ratio_interval_problem")),
             metadata_input_select(ns, metadata, FALSE, label = "Enrichment test on", id = "enrichment_term",
                                   selected = enrichment_test_types[1], add = enrichment_test_types)),
           rc_settings_section("Heatmap", icon_name = "table-cells",
@@ -201,6 +202,11 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       # refills the gene list; drawing before crashed with "Empty transcript isoform given"): the press
       # is replayed when the new species' isoform is selected (megabrowser_draw_gate()).
       draw <- megabrowser_draw_gate(input, df, tx, reactive(rv$curval))
+      # Inline check of the region-ratio interval before any draw (QA 2026-12-12 r3 #15)
+      output$ratio_interval_problem <- renderUI({
+        problem <- megabrowser_ratio_interval_problem(input$ratio_interval)
+        if (!is.null(problem)) tags$p(class = "rc-note text-danger", role = "alert", problem)
+      })
       controller <- reactive(mb_controller_shiny(input, df, gene_name_list, cds, tx)) %>%
         bindCache(browser_controller_cache_version(), input_to_list(input)) %>%
         bindEvent(draw(), ignoreInit = FALSE, ignoreNULL = TRUE)
@@ -214,11 +220,14 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         bindEvent(controller()$table_hash, read_runs_key(), ignoreInit = FALSE, ignoreNULL = TRUE)
       # phase 3 T2 (rc_defaults.R): draw on arrival when cheap, else ask; state / loading / dropped lines
       rc_megabrowser_arrival_server(input, output, session, df, subset, request, table_all, function() table())
+      # The arrival line owns the empty / failed message (one scoped state, QA 2026-12-12 r3 #11):
+      # downstream panels go blank instead of each repeating the same validation text.
+      table_shown <- reactive(megabrowser_quiet_failure(table_all()))
       # User-defined subset (app v2): restrict + group rows; NULL keeps the full table.
       active_subset <- reactive({
         s <- subset()
         if (is.null(s)) return(NULL)
-        rc_subset_restrict(s, colnames(table_all()$table))
+        rc_subset_restrict(s, colnames(table_shown()$table))
       })
       # Row grouping follows the selection's libraries, group names and group order (hash is order free);
       # colours only change the drawn group lines / labels (subset_colour_key).
@@ -226,7 +235,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       # are "" while an option is off, so the cache keys of the default view are unchanged.
       rank_options <- shiny::debounce(reactive(megabrowser_rank_options(input)), 600)
       metadata_plus <- reactive(megabrowser_metadata_plus(metadata, tryCatch(megabrowser_library_columns(df()), error = function(e) NULL)))
-      rank_counts <- reactive(megabrowser_subset_counts(controller()$table_path, colnames(table_all()$table))) %>%
+      rank_counts <- reactive(megabrowser_subset_counts(controller()$table_path, colnames(table_shown()$table))) %>%
         bindCache(controller()$table_hash, read_runs_key(), "rank_counts")
       subset_order_key <- reactive({
         key <- if (is.null(active_subset())) "none" else paste(rc_subset_order_key(active_subset()), input$subset_order, sep = ":")
@@ -247,9 +256,9 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
           megabrowser_cds_bounds(controller()$display_region, controller()$annotation, controller()$id))
       }) %>% bindCache(controller()$table_hash, active_subset()$hash)
       table <- reactive({
-        base <- if (is.null(active_subset())) table_all() else
+        base <- if (is.null(active_subset())) table_shown() else
           # the full subset (not active_subset()): its runs missing from the table are counted as hidden
-          megabrowser_subset_table(table_all(), subset(), input$subset_order, cds_share())
+          megabrowser_subset_table(table_shown(), subset(), input$subset_order, cds_share())
         # rank view (megabrowser_rank_view.R; unchanged when "Rank libraries by" is off)
         megabrowser_rank_apply(base, rank_options(), metadata_plus(),
                                counts = if (!is.null(rank_options()$rank_by) && !is.null(rank_options()$window)) rank_counts(),
@@ -637,7 +646,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       }, ignoreInit = TRUE)
       # K-means clusters as an rc_subset, offered to the Observatory subset builder (round trip).
       subset_out <- reactive({
-        tab <- table_all()$table
+        tab <- table_shown()$table
         if (!is.null(active_subset()) || isTRUE(attr(tab, "clusters") < 2)) return(NULL)
         rc_subset_from_clusters(colnames(tab), attr(tab, "km")$cluster,
                                 as.character(BiocGenerics::organism(controller()$dff)),

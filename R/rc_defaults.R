@@ -100,6 +100,15 @@ rc_locus_state_text <- function(gene, n, subset = NULL) {
   paste(gene, "in", f, if (n == 1L) "library" else "libraries", what)
 }
 
+#' State line of an empty heatmap: plotted rows, not the input cohort (QA 2026-12-12 r3 #11)
+#' @param gene character, gene label
+#' @param n integer, libraries selected
+#' @return character(1), e.g. "ATF4: 0 plotted / 1 selected"
+#' @keywords internal
+rc_empty_count_text <- function(gene, n) {
+  paste0(gene, ": 0 plotted / ", format(n, big.mark = ",", scientific = FALSE, trim = TRUE), " selected")
+}
+
 #' Heatmap (MegaBrowser) arrival: draw automatically when cheap, else ask; state line, loading and
 #' dropped-library notes above the plot
 #'
@@ -155,11 +164,21 @@ rc_megabrowser_arrival_server <- function(input, output, session, df, subset, re
   # No library reaches the minimum read count (QA 2026-12-12 #04): the table is a validation error
   # (megabrowser_min_count_empty_condition()); show the empty state instead of the last drawn counts.
   empty_min <- shiny::reactiveVal(NULL)
+  # Any other failed request ends in one terminal state (QA 2026-12-12 r3 #15): the busy note and the
+  # previous row count go, the error is shown once and the previous heatmap is labelled stale.
+  fail_msg <- shiny::reactiveVal(NULL)
   shiny::observe({
-    e <- tryCatch({ table_all(); NULL }, rc_min_count_empty = function(e) e, error = function(e) NULL)
+    e <- tryCatch({ table_all(); NULL }, rc_min_count_empty = function(e) e, error = function(e) e)
     if (is.null(e)) return()
-    empty_min(e$min_count)
-    state("empty")
+    if (inherits(e, "rc_min_count_empty")) {
+      empty_min(e$min_count)
+      state("empty")
+      return()
+    }
+    msg <- conditionMessage(e)
+    if (!length(msg) || !nzchar(msg[1])) return()  # req(): not a failure
+    fail_msg(msg[1])
+    state("failed")
   })
   shiny::observeEvent(input$rc_lower_min_count, {
     shiny::updateNumericInput(session, "min_count", value = 0)
@@ -183,9 +202,14 @@ rc_megabrowser_arrival_server <- function(input, output, session, df, subset, re
       sprintf("Heatmap of %s in %s libraries takes about %d s the first time.", gene, format(n, big.mark = ","),
               rc_heatmap_estimate_s(n)), icon = "table-cells",
       button = shiny::actionButton(ns("rc_draw"), "Draw heatmap", class = "btn-primary"))))
-    if (identical(st, "empty")) return(tagList(rc_states_css(), line, rc_empty_state(
+    if (identical(st, "empty")) return(tagList(rc_states_css(),
+      tags$p(class = "rc-locus-state", style = "margin:4px 0; font-weight:600;",
+             rc_empty_count_text(gene, n)), rc_empty_state(
       megabrowser_min_count_empty_text(empty_min()), icon = "filter",
       button = shiny::actionButton(ns("rc_lower_min_count"), "Show all libraries (minimum 0) and redraw", class = "btn-primary"))))
+    if (identical(st, "failed")) return(tagList(rc_states_css(), rc_error_state(
+      text = paste("The heatmap was not updated:", fail_msg() %||% "the request failed.",
+                   "Any heatmap still shown is from the previous request (stale)."))))
     shown <- if (identical(st, "drawn")) tryCatch(ncol(table()$table), error = function(e) NA_integer_) else NA_integer_
     tagList(rc_states_css(), line, busy,
             rc_dropped_note(shown, n, "are below the minimum count at this locus or have no coverage data"))

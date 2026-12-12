@@ -11,7 +11,8 @@ New here? The [Showcase](#showcase) at the end of this page opens published resu
 Five short recipes. Each link opens the app in the state of its last step.
 
 1. **Is my gene translated in a tissue, and does it have a uORF?** Search the gene in the box of the bar (or on
-   Home). In Select, filter Tissue = liver and press "Use as subset". Read the Heatmap: one row per library; then
+   Home). In Select, set Compare By = Tissue and Group A = liver (or open "Advanced", "Make groups" > Filter, keep
+   Tissue = liver and press "Use as selection"). Read the Heatmap: one row per library; then
    look for its uORFs in Translons. [ATF4 heatmap, all human libraries](?level=single_locus&mode=heatmap&locus=ENST00000337304&collection=all_samples-Homo_sapiens)
 2. **Do two conditions or inhibitors differ?** In Select, filter Inhibitor and split into groups by it. Open
    Meta-loci (start codons) to compare the groups. Open Global, tab Differential, and keep "within study" on.
@@ -70,8 +71,9 @@ score of every library becomes a metric in Global.
 One number per library over the whole transcriptome: pause scores (for example Pro-Pro or stop codon), frame
 share, region shares and gene-set scores. Plot any two metrics against each other, coloured by group; a lasso
 selection can be sent back to Select as a new subset. The Differential tab compares a reference group with
-another (within a study when possible) for metrics and genes. Differential expression and Translation are in
-the same menu, and so is the **Codon atlas**: relative codon dwell times at the A, P and E sites from one model
+another (within a study when possible) for metrics and genes. Differential expression and the **Codon atlas** are
+in the same menu; Translation there is a collaborator page (custom access: it needs an access code), the public
+alternative is the Differential tab. The **Codon atlas** shows relative codon dwell times at the A, P and E sites from one model
 per library, as a genetic-code table, per amino acid, between subset groups (with the study as the unit),
 across species and for single libraries.
 

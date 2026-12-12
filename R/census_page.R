@@ -523,9 +523,11 @@ census_ui <- function(id) {
           shiny::uiOutput(ns("species_note"), inline = TRUE))),
       shiny::div(class = "rc-grid",
         card("rc-col-7", shiny::textOutput(ns("label_title"), inline = TRUE), spin(plotly::plotlyOutput(ns("labels"), height = "auto")),
-             export = rc_export_ui(ns("export_labels")), note = shiny::textOutput(ns("label_note"), inline = TRUE)),
+             # QA round 2, item 19: each per-species chart names its own export (or says it has none)
+             export = rc_export_ui(ns("export_labels"), label = "Download label counts"), note = shiny::textOutput(ns("label_note"), inline = TRUE)),
         shiny::div(class = "rc-col-5", style = "display:flex;flex-direction:column;gap:16px;min-width:0;",
           card("", "Translation inhibitor", spin(plotly::plotlyOutput(ns("inhibitor"), height = "auto")),
+               export = rc_export_ui(ns("export_inhibitor"), label = "Download inhibitor counts"),
                note = "Harmonised across studies; \"(not stated)\" = no inhibitor label in the sample sheet."),
           card("", "QC grade share by publication year", shiny::uiOutput(ns("grade_box")))),
         card("rc-col-12", shiny::textOutput(ns("cross_title"), inline = TRUE), spin(plotly::plotlyOutput(ns("cross"), height = "auto")),
@@ -644,7 +646,7 @@ census_server <- function(id, metadata, experiments = NULL, collections = charac
       if (is.null(grades())) return(shiny::p(class = "rc-card-note",
         "No QC grades for this species (grades need the collection's frame table; Ribo-seq only)."))
       shiny::tagList(plotly::plotlyOutput(ns("grades"), height = "300px"),
-        shiny::p(class = "rc-card-note", "Ribo-seq libraries of the collection. Grade rules: QC page. Hover for the number of libraries per year."))
+        shiny::p(class = "rc-card-note", "Ribo-seq libraries of the collection. Grade rules: QC page. Hover for the number of libraries per year. No download for this chart (per-library grades: QC page)."))
     }) |> ck("grade_box", input$species)
     output$grades <- rc_render_plotly(shiny::req(sp_plots()$grades_plot)) |> ck("grades", input$species)
 
@@ -703,6 +705,9 @@ census_server <- function(id, metadata, experiments = NULL, collections = charac
     rc_export_server("export_labels", plot_id = ns("labels"), data = label_all,
                      provenance = prov(function() sprintf("Libraries and studies per %s label (counts; curated sample sheet).", tolower(by_label())), species = TRUE),
                      filename = shiny::reactive(paste0("ribocrypt_atlas_", gsub(" ", "_", input$species), "_", tolower(by()))))
+    rc_export_server("export_inhibitor", plot_id = ns("inhibitor"), data = shiny::reactive(census_counts(sp_rows(), "INHIBITOR")),
+                     provenance = prov(function() "Libraries and studies per translation inhibitor label (counts; harmonised across studies).", species = TRUE),
+                     filename = shiny::reactive(paste0("ribocrypt_atlas_", gsub(" ", "_", input$species), "_inhibitor")))
     rc_export_server("export_cross", plot_id = ns("cross"),
                      data = shiny::reactive({
                        cr <- cross()

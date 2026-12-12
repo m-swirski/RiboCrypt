@@ -144,6 +144,20 @@ rc_export_methods_text <- function(prov, link = NA_character_, link_complete = T
   paste(c(first, if (nzchar(sentence)) sentence, norm, view), collapse = " ")
 }
 
+#' Methods text of a figure, or the CSV provenance lines when it cannot be built; NULL without provenance
+#' @param prov rc_export_provenance() or NULL
+#' @param link function(prov) -> list(url, complete), see rc_export_link()
+#' @return character(1) or NULL
+#' @keywords internal
+rc_export_methods_or_provenance <- function(prov, link = function(prov) rc_export_link(prov)) {
+  if (is.null(prov)) return(NULL)
+  l <- tryCatch(link(prov), error = function(e) list(url = NA_character_, complete = TRUE))
+  text <- tryCatch(rc_export_methods_text(prov, l$url, l$complete), error = function(e) "")
+  if (length(text) == 1L && !is.na(text) && nzchar(trimws(text))) return(text)
+  head <- tryCatch(rc_export_csv_header(prov, l$url), error = function(e) character())
+  if (length(head)) paste(sub("^# ", "", head), collapse = "\n") else NULL
+}
+
 #' Provenance lines for the top of an exported CSV ("# key: value")
 #' @param prov rc_export_provenance()
 #' @param link character(1) or NA
@@ -269,8 +283,10 @@ rc_export_server <- function(id, plot_id = NULL, data = shiny::reactive(NULL),
       })
     last <- shiny::reactiveVal(NULL)
     shiny::observeEvent(input$methods, {
-      prov <- provenance(); l <- link(prov)
-      text <- rc_export_methods_text(prov, l$url, l$complete)
+      # QA round 2, item 14: never an empty dialog; the CSV provenance lines are the fallback, no text = a notice
+      prov <- tryCatch(provenance(), error = function(e) NULL)
+      text <- rc_export_methods_or_provenance(prov, link)
+      if (is.null(text)) return(shiny::showNotification("No methods text for this chart.", type = "warning", duration = 4))
       last(text)
       snippet <- rc_export_r_snippet(prov)
       shiny::showModal(shiny::modalDialog(title = "Methods text", easyClose = TRUE, size = "l",

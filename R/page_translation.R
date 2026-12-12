@@ -3,7 +3,8 @@
 # data is read, rendered or downloadable (translation_server()).
 translation_ui <- function(id) {
   ns<-shiny::NS(id)
-  shiny::tabPanel('Translation',icon=shiny::icon('diagram-project'),
+  # QA round 2, item 12: the nav item says it is a collaborator page before a guest opens it
+  shiny::tabPanel('Translation (custom access)',value='Translation',icon=shiny::icon('diagram-project'),
     shiny::uiOutput(ns('gate')))
 }
 

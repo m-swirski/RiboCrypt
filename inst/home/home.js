@@ -111,11 +111,18 @@
     const merged = 'all_merged-' + String(target.name || '').replace(/ /g, '_');
     return !!target.collection && String(target.experiment || '').toLowerCase() !== merged.toLowerCase();
   }
+  // A tip without a collection in this session has no counts here (its sample-sheet count is in Atlas in numbers):
+  // "no browsable collection", not "0 libraries, 0 studies" (QA round 2, item 15)
+  function countText(t, sep) {
+    if (!t.target && !(Number(t.libraries) > 0)) return 'no browsable collection';
+    return `${plural(t.libraries, 'library', 'libraries')}${sep}${plural(t.studies, 'study', 'studies')}`;
+  }
   function tipText(t, colour) {
-    const hint = !t.target ? 'not available in this session' : opensSelect(t.target) ? 'Click to open in Select' : 'Click to open its tracks (Single locus)';
+    const hint = !t.target ? (Number(t.libraries) > 0 ? 'not available in this session' : 'sample-sheet counts: Data > Atlas in numbers')
+      : opensSelect(t.target) ? 'Click to open in Select' : 'Click to open its tracks (Single locus)';
     const h = infoHtml(t.info, t.species);
     return `${h.head}<br><span class="rc-home-dot" style="background:${colour}"></span>${esc(t.group)}` +
-      `<br>${plural(t.libraries, 'library', 'libraries')} · ${plural(t.studies, 'study', 'studies')}${h.body}<br><small>${hint}</small>`;
+      `<br>${countText(t, ' · ')}${h.body}<br><small>${hint}</small>`;
   }
 
   // Hover on a silhouette: the species it stands for (one image can stand for neighbouring species of a family)
@@ -170,6 +177,7 @@
       el('text', { x: p[0], y: p[1], class: 'rc-home-scaletext', 'text-anchor': 'end', 'dominant-baseline': 'middle' }, lGuide, lab);
     });
     const tipEls = [], bySpecies = new Map();
+    let rovingSet = false;
     // species -> its silhouette and connector (leader line, arc of a shared icon): hovering / focusing a species
     // enlarges its icon and thickens its connector (CSS .rc-home-icon-hover, .rc-home-lead-hover)
     const iconsOf = new Map();
@@ -196,8 +204,10 @@
         transform: `rotate(${(left ? deg + 180 : deg).toFixed(2)} ${p[0]} ${p[1]})` }, lLab, wheelName(t));
       if (t.scale && t.scale !== 1) lab.style.fontSize = `${(G.FS * t.scale).toFixed(2)}px`;   // emphasis of the most-studied species (build script)
       const hit = el('path', { d: sector(G.R1 - 6, view, a - slot * (t.slot || 1) / 2, a + slot * (t.slot || 1) / 2), class: 'rc-home-hit',
-        tabindex: off ? -1 : 0, role: 'button', 'aria-disabled': off ? 'true' : 'false',
-        'aria-label': `${t.species}, ${t.group}: ${plural(t.libraries, 'library', 'libraries')}, ${plural(t.studies, 'study', 'studies')}` }, lHit);
+        // roving tabindex (QA round 2, item 17): one Tab stop for the whole tree, arrows move between species
+        tabindex: -1, role: 'button', 'aria-disabled': off ? 'true' : 'false',
+        'aria-label': `${t.species}, ${t.group}: ${countText(t, ', ')}` }, lHit);
+      if (!off && !rovingSet) { hit.setAttribute('tabindex', 0); rovingSet = true; }
       hit.style.setProperty('--rc-clade', colour);
       const show = ev => {
         tip.innerHTML = tipText(t, colour); tip.style.display = 'block'; lab.classList.add('rc-home-hover'); iconHover(t, true);
@@ -205,6 +215,7 @@
       };
       const hide = () => { tip.style.display = 'none'; lab.classList.remove('rc-home-hover'); iconHover(t, false); };
       hit.addEventListener('mousemove', show); hit.addEventListener('focus', show);
+      hit.addEventListener('focus', () => { if (off) return; tipEls.forEach(x => x.setAttribute('tabindex', -1)); hit.setAttribute('tabindex', 0); });
       hit.addEventListener('mouseleave', hide); hit.addEventListener('blur', hide);
       const go = () => { if (off) return; root.querySelectorAll('.rc-home-chosen').forEach(e => e.classList.remove('rc-home-chosen'));
         lab.classList.add('rc-home-chosen'); choose(t.target); };
@@ -216,7 +227,9 @@
         e.preventDefault();
         for (let k = 1; k <= tipEls.length; k++) {
           const j = (i + step * k + tipEls.length) % tipEls.length;
-          if (tipEls[j].getAttribute('tabindex') === '0') { tipEls[j].focus(); break; }
+          if (tipEls[j].getAttribute('aria-disabled') !== 'true') {
+            tipEls.forEach(x => x.setAttribute('tabindex', -1)); tipEls[j].setAttribute('tabindex', 0); tipEls[j].focus(); break;
+          }
         }
       });
       tipEls.push(hit); bySpecies.set(t.species, { t, lab, go, colour, off });

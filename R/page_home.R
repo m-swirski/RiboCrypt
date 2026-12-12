@@ -228,12 +228,13 @@ rc_home_ui <- function(home_html, all_exp, metadata = NULL) {
               "Bar: Ribo-seq libraries on a log scale. Libraries = sequencing runs; studies = BioProjects.")))),
         shiny::column(3, class = "rc-home-side", shiny::div(class = "rc-home-card",
           shiny::h3("Find a species"),
-          shiny::selectizeInput("home_species", NULL, choices = c("", species), selected = "", width = "100%",
+          # named controls (QA round 2, item 16): a visually hidden label bound to the selectize input (for = *-selectized)
+          shiny::selectizeInput("home_species", shiny::tags$span(class = "visually-hidden", "Find a species"), choices = c("", species), selected = "", width = "100%",
             options = list(placeholder = "Type a species name")),
           shiny::helpText("Opens its merged track in Single locus > Tracks / Heatmap."),
           shiny::tags$hr(),
           shiny::h3("Open an experiment directly"),
-          shiny::selectizeInput("home_experiment", NULL, choices = NULL, width = "100%",
+          shiny::selectizeInput("home_experiment", shiny::tags$span(class = "visually-hidden", "Open an experiment directly"), choices = NULL, width = "100%",
             options = list(placeholder = "Study, merged track or collection", maxOptions = 200)),
           shiny::actionButton("home_open", "Open in Tracks", class = "btn-primary btn-sm")))),
       shiny::div(class = "rc-home-foot", experimental_unlock_ui(shiny::NS(NULL), variant = "home"))))

@@ -62,7 +62,26 @@ H.drawTree(root, tree, j, { libraries: 5009, species: 3, studies: 503 });
 const svg = root.querySelector('#rc-home-atlas'), nodes = svg.all();
 const hits = nodes.filter(n => n.attrs.class === 'rc-home-hit');
 assert.strictEqual(hits.length, tree.n_tips, 'one focusable hit area per tip');
-assert.strictEqual(hits.filter(h => h.attrs.tabindex === '0').length, 2, 'only species with a target are focusable');
+// roving tabindex (QA round 2, item 17): one Tab stop, the first species with a target; arrows skip disabled tips
+assert.strictEqual(hits.filter(h => h.attrs.tabindex === '0').length, 1, 'one Tab stop for the whole tree');
+assert.strictEqual(hits.findIndex(h => h.attrs.tabindex === '0'), hits.findIndex(h => h.attrs['aria-disabled'] === 'false'));
+{
+  const on = hits.filter(h => h.attrs['aria-disabled'] === 'false'); assert.strictEqual(on.length, 2);
+  on[0].dispatch('keydown', { key: 'ArrowRight', preventDefault() {} });
+  assert.strictEqual(on[1].attrs.tabindex, '0', 'arrow moves the Tab stop to the next available species');
+  assert.strictEqual(hits.filter(h => h.attrs.tabindex === '0').length, 1);
+  on[1].dispatch('keydown', { key: 'ArrowRight', preventDefault() {} });
+  assert.strictEqual(on[0].attrs.tabindex, '0', 'arrows wrap around');
+  on.forEach(h => h.dispatch('blur'));   // the fake DOM sends no blur on focus moves
+}
+// species without a collection (QA round 2, item 15): "no browsable collection", not "0 libraries, 0 studies"
+{
+  const dIdx = j.tips.findIndex(t => t.species === 'Danio rerio');
+  assert.match(hits[dIdx].attrs['aria-label'], /no browsable collection/);
+  assert.ok(!/0 libraries/.test(hits[dIdx].attrs['aria-label']));
+  const txt = H.tipText(j.tips[dIdx], '#000');
+  assert.match(txt, /no browsable collection/); assert.match(txt, /Atlas in numbers/); assert.ok(!/0 libraries · 0 studies/.test(txt));
+}
 assert.ok(hits.every(h => h.attrs['aria-label'] && h.attrs.role === 'button'));
 assert.strictEqual(nodes.filter(n => n.tagName === 'image').length, tree.icons.length);
 assert.ok(!/NaN|undefined/.test(svg.toSVG()), 'svg has no NaN / undefined');

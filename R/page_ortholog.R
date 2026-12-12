@@ -430,7 +430,7 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
                                        motifs = motifs()))
     output$plot_ui <- renderUI({
       if (plot_trigger() == 0L) return(rc_empty_state(
-        "Choose a gene on the left: its tracks are drawn next to its orthologs in the species under 'Compare with'.",
+        ortholog_empty_text(input$gene, tryCatch(ref_res()$genes, error = function(e) NULL)),
         icon = "code-branch"))
       plotly::plotlyOutput(session$ns("plot"), height = paste0(plot_obj()$height, "px"))
     })

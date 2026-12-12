@@ -316,6 +316,7 @@ browser_server <- function(id, all_experiments, env, df, experiments,
 
       # Additional outputs
       browser_coverage_download(output, mainPlotControls, browser_plot, input)
+      browser_export_state_server(session, browser_plot)  # QA6-07: no export of a failed redraw
       module_additional_browser(input, output, session)
       # Draw on arrival (independent of plot_on_start): first visit, Home "Open in Tracks", deep links
       arrival_pending <- rc_browser_arrival_server(input, session, kickoff, rv, gene_name_list = gene_name_list)

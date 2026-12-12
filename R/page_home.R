@@ -275,7 +275,10 @@ rc_home_server <- function(input, output, session, all_exp, metadata, rv, collec
     choices = stats::setNames(all_exp$name[ord], paste(rc_home_host(all_exp$organism[ord]), all_exp$name[ord], sep = " · ")))
   shiny::observeEvent(input$home_open, {
     exp <- input$home_experiment
-    shiny::req(length(exp) == 1L, exp %in% all_exp$name)
+    if (!(length(exp) == 1L && exp %in% all_exp$name)) {  # QA2-18: say what is missing instead of doing nothing
+      return(shiny::showNotification("Choose an experiment under 'Open an experiment directly' first (type a study, merged track or collection).",
+                                     type = "warning", duration = 5))
+    }
     rv$genome <- "ALL"; rv$exp <- exp
     shiny::updateNavbarPage(session, "navbarID", selected = "browser")
   })

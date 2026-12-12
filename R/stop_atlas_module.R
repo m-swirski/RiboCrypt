@@ -118,7 +118,17 @@ stop_atlas_server <- function(id = "stop_atlas", subset = shiny::reactive(NULL),
       as.character(BiocGenerics::organism(collection()))
     })
     output$title <- shiny::renderText(paste0("Stop codons and readthrough", if (!is.null(collection())) paste0(" · ", organism()) else ""))
-    atlas <- shiny::reactive(stop_atlas_load(rc_collection_dir(collection()), organism(), ORFik::name(collection())))
+    # Species change (QA 2026-12-12 #15): the cards, summaries and download of the previous species are cleared
+    # in one flush and the new species' data is read in the next, so old numbers never stand next to the new
+    # species name while it loads.
+    shown_org <- rc_after_flush(session, organism)
+    switching <- shiny::reactive(!identical(shown_org(), organism()))
+    shiny::observe(if (switching()) shinyjs::disable("download"))
+    shiny::observe({ have(); shinyjs::enable("download") })
+    atlas <- shiny::reactive({
+      shiny::req(!switching())
+      stop_atlas_load(rc_collection_dir(collection()), organism(), ORFik::name(collection()))
+    })
     have <- shiny::reactive({
       a <- atlas()
       shiny::validate(shiny::need(!is.null(a), "No stop codon data for this organism."))
@@ -146,6 +156,7 @@ stop_atlas_server <- function(id = "stop_atlas", subset = shiny::reactive(NULL),
     split_ok <- shiny::reactive(identical(have()$source, "product"))
     output$status <- shiny::renderUI({
       if (is.null(collection())) return(NULL)
+      if (switching()) return(rc_loading_note(sprintf("Loading the stop codon data of %s...", organism())))
       if (is.null(atlas())) return(shiny::tagList(
         rc_empty_state(paste0("No stop codon data for ", organism(), " yet. Choose another species on Home."), icon = "hand"),
         shiny::tags$details(class = "ca-foot", shiny::tags$summary("For administrators"),

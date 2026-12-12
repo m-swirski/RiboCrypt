@@ -169,3 +169,27 @@ rc_bad_link_server <- function(input, session, home = TRUE) {
   }, once = TRUE)
   invisible(notice)
 }
+
+#' A reactive that follows another one flush later
+#'
+#' The first value passes at once; on a later change it is first NULL (outputs that need it clear in that flush) and takes the new value
+#' after the flush, so a slow read that depends on it starts only after the cleared state reached the browser.
+#' Used to clear a page's cards on a species change instead of showing the old species' numbers while the
+#' new ones load (QA 2026-12-12 #15).
+#' @param session shiny session (module session is fine)
+#' @param value reactive
+#' @return reactiveVal (read it as a reactive)
+#' @keywords internal
+rc_after_flush <- function(session, value) {
+  out <- shiny::reactiveVal(NULL)
+  shiny::observeEvent(value(), {
+    v <- value()
+    if (is.null(shiny::isolate(out()))) return(out(v))  # first value: nothing old to clear
+    out(NULL)
+    session$onFlushed(function() {
+      if (isTRUE(tryCatch(session$isClosed(), error = function(e) TRUE))) return()
+      try(shiny::withReactiveDomain(session, shiny::isolate(if (identical(value(), v)) out(v))), silent = TRUE)
+    }, once = TRUE)
+  }, ignoreNULL = TRUE, priority = 100)
+  out
+}

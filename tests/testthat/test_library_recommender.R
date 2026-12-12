@@ -102,3 +102,32 @@ test_that("recommender server survives libraries without inhibitor labels and NU
     }), warning = function(w) if (grepl("request", conditionMessage(w))) invokeRestart("muffleWarning"))
   }
 })
+
+# QA2-09: Top N is validated (whole number >= 1, capped at the ranked table) and the preview says which ranks are used
+test_that("library_recommender_top_n validates and captions Top N", {
+  ok <- library_recommender_top_n(3, 12)
+  expect_identical(ok$n, 3L); expect_null(ok$message)
+  expect_identical(ok$caption, "Top N = 3 of 12 ranked candidates; ranks 1-3 (# column) are used.")
+  capped <- library_recommender_top_n(20, 12)
+  expect_identical(capped$n, 12L); expect_match(capped$caption, "capped at the 12 ranked candidates")
+  for (bad in list(0, -1, 2.5, NA, "abc", NULL)) {
+    b <- library_recommender_top_n(bad, 12)
+    expect_true(is.na(b$n)); expect_match(b$message, "at least 1")
+  }
+  expect_match(library_recommender_top_n(3, 0)$caption, "No ranked candidates")
+})
+
+test_that("recommender server rejects Top N = 0 instead of using a default", {
+  libs <- shiny::reactiveVal(reco_libs())
+  gene <- shiny::reactive(data.table::data.table(gene_id = "G1", symbol = "ALB", tx_name = "T1"))
+  shiny::testServer(library_recommender_server, args = list(id = "reco", libs = libs, gene = gene,
+                                                            organism = shiny::reactive("Homo sapiens")), {
+    session$setInputs(min_grade = "any", inhibitor = "any", per_study = 2, top_n = 0)
+    expect_match(output$top_n_caption, "not valid")
+    session$setInputs(use_top = 1)
+    expect_null(session$returned$subset_out())
+    session$setInputs(top_n = 3, use_top = 2)
+    expect_match(output$top_n_caption, "Top N = 3 of 5 ranked candidates; ranks 1-3")
+    expect_equal(session$returned$subset_out()$label, "Best 3 for ALB")
+  })
+})

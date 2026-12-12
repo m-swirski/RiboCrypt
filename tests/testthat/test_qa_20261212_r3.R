@@ -69,3 +69,17 @@ test_that("QA3-17: no export without a result (Compare groups with fewer than tw
     expect_false(any(grepl("^a$", readLines(f))))
   })
 })
+
+test_that("QA3-05: Copy link never shows the link of the previous view after the view changed", {
+  v <- shiny::reactiveVal(rc_view_request("codon_atlas", NULL, run = "SRR14421803", settings = list(site = "P")))
+  shiny::testServer(app_share_link_server, args = list(request = v, collection = shiny::reactive("all_samples-Homo_sapiens")), {
+    session$setInputs(copy = 1)
+    expect_match(last(), "run=SRR14421803", fixed = TRUE)
+    v(rc_view_request("codon_atlas", NULL, tab = "positions")); session$flushReact()
+    expect_null(last())
+    session$setInputs(copy = 2)
+    expect_match(last(), "tab=positions", fixed = TRUE)
+    expect_false(grepl("run=", last(), fixed = TRUE))
+    expect_match(last(), "scope=all", fixed = TRUE)
+  })
+})

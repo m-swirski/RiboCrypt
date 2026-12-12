@@ -94,6 +94,12 @@ app_share_link_server <- function(id, request = shiny::reactive(NULL), collectio
                                   url = NULL, note = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     last <- shiny::reactiveVal(NULL)
+    # QA round 3, 05: the visible link belongs to the view it was copied from; a new view (tab, run, site) removes it
+    # at once, so a stale link of the previous view is never shown next to the current one
+    copied_for <- NULL
+    if (is.null(url)) shiny::observeEvent(request(), {
+      if (!is.null(last()) && !identical(request(), copied_for)) last(NULL)
+    }, ignoreNULL = FALSE)
     shiny::observeEvent(input$copy, {
       if (!is.null(url)) {
         url <- tryCatch(url(), error = function(e) NULL)
@@ -110,6 +116,7 @@ app_share_link_server <- function(id, request = shiny::reactive(NULL), collectio
       col <- collection()
       if (!is.null(col) && !is.character(col)) col <- name(col)
       url <- app_share_link_url(r, base = getHostFromURL(session), collection = col, explicit_scope = TRUE)
+      copied_for <<- r
       }
       last(url)
       msg <- if (!is.null(note)) tryCatch(note(), error = function(e) NULL)

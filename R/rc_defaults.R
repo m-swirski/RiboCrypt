@@ -152,6 +152,19 @@ rc_megabrowser_arrival_server <- function(input, output, session, df, subset, re
     rc_drawn_note(shiny::isolate(key()))
     state("drawn")
   })
+  # No library reaches the minimum read count (QA 2026-12-12 #04): the table is a validation error
+  # (megabrowser_min_count_empty_condition()); show the empty state instead of the last drawn counts.
+  empty_min <- shiny::reactiveVal(NULL)
+  shiny::observe({
+    e <- tryCatch({ table_all(); NULL }, rc_min_count_empty = function(e) e, error = function(e) NULL)
+    if (is.null(e)) return()
+    empty_min(e$min_count)
+    state("empty")
+  })
+  shiny::observeEvent(input$rc_lower_min_count, {
+    shiny::updateNumericInput(session, "min_count", value = 0)
+    shinyjs::delay(300, want_go(TRUE))
+  })
   # the last gene chosen (the select is empty for a moment while it is refilled)
   gene_label <- shiny::reactiveVal(NULL)
   shiny::observe({ g <- rc_context_gene_label(input$gene); if (!is.null(g)) gene_label(g) })
@@ -170,6 +183,9 @@ rc_megabrowser_arrival_server <- function(input, output, session, df, subset, re
       sprintf("Heatmap of %s in %s libraries takes about %d s the first time.", gene, format(n, big.mark = ","),
               rc_heatmap_estimate_s(n)), icon = "table-cells",
       button = shiny::actionButton(ns("rc_draw"), "Draw heatmap", class = "btn-primary"))))
+    if (identical(st, "empty")) return(tagList(rc_states_css(), line, rc_empty_state(
+      megabrowser_min_count_empty_text(empty_min()), icon = "filter",
+      button = shiny::actionButton(ns("rc_lower_min_count"), "Show all libraries (minimum 0) and redraw", class = "btn-primary"))))
     shown <- if (identical(st, "drawn")) tryCatch(ncol(table()$table), error = function(e) NA_integer_) else NA_integer_
     tagList(rc_states_css(), line, busy,
             rc_dropped_note(shown, n, "are below the minimum count at this locus or have no coverage data"))

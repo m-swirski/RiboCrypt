@@ -289,12 +289,32 @@ match_metadata_to_table <- function(metadata, table) {
   return(matchings)
 }
 
+#' Condition raised when no library reaches the heatmap's minimum read count (QA 2026-12-12 #04)
+#'
+#' A Shiny validation error (classes "validation" and "shiny.silent.error"): every output that depends on
+#' the table shows the message instead of keeping its previous content, observers stop silently (no
+#' session crash, no draw left hanging), and the arrival line catches the class "rc_min_count_empty" to
+#' show the empty state with a way to lower the threshold. Outside Shiny it is an ordinary error.
+#' @param min_count numeric, the threshold that left no library
+#' @return a condition object
+#' @keywords internal
+megabrowser_min_count_empty_condition <- function(min_count) {
+  structure(class = c("rc_min_count_empty", "validation", "shiny.silent.error", "error", "condition"),
+            list(message = megabrowser_min_count_empty_text(min_count), call = NULL, min_count = min_count))
+}
+
+#' @rdname megabrowser_min_count_empty_condition
+#' @keywords internal
+megabrowser_min_count_empty_text <- function(min_count) {
+  sprintf("No libraries meet the %s-read threshold at this locus. Lower 'Minimum reads per library in the region' (Settings) and press Update plot.",
+          format(min_count, big.mark = ",", scientific = FALSE, trim = TRUE))
+}
+
 filter_collection_on_count <- function(table, min_count) {
   if (min_count > 0) {
     libs_counts_total <- colSums(table)
     valid_libs <- libs_counts_total >= min_count
-    if (sum(valid_libs) == 0)
-      stop("Count filter too strict, no libraries with that much reads for this transcript!")
+    if (sum(valid_libs) == 0) stop(megabrowser_min_count_empty_condition(min_count))
 
     filt_libs <- names(libs_counts_total[valid_libs])
     table <- subset_collection_columns(table, filt_libs)

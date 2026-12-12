@@ -251,6 +251,7 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
                    profiles = profiles,
                    selection_routes = selection_routes,
                    selection_fst_missing = fst_missing,
+                   mapper_mode = browser_controls_mapper_mode(is_selection, selection_mapper_mode, input),
                    is_cellphone = user_info_value$is_cellphone,
                    user_browser_width = user_info_value$width,
                    hash_bottom = hash_strings[["hash_bottom"]],
@@ -594,4 +595,13 @@ click_plot_DEG_main_controller <- function(input, df, all_libs, factor = NULL) {
                  hash_string_pre = hash_string_pre,
                  hash_string_full = hash_string_full,
                  hash_string_plot = hash_string_plot)
+}
+
+#' Mapper mode of the browser tracks, for the coverage table manifest (QA round 3, 09); NULL when unknown
+#' @noRd
+browser_controls_mapper_mode <- function(is_selection, selection_mapper_mode, input) {
+  if (isTRUE(is_selection)) return(if (length(selection_mapper_mode) == 1L) as.character(selection_mapper_mode))
+  if (isTRUE(shiny::isolate(input$dual_mappers))) return("dual: unique mappers (tracks) + all mappers (area)")
+  u <- shiny::isolate(input$unique_align)
+  if (is.null(u)) NULL else if (isTRUE(u)) "unique mappers" else "all mappers"
 }

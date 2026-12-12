@@ -62,14 +62,42 @@ test_that("coverage downloads use the generated snapshot without startup extract
   }, {
     expect_equal(calls, 0L)
     session$setInputs(go = 1, count = 7)
-    expect_equal(data.table::fread(output$download_coverage),
+    expect_equal(rc_export_read_csv(output$download_coverage)[, .(position, group)],
                  data.table::data.table(position = 1:2, group = c(0, 7)))
     expect_equal(calls, 1L)
     session$setInputs(count = 99)
-    expect_equal(data.table::fread(output$download_coverage)$group, c(0, 7))
+    expect_equal(rc_export_read_csv(output$download_coverage)$group, c(0, 7))
     session$setInputs(go = 2)
-    expect_equal(data.table::fread(output$download_coverage)$group, c(0, 99))
+    expect_equal(rc_export_read_csv(output$download_coverage)$group, c(0, 99))
   })
   expect_equal(browser_coverage_filename(controls), "RiboCrypt_tx_1_coverage.csv")
   expect_equal(browser_coverage_filename(list()), "RiboCrypt_region_coverage.csv")
+})
+
+test_that("QA3-09: the coverage CSV carries a manifest: transcript, coordinates, Runs per column, mapper, version", {
+  region <- GenomicRanges::GRangesList(ENST01 = GenomicRanges::GRanges("1", IRanges::IRanges(c(10, 50), c(20, 60)), "+"))
+  routes <- data.table::data.table(label = c("NewAfterEdit", "Other"), kind = "merged", runs = list(c("SRR1", "SRR2"), "SRR3"))
+  controls <- list(display_region = region, selection_routes = routes, mapper_mode = "unique", log_scale = FALSE)
+  plot <- coverage_test_plot(list(data.table::data.table(position = 1:2, count = c(0, 1)),
+                                  data.table::data.table(position = 1:2, count = c(2, 3))), c("NewAfterEdit", "Other"))
+  shiny::testServer(function(input, output, session) {
+    browser_coverage_download(output, function() controls, shiny::reactive(plot))
+  }, {
+    tab <- rc_export_read_csv(output$download_coverage)
+    prov <- attr(tab, "provenance")
+    expect_identical(names(tab), c("position", "NewAfterEdit", "Other"))
+    expect_equal(tab$Other, c(2, 3))
+    expect_identical(prov[["transcript"]], "ENST01")
+    expect_identical(prov[["genomic_span"]], "1:10-60:+ (2 exon parts)")
+    expect_match(prov[["coordinates"]], "1-based nucleotide index along the displayed region", fixed = TRUE)
+    expect_identical(prov[["runs of column 'NewAfterEdit'"]], "SRR1;SRR2")
+    expect_identical(prov[["runs of column 'Other'"]], "SRR3")
+    expect_identical(prov[["mapper"]], "unique")
+    expect_match(prov[["source"]], "^RiboCrypt ")
+  })
+  # plain browser: one library per column, summary column first
+  m <- browser_coverage_manifest(list(display_region = region, library_selections = list(A = "SRR9", B = "SRR8")),
+                                 c("summary", "B", "A"), list(summary = TRUE))
+  expect_identical(unname(m$extra[c("runs of column 'B'", "runs of column 'A'")]), c("SRR8", "SRR9"))
+  expect_match(m$extra[["values"]], "sum of the other columns", fixed = TRUE)
 })

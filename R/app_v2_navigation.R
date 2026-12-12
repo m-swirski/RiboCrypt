@@ -302,6 +302,22 @@ rc_metalocus_input_locus_set <- function(source, motif = NULL, class = NULL, cod
   s
 }
 
+#' Share-link settings of the Differential tab (study contrasts only; group contrasts are the subset)
+#'
+#' @param source,study,contrast,view,mx,my,mz input values of differential_server()
+#' @return named list (dstudy, dcontrast, dview, dmeasures), empty for other sources
+#' @keywords internal
+rc_differential_share_settings <- function(source, study, contrast, view = NULL, mx = NULL, my = NULL, mz = NULL) {
+  ok <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
+  if (!identical(source %||% "study", "study") || !ok(study)) return(list())
+  view <- if (ok(view)) view else NULL
+  m <- switch(view %||% "volcano", `2d` = list(mx, my), `3d` = list(mx, my, mz), list(mx))
+  m <- unlist(Filter(ok, m))
+  s <- list(dstudy = study, dcontrast = if (ok(contrast)) contrast, dview = view,
+            dmeasures = if (length(m)) paste(m, collapse = ","))
+  Filter(Negate(is.null), s)
+}
+
 #' Current view of each level for its "Copy link" button
 #'
 #' Read from the levels' inputs (namespaced ids) and the shared subset; modules that return
@@ -323,8 +339,14 @@ rc_level_current_views <- function(input, state) {
                                         input[["metalocus-anchor"]])
       if (!is.null(s)) rc_view_request("meta_loci", state$subset(), locus_set = s)
     }),
-    global = shiny::reactive(rc_view_request("global", state$subset(),
-                                             tab = if (identical(input[["global-tabs"]], "Differential")) "Differential")),
+    # QA-02: the Differential tab's study, contrast, plot and measures travel with the link
+    global = shiny::reactive({
+      de <- identical(input[["global-tabs"]], "Differential")
+      rc_view_request("global", state$subset(), tab = if (de) "Differential",
+                      settings = if (de) rc_differential_share_settings(
+                        input[["global-de-source"]], input[["global-de-study"]], input[["global-de-contrast"]],
+                        input[["global-de-view"]], input[["global-de-mx"]], input[["global-de-my"]], input[["global-de-mz"]]))
+    }),
     # phase 3 T5: Select (collection + selection) and Single locus > Tracks (gene, isoform, and the
     # library / selection it shows: the subset of the last track request, else the active subset)
     select = shiny::reactive(rc_view_request("select", state$subset())),

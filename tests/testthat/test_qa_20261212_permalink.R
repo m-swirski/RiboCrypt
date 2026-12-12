@@ -1,0 +1,44 @@
+context("QA 2026-12-12: share links capture the effective view")
+library(RiboCrypt)
+
+# Current views of the levels inside a test session (same wiring as rc_share_link_servers())
+qa_views_server <- function(input, output, session) {
+  st <- rc_app_v2_state()
+  session$userData$state <- st
+  session$userData$views <- rc_level_current_views(input, st)
+}
+
+test_that("view settings round-trip through the share link and unknown ones are refused", {
+  r <- rc_view_request("global", tab = "Differential",
+                       settings = list(dstudy = "GSE275336", dcontrast = "KD_4EHP_vs_control", dview = "2d", dmeasures = "rna,disome"))
+  url <- app_share_link_url(r, collection = "all_samples-Homo_sapiens")
+  expect_match(url, "dstudy=GSE275336", fixed = TRUE)
+  expect_match(url, "dmeasures=rna%2Cdisome", fixed = TRUE)
+  back <- app_share_link_parse(url)$request
+  expect_equal(back$settings, r$settings)
+  expect_equal(rc_view_request_setting(back, "dcontrast"), "KD_4EHP_vs_control")
+  expect_null(rc_view_request_setting(back, "scale"))
+  expect_error(rc_view_request("global", settings = list(bogus = "x")), "Unknown view settings")
+  # no settings: the request is unchanged (old links and tests)
+  expect_null(rc_view_request("global")$settings)
+  expect_null(rc_view_request("global", settings = list(scale = ""))$settings)
+})
+
+test_that("QA-02: the Differential link names study, contrast, plot and measures", {
+  expect_equal(rc_differential_share_settings("study", "GSE1", "c1", "2d", "rna", "disome", "ribo"),
+               list(dstudy = "GSE1", dcontrast = "c1", dview = "2d", dmeasures = "rna,disome"))
+  expect_equal(rc_differential_share_settings("study", "GSE1", "c1", "volcano", "rna")$dmeasures, "rna")
+  expect_equal(rc_differential_share_settings("groups", "GSE1", "c1", "2d", "rna"), list())
+  expect_equal(differential_url_measures("rna,disome"), c("rna", "disome"))
+  expect_null(differential_url_measures(NULL))
+  shiny::testServer(qa_views_server, {
+    session$setInputs(`global-tabs` = "Differential", `global-de-source` = "study", `global-de-study` = "GSE275336",
+                      `global-de-contrast` = "KD_4EHP", `global-de-view` = "2d", `global-de-mx` = "rna", `global-de-my` = "disome")
+    r <- session$userData$views$global()
+    expect_equal(r$tab, "Differential")
+    q <- rc_view_request_to_query(r)
+    expect_equal(unname(q[c("dstudy", "dcontrast", "dview", "dmeasures")]), c("GSE275336", "KD_4EHP", "2d", "rna,disome"))
+    session$setInputs(`global-tabs` = "Library metrics")
+    expect_null(session$userData$views$global()$settings)
+  })
+})

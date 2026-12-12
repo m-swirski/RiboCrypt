@@ -413,6 +413,16 @@ differential_method_text <- function(method = differential_method()) {
       "Model invariants and browser interaction after Kornel Labun's DESeq translation browser; regulation classes after ORFik (H. Tjeldnes) and deltaTE."))
 }
 
+#' Measures of a share link (`dmeasures=rna,ribo`), NULL when absent
+#' @keywords internal
+differential_url_measures <- function(x) {
+  if (!is.character(x) || length(x) != 1L || is.na(x) || !nzchar(x)) return(NULL)
+  m <- strsplit(x, ",", fixed = TRUE)[[1]]
+  m <- m[nzchar(m)]
+  if (length(m)) m else NULL
+}
+
+
 #' Differential expression: server
 #' @param id module id
 #' @param subset reactive, rc_subset or NULL
@@ -434,7 +444,8 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
     cdir <- shiny::reactive({ shiny::req(collection()); rc_collection_dir(collection()) })
     exp_dir <- getOption("RiboCrypt.differential_exp_dir")
     url <- session$userData$rc_url_query %||% list()  # query of the page load (RiboCrypt_app.R)
-    pending <- shiny::reactiveValues(study = url$dstudy, contrast = url$dcontrast)
+    pending <- shiny::reactiveValues(study = url$dstudy, contrast = url$dcontrast,
+                                     measures = differential_url_measures(url$dmeasures))  # QA-02
     if (!is.null(url$dview) && url$dview %in% c("volcano", "ma", "2d", "3d")) shiny::observe({
       shinyWidgets::updateRadioGroupButtons(session, "view", selected = url$dview)
     }) |> shiny::bindEvent(active(), once = TRUE)
@@ -610,7 +621,14 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       view <- shiny::isolate(input$view)
       if (length(m) < 2L && view %in% c("2d", "3d")) shinyWidgets::updateRadioGroupButtons(session, "view", selected = "volcano")
       if (length(m) == 2L && identical(view, "3d")) shinyWidgets::updateRadioGroupButtons(session, "view", selected = "2d")
-      shiny::updateSelectInput(session, "mx", choices = ch, selected = if (view %in% c("2d", "3d")) d2[1] else differential_default_measures(m, "volcano"))
+      # QA-02: measures of a share link (dmeasures = mx[,my[,mz]]) once, when the contrast has them
+      want <- shiny::isolate(pending$measures)
+      pending$measures <- NULL
+      if (length(want) && all(want %in% m)) {
+        d2[seq_len(min(2L, length(want)))] <- want[seq_len(min(2L, length(want)))]
+        d3[seq_len(min(3L, length(want)))] <- want[seq_len(min(3L, length(want)))]
+      } else want <- NULL
+      shiny::updateSelectInput(session, "mx", choices = ch, selected = if (view %in% c("2d", "3d")) d2[1] else if (length(want)) want[1] else differential_default_measures(m, "volcano"))
       shiny::updateSelectInput(session, "my", choices = ch, selected = d2[min(2L, length(d2))])
       shiny::updateSelectInput(session, "mz", choices = ch, selected = d3[min(3L, length(d3))])
       shiny::updateSelectInput(session, "cor_modality", choices = ch[m %in% names(differential_modalities())])

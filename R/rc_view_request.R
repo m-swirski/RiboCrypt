@@ -19,6 +19,23 @@ rc_view_request_fields <- function() c("run", "study", "translon", "organism")
 #' @keywords internal
 rc_view_request_view_fields <- function() c("isoform", "region", "tab", "from")
 
+#' Page settings a share link carries (QA 2026-12-12: the link captures the effective view, not only
+#' the page): Differential study / contrast / plot / measures (dstudy, dcontrast, dview, dmeasures; read
+#' at start by differential_server()), Heatmap minimum reads per library (min_reads), Stop codons pause
+#' scale (scale), Codon atlas ribosome site (site). Each is one query key of the same name.
+#' @keywords internal
+rc_view_request_setting_fields <- function() c("dstudy", "dcontrast", "dview", "dmeasures", "min_reads", "scale", "site")
+
+#' Setting of a request (rc_view_request_setting_fields()), NULL when the request has none
+#' @param r rc_view_request or NULL
+#' @param key character(1)
+#' @keywords internal
+rc_view_request_setting <- function(r, key) {
+  if (!is_rc_view_request(r)) return(NULL)
+  v <- r$settings[[key]]
+  if (is.character(v) && length(v) == 1L && !is.na(v) && nzchar(v)) v else NULL
+}
+
 #' Plot modes of Single locus (user-facing names) and the `target` they stand for
 #' @return named character, mode -> target
 #' @keywords internal
@@ -60,13 +77,16 @@ rc_locus_set_sources <- function() c("stored", "annotation", "codon", "upload")
 #' @param isoform,region,tab,from NULL or one string (rc_view_request_view_fields()): transcript of the
 #' locus' gene; "start-end" highlight in transcript coordinates; sub-tab of the target page; level the
 #' user came from (one of rc_view_levels(), shown as a back-link)
+#' @param settings NULL or named list / character of page settings (names in
+#' rc_view_request_setting_fields(); empty values are dropped)
 #' @return object of class "rc_view_request"
 #' @keywords internal
 rc_view_request <- function(level, subset = NULL, locus = NULL, locus_set = NULL,
                             target = if (identical(level, "single_locus")) "megabrowser" else NULL,
                             run = NULL, study = NULL, translon = NULL, organism = NULL,
-                            isoform = NULL, region = NULL, tab = NULL, from = NULL) {
+                            isoform = NULL, region = NULL, tab = NULL, from = NULL, settings = NULL) {
   level <- match.arg(level, rc_view_levels())
+  settings <- rc_view_request_clean_settings(settings)
   fields <- list(run = run, study = study, translon = translon, organism = organism,
                  isoform = isoform, region = region, tab = tab, from = from)
   for (f in names(fields)) if (!is.null(fields[[f]]) && (!is.character(fields[[f]]) || length(fields[[f]]) != 1L ||
@@ -92,7 +112,20 @@ rc_view_request <- function(level, subset = NULL, locus = NULL, locus_set = NULL
   }
   if (level == "meta_loci" && is.null(locus_set)) stop("A meta-loci request needs a locus_set")
   structure(c(list(level = level, subset = subset, locus = locus, locus_set = locus_set, target = target),
-              fields[!vapply(fields, is.null, logical(1))]), class = "rc_view_request")
+              fields[!vapply(fields, is.null, logical(1))], if (length(settings)) list(settings = settings)),
+            class = "rc_view_request")
+}
+
+#' Known, non-empty single-string settings of a request (named list, possibly empty)
+#' @keywords internal
+rc_view_request_clean_settings <- function(settings) {
+  if (is.null(settings) || !length(settings)) return(list())
+  settings <- as.list(settings)
+  if (is.null(names(settings)) || any(!nzchar(names(settings)))) stop("settings must be named")
+  unknown <- setdiff(names(settings), rc_view_request_setting_fields())
+  if (length(unknown)) stop("Unknown view settings: ", paste(unknown, collapse = ", "))
+  ok <- vapply(settings, function(v) length(v) == 1L && !is.na(v) && nzchar(as.character(v)), logical(1))
+  lapply(settings[ok], as.character)
 }
 
 #' @keywords internal
@@ -126,6 +159,7 @@ rc_view_request_to_query <- function(x, max_subset_chars = 4000L) {
   if (!is.null(x$target)) q["target"] <- x$target
   if (!is.null(x$locus)) q["locus"] <- x$locus$id
   for (f in c(rc_view_request_fields(), rc_view_request_view_fields())) if (!is.null(x[[f]])) q[f] <- x[[f]]
+  for (f in names(x$settings)) q[f] <- x$settings[[f]]
   if (!is.null(x$locus_set)) {
     s <- x$locus_set
     if (identical(s$source, "upload")) {
@@ -195,7 +229,9 @@ rc_view_request_from_query <- function(query, known_runs = NULL, subsets = list(
                       target = get("mode") %||% get("target") %||% if (identical(level, "single_locus")) "megabrowser",
                       run = get("run"), study = get("study"), translon = get("translon"),
                       organism = get("organism"), isoform = get("isoform"), region = get("region"),
-                      tab = tab, from = get("from"))
+                      tab = tab, from = get("from"),
+                      settings = Filter(Negate(is.null), stats::setNames(lapply(rc_view_request_setting_fields(), get),
+                                                                         rc_view_request_setting_fields())))
     }
   }, error = function(e) {
     warning("Ignoring invalid view request in URL: ", conditionMessage(e), call. = FALSE)
@@ -209,6 +245,7 @@ print.rc_view_request <- function(x, ...) {
       if (!is.null(x$locus)) paste0(", locus ", x$locus$id),
       if (!is.null(x$locus_set)) paste0(", locus set ", x$locus_set$source, ":", x$locus_set$id),
       unlist(lapply(c(rc_view_request_fields(), rc_view_request_view_fields()), function(f) if (!is.null(x[[f]])) paste0(", ", f, " ", x[[f]]))),
+      unlist(lapply(names(x$settings), function(f) paste0(", ", f, " ", x$settings[[f]]))),
       ", subset ", if (is.null(x$subset)) "All" else x$subset$label, "\n", sep = "")
   invisible(x)
 }

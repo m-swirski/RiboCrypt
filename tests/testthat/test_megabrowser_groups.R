@@ -342,3 +342,39 @@ test_that("view controls are scoped and layout preferences are client-only", {
   expect_setequal(unique(regmatches(js, gregexpr("Shiny\\.setInputValue\\([^,]+", js))[[1]]),
                   c("Shiny.setInputValue(prefix + 'mb_zoom_rows'", "Shiny.setInputValue(prefix + 'mb_click'", "Shiny.setInputValue(plot.id + '_blob_missing'"))
 })
+
+test_that("H02: a redraw keeps the visible-group filter", {
+  fixture <- megabrowser_groups_fixture()
+  controls <- list(table_hash = "groups-test", table_plot_hash = "groups-plot-test",
+    enrichment_term = "Clusters", display_region = NULL)
+  selected_updates <- list()
+  testthat::local_mocked_bindings(
+    allsamples_observer_controller = function(...) NULL,
+    mb_controller_shiny = function(...) controls,
+    megabrowser_draw_gate = function(input, ...) shiny::reactive(if (shiny::isTruthy(input$go)) input$go),
+    compute_collection_table_shiny = function(...) fixture$table,
+    get_megabrowser_annotation_plot_shiny = function(...) plotly::plot_ly(x = 1, y = 1, type = "scatter", mode = "markers"),
+    mb_plot_object_shiny = function(table_obj, ...) megabrowser_plotly_heatmap(table_obj, c("white", "blue")),
+    updateSelectizeInput = function(session, inputId, ..., selected = NULL) {
+      if (identical(inputId, "visible_groups")) selected_updates[[length(selected_updates) + 1L]] <<- selected
+      invisible(NULL)
+    },
+    .package = "RiboCrypt")
+  shiny::testServer(browser_allsamp_server, args = list(id = "mb", all_exp = NULL, df = NULL,
+    experiments = NULL, gene_name_list = NULL, tx = NULL, cds = NULL, org = NULL,
+    metadata = fixture$metadata, browser_options = NULL, rv = NULL), {
+    session$setInputs(go = 0, collapsed_clusters = FALSE, enrichment_metadata = "grouping")
+    session$setInputs(go = 1)
+    table()
+    session$setInputs(visible_groups = "2")
+    expect_equal(ncol(display_table()$table), 3L)
+    n <- length(selected_updates)
+    # Update plot with nothing else changed: table() is recomputed, the filter must survive
+    controls$table_hash <<- "groups-test-redraw"
+    session$setInputs(go = 2)
+    table()
+    session$flushReact()
+    expect_gt(length(selected_updates), n)
+    expect_identical(selected_updates[[length(selected_updates)]], "2")
+  })
+})

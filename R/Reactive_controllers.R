@@ -326,7 +326,7 @@ click_plot_browser_allsamp_controller <- function(input, df, gene_name_list, cds
     customRegions <- translon_annotation
 
     # Generic validators and geters
-    if (!isTruthy(min_count)) min_count <- 0
+    min_count <- controller_min_count(min_count)  # QA7 H08: never negative
     validate_enrichment_term(enrichment_term, clusters, ratio_interval, other_gene,
                              metadata_field)
     ratio_interval <- get_ratio_interval(ratio_interval)
@@ -609,4 +609,11 @@ browser_controls_mapper_mode <- function(is_selection, selection_mapper_mode, in
   if (isTRUE(shiny::isolate(input$dual_mappers))) return("dual: unique mappers (tracks) + all mappers (area)")
   u <- shiny::isolate(input$unique_align)
   if (is.null(u)) NULL else if (isTRUE(u)) "unique mappers" else "all mappers"
+}
+
+#' Minimum read count of the heatmap controller: blank, non-numeric or negative input means 0 (QA7 H08)
+#' @keywords internal
+controller_min_count <- function(x) {
+  v <- suppressWarnings(as.numeric(x))
+  if (length(v) != 1L || is.na(v) || v < 0) 0 else v
 }

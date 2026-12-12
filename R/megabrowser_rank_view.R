@@ -46,6 +46,66 @@ megabrowser_parse_percent_range <- function(x) {
   v / 100
 }
 
+#' Problems with the View options text / number inputs (QA7 H09-H13)
+#'
+#' Every input that is ignored, clamped or out of range gets one message that names the value typed and
+#' the value actually used, so the plot never silently differs from what the fields say.
+#' @param input shiny input (or a list with the same names)
+#' @param npos integer, number of positions of the displayed region (NULL: unknown, no bounds check)
+#' @return character, one message per problem (empty when all inputs are valid or unused)
+#' @keywords internal
+megabrowser_rank_issues <- function(input, npos = NULL) {
+  out <- character()
+  txt <- function(x) if (is.null(x) || length(x) != 1L || is.na(x)) "" else trimws(as.character(x))
+  ranked <- !is.null(input$rank_by) && length(input$rank_by) == 1L && nzchar(input$rank_by)
+  fc <- isTRUE(input$anchor_fc)
+  region <- if (is.null(npos)) "" else sprintf(" (region 1-%d)", as.integer(npos))
+  interval <- function(id, label, used, why_ignored) {
+    x <- txt(input[[id]])
+    if (!nzchar(x)) return(NULL)
+    v <- megabrowser_parse_intervals(x, 1L)
+    if (is.null(v)) return(sprintf("%s '%s' is not an interval a:b with 1 <= a <= b: %s.", label, x, why_ignored))
+    if (!is.null(npos) && v[[1]][2] > npos)
+      return(sprintf("%s '%s' lies outside the displayed region%s: %s.", label, x, region, used))
+    NULL
+  }
+  if (ranked) {
+    out <- c(out, interval("view_window", "View window", "it is cut at the region end", "the whole region is used"))
+    b <- txt(input$rank_breaks)
+    if (nzchar(b)) {
+      v <- suppressWarnings(as.numeric(unlist(strsplit(b, "[,; ]+"))))
+      bad <- !is.finite(v) | v <= 0 | v >= 100
+      if (any(bad) || anyDuplicated(v[!bad]) || is.unsorted(v[!bad])) {
+        used <- megabrowser_rank_breaks(b) * 100
+        out <- c(out, sprintf("Breakpoints '%s' must be ordered, unique percentiles inside 0-100: using %s.", b,
+                              if (length(used)) paste(format(used, trim = TRUE), collapse = ",") else "none"))
+      }
+    }
+  }
+  if (fc) {
+    a <- txt(input$anchor_region)
+    if (nzchar(a)) {
+      v <- megabrowser_parse_intervals(a, 1L)
+      if (is.null(v)) out <- c(out, sprintf("Anchor region '%s' is not an interval a:b with 1 <= a <= b: no anchor is used (whole-region share).", a))
+      else if (!is.null(npos) && v[[1]][2] > npos)
+        out <- c(out, sprintf("Anchor region '%s' lies outside the displayed region%s: no anchor is used (whole-region share).", a, region))
+    }
+    r <- txt(input$anchor_rows)
+    if (nzchar(r) && is.null(megabrowser_parse_percent_range(r)))
+      out <- c(out, sprintf("Reference libraries '%s' must be percentiles a-b with 0 <= a < b <= 100: using all libraries (0-100).", r))
+    clip <- suppressWarnings(as.numeric(input$anchor_clip))
+    if (length(clip) == 1L && !is.na(clip) && (clip < 1.5 || clip > 64))
+      out <- c(out, sprintf("Clip at fold %s is outside 1.5-64: using %s.", format(clip), format(min(max(clip, 1.5), 64))))
+  }
+  out
+}
+
+#' Anchor interval used by the fold change: NULL when it does not lie inside the region (QA7 H12)
+#' @keywords internal
+megabrowser_anchor_in_region <- function(anchor, npos) {
+  if (is.null(anchor) || is.null(npos) || anchor[2] <= npos) anchor else NULL
+}
+
 #' Rank view options from the View options inputs
 #'
 #' @param input shiny input (or a list with the same names)
@@ -67,7 +127,7 @@ megabrowser_rank_options <- function(input) {
             fc = isTRUE(input$anchor_fc),
             anchor = megabrowser_parse_intervals(input$anchor_region, 1L)[[1]],
             reference = megabrowser_parse_percent_range(input$anchor_rows) %||% c(0, 1),
-            clip = num(input$anchor_clip, 4, 1.1, 1024),
+            clip = num(input$anchor_clip, 4, 1.5, 64),
             bin = as.integer(num(input$anchor_bin, 1, 1, 300)),
             smooth = num(input$rank_smooth, 0, 0, 50) / 100,
             ratio = megabrowser_parse_intervals(input$rank_ratio, 2L),
@@ -879,7 +939,8 @@ megabrowser_rank_controls <- function(ns) {
       small_text("x_origin", "x axis relative to (nt or cds)", "", "e.g. cds or 283", "170px"),
       checkboxInput(ns("colorbar_below"), "Colour bar below", FALSE),
       checkboxInput(ns("axis_title"), "Rank axis title", FALSE),
-      checkboxInput(ns("rank_stats"), "Ratio vs score statistics", FALSE)))
+      checkboxInput(ns("rank_stats"), "Ratio vs score statistics", FALSE)),
+    uiOutput(ns("rank_issues")))
 }
 
 #' Header of the ratio strip: the paper's wording for the Fig. 6C regions, else the regions

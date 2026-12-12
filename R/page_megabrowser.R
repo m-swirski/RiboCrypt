@@ -274,6 +274,29 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         if (nzchar(rank_options()$fc_key)) paste(key, rank_options()$fc_key, sep = ":") else key
       })
       window_key <- reactive(rank_options()$window_key)
+      # QA7 H09-H13: name every View options value that is ignored or clamped, with the value used instead
+      rank_issues <- reactive({
+        o <- rank_options()
+        npos <- if (!is.null(o$rank_by) || isTRUE(o$fc)) tryCatch(nrow(rank_counts()), error = function(e) NULL)
+        megabrowser_rank_issues(input, npos)
+      })
+      output$rank_issues <- renderUI({
+        issues <- rank_issues()
+        if (!length(issues)) return(NULL)
+        div(class = "alert alert-warning mega-rank-issues", role = "alert",
+            tags$strong("View options not applied as typed:"), tags$ul(lapply(issues, tags$li)))
+      })
+      observeEvent(rank_issues(), {
+        if (length(rank_issues())) showNotification(paste(rank_issues(), collapse = " "), type = "warning", duration = 8)
+      }, ignoreInit = TRUE)
+      # QA7 H08: the minimum read count cannot be negative (the controller uses 0): show the value used
+      observeEvent(input$min_count, {
+        v <- suppressWarnings(as.numeric(input$min_count))
+        if (length(v) == 1L && !is.na(v) && v < 0) {
+          updateNumericInput(session, "min_count", value = 0)
+          showNotification(sprintf("Minimum reads per library cannot be negative (%s): using 0.", format(v)), type = "warning")
+        }
+      })
       # Layout options (megabrowser_rank_view.R): what the heatmap and its top track need to draw them
       layout_info <- reactive({
         layout <- rank_options()$layout
@@ -327,8 +350,14 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         display <- attr(table()$table, "subset_groups")  # selection groups: list them in the selection's order
         if (!is.null(display) && setequal(display, names(groups))) groups <- groups[display]
         labels <- paste0(names(groups), " (", format(lengths(groups), big.mark = ","), " libraries)")
+        # QA7 H02: a redraw keeps the visible-group filter; groups that no longer exist are named, not dropped silently
+        current <- isolate(input$visible_groups)
+        kept <- intersect(current, names(groups))
+        lost <- setdiff(current, names(groups))
+        if (length(lost)) showNotification(sprintf("Visible groups no longer in the result: %s. %s", paste(lost, collapse = ", "),
+          if (length(kept)) "The other selected groups stay visible." else "All groups are shown."), type = "warning", duration = 8)
         updateSelectizeInput(session, "visible_groups", choices = stats::setNames(names(groups), labels),
-                             selected = character(), server = TRUE)
+                             selected = kept, server = TRUE)
       })
       translon_workspace <- megabrowser_translon_workspace(controller, table)
       view_table <- reactive({
@@ -339,7 +368,8 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         view <- view_table()
         if (nzchar(relative_reference())) view <- megabrowser_relative_to_reference(view, relative_reference(), subset_counts())
         o <- rank_options()   # fold change against anchors (off by default)
-        if (isTRUE(o$fc)) view <- megabrowser_anchor_fold_change(view, rank_counts(), o$anchor, o$reference, o$bin,
+        if (isTRUE(o$fc)) view <- megabrowser_anchor_fold_change(view, rank_counts(),
+                                                                 megabrowser_anchor_in_region(o$anchor, nrow(rank_counts())), o$reference, o$bin,
                                                                  o$smooth, o$clip, o$window)
         focused <- megabrowser_focused_display(view, grouped_metadata()$meta, selected_groups())
         if (!isTRUE(input$collapsed_clusters)) return(focused)

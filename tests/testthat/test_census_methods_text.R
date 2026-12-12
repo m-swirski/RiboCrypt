@@ -30,3 +30,18 @@ test_that("methods text falls back to the CSV provenance lines, NULL without pro
   expect_match(fb, "content: Counts per country.", fixed = TRUE)
   expect_null(rc_export_methods_or_provenance(NULL))
 })
+
+# QA round 2, item 19: the label export is named, the inhibitor chart has its own, QC grade says it has none
+test_that("census per-species charts name their exports; inhibitor CSV has the inhibitor counts", {
+  html <- as.character(census_ui("census"))
+  expect_match(html, "Download label counts", fixed = TRUE)
+  expect_match(html, "census-export_inhibitor-csv", fixed = TRUE)
+  expect_match(html, "Download inhibitor counts", fixed = TRUE)
+  shiny::testServer(census_server, args = list(metadata = cm_meta(), collections = "all_samples-Homo_sapiens"), {
+    session$setInputs(species = "Methanosarcina acetivorans", by = "TISSUE")   # rows from the sample sheet (no collection)
+    tab <- rc_export_read_csv(output$`export_inhibitor-csv`)
+    expect_true(all(c("libraries", "studies") %in% names(tab)))
+    expect_identical(tab$label, "chx"); expect_identical(tab$libraries, 2L)
+    expect_match(attr(tab, "provenance")[["content"]], "translation inhibitor", fixed = TRUE)
+  })
+})

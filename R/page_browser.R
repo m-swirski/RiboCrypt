@@ -257,6 +257,7 @@ browser_server <- function(id, all_experiments, env, df, experiments,
       study_and_gene_observers(input, output, session)
       experimental_unlock_server(input, output, session)
       explain_organism_observer(input, session, df)
+      browser_mapper_switch_observers(input, session)  # unique-only and unique + all exclude each other
 
       # The app's selection (Select page: groups, names, order, colours) -> one track per group.
       # NULL selection: today's Tracks (the experiment's libraries), unchanged and as fast.

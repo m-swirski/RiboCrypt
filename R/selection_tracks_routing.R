@@ -428,6 +428,42 @@ selection_tracks_mapper_mode <- function(unique_align = FALSE, dual_mappers = FA
   if (isTRUE(dual_mappers)) "dual" else if (isTRUE(unique_align)) "unique" else "all"
 }
 
+#' Mapper switches are one mode: which switch to turn off when one is turned on (QA 2026-12-12 #10)
+#'
+#' "Unique mappers only" (unique_align) and "Unique + all mappers (both)" (dual_mappers) exclude each other:
+#' turning one on turns the other off.
+#' @param changed "unique_align" or "dual_mappers", the switch the user just changed
+#' @param unique_align,dual_mappers current values
+#' @return the input id to set FALSE, or NULL
+#' @keywords internal
+browser_mapper_switch_off <- function(changed, unique_align, dual_mappers) {
+  if (!isTRUE(unique_align) || !isTRUE(dual_mappers)) return(NULL)
+  if (identical(changed, "unique_align")) "dual_mappers" else "unique_align"
+}
+
+#' URL / restore values of the two mapper switches: one mode, dual wins over unique (as
+#' selection_tracks_mapper_mode()); old links with both TRUE restore as dual only
+#' @param unique_align,dual_mappers values (logical or "TRUE"/"FALSE" strings, NULL = absent)
+#' @return list(unique_align, dual_mappers) of logical(1)
+#' @keywords internal
+browser_mapper_switch_values <- function(unique_align = FALSE, dual_mappers = FALSE) {
+  mode <- selection_tracks_mapper_mode(isTRUE(as.logical(unique_align[1])), isTRUE(as.logical(dual_mappers[1])))
+  list(unique_align = identical(mode, "unique"), dual_mappers = identical(mode, "dual"))
+}
+
+#' Keep the two mapper switches of a Tracks page exclusive (observers; module session)
+#' @keywords internal
+browser_mapper_switch_observers <- function(input, session) {
+  for (id in c("unique_align", "dual_mappers")) local({
+    changed <- id
+    shiny::observeEvent(input[[changed]], {
+      off <- browser_mapper_switch_off(changed, input$unique_align, input$dual_mappers)
+      if (!is.null(off)) shiny::updateCheckboxInput(session, off, value = FALSE)
+    }, ignoreInit = TRUE)
+  })
+  invisible(NULL)
+}
+
 #' Read an experiment once per process
 #' @keywords internal
 selection_tracks_experiment <- local({

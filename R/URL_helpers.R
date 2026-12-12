@@ -52,7 +52,8 @@ make_url_from_inputs_parameters <-function(input, go = TRUE, settings = "/?",
         paste("gene", input$gene, sep = "="),
         paste("tx", input$tx, sep = "="),
         paste("library", paste(library, collapse = ","), sep = "="),
-        paste("unique_align", paste(input$unique_align, collapse = ","), sep = "="),
+        # one mapper mode in the link (QA 2026-12-12 #10): dual wins, as in the plot
+        paste("unique_align", browser_mapper_switch_values(input$unique_align, input$dual_mappers)$unique_align, sep = "="),
         if (isTRUE(input$dual_mappers)) paste("dual_mappers", TRUE, sep = "="),
         paste("display_mode", input$display_mode %||% "manual", sep = "="),
         paste("frames_type", input$frames_type, sep = "="),
@@ -552,6 +553,9 @@ browser_specific_url_checker <- function(target = c("auto", "browser", "observat
                       "collapsed_introns", "unique_align", "local_y_max", "explain_mode",
                       "mappability_shading", "dual_mappers", "junction_track")) {
           value <- query[tag][[1]]
+          # old links can carry both mapper modes: restore one (dual wins, as the plot did)
+          if (tag == "unique_align" && !is.null(value) && !is.null(query[["dual_mappers"]]))
+            value <- browser_mapper_switch_values(value, query[["dual_mappers"]])$unique_align
           if (!is.null(value)) {
             updateCheckboxInput(inputId = tag, value = as.logical(value))
           }

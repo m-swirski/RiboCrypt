@@ -634,7 +634,7 @@ explain_plotly_template <- function() {
 
 #' Materialized explainability panel on the browser x axis.
 #' @noRd
-explain_panel <- function(traces, display_range, ylab, yrange) {
+explain_panel <- function(traces, display_range, ylab, yrange, label_hover = explain_lane_role(ylab)) {
   p <- explain_plotly_template()
   # Explain panels are short (~50 px): a rotated y title (22 px) is longer than the
   # panel and runs into the title of the neighbouring panel. Use a small horizontal
@@ -647,7 +647,7 @@ explain_panel <- function(traces, display_range, ylab, yrange) {
   p$x$data <- traces
   p$x$layout$xaxis <- xaxis
   p$x$layout$yaxis <- yaxis
-  p$x$layout$annotations <- list(explain_panel_label(ylab))
+  p$x$layout$annotations <- list(explain_panel_label(ylab, label_hover))
   p$x$layout$bargap <- 0
   p$x$layout$barmode <- "overlay"
   p$x$layout$margin <- list(t = 0, r = 0, b = 0, l = 0, pad = 0)
@@ -657,10 +657,29 @@ explain_panel <- function(traces, display_range, ylab, yrange) {
 
 #' Horizontal panel label left of the plot area, vertically centred on the panel.
 #' @noRd
-explain_panel_label <- function(text) {
-  list(text = text, xref = "paper", x = 0, xanchor = "right", xshift = -4,
+explain_panel_label <- function(text, hover = NULL) {
+  a <- list(text = text, xref = "paper", x = 0, xanchor = "right", xshift = -4,
        yref = "y domain", y = 0.5, yanchor = "middle", showarrow = FALSE,
        font = list(size = 11))
+  if (length(hover) && nzchar(hover)) a$hovertext <- hover  # QA4-06/10: full lane name + role
+  a
+}
+
+#' Full name and role of a short explain lane label (QA4-06/10): whether the lane is the
+#' model output, used in the model's E, independent evidence or context only.
+#' Roles follow the store's E terms (meta$term_levels of v1.18: 3'UTR RNA, D3, called
+#' dORF/doORF, per-gene CDS contrast + 5' ramp, Sec UGA); pLDDT, UniProt, Paralloc and exons are not E terms.
+#' @noRd
+explain_lane_role <- function(label) {
+  roles <- c(
+    Explain = "Window status: model output (observed vs atlas expectation E per window)",
+    pLDDT = "AlphaFold pLDDT: independent evidence, not used in E",
+    UniProt = "UniProt features: context only, not used in E",
+    ORFs = "Translon calls: called dORF/doORF are an E term (used in model); other calls are independent evidence",
+    Loc = "Localisation signals (Paralloc): context only, not used in E",
+    Exons = "Exons (alternating): context only")
+  if (length(label) != 1 || is.na(label) || !label %in% names(roles)) return(NULL)
+  unname(roles[[label]])
 }
 
 #' Window status ribbon (one lane per transcript).

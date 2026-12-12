@@ -48,3 +48,12 @@ test_that("QA4-04: status legend says 'understood' = attributed by the model, no
   expect_match(html, "attributed by this model", fixed = TRUE)
   expect_match(html, "not a proven mechanism", fixed = TRUE)
 })
+
+test_that("QA4-06/10: lane labels carry a full name and their role (used in model / evidence / context)", {
+  p <- RiboCrypt:::explain_panel(list(), GenomicRanges::GRangesList(a = GenomicRanges::GRanges("chr1", IRanges::IRanges(1, 10), "+")), "pLDDT", c(0, 100))
+  expect_match(p$x$layout$annotations[[1]]$hovertext, "independent evidence, not used in E", fixed = TRUE)
+  expect_match(RiboCrypt:::explain_lane_role("Loc"), "Localisation signals (Paralloc): context only", fixed = TRUE)
+  expect_match(RiboCrypt:::explain_lane_role("Explain"), "model output", fixed = TRUE)
+  expect_match(RiboCrypt:::explain_lane_role("ORFs"), "used in model", fixed = TRUE)
+  expect_null(RiboCrypt:::explain_panel(list(), GenomicRanges::GRangesList(a = GenomicRanges::GRanges("chr1", IRanges::IRanges(1, 10), "+")), "", c(0, 1))$x$layout$annotations[[1]]$hovertext)
+})

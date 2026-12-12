@@ -266,7 +266,7 @@ explain_store_spans <- function(store, tx_grl, known = names(store$row)) {
   spans <- store$cache[[key]]
   if (is.null(spans)) {
     ids <- intersect(known, names(tx_grl))
-    spans <- unlist(BiocGenerics::range(tx_grl[ids]))
+    spans <- unlist(range(tx_grl[ids]))
     assign(key, spans, envir = store$cache)
   }
   spans
@@ -946,7 +946,7 @@ explain_controller <- function(input, dff, tx_grl, display_region,
     }
     return(off)
   }
-  layers <- browser_input_or_default(input, "explain_layers", c("status", "expected", "exons"))
+  layers <- explain_layers_selected(input)
   viewMode <- isTRUE(browser_input_or_default(input, "viewMode", FALSE))
   other_tx <- isTRUE(browser_input_or_default(input, "other_tx", FALSE))
   ids <- explain_candidate_ids(store, shiny::isolate(input$tx), tx_grl, display_region,
@@ -971,7 +971,7 @@ explain_controller <- function(input, dff, tx_grl, display_region,
 #' @noRd
 explain_hash <- function(input, enabled = experimental_feature_enabled(feature = "explain")) {
   paste(isTRUE(enabled) && isTRUE(browser_input_or_default(input, "explain_mode", FALSE)),
-        paste(browser_input_or_default(input, "explain_layers", ""), collapse = ","),
+        explain_layers_encode(explain_layers_selected(input)),
         sep = ":")
 }
 
@@ -1056,6 +1056,19 @@ explain_layer_ids <- function() c("status", "expected", "residual", "plddt", "fe
 #' @noRd
 explain_layer_defaults <- function() c("status", "expected", "exons")
 
+#' Current layer selection of the explainability settings (QA6-08).
+#'
+#' A checkbox group with nothing checked sends NULL, like an input that does not
+#' exist yet. Once the client has reported the input (its name is known), NULL is
+#' an explicit empty selection; only a never-reported input falls back to defaults.
+#' @noRd
+explain_layers_selected <- function(input) {
+  value <- tryCatch(input[["explain_layers"]], error = function(e) NULL)
+  if (length(value)) return(as.character(value))
+  known <- tryCatch("explain_layers" %in% names(input), error = function(e) FALSE)
+  if (isTRUE(known)) character() else explain_layer_defaults()
+}
+
 #' Link value of a layer selection: stable ids in canonical order, "none" for an empty selection.
 #' @noRd
 explain_layers_encode <- function(layers) {
@@ -1078,7 +1091,7 @@ explain_layers_decode <- function(value) {
 explain_url_params <- function(input, enabled = experimental_feature_enabled(feature = "explain")) {
   if (!isTRUE(enabled) || !isTRUE(input$explain_mode)) return(NULL)
   c(paste("explain_mode", TRUE, sep = "="),
-    paste("explain_layers", explain_layers_encode(input$explain_layers %||% explain_layer_defaults()), sep = "="))
+    paste("explain_layers", explain_layers_encode(explain_layers_selected(input)), sep = "="))
 }
 
 #' Requested explainability view of a link (NULL when the link does not ask for it).

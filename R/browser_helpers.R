@@ -1022,3 +1022,16 @@ fast_subplot_shared_x <- function(...,
 
   out
 }
+
+#' prettySwitch with an accessible name (QA6-13)
+#'
+#' shinyWidgets::prettySwitch() puts the visible label in a `<label>` without `for`, so screen readers
+#' announce an unnamed checkbox. Attach the label to the input (`for`) and name the input (`aria-label`).
+#' @noRd
+rc_pretty_switch <- function(inputId, label, ...) {
+  sw <- prettySwitch(inputId, label, ...)
+  q <- htmltools::tagQuery(sw)
+  q$find("input")$addAttrs(`aria-label` = as.character(label))$resetSelected()
+  q$find("label")$addAttrs(`for` = inputId)
+  q$allTags()
+}

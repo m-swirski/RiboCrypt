@@ -94,3 +94,35 @@ browser_coverage_manifest <- function(controls, columns, snapshot = NULL, dynami
                                n_libraries = if (length(run_lines)) length(unique(unlist(groups[data_cols]))))
   list(prov = prov, extra = extra)
 }
+
+#' Export buttons follow the state of the last redraw (QA6-07)
+#'
+#' After a failed redraw (error in the controller or the plot) the Settings > Export buttons are disabled
+#' with a title saying why; a successful redraw enables them again. Reads the same (cached) plot reactive
+#' as the plot output, so nothing is computed twice.
+#' @param browser_plot reactive of the Tracks plot
+#' @param ids export button ids (un-namespaced)
+#' @noRd
+browser_export_state_server <- function(session, browser_plot,
+                                        ids = c("download_coverage", "download_plot_html")) {
+  shiny::observe({
+    ok <- tryCatch({ browser_plot(); TRUE }, error = function(e) FALSE)
+    browser_exports_enable(session, ids, ok)
+  }, priority = -10)
+}
+
+#' @noRd
+browser_exports_enable <- function(session, ids, ok) {
+  ok_titles <- c(download_coverage = "Displayed coverage values for the last generated plot",
+                 download_plot_html = "Interactive HTML of the last generated plot")
+  for (id in ids) {
+    title <- if (!ok) "Unavailable: the last plot failed to draw. Fix the settings and press Update plot to export." else
+      if (id %in% names(ok_titles)) ok_titles[[id]] else "Export of the last generated plot"
+    shinyjs::toggleState(id, condition = ok)
+    shinyjs::runjs(sprintf(
+      "(function(){var e=document.getElementById(%s); if(e){e.title=%s; e.setAttribute('aria-disabled', %s);}})();",
+      jsonlite::toJSON(session$ns(id), auto_unbox = TRUE), jsonlite::toJSON(title, auto_unbox = TRUE),
+      jsonlite::toJSON(if (ok) "false" else "true", auto_unbox = TRUE)))
+  }
+  invisible(ok)
+}

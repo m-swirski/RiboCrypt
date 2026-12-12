@@ -230,5 +230,24 @@ test_that("gene card level: URL grammar, link gene and requests beat the shared 
     expect_equal(current(), "G3"); expect_equal(gene()$id, "G3-G3")
     request(rc_view_request("qc")); session$flushReact()                      # requests of other levels are ignored
     expect_equal(current(), "G3")
+    # QA2-10: the link keeps the Best libraries panel and its Top N
+    expect_null(session$returned$current_view()$tab)
+    session$setInputs(view = "libraries", `reco-top_n` = 3)
+    v <- session$returned$current_view()
+    expect_equal(v$tab, "libraries"); expect_equal(v$settings$top_n, "3")
+    url <- app_share_link_url(v, collection = "all_samples-Homo_sapiens")
+    expect_match(url, "tab=libraries", fixed = TRUE); expect_match(url, "top_n=3", fixed = TRUE)
+    back <- app_share_link_parse(url)$request
+    expect_equal(back$tab, "libraries"); expect_equal(rc_view_request_setting(back, "top_n"), "3")
   })
+})
+
+test_that("gene card share helpers: panel and Top N (QA2-10)", {
+  expect_null(gene_card_share_tab("expression")); expect_null(gene_card_share_tab(NULL))
+  expect_equal(gene_card_share_tab("libraries"), "libraries")
+  expect_null(gene_card_share_settings("expression", 3))
+  expect_null(gene_card_share_settings("libraries", 10))
+  expect_null(gene_card_share_settings("libraries", 0))
+  expect_equal(gene_card_share_settings("libraries", 3), list(top_n = "3"))
+  expect_equal(rc_view_subtab_inputs()[["gene_card"]], "gene_card-view")
 })

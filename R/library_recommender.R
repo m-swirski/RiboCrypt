@@ -60,6 +60,28 @@ library_recommender_subset <- function(tab, n, gene_label, organism) {
             recipe = list(recommender = list(gene = gene_label, n = length(runs), rank = "P-sites in the CDS")))
 }
 
+#' Validate the "Top N" field against the ranked table (pure; tested)
+#' @param n value of the numeric input (NULL, NA, numeric or text)
+#' @param n_rows rows of the ranked table
+#' @return list(n = integer N used (capped at n_rows) or NA when invalid, message = NULL or the problem,
+#'  caption = text shown above the ranked table)
+#' @keywords internal
+library_recommender_top_n <- function(n, n_rows) {
+  n_rows <- as.integer(n_rows %||% 0L)
+  v <- suppressWarnings(as.numeric(n %||% NA))
+  if (length(v) != 1L || is.na(v) || v < 1 || v != round(v)) {
+    return(list(n = NA_integer_, message = "Top N must be a whole number of at least 1.",
+                caption = sprintf("Top N is not valid (whole number >= 1); %s ranked candidates below.",
+                                  format(n_rows, big.mark = ","))))
+  }
+  used <- as.integer(min(v, n_rows))
+  caption <- if (used < 1L) "No ranked candidates: nothing to use." else if (used < v) {
+    sprintf("Top N = %d, capped at the %s ranked candidates; ranks 1-%d (# column) are used.", as.integer(v),
+            format(n_rows, big.mark = ","), used)
+  } else sprintf("Top N = %d of %s ranked candidates; ranks 1-%d (# column) are used.", used, format(n_rows, big.mark = ","), used)
+  list(n = used, message = NULL, caption = caption)
+}
+
 #' Inhibitor choices of the recommender: "Any" + one entry per label with its library count
 #' @param inhibitor character labels (NULL, empty or all NA give only "Any": organisms without inhibitor labels)
 #' @return named character, names "<label> (<n>)"
@@ -85,6 +107,7 @@ library_recommender_ui <- function(id) {
       shiny::numericInput(ns("per_study"), "Max per study", value = 3, min = 0, max = 50, step = 1, width = "120px"),
       shiny::numericInput(ns("top_n"), "Top N", value = 10, min = 1, max = 200, step = 1, width = "100px")),
     tags$p(class = "rc-gene-note", shiny::textOutput(ns("summary"), inline = TRUE)),
+    tags$p(class = "rc-gene-note", tags$strong(shiny::textOutput(ns("top_n_caption"), inline = TRUE))),
     tags$div(class = "rc-gene-actions",
       shiny::actionButton(ns("use_top"), "Use top N as selection", icon = shiny::icon("layer-group"), class = "btn btn-primary btn-sm"),
       shiny::actionButton(ns("open_browser"), "Open in Tracks", icon = shiny::icon("chart-line"), class = "btn btn-outline-primary btn-sm",
@@ -117,10 +140,12 @@ library_recommender_server <- function(id, libs, gene, metrics = shiny::reactive
                                  per_study = suppressWarnings(as.integer(input$per_study %||% 3L))))
     candidates <- shiny::reactive(library_recommender_table(libs(), metrics(), args()$min_grade, args()$inhibitor, cap = FALSE))
     ranked <- shiny::reactive(library_recommender_table(libs(), metrics(), args()$min_grade, args()$inhibitor, args()$per_study))
+    top_n_check <- shiny::reactive(library_recommender_top_n(input$top_n %||% 10L, nrow(ranked())))
     top_n <- shiny::reactive({
-      n <- suppressWarnings(as.integer(input$top_n %||% 10L))
-      if (is.na(n) || n < 1L) 10L else n
+      n <- top_n_check()$n
+      if (is.na(n)) 0L else n
     })
+    output$top_n_caption <- shiny::renderText(top_n_check()$caption)
     output$summary <- shiny::renderText({
       r <- ranked()
       sprintf("%s libraries of %s studies pass the filters and have P-sites in the CDS of %s (%s candidates before the per-study cap).",
@@ -137,6 +162,8 @@ library_recommender_server <- function(id, libs, gene, metrics = shiny::reactive
     output$plot <- plotly::renderPlotly(
       library_recommender_plot(candidates(), utils::head(ranked()$Run, top_n()), gene()$symbol, is_phone))
     shiny::observeEvent(input$use_top, {
+      chk <- top_n_check()
+      if (!is.null(chk$message)) return(shiny::showNotification(chk$message, type = "error", duration = 5))
       s <- library_recommender_subset(ranked(), top_n(), gene()$symbol, organism())
       if (is.null(s)) return(shiny::showNotification("No library passes the filters.", type = "warning"))
       subset_out(s)

@@ -22,9 +22,10 @@ rc_view_request_view_fields <- function() c("isoform", "region", "tab", "from")
 #' Page settings a share link carries (QA 2026-12-12: the link captures the effective view, not only
 #' the page): Differential study / contrast / plot / measures (dstudy, dcontrast, dview, dmeasures; read
 #' at start by differential_server()), Heatmap minimum reads per library (min_reads), Stop codons pause
-#' scale (scale), Codon atlas ribosome site (site). Each is one query key of the same name.
+#' scale (scale), Codon atlas ribosome site (site), Gene card Best libraries Top N (top_n). Each is one
+#' query key of the same name.
 #' @keywords internal
-rc_view_request_setting_fields <- function() c("dstudy", "dcontrast", "dview", "dmeasures", "min_reads", "scale", "site")
+rc_view_request_setting_fields <- function() c("dstudy", "dcontrast", "dview", "dmeasures", "min_reads", "scale", "site", "top_n")
 
 #' Setting of a request (rc_view_request_setting_fields()), NULL when the request has none
 #' @param r rc_view_request or NULL
@@ -265,7 +266,8 @@ rc_view_request_resolve_isoform <- function(r) {
 #' @return named character, level -> tabset input id
 #' @keywords internal
 rc_view_subtab_inputs <- function() {
-  c(global = "global-tabs", qc = "qc-tabs", meta_loci = "metalocus-tabs", translons = "predicted_translons-view")
+  c(global = "global-tabs", qc = "qc-tabs", meta_loci = "metalocus-tabs", translons = "predicted_translons-view",
+    gene_card = "gene_card-view")
 }
 
 #' Select the sub-tab a request names (`tab=`)

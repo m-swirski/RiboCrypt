@@ -9,14 +9,10 @@
 #' @keywords internal
 createSeqPanelPattern <- function(sequence, start_codons = "ATG", stop_codons = c("TAA", "TAG", "TGA"), frame = 1,
                            custom_motif = NULL) {
-  if (is.null(custom_motif)) {
-  } else if (custom_motif == "") {
-    custom_motif <- NULL
-  } else {
-    custom_motif <- toupper(custom_motif)
-    custom_motif <- gsub("U", "T", custom_motif, fixed = TRUE)
-    custom_motif <- strsplit(custom_motif, ",")[[1]] %>% strsplit(" ") %>% unlist
-  }
+  # invalid motifs (non IUPAC DNA letters) are dropped here so they never break the plot;
+  # the browser controller warns about them (custom_motif_controller())
+  custom_motif <- custom_motif_parse(custom_motif)$motifs
+  if (!length(custom_motif)) custom_motif <- NULL
 
   hits <- lapply(list(start_codons, stop_codons, custom_motif), function(x) matchMultiplePatterns(x, sequence))
   names(hits) <- c("white", "black", "#C97D00")
@@ -936,4 +932,41 @@ margin_megabrowser <- function() {
     t = 0,
     b = 0
   )
+}
+
+#' Parse the "Highlight sequence" field (pure; tested)
+#'
+#' Motifs are separated by commas or spaces, case-insensitive; U is read as T. Allowed letters:
+#' the IUPAC DNA alphabet (A C G T U R Y S W K M B D H V N).
+#' @param x character (the text field) or NULL
+#' @return list(motifs = valid motifs (upper case, U -> T), bad = invalid tokens as typed)
+#' @noRd
+custom_motif_parse <- function(x) {
+  if (is.null(x) || !length(x) || is.na(x[1]) || !nzchar(trimws(x[1]))) {
+    return(list(motifs = character(), bad = character()))
+  }
+  tokens <- unlist(strsplit(x[1], "[,[:space:]]+"))
+  tokens <- tokens[nzchar(tokens)]
+  ok <- grepl("^[ACGTURYSWKMBDHVN]+$", toupper(tokens))
+  list(motifs = gsub("U", "T", toupper(tokens[ok]), fixed = TRUE), bad = tokens[!ok])
+}
+
+#' Allowed alphabet text of the "Highlight sequence" field
+#' @noRd
+custom_motif_alphabet_text <- "IUPAC DNA letters only (A C G T/U, R Y S W K M B D H V N), separated by comma or space"
+
+#' Validated "Highlight sequence" of the browser controllers: invalid motifs are dropped (the plot
+#' still updates with the valid ones) and a warning names them and the allowed alphabet.
+#' @param x character, input$customSequence
+#' @param notify logical, show a notification for invalid motifs
+#' @return character, the valid motifs joined by "," ("" when none)
+#' @noRd
+custom_motif_controller <- function(x, notify = TRUE) {
+  p <- custom_motif_parse(x)
+  if (notify && length(p$bad)) {
+    msg <- paste0("Highlight sequence: ignored invalid motif(s) ",
+                  paste(utils::head(p$bad, 5L), collapse = ", "), ". Use ", custom_motif_alphabet_text, ".")
+    try(shiny::showNotification(msg, type = "warning", duration = 8), silent = TRUE)
+  }
+  paste(p$motifs, collapse = ",")
 }

@@ -99,7 +99,9 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
             numericInput(ns("collapsed_introns_width"), "Intron flank kept when collapsed (nt)", introns_width),
             textInput(ns("genomic_region"), "Genomic region (chr:start-end:strand)", ""),
             textInput(ns("zoom_range"), "Zoom to (start:end)", ""),
-            textInput(ns("customSequence"), "Highlight sequence (e.g. ATG, motif)", "")),
+            textInput(ns("customSequence"), "Highlight sequence (e.g. ATG, motif)", "",
+                      placeholder = "e.g. ATG, CTG RRACH"),
+            tags$small(paste0("Allowed: ", custom_motif_alphabet_text, ". Invalid motifs are skipped with a warning."))),
           rc_settings_section("Annotation tracks", icon_name = "layer-group",
             checkboxInput(ns("add_uorfs"), "uORFs (all candidates)", FALSE),
             checkboxInput(ns("add_translon"), "Predicted translons: RiboCrypt (T)", translons),
@@ -223,7 +225,19 @@ rc_browser_share_server <- function(input, session, sel = NULL) {
     if (is.null(sub)) return(clipboard_url_text(input, session, mode = "browser"))
     collection <- tryCatch(name(a$collection), error = function(e) NULL)
     rc_browser_selection_share_url(input, getHostFromURL(session), sub, collection)
-  }))
+  }), note = shiny::reactive(rc_browser_share_note(input)))
+}
+
+#' Warning shown when Tracks "Copy link" leaves out part of the view (pure; tested)
+#' @param input list or reactivevalues with the browser inputs
+#' @return NULL, or the message: the custom annotation track (free text) is not put in links
+#' @noRd
+rc_browser_share_note <- function(input) {
+  if (isTRUE(input$custom_annot) && nzchar(trimws(input$custom_annot_regions %||% ""))) {
+    return(paste("Link copied without the custom annotation track: its regions are not included in links.",
+                 "Send the regions separately (Settings > Custom annotation track)."))
+  }
+  NULL
 }
 
 #' Share link of Tracks drawing a selection (pure; tested)

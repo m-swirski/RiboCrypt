@@ -415,7 +415,12 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
           outputOptions(output, download_button, suspendWhenHidden = FALSE)
           output[[paste0("download_filtered_", type)]] <- rc_download_handler(
             filename = function() generate_filename(md()$df, current_format, suffix = "_filtered"),
-            content = function(file) translon_write_table(translon_display_columns(filtered(), link = FALSE), file, current_format))
+            content = function(file) {
+              # the rows the table shows: sidebar filters + the table's own search box / column filters (QA 01)
+              shown <- translon_export_rows(filtered(), input$translon_table_rows_all, input$translon_table_search,
+                                            input$translon_table_search_columns)
+              translon_write_table(translon_display_columns(shown, link = FALSE), file, current_format)
+            })
         })
       }
       output$download_atlas <- rc_download_handler(
@@ -432,6 +437,27 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
       list(subset_out = usage$subset_out, view_request = reactive(view_request()), current_view = current_view)
     }
   )
+}
+
+#' Rows of the filtered translon table that the DataTable currently shows
+#'
+#' The sidebar filters give \code{x}; the table's own search box and column filters are applied by
+#' DataTables, which reports the remaining rows (indices into \code{x}, in display order) as
+#' \code{input$<id>_rows_all}. Without an active table search all rows of \code{x} are shown; with one,
+#' only the reported rows are (none when DataTables reports none: an empty search result is not "no filter").
+#' @param x data.table, the sidebar-filtered table the widget was built from
+#' @param rows_all input$<id>_rows_all (integer indices, NULL / empty list when none)
+#' @param search input$<id>_search (global search string)
+#' @param search_columns input$<id>_search_columns (per-column filter strings)
+#' @return x, or its rows shown by the table
+#' @keywords internal
+translon_export_rows <- function(x, rows_all = NULL, search = NULL, search_columns = NULL) {
+  searched <- any(nzchar(trimws(as.character(unlist(search))))) ||
+    any(nzchar(trimws(as.character(unlist(search_columns)))))
+  if (!searched) return(x)
+  rows <- suppressWarnings(as.integer(unlist(rows_all)))
+  rows <- rows[!is.na(rows) & rows >= 1L & rows <= nrow(x)]
+  x[rows]
 }
 
 #' Filter sidebar of the Table tab (only filters the table supports)

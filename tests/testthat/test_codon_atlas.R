@@ -302,6 +302,14 @@ test_that("module server: subset groups, exclusion counts, comparison, library r
     expect_match(as.character(output$library_card$html), "Excluded: P-site register flag")
     expect_equal(session$returned$current_view()$run, a$libs$Run[1])
     expect_equal(session$returned$current_view()$level, "codon_atlas")
+    # QA-19: the "# view" URL of the CSV names site and run (P and A exports differ) and replays them
+    session$setInputs(site = "P")
+    url <- app_share_link_url(session$returned$current_view(), collection = "all_samples-Homo_sapiens")
+    expect_match(url, paste0("run=", a$libs$Run[1]), fixed = TRUE); expect_match(url, "site=P", fixed = TRUE)
+    expect_equal(app_share_link_parse(url)$request$settings$site, "P")
+    session$setInputs(view = "synonymous")
+    expect_equal(session$returned$current_view()$tab, "synonymous")
+    expect_null(session$returned$current_view()$run)
   })
 })
 

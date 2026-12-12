@@ -116,3 +116,11 @@ test_that("QA-11: a translon Card without pep ID is shared by its coordinates an
   expect_equal(translon_request_row(x[, !"ID"], coords)$gene, "dbr")
   expect_null(translon_request_row(x, NA_character_))
 })
+
+test_that("QA-19: codon atlas site travels in the request", {
+  expect_equal(codon_atlas_share_settings("P"), list(site = "P"))
+  expect_equal(codon_atlas_share_settings(NULL), list())
+  r <- rc_view_request("codon_atlas", run = "ERR2812352", settings = codon_atlas_share_settings("P"))
+  expect_match(app_share_link_url(r, collection = "all_samples-Homo_sapiens"),
+               "level=codon_atlas&run=ERR2812352&site=P&collection=all_samples-Homo_sapiens", fixed = TRUE)
+})

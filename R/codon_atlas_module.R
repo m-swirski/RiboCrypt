@@ -358,6 +358,14 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
                                   selected = shiny::isolate(pending_run()) %||% character())
     })
     pending_run <- shiny::reactiveVal(NULL)
+    # QA-19: site= and tab= (view) of a link or of the CSV's "# view" URL
+    shiny::observeEvent(request(), {
+      r <- request()
+      if (!is_rc_view_request(r) || !identical(r$level, "codon_atlas")) return()
+      site <- rc_view_request_setting(r, "site")
+      if (isTRUE(site %in% c("A", "P", "E"))) shinyWidgets::updateRadioGroupButtons(session, "site", selected = site)
+      if (!is.null(r$tab) && is.null(r$run)) shiny::updateTabsetPanel(session, "view", selected = r$tab)
+    })
     shiny::observe({
       r <- request()
       if (!is_rc_view_request(r) || !identical(r$level, "codon_atlas") || is.null(r$run)) return()
@@ -455,7 +463,8 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
 
     current_view <- shiny::reactive({
       run <- if (identical(input$view, "library") && isTruthy(input$run)) input$run
-      rc_view_request("codon_atlas", subset(), run = run)
+      rc_view_request("codon_atlas", subset(), run = run, settings = codon_atlas_share_settings(site()),
+                      tab = if (is.null(run) && isTruthy(input$view) && !identical(input$view, "code")) input$view)
     })
     # Export menu (rc_export.R): the figure of the shown view, its table and a methods text
     view_plots <- c(code = "grid", synonymous = "syn", compare = "compare_plot", species = "species_rank", positions = "pos",
@@ -489,4 +498,11 @@ codon_atlas_runs_of <- function(selection, grp = NULL) {
   s <- selection[selection$used == TRUE, ]
   if (!is.null(grp) && !identical(grp, "__all__") && grp %in% s$group) s <- s[as.character(s$group) == grp, ]
   s$Run
+}
+
+#' Share-link setting of the Codon atlas ribosome site (QA-19: the CSV's "# view" URL names the site)
+#' @param site "A", "P" or "E"
+#' @keywords internal
+codon_atlas_share_settings <- function(site) {
+  if (is.character(site) && length(site) == 1L && site %in% c("A", "P", "E")) list(site = site) else list()
 }

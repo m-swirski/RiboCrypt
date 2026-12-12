@@ -361,7 +361,8 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     # Function products of schema v1 (NULL on older releases: the old view stays).
     functions<-shiny::reactive({check_scope(header());translation_functions_read(base())})
     fn_filters<-shiny::reactive(list(novel_only=if(is.null(input$fn_novel_only))TRUE else isTRUE(input$fn_novel_only),
-      strict=isTRUE(input$fn_strict),min_tier=if(is.null(input$fn_tier)||!nzchar(input$fn_tier))'primary' else input$fn_tier))
+      strict=isTRUE(input$fn_strict),min_tier=if(is.null(input$fn_tier)||!nzchar(input$fn_tier))'primary' else input$fn_tier,
+      include_moderate=isTRUE(input$fn_moderate)))
     output$functions_controls<-shiny::renderUI({
       shiny::req(mode()=='functions');fn<-functions()
       if(is.null(fn))return(shiny::div(class='alert alert-info',translation_functions_needs_release_note()))
@@ -370,6 +371,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
         shiny::column(3,shiny::checkboxInput(session$ns('fn_novel_only'),'Novel only (not in the GO snapshot)',f$novel_only)),
         shiny::column(3,shiny::checkboxInput(session$ns('fn_strict'),'Strict novel (no broader or similar term annotated)',f$strict)),
         shiny::column(4,shiny::selectInput(session$ns('fn_tier'),'Evidence tier',choices=stats::setNames(t$tier,paste(t$label,'and better')),selected=f$min_tier)),
+        shiny::column(12,shiny::checkboxInput(session$ns('fn_moderate'),'Also show moderately predictable terms (held-out TE AUROC 0.7-0.8)',f$include_moderate)),
         shiny::column(2,shiny::downloadButton(session$ns('functions_download'),'CSV'))),
         shiny::tags$details(shiny::tags$summary(paste('Evidence tiers; GO snapshot:',if(is.null(fn$manifest$go_snapshot))'unknown' else fn$manifest$go_snapshot)),
           shiny::tags$ul(lapply(seq_len(nrow(translation_function_tiers())),function(i){x<-translation_function_tiers()[i,];shiny::tags$li(shiny::strong(x$label),': ',x$definition)})),
@@ -380,7 +382,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
       if(!is.null(fn)) {
         f<-fn_filters()
         if(!is.null(input$pathway)&&nzchar(input$pathway))return(translation_term_candidates(fn,input$pathway,f$novel_only,f$strict,f$min_tier))
-        shiny::req(input$gene);return(translation_gene_functions(fn,input$gene,f$novel_only,f$strict,f$min_tier))
+        shiny::req(input$gene);return(translation_gene_functions(fn,input$gene,f$novel_only,f$strict,f$min_tier,include_moderate=f$include_moderate))
       }
       b<-go_bundle();z<-if(isTRUE(input$broad))b$candidates else b$retained
       if(!is.null(input$pathway)&&nzchar(input$pathway))z<-z[z$GO_ID==input$pathway,] else {shiny::req(input$gene);z<-z[z$gene_id==input$gene,]}
@@ -421,7 +423,8 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     # ---- Gene tab (DESIGN 2.2): stored products + rho of the gene against a few rows of the stored matrices.
     gene_in_atlas<-shiny::reactive({shiny::req(mode()=='gene',input$gene);rc_access_check();input$gene%in%rownames(bundle()$TE)})
     gene_filters<-shiny::reactive(list(novel_only=if(is.null(input$gene_fn_novel_only))TRUE else isTRUE(input$gene_fn_novel_only),
-      strict=isTRUE(input$gene_fn_strict),min_tier=if(is.null(input$gene_fn_tier)||!nzchar(input$gene_fn_tier))'primary' else input$gene_fn_tier))
+      strict=isTRUE(input$gene_fn_strict),min_tier=if(is.null(input$gene_fn_tier)||!nzchar(input$gene_fn_tier))'primary' else input$gene_fn_tier,
+      include_moderate=isTRUE(input$gene_fn_moderate)))
     gene_has_products<-shiny::reactive({shiny::req(mode()=='gene');!is.null(functions())})
     output$gene_view<-shiny::renderUI({
       shiny::req(mode()=='gene');ns<-session$ns
@@ -437,14 +440,15 @@ translation_data_server <- function(input, output, session, browser_options=NULL
         shiny::fluidRow(
           shiny::column(3,shiny::checkboxInput(ns('gene_fn_novel_only'),'Novel only (not in the GO snapshot)',f$novel_only)),
           shiny::column(4,shiny::checkboxInput(ns('gene_fn_strict'),'Strict novel (no broader or similar term annotated)',f$strict)),
-          shiny::column(5,shiny::selectInput(ns('gene_fn_tier'),'Evidence tier',choices=stats::setNames(t$tier,paste(t$label,'and better')),selected=f$min_tier))),
+          shiny::column(5,shiny::selectInput(ns('gene_fn_tier'),'Evidence tier',choices=stats::setNames(t$tier,paste(t$label,'and better')),selected=f$min_tier)),
+          shiny::column(12,shiny::checkboxInput(ns('gene_fn_moderate'),'Also show moderately predictable terms (held-out TE AUROC 0.7-0.8)',f$include_moderate))),
         rc_table_output(ns('gene_functions')),shiny::uiOutput(ns('gene_term_detail_frame')),
         card_b,
         shiny::h4('Translation across contexts'),shiny::uiOutput(ns('gene_contexts_text')),
         plotly::plotlyOutput(ns('gene_contexts'),height='360px'))
     })
     gene_tiles<-shiny::reactive({shiny::req(gene_in_atlas(),gene_has_products());f<-gene_filters()
-      translation_gene_tiles(functions(),input$gene,f$min_tier,f$strict)})
+      translation_gene_tiles(functions(),input$gene,f$min_tier,f$strict,f$include_moderate)})
     output$gene_header<-shiny::renderUI({
       shiny::req(gene_in_atlas());b<-bundle();g<-input$gene;sym<-b$genes$symbol[match(g,b$genes$gene_id)]
       x<-gene_tiles();badge<-if(is.null(x))'' else x$badge
@@ -464,7 +468,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
         tile(x$partner,'Strongest partner',paste('rho',x$partner_rho)))
     })
     gene_fn_rows<-shiny::reactive({shiny::req(gene_in_atlas(),gene_has_products());f<-gene_filters()
-      translation_gene_functions(functions(),input$gene,f$novel_only,f$strict,f$min_tier)})
+      translation_gene_functions(functions(),input$gene,f$novel_only,f$strict,f$min_tier,include_moderate=f$include_moderate)})
     output$gene_functions<-rc_render_table({z<-gene_fn_rows();f<-gene_filters()
       shiny::validate(shiny::need(nrow(z)>0,translation_functions_empty_message(f$min_tier,f$novel_only,f$strict)))
       d<-translation_functions_display(z,functions());d$Gene<-NULL;d$gene_id<-NULL

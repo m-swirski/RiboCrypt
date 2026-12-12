@@ -329,9 +329,19 @@ translation_functions_collapse <- function(z, terms) {
   z
 }
 
-translation_gene_functions <- function(fn, gene_id, novel_only = TRUE, strict = FALSE, min_tier = 'primary', collapse = TRUE) {
+# Rows of moderately predictable terms (held-out TE AUROC 0.7-0.8) are hidden unless include_moderate = TRUE;
+# gene_summary counts cover the predictable terms (TE AUROC > 0.8) only.
+translation_functions_drop_moderate <- function(z, terms, include_moderate = FALSE) {
+  if (isTRUE(include_moderate) || !nrow(z) || is.null(terms) || !'term_tier' %in% names(terms)) return(z)
+  tt <- terms$term_tier[match(z$GO_ID, terms$GO_ID)]
+  z[is.na(tt) | tt != 'moderate']
+}
+
+translation_gene_functions <- function(fn, gene_id, novel_only = TRUE, strict = FALSE, min_tier = 'primary', collapse = TRUE,
+                                       include_moderate = FALSE) {
   want <- gene_id
-  z <- translation_functions_filter(fn$scores[fn$scores$gene_id %in% want], novel_only, strict, min_tier)
+  z <- translation_functions_drop_moderate(fn$scores[fn$scores$gene_id %in% want], fn$terms, include_moderate)
+  z <- translation_functions_filter(z, novel_only, strict, min_tier)
   if (isTRUE(collapse)) z <- translation_functions_collapse(z, fn$terms)
   z
 }
@@ -478,11 +488,12 @@ translation_gene_badge <- function(row) {
 
 # Tile values from gene_summary; the novel count follows the selected tier (stored count when one exists for
 # that tier, else the number of collapsed rows of the gene at that tier).
-translation_gene_tiles <- function(fn, gene_id, min_tier = 'primary', strict = FALSE) {
+translation_gene_tiles <- function(fn, gene_id, min_tier = 'primary', strict = FALSE, include_moderate = FALSE) {
   want <- gene_id; g <- fn$genes[fn$genes$gene_id %in% want]
   if (!nrow(g)) return(NULL)
-  col <- if (isTRUE(strict)) (if (min_tier == 'primary') 'n_novel_strict' else '') else paste0('n_novel_', min_tier)
-  novel <- if (col %in% names(g)) as.integer(g[[col]]) else nrow(translation_gene_functions(fn, gene_id, TRUE, strict, min_tier))
+  col <- if (isTRUE(include_moderate)) '' else if (isTRUE(strict)) (if (min_tier == 'primary') 'n_novel_strict' else '') else paste0('n_novel_', min_tier)
+  novel <- if (col %in% names(g)) as.integer(g[[col]]) else
+    nrow(translation_gene_functions(fn, gene_id, TRUE, strict, min_tier, include_moderate = include_moderate))
   num <- function(x, d = 2) if (is.null(x) || is.na(x)) 'NA' else formatC(x, format = 'f', digits = d)
   list(novel = novel, tier = translation_function_tier_label(min_tier),
        known = sprintf('%d of %d', as.integer(g$n_known_recovered), as.integer(g$n_scored_member_terms)),

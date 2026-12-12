@@ -338,7 +338,10 @@ rc_level_current_views <- function(input, state) {
       s <- rc_metalocus_input_locus_set(input[["metalocus-source"]], input[["metalocus-motif"]],
                                         input[["metalocus-class"]], input[["metalocus-codons"]],
                                         input[["metalocus-anchor"]])
-      if (!is.null(s)) rc_view_request("meta_loci", state$subset(), locus_set = s)
+      # QA-18: the open chart (Merged per group, ...) is the tab= of the link (default Libraries left out)
+      tab <- input[["metalocus-tabs"]]
+      if (!is.null(s)) rc_view_request("meta_loci", state$subset(), locus_set = s,
+                                       tab = if (ok(tab) && !identical(tab, "Libraries")) tab)
     }),
     # QA-02: the Differential tab's study, contrast, plot and measures travel with the link
     global = shiny::reactive({

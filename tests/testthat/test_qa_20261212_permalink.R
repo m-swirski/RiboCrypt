@@ -74,3 +74,16 @@ test_that("QA-13: the stop codon link keeps the Absolute pause scale", {
     expect_equal(session$userData$views$stop_atlas()$settings$scale, "absolute")
   })
 })
+
+test_that("QA-18: the Meta-loci link names the open chart and replay selects it", {
+  shiny::testServer(qa_views_server, {
+    session$setInputs(`metalocus-source` = "stored", `metalocus-motif` = "TTS", `metalocus-tabs` = "Merged per group")
+    r <- session$userData$views$meta_loci()
+    expect_equal(r$tab, "Merged per group")
+    back <- app_share_link_parse(app_share_link_url(r))$request
+    expect_equal(back$tab, "Merged per group"); expect_equal(back$locus_set$id, "TTS")
+    expect_equal(rc_view_request_apply_tab(back, session), "metalocus-tabs")
+    session$setInputs(`metalocus-tabs` = "Libraries")
+    expect_null(session$userData$views$meta_loci()$tab)
+  })
+})

@@ -124,7 +124,7 @@ test_that("region-relative cluster colours reveal equal fold changes in weak and
   expect_equal(attr(zero, "translon_density")[2, 3], 100)
 })
 
-test_that("shared region workspace is lazy, reuses raw coverage and resets custom coordinates", {
+test_that("shared region workspace is lazy, reuses raw coverage and keys custom coordinates by transcript", {
   reads <- 0L
   f <- translon_display_fixture()
   panel <- data.table(gene_names = c("T", "CDS"), type = "cds", rect_starts = c(1L, 5L), rect_ends = c(2L, 10L))
@@ -136,10 +136,11 @@ test_that("shared region workspace is lazy, reuses raw coverage and resets custo
   },
     megabrowser_translon_panel = function(...) panel, .package = "RiboCrypt")
   shiny::testServer(function(input, output, session) {
-    controller <- reactive(list(table_hash = input$hash, table_plot_hash = "plot", table_path = "mock", annotation = list(CDS = NULL)))
+    controller <- reactive(list(table_hash = input$hash, table_plot_hash = "plot", table_path = "mock", annotation = list(CDS = NULL),
+                                id = input$tx))
     workspace <- megabrowser_translon_workspace(controller, reactive(list(table = f$table)))
   }, {
-    session$setInputs(hash = "first")
+    session$setInputs(hash = "first", tx = "TX1")
     expect_equal(reads, 0L)
     workspace$raw()
     workspace$regions()
@@ -148,7 +149,10 @@ test_that("shared region workspace is lazy, reuses raw coverage and resets custo
     expect_equal(tail(workspace$regions(), 1)[[1]]$labels, "UR1")
     workspace$raw()
     expect_equal(reads, 1L)
-    session$setInputs(hash = "next")
+    # QA7-H03: a redraw of the same transcript keeps the user regions; another transcript has its own
+    session$setInputs(hash = "redraw")
+    expect_length(workspace$custom(), 1)
+    session$setInputs(hash = "next", tx = "TX2")
     expect_length(workspace$custom(), 0)
     expect_equal(reads, 1L)
     workspace$raw()

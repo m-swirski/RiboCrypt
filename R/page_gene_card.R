@@ -474,6 +474,14 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
 
     # ---- best libraries ----
     reco <- library_recommender_server("reco", libs = libs_all, gene = gene_row, metrics = metrics, organism = organism)
+    # QA2-10: a shared link's Top N (?level=gene_card&tab=libraries&top_n=3); the panel itself is selected by
+    # rc_view_request_apply_tab() (rc_view_subtab_inputs(): gene_card-view)
+    shiny::observeEvent(request(), {
+      r <- request()
+      n <- if (is_rc_view_request(r) && identical(r$level, "gene_card")) rc_view_request_setting(r, "top_n")
+      n <- suppressWarnings(as.integer(n))
+      if (length(n) == 1L && !is.na(n) && n >= 1L) shiny::updateNumericInput(session, "reco-top_n", value = n)
+    }, ignoreNULL = TRUE)
     shiny::observeEvent(reco$subset_out(), subset_out(reco$subset_out()), ignoreNULL = TRUE)
     shiny::observeEvent(reco$view_request(), view_request(reco$view_request()), ignoreNULL = TRUE)
 
@@ -499,7 +507,27 @@ gene_card_server <- function(id = "gene_card", subset = shiny::reactive(NULL), c
            if (is.null(g)) return(NULL)
            # the symbol reads better in a link; the gene id when the symbol is not unique in this species
            unique_symbol <- identical(gene_by_library_lookup(genes())$symbol_n[[toupper(g$symbol)]], 1L)  # = sum(toupper(symbol) == ...) == 1
-           rc_view_request("gene_card", subset(), locus = if (unique_symbol) g$symbol else g$gene_id)
+           rc_view_request("gene_card", subset(), locus = if (unique_symbol) g$symbol else g$gene_id,
+                           tab = gene_card_share_tab(input$view), settings = gene_card_share_settings(input$view, input[["reco-top_n"]]))
          }))
   })
+}
+
+#' Panel of the gene card a share link names (`tab=`): NULL for the default panel (Expression)
+#' @param view character, input$view of the gene card
+#' @keywords internal
+gene_card_share_tab <- function(view) {
+  if (is.character(view) && length(view) == 1L && !is.na(view) && nzchar(view) && view != "expression") view else NULL
+}
+
+#' Settings of the gene card a share link carries: Top N of Best libraries when that panel is shown and
+#' N is not the default (10)
+#' @param view character, input$view; top_n value of the Top N field
+#' @return NULL or list(top_n = "<n>")
+#' @keywords internal
+gene_card_share_settings <- function(view, top_n) {
+  if (!identical(view, "libraries")) return(NULL)
+  n <- library_recommender_top_n(top_n, .Machine$integer.max)$n
+  if (is.na(n) || n == 10L) return(NULL)
+  list(top_n = as.character(n))
 }

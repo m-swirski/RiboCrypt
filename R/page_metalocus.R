@@ -28,7 +28,7 @@ metalocus_ui <- function(id, label = "Meta-loci") {
                          textInput(ns("codons"), "Codons (any of, comma separated)", "CCA,CCG,CCT,CCC")),
         conditionalPanel(sprintf("input['%s'] == 'upload'", ns("source")),
                          fileInput(ns("region_file"), "Region list (BED / text)", accept = c(".bed", ".txt", ".tsv", ".csv")),
-                         textAreaInput(ns("region_text"), NULL, rows = 4,
+                         textAreaInput(ns("region_text"), "Paste region IDs or coordinates (gene, transcript or chr:start-end:strand, one per line)", rows = 4,
                                        placeholder = "chr1:1000-2000:+\nENST00000337304:100-200\nATF4\n(BED lines also work)")),
         conditionalPanel(sprintf("input['%s'] == 'annotation' || input['%s'] == 'upload'", ns("source"), ns("source")),
                          radioButtons(ns("anchor"), "Anchor on", c("Start" = "start", "Stop" = "stop"), inline = TRUE)),

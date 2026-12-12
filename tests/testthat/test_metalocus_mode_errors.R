@@ -10,3 +10,8 @@ test_that("on-demand counts are gated on the input mode that was aggregated", {
   expect_true(grepl("identical(aggregated_source(), input$source)", src, fixed = TRUE))
   expect_true(grepl("No regions given", src, fixed = TRUE))
 })
+
+test_that("pasted landmark regions field has an accessible label (QA r3 #14)", {
+  html <- as.character(RiboCrypt:::metalocus_ui("m"))
+  expect_match(html, "<label[^>]*for=\"m-region_text\"[^>]*>Paste region IDs or coordinates")
+})

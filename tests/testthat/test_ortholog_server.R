@@ -166,3 +166,26 @@ test_that("QA2-01: a read cutoff above every species empties choices and selecti
     expect_identical(last$selected, "Mus musculus")
   })
 })
+
+test_that("QA3-16: Add all is disabled at zero eligible species; a reference-only view and CSV say so", {
+  withr::local_options(RiboCrypt.ortholog_autoplot = FALSE)
+  fx <- index_server_fixture()
+  disabled <- list()
+  testthat::local_mocked_bindings(
+    updateActionButton = function(session, inputId, ..., disabled = NULL) if (inputId == "add_all") disabled[[length(disabled) + 1L]] <<- disabled,
+    showNotification = function(...) NULL, .package = "RiboCrypt")
+  shiny::testServer(ortholog_server, args = list(all_exp = fx$all_exp, exps_dir = tempdir()), {
+    session$setInputs(ref_organism = "Homo sapiens", gene = "ENSG01", min_rfp = 0, only_orthologs = TRUE,
+                      ref_tx = "TX1", modalities = "RFP", retain_introns = 0L, flank = 0L)
+    expect_false(disabled[[length(disabled)]])
+    session$setInputs(min_rfp = 4e6)
+    expect_identical(pool(), character(0))
+    expect_true(disabled[[length(disabled)]])
+    session$setInputs(add_all = 1)
+    expect_false(all_mode())
+  })
+  expect_true(ortholog_reference_only(list(alignments = list(), species = "Homo sapiens")))
+  expect_false(ortholog_reference_only(list(alignments = list(Mm = 1), species = c("Homo sapiens", "Mus musculus"))))
+  expect_false(ortholog_reference_only(NULL))
+  expect_match(ortholog_reference_only_text(), "^Reference only")
+})

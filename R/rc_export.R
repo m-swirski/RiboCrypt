@@ -182,8 +182,11 @@ rc_export_csv_header <- function(prov, link = NA_character_) {
 
 #' Write a table with the provenance header; rc_export_read_csv() reads it back
 #' @keywords internal
-rc_export_write_csv <- function(data, file, prov, link = NA_character_) {
-  writeLines(rc_export_csv_header(prov, link), file)
+rc_export_write_csv <- function(data, file, prov, link = NA_character_, extra = NULL) {
+  # extra: named character of page-specific "# key: value" lines after the common ones (e.g. a coverage manifest)
+  extra <- extra[!is.na(extra) & nzchar(extra)]
+  writeLines(c(rc_export_csv_header(prov, link),
+               if (length(extra)) paste0("# ", names(extra), ": ", gsub("[\r\n]+", " ", extra))), file)
   data.table::fwrite(data, file, append = TRUE, col.names = TRUE)
   invisible(file)
 }

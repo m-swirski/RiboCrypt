@@ -135,3 +135,22 @@ test_that("Genomes page: UI in the Data menu, server opens a collection in Selec
   app_src <- testthat::test_path("..", "..", "R", "RiboCrypt_app.R")
   if (file.exists(app_src)) expect_match(paste(readLines(app_src), collapse = "\n"), 'genomes_ui("genomes")', fixed = TRUE)
 })
+
+test_that("QA3-10: a selected genome row hidden by the table filter has no details card and no Open in Select", {
+  f <- si_fixture()
+  m <- data.table::data.table(ScientificName = "Homo sapiens", Run = "A", BioProject = "P1")
+  withr::with_options(list(RiboCrypt.species_info_dir = f$ref), {
+    shiny::testServer(genomes_server, args = list(all_exp = f$all_exp, metadata = m,
+                                                  collections = "all_samples-Homo_sapiens"), {
+      session$setInputs(table_rows_selected = 1L, table_rows_all = c(1L, 2L))
+      expect_equal(row()$organism, "Homo sapiens")
+      session$setInputs(table_rows_all = integer())          # filter "no_genome_match_123": no rows match
+      expect_null(row())
+      expect_null(output$card$html)
+      session$setInputs(open_select = 1)
+      expect_null(session$returned$select_request())
+      session$setInputs(table_rows_all = 1L)                 # filter cleared: the card is back
+      expect_equal(row()$organism, "Homo sapiens")
+    })
+  })
+})

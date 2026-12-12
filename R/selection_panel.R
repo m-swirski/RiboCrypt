@@ -162,7 +162,7 @@ rc_selection_panel_ui <- function(id, groups_ui, templates = NULL, map = NULL) {
       tab("Run list", value = "Paste / upload", icon = "paste",
           shiny::textAreaInput(ns("paste"), "Run ids, one per line; optional second column = group",
                                placeholder = "SRR1234567,control\nSRR1234568,stress", rows = 4, width = "100%"),
-          shiny::actionButton(ns("use_paste"), "Use as selection", class = "btn-primary btn-sm"),
+          rc_paste_apply_button(ns, "Use as selection", class = "btn btn-primary btn-sm"),
           shiny::uiOutput(ns("import_report")),
           shiny::fileInput(ns("upload"), "or upload a .csv / .tsv / .txt list or a saved .json selection",
                            accept = c(".csv", ".tsv", ".txt", ".json"))),

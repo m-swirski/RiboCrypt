@@ -84,7 +84,7 @@ rc_subset_builder_ui <- function(id) {
                                placeholder = "SRR1234567,control\nSRR1234568,stress", rows = 5, width = "100%"),
           shiny::fileInput(ns("upload"), "or upload a .csv / .tsv / .txt list or a saved .json subset",
                            accept = c(".csv", ".tsv", ".txt", ".json")),
-          shiny::actionButton(ns("use_paste"), "Use pasted list", class = "btn-primary"),
+          rc_paste_apply_button(ns, "Use pasted list", class = "btn btn-primary"),
           shiny::uiOutput(ns("import_report"))),
       tab("Saved", icon = "floppy-disk",
           shiny::tags$p("Download the active subset as JSON and upload it later (Paste / upload tab)."),
@@ -157,12 +157,18 @@ rc_subset_builder_server <- function(id, libraries_df, organism,
     applied_paste <- shiny::reactiveVal(NULL)
     paste_preview <- shiny::reactive({
       t <- paste_now()
-      if (!nzchar(trimws(t)) || identical(t, applied_paste())) return(character())
+      if (!nzchar(trimws(t)) || identical(t, applied_paste())) return(NULL)
       x <- tryCatch(rc_subset_from_text(t, organism(), known_runs(), label = "Pasted subset"), error = function(e) NULL)
-      rc_subset_import_report(x, verb = "Will import")
+      list(text = t, report = rc_subset_import_report(x, verb = "Will import"))
     })
+    # QA round 3, 04: a preview or an import report is bound to the exact text it describes; any edit hides it
+    # at once (here when the new text arrives, and in the browser on the first keystroke, rc_paste_apply_button())
+    shiny::observeEvent(input$paste, {
+      if (!identical(input$paste, applied_paste())) import_report(character())
+    }, ignoreInit = TRUE)
     output$import_report <- shiny::renderUI({
-      r <- paste_preview()
+      p <- paste_preview()
+      r <- if (!is.null(p) && identical(p$text, input$paste %||% "")) p$report else character()
       if (!length(r)) r <- import_report()
       if (!length(r)) return(NULL)
       shiny::div(class = "alert alert-warning rc-import-report", role = "status", lapply(r, shiny::div))
@@ -295,9 +301,12 @@ rc_subset_builder_server <- function(id, libraries_df, organism,
     })
 
     shiny::observeEvent(input$use_paste, {
-      if (!nzchar(trimws(input$paste %||% ""))) return(shiny::showNotification("Paste Run ids first.", type = "warning"))
-      applied_paste(input$paste)
-      set_active(guarded(rc_subset_from_text(input$paste, organism(), known_runs(), label = "Pasted subset")), "Pasted subset")
+      # the button sends the textarea's text with the click (rc_paste_apply_button()), so a click right after an
+      # edit applies the edited text, not the last value the debounced text input had sent (QA round 3, 04)
+      txt <- rc_paste_submitted_text(input$use_paste, input$paste)
+      if (!nzchar(trimws(txt))) return(shiny::showNotification("Paste Run ids first.", type = "warning"))
+      applied_paste(txt)
+      set_active(guarded(rc_subset_from_text(txt, organism(), known_runs(), label = "Pasted subset")), "Pasted subset")
     })
     shiny::observeEvent(input$upload, {
       f <- input$upload
@@ -391,4 +400,31 @@ rc_subset_builder_server <- function(id, libraries_df, organism,
 
     list(subset = shiny::reactive(active()), level = shiny::reactive(level()))
   })
+}
+
+#' "Use as selection" for a pasted Run list, bound to the exact text (QA round 3, 04)
+#'
+#' Sends `input$use_paste = list(text = <textarea value>, n = <nonce>)` on click, so the server applies the text
+#' the user sees even when the debounced textarea value has not arrived yet, and hides the preview / import
+#' report (`import_report` output) on the first edit, before the server has seen the new text. The button keeps
+#' the id `use_paste` but has no action-button binding: its value is only what the click sends.
+#' @param ns namespace function of the module
+#' @keywords internal
+rc_paste_apply_button <- function(ns, label, class = "btn btn-primary btn-sm") {
+  area <- ns("paste"); report <- ns("import_report"); input_id <- ns("use_paste")
+  shiny::tagList(
+    shiny::tags$button(id = input_id, type = "button", class = class, label,
+      onclick = sprintf("var a = document.getElementById('%s'); if (window.Shiny) Shiny.setInputValue('%s', {text: a ? a.value : '', n: Date.now()}, {priority: 'event'});",
+                        area, input_id)),
+    shiny::tags$script(shiny::HTML(sprintf(
+      "(function() { var a = document.getElementById('%s'); if (!a || a.rcPasteBound) return; a.rcPasteBound = true;
+        a.addEventListener('input', function() { var r = document.getElementById('%s'); if (r) r.innerHTML = ''; }); })();",
+      area, report))))
+}
+
+#' Text a Run list import applies: the text sent with the click, else the last textarea value
+#' @keywords internal
+rc_paste_submitted_text <- function(click, current) {
+  if (is.list(click) && !is.null(click$text)) return(as.character(click$text))
+  current %||% ""
 }

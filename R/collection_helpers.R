@@ -303,6 +303,16 @@ megabrowser_min_count_empty_condition <- function(min_count) {
             list(message = megabrowser_min_count_empty_text(min_count), call = NULL, min_count = min_count))
 }
 
+#' Downstream view of the megabrowser table: the conditions the arrival line reports itself (no
+#' library left, invalid ratio interval) become a silent req() so the panels show nothing instead of
+#' repeating the message (QA 2026-12-12 r3 #11). Other errors pass through unchanged.
+#' @param expr expression giving the table
+#' @keywords internal
+megabrowser_quiet_failure <- function(expr) {
+  tryCatch(expr, rc_min_count_empty = function(e) shiny::req(FALSE),
+           rc_ratio_interval_invalid = function(e) shiny::req(FALSE))
+}
+
 #' @rdname megabrowser_min_count_empty_condition
 #' @keywords internal
 megabrowser_min_count_empty_text <- function(min_count) {

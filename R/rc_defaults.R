@@ -100,6 +100,15 @@ rc_locus_state_text <- function(gene, n, subset = NULL) {
   paste(gene, "in", f, if (n == 1L) "library" else "libraries", what)
 }
 
+#' State line of an empty heatmap: plotted rows, not the input cohort (QA 2026-12-12 r3 #11)
+#' @param gene character, gene label
+#' @param n integer, libraries selected
+#' @return character(1), e.g. "ATF4: 0 plotted / 1 selected"
+#' @keywords internal
+rc_empty_count_text <- function(gene, n) {
+  paste0(gene, ": 0 plotted / ", format(n, big.mark = ",", scientific = FALSE, trim = TRUE), " selected")
+}
+
 #' Heatmap (MegaBrowser) arrival: draw automatically when cheap, else ask; state line, loading and
 #' dropped-library notes above the plot
 #'
@@ -193,7 +202,9 @@ rc_megabrowser_arrival_server <- function(input, output, session, df, subset, re
       sprintf("Heatmap of %s in %s libraries takes about %d s the first time.", gene, format(n, big.mark = ","),
               rc_heatmap_estimate_s(n)), icon = "table-cells",
       button = shiny::actionButton(ns("rc_draw"), "Draw heatmap", class = "btn-primary"))))
-    if (identical(st, "empty")) return(tagList(rc_states_css(), line, rc_empty_state(
+    if (identical(st, "empty")) return(tagList(rc_states_css(),
+      tags$p(class = "rc-locus-state", style = "margin:4px 0; font-weight:600;",
+             rc_empty_count_text(gene, n)), rc_empty_state(
       megabrowser_min_count_empty_text(empty_min()), icon = "filter",
       button = shiny::actionButton(ns("rc_lower_min_count"), "Show all libraries (minimum 0) and redraw", class = "btn-primary"))))
     if (identical(st, "failed")) return(tagList(rc_states_css(), rc_error_state(

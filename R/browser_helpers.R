@@ -390,6 +390,43 @@ genomic_string_to_grl <- function(genomic_string, display_region, max_size = 1e6
   return(display_region)
 }
 
+#' Parse a transcript-coordinate zoom "start:end"
+#'
+#' @param text character(1), e.g. "200:400"
+#' @return numeric(2); an error with a message for the user (no assertion text, QA 2026-12-12 #09) when
+#'  the two parts are not numbers or start > end
+#' @keywords internal
+browser_parse_zoom_interval <- function(text) {
+  parts <- trimws(unlist(strsplit(text, ":", fixed = TRUE)))
+  zoom_interval <- suppressWarnings(as.numeric(parts))
+  if (length(zoom_interval) != 2 || anyNA(zoom_interval))
+    stop(sprintf("Zoom to (start:end) needs two numbers, e.g. 200:400 (got '%s').", text), call. = FALSE)
+  if (zoom_interval[1] > zoom_interval[2])
+    stop(sprintf("Zoom to (start:end): start must be <= end (got %s). Did you mean %s:%s?", text,
+                 parts[2], parts[1]), call. = FALSE)
+  zoom_interval
+}
+
+#' Validate the "Zoom to (start:end)" field before a Tracks draw
+#'
+#' A transcript zoom (one colon) that is not two numbers with start <= end shows a modal and stops the draw
+#' with a Shiny validation message (outputs show the message, not an assertion). Empty and genomic zooms
+#' pass (genomic ones are checked by get_zoom_range()).
+#' @param value character or NULL, input$zoom_range
+#' @return invisible TRUE
+#' @keywords internal
+browser_validate_zoom_range <- function(value) {
+  if (is.character(value) && length(value) == 1L && !is.na(value) && nzchar(trimws(value)) &&
+      lengths(regmatches(value, gregexpr(":", value, fixed = TRUE))) == 1L) {
+    tryCatch(browser_parse_zoom_interval(value), error = function(error) {
+      message <- conditionMessage(error)
+      shiny::showModal(shiny::modalDialog(title = "Invalid zoom range", message, easyClose = TRUE))
+      shiny::validate(shiny::need(FALSE, message))
+    })
+  }
+  invisible(TRUE)
+}
+
 get_zoom_range <- function(zoom_range, display_region, max_size,
                            viewMode, leader_extension, trailer_extension,
                            zoom_range_flank = 10, df = NULL) {
@@ -400,9 +437,7 @@ get_zoom_range <- function(zoom_range, display_region, max_size,
       tx_coord_interval <- count_colon == 1
       geomic_coord_interval <- count_colon > 1
       if (tx_coord_interval) {
-        zoom_interval <- as.numeric(unlist(strsplit(zoom_range, ":")))
-        stopifnot(length(zoom_interval) == 2 && zoom_interval[1] <= zoom_interval[2])
-        zoom_range <- zoom_interval
+        zoom_range <- browser_parse_zoom_interval(zoom_range)
       } else if (geomic_coord_interval) {
         gr <- genomic_string_to_grl(zoom_range, display_region, max_size,
                                     viewMode, leader_extension, trailer_extension,

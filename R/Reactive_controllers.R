@@ -72,6 +72,7 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
   {
     time_before <- controller_init(input, id = "Browser")
     y_range <- browser_validate_y_range(input$y_range)
+    browser_validate_zoom_range(input$zoom_range)  # before any data is read or drawn (QA 2026-12-12 #09)
     # selection: NULL (today's Tracks: the experiment's libraries) or list(routes, collection) from
     # selection_tracks_routes(): one track per selection group (selection_tracks_routing.R)
     is_selection <- !is.null(selection) && NROW(selection$routes) > 0

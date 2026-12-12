@@ -171,7 +171,11 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     study_units<-shiny::reactive({shiny::req(input$study);u<-pair_metadata();if(input$study!='__all__')u<-u[!is.na(u$study)&u$study==input$study,,drop=FALSE];if(!'context'%in%names(u))u$context<-'Unspecified';u})
     shiny::observeEvent(study_units(),{u<-study_units();cs<-sort(unique(u$context));cs<-cs[!is.na(cs)&nzchar(cs)];shiny::updateSelectInput(session,'cohort_context',choices=c('All contexts'='__all__',stats::setNames(cs,cs)),selected=if(length(cs)==1L)cs else '__all__')})
     context_units<-shiny::reactive({u<-study_units();if(!is.null(input$cohort_context)&&input$cohort_context!='__all__')u<-u[!is.na(u$context)&u$context==input$cohort_context,,drop=FALSE];u})
-    eligible_units<-shiny::reactive(translation_filter_pair_qc(context_units(),minimum=if(is.null(input$pair_r2_min)).188 else input$pair_r2_min,enabled=isTRUE(input$pair_qc),include_unscored=isTRUE(input$include_unscored)))
+    # QA6-01: an invalid or blank cutoff is a validation message, never an error inside an observer
+    # (stop() there ended the session: edits were accepted but nothing recomputed again)
+    r2_problem<-shiny::reactive(translation_r2_cutoff_problem(input$pair_r2_min,enabled=isTRUE(input$pair_qc)))
+    eligible_units<-shiny::reactive({p<-r2_problem();shiny::validate(shiny::need(is.null(p),p))
+      translation_filter_pair_qc(context_units(),minimum=if(is.null(input$pair_r2_min)).188 else input$pair_r2_min,enabled=isTRUE(input$pair_qc),include_unscored=isTRUE(input$include_unscored))})
     shiny::observeEvent(list(eligible_units(),input$all_units),{
       u<-eligible_units();if(isTRUE(input$all_units))return()
       selected<-shiny::isolate(input$units);selected<-intersect(selected,u$biosample_id)
@@ -182,7 +186,27 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     output$unit_count<-shiny::renderUI({u<-eligible_units();shiny::p(translation_qc_explain(context_units(),u,minimum=input$pair_r2_min,enabled=isTRUE(input$pair_qc),include_unscored=isTRUE(input$include_unscored)),' Biological replicates stay separate.',
       shiny::br(),translation_qc_arm_counts(context_units(),u))})
     # QA4-11: Run only when both arms have selected profiles; export only for a current fit
-    fit_ready<-shiny::reactive(translation_fit_ready(tryCatch(selected_units(),error=function(e)data.frame()),input$reference,input$comparison))
+    # QA6-02: review confirmations are bound to the exact cohort/contrast they were given for
+    review_key<-shiny::reactive({u<-tryCatch(selected_units(),error=function(e)data.frame());
+      translation_review_key(input$species,input$study,input$cohort_context,input$reference,input$comparison,u,input$mapping$name)})
+    reviewed_for<-shiny::reactiveValues(replication=NULL,paired=NULL)
+    shiny::observeEvent(input$replication,reviewed_for$replication<-if(isTRUE(input$replication))shiny::isolate(review_key()) else NULL)
+    shiny::observeEvent(input$paired,reviewed_for$paired<-if(isTRUE(input$paired))shiny::isolate(review_key()) else NULL)
+    shiny::observeEvent(review_key(),{k<-review_key()
+      if(!is.null(reviewed_for$replication)&&!identical(reviewed_for$replication,k)){reviewed_for$replication<-NULL;shiny::updateCheckboxInput(session,'replication',value=FALSE)}
+      if(!is.null(reviewed_for$paired)&&!identical(reviewed_for$paired,k)){reviewed_for$paired<-NULL;shiny::updateCheckboxInput(session,'paired',value=FALSE)}
+    },ignoreInit=TRUE)
+    review_current<-shiny::reactive(list(replication=isTRUE(input$replication)&&identical(reviewed_for$replication,review_key()),
+                                         paired=isTRUE(input$paired)&&identical(reviewed_for$paired,review_key())))
+    fit_ready<-shiny::reactive({
+      p<-if(isTRUE(input$pair_qc))translation_r2_cutoff_problem(input$pair_r2_min) else NULL
+      if(!is.null(p))return(list(ok=FALSE,reason=paste('Run disabled:',p)))
+      u<-tryCatch(selected_units(),error=function(e)data.frame())
+      av<-tryCatch(eligible_units()$condition,error=function(e)NULL)
+      r<-translation_fit_ready(u,input$reference,input$comparison,available=av)
+      if(!isTRUE(r$ok)||isTRUE(input$descriptive))return(r)
+      translation_inference_ready(u,input$reference,input$comparison,review_current()$replication)
+    })
     shiny::observe(shiny::updateActionButton(session,'fit',disabled=!isTRUE(fit_ready()$ok)))
     output$fit_gate<-shiny::renderUI({r<-fit_ready();if(!isTRUE(r$ok))shiny::p(class='text-warning',r$reason)})
     shiny::observeEvent(eligible_units(),{
@@ -215,7 +239,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     })
     output$overview_exclusions<-rc_render_table(rc_table({shiny::req(input$mode=='Species overview');overview()$exclusions},page_length=6L))
     output$match_summary<-shiny::renderUI({
-      u<-selected_units();shiny::p(paste(nrow(u),'matched profiles selected for this contrast. Counts load only when a fit is requested.'),shiny::br(),
+      u<-selected_units();shiny::p(translation_contrast_count_text(u,input$reference,input$comparison),shiny::br(),
         if(custom_pairs)'This cohort comes from your paired-count object. Confirm independent biological replication and material identity before inference.' else 'The supplied atlas mapping is metadata-supported; shared biological material has not been established. Confirm replication and material identity before inferential paired analysis.',
         translation_balance_ui(translation_context_balance(u,input$reference,input$comparison)))
     })
@@ -245,12 +269,13 @@ translation_data_server <- function(input, output, session, browser_options=NULL
       tryCatch({
         u<-selected_units();u<-u[u$condition %in% c(input$reference,input$comparison),,drop=FALSE]
         ready<-translation_fit_ready(u,input$reference,input$comparison);if(!isTRUE(ready$ok))stop(ready$reason)
+        if(!isTRUE(input$descriptive)){inf<-translation_inference_ready(u,input$reference,input$comparison,review_current()$replication);if(!isTRUE(inf$ok))stop(inf$reason)}
         if(!isTRUE(input$descriptive)&&(!isTRUE(input$replication)||any(table(factor(u$condition,levels=c(input$reference,input$comparison)))<2L)))stop('Confirm at least two independent biological units per condition before inference.')
         if(!isTRUE(input$descriptive) && length(unique(u$context))>1L)stop('Select a single biological context before differential inference.')
         p<-pairs()
         payload<-list(Ribo=p$Ribo[,u$biosample_id,drop=FALSE],RNA=p$RNA[,u$biosample_id,drop=FALSE],units=u,
                       reference=input$reference,comparison=input$comparison,descriptive=input$descriptive,cacheable=!custom_pairs&&is.null(input$mapping)&&is.null(rc_access_context()),
-                      reviewed_replication=input$replication,paired=input$paired,batch=if(length(unique(u$study))>1L)'study' else NULL,genes=p$genes,count_region=p$count_region)
+                      reviewed_replication=review_current()$replication,paired=review_current()$paired,batch=if(length(unique(u$study))>1L)'study' else NULL,genes=p$genes,count_region=p$count_region)
         if(payload$paired && !isTRUE(input$replication))stop('Review independent biological replication before requesting an exact-material paired model.')
         if(payload$paired && !custom_pairs && is.null(input$mapping))stop('Upload a reviewed same-material mapping; the default atlas does not establish specimen identity.')
         payload$source_key<-digest::digest(list(payload,source=bundle()$source_run,reference=p$reference,engine=body(translation_fit)),algo='sha256')
@@ -283,7 +308,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     })
     click_event<-shiny::reactive({shiny::req(result());plotly::event_data('plotly_click',source=session$ns('dte'))})
     shiny::observeEvent(click_event(),{e<-click_event();if(!is.null(e$key))selected_gene(e$key[1])})
-    output$differential_table<-rc_render_table(rc_table(filtered(),selection='single',page_length=10L))
+    output$differential_table<-rc_render_table(rc_table(translation_display_table(filtered(),result()$descriptive),selection='single',page_length=10L))
     shiny::observeEvent(input$differential_table_rows_selected,{i<-input$differential_table_rows_selected;if(length(i))selected_gene(filtered()$gene_id[i[1]])})
     current_gene<-shiny::reactive({if(!is.null(selected_gene()) && input$mode=='What changed?')selected_gene() else input$gene})
     output$selected_effect<-shiny::renderUI({
@@ -291,7 +316,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
       # Use a validated study-specific experiment when it is available.
       u<-r$units;exp<-if('ribo_experiment'%in%names(u))u$ribo_experiment[1] else ''
       link<-if(nzchar(exp))make_rc_url(gene_id=g,exp=exp,host=getHostFromURL(session),plot_on_start=TRUE) else NULL
-      shiny::tagList(shiny::strong(paste(z$symbol,g)),shiny::p(paste('ΔTE:',signif(z$deltaTE,3),'95% interval:',signif(z$CI_low,3),'to',signif(z$CI_high,3),'FDR:',translation_fdr_text(z$FDR,r$descriptive))),
+      shiny::tagList(shiny::strong(paste(z$symbol,g)),shiny::p(translation_effect_text(z,r$descriptive)),
         shiny::p(r$normalization,paste('Regions:',r$regions)),if(!is.null(link))shiny::a('Open footprints in RiboCrypt',href=link,target='_blank'))
     })
     output$replicates<-plotly::renderPlotly({
@@ -302,9 +327,14 @@ translation_data_server <- function(input, output, session, browser_options=NULL
         plotly::layout(yaxis=list(title='Assay-normalized abundance, log₂(count + 0.5)'))
     })
     output$download<-shiny::downloadHandler(filename=function()'differential_TE.csv',content=function(file){rc_access_check(capability='download');if(is.null(result()))stop('Run a differential fit for the current settings first.');data.table::fwrite(filtered(),file)})
-    neighbours<-shiny::reactive({shiny::req(input$mode=='Which genes move together?');rc_access_check();shiny::req(input$gene,input$contexts);translation_neighbours(bundle(),input$gene,input$contexts,max(5L,min(100L,as.integer(input$n_neighbours))))})
+    # QA6-11: the field shows the number of neighbours actually displayed (5-100)
+    shiny::observeEvent(input$n_neighbours,{n<-translation_neighbour_count(input$n_neighbours);if(!identical(as.numeric(input$n_neighbours),as.numeric(n)))shiny::updateNumericInput(session,'n_neighbours',value=n)},ignoreNULL=FALSE,ignoreInit=TRUE)
+    # QA6-12: one scoped empty state (the table); the chart and network stay empty silently
+    neighbours_try<-shiny::reactive({shiny::req(input$mode=='Which genes move together?');rc_access_check();shiny::req(input$gene,input$contexts)
+      tryCatch(list(rows=translation_neighbours(bundle(),input$gene,input$contexts,translation_neighbour_count(input$n_neighbours)),message=NULL),error=function(e)list(rows=NULL,message=conditionMessage(e)))})
+    neighbours<-shiny::reactive({x<-neighbours_try();shiny::req(is.null(x$message));x$rows})
     output$atlas_note<-shiny::renderUI({shiny::req(input$mode=='Which genes move together?');b<-bundle();shiny::tagList(translation_scope_note('atlas',paste(length(input$contexts),'selected contexts')),shiny::p('Explore coordinated and opposing translation patterns across cell types and tissues. Neighbours reflect the selected contexts; GO predictions use the full reference atlas.'),shiny::tags$details(shiny::tags$summary('Method and data source'),shiny::p(b$TE_definition,shiny::br(),b$pooling,shiny::br(),paste('Source release:',basename(b$source_run)))))})
-    output$neighbours<-rc_render_table(rc_table(neighbours(),page_length=10L))
+    output$neighbours<-rc_render_table({x<-neighbours_try();shiny::validate(shiny::need(is.null(x$message),x$message));rc_table(x$rows,page_length=10L)})
     output$profiles<-plotly::renderPlotly({
       shiny::req(input$mode=='Which genes move together?');b<-bundle();n<-neighbours();ids<-c(input$gene,head(n$gene_id,5));x<-b$TE[ids,input$contexts,drop=FALSE]
       x<-x-rowMeans(x)
@@ -333,7 +363,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
       plotly::layout(xaxis=list(title='RNA leave-one-gene-out AUROC'),yaxis=list(title='TE leave-one-gene-out AUROC'),shapes=list(list(type='line',x0=0,y0=0,x1=1,y1=1,line=list(dash='dash',color='gray'))))})
     output$members<-rc_render_table({
       shiny::req(input$mode=='What functions are suggested?');b<-go_bundle();term<-input$pathway
-      if(is.null(term)||!nzchar(term)){z<-candidates();shiny::validate(shiny::need(nrow(z)>0,translation_go_empty_message(input$broad,input$pathway)));term<-z$GO_ID[1]}
+      if(is.null(term)||!nzchar(term)){z<-candidates();shiny::req(nrow(z)>0);term<-z$GO_ID[1]}
       m<-b$memberships[b$memberships$GO_ID==term,];m$status<-'Known GO member';rc_table(m,page_length=10L)
     })
     invisible(list(base=base))
@@ -361,7 +391,15 @@ translation_arm_counts <- function(units, reference, comparison) {
 }
 
 # QA4-11: can a fit be requested? list(ok, reason)
-translation_fit_ready <- function(units, reference, comparison) {
+# QA6-10: `available` = conditions of the eligible cohort; an arm outside it is a stale selection
+# (e.g. after a study change) and is not named as if it existed.
+translation_fit_ready <- function(units, reference, comparison, available=NULL) {
+  if(!is.null(available)) {
+    available<-sort(unique(available[!is.na(available)&nzchar(available)]))
+    if(length(available)==1L)return(list(ok=FALSE,reason=sprintf('Run disabled: this study/context has only one condition (%s); no contrast is possible.',available)))
+    if(length(available)>1L&&(!all(c(reference,comparison)%in%available)||length(reference)!=1L||length(comparison)!=1L))
+      return(list(ok=FALSE,reason=sprintf('Run disabled: select reference and comparison from the conditions of this cohort (%s).',paste(available,collapse=', '))))
+  }
   if(length(reference)!=1L||length(comparison)!=1L||is.na(reference)||is.na(comparison)||!nzchar(reference)||!nzchar(comparison)||identical(reference,comparison)) {
     if(!nrow(units))return(list(ok=FALSE,reason='Run disabled: 0 profiles selected; relax the pair filters above.'))
     return(list(ok=FALSE,reason='Run disabled: select distinct reference and comparison conditions.'))
@@ -469,7 +507,8 @@ translation_balance_ui <- function(b) {
 translation_qc_arm_counts <- function(before, after) {
   cond<-function(x)if(nrow(x)&&'condition'%in%names(x))x$condition else character()
   lv<-sort(unique(cond(before)));lv<-lv[!is.na(lv)&nzchar(lv)];if(!length(lv))return('Per condition before \u2192 after QC: none.')
-  paste0('Per condition before \u2192 after QC: ',paste(vapply(lv,function(x)sprintf('%s %d \u2192 %d',x,sum(cond(before)==x),sum(cond(after)==x)),character(1)),collapse='; '),'.')
+  # QA6-05: %in% (not ==) so profiles without a condition (pooled All studies scope) do not turn every count into NA
+  paste0('Per condition before \u2192 after QC: ',paste(vapply(lv,function(x)sprintf('%s %d \u2192 %d',x,sum(cond(before)%in%x),sum(cond(after)%in%x)),character(1)),collapse='; '),'.')
 }
 
 # QA4-16: one direction for every effect: comparison minus reference (log2)
@@ -484,4 +523,67 @@ translation_go_empty_message <- function(broad=FALSE, pathway=NULL) {
     "Next: tick 'Include broader exploratory GO candidates' (Atlas settings) or choose a pathway."
   paste(if(isTRUE(broad))'No rows passed this evidence tier (including exploratory candidates).' else 'No rows passed this evidence tier.',
     'This is not evidence that the gene has no function.',next_step)
+}
+
+# QA6-01: NULL when the R² cutoff is usable, else the message shown instead of the cohort
+translation_r2_cutoff_problem <- function(x, enabled=TRUE) {
+  if(!isTRUE(enabled)||is.null(x))return(NULL)
+  x<-suppressWarnings(as.numeric(x))
+  if(length(x)!=1L||is.na(x))return('Enter a minimum R² between 0 and 1 (blank is not a cutoff).')
+  if(!is.finite(x)||x<0||x>1)return(sprintf('Minimum R² must be between 0 and 1; %s is outside that range.',format(x)))
+  NULL
+}
+
+# QA6-02: identity of the cohort/contrast a review confirmation applies to
+translation_review_key <- function(species, study, context, reference, comparison, units, mapping=NULL) {
+  ids<-if(is.data.frame(units)&&nrow(units)&&all(c('biosample_id','condition')%in%names(units)))
+    sort(units$biosample_id[units$condition%in%c(reference,comparison)]) else character()
+  paste(c(species,study,context,reference,comparison,mapping,'|',ids),collapse='\r')
+}
+
+# QA6-03: inferential fits need a design the model can estimate and a review of THIS cohort.
+# Mirrors the backend guards (translation_fit / observeEvent(input$fit)); descriptive mode is not gated here.
+translation_inference_ready <- function(units, reference, comparison, reviewed=FALSE) {
+  u<-units[units$condition%in%c(reference,comparison),,drop=FALSE]
+  n<-translation_arm_counts(u,reference,comparison)
+  ctx<-if('context'%in%names(u))unique(ifelse(is.na(u$context)|!nzchar(u$context),'Unspecified',u$context)) else 'Unspecified'
+  st<-if('study'%in%names(u))u$study else rep(NA_character_,nrow(u))
+  sl<-unique(st[!is.na(st)&nzchar(st)])
+  confounded<-length(sl)>=2L&&all(vapply(sl,function(x)length(unique(u$condition[st%in%x]))<2L,logical(1)))
+  if(confounded)return(list(ok=FALSE,reason=sprintf('Inference disabled: arm and study are completely confounded (no study has both %s and %s), so the effect is not estimable. Descriptive effects remain available.',reference,comparison)))
+  if(length(ctx)>1L)return(list(ok=FALSE,reason=sprintf('Inference disabled: the arms span %d contexts; select a single biological context. Descriptive effects remain available.',length(ctx))))
+  if(any(n<2L))return(list(ok=FALSE,reason=sprintf('Inference disabled: needs at least two independent biological units per arm (reference %s: %d, comparison %s: %d).',reference,n[['reference']],comparison,n[['comparison']])))
+  if(!isTRUE(reviewed))return(list(ok=FALSE,reason='Inference disabled: confirm that independent biological replicates were reviewed for this study and contrast.'))
+  list(ok=TRUE,reason='')
+}
+
+# QA6-04: the contrast uses only the two arms; other eligible profiles are named as excluded
+translation_contrast_count_text <- function(units, reference, comparison) {
+  n<-translation_arm_counts(units,reference,comparison);other<-nrow(units)-sum(n)
+  paste0(sprintf('%d matched profiles selected for this contrast (reference %s: %d, comparison %s: %d).',sum(n),
+    if(length(reference)==1L&&!is.na(reference))reference else '-',n[['reference']],if(length(comparison)==1L&&!is.na(comparison))comparison else '-',n[['comparison']]),
+    if(other>0L)sprintf(' %d other eligible profile%s in other conditions %s not in this contrast.',other,if(other==1L)'' else 's',if(other==1L)'is' else 'are') else '',
+    ' Counts load only when a fit is requested.')
+}
+
+# QA6-11: neighbours shown (5-100); invalid input falls back to the default 30
+translation_neighbour_count <- function(x) {
+  x<-suppressWarnings(as.integer(round(as.numeric(x))))
+  if(length(x)!=1L||is.na(x))return(30L)
+  max(5L,min(100L,x))
+}
+
+# QA6-14: descriptive results have no interval or FDR; say so instead of 'NA to NA'
+translation_effect_text <- function(z, descriptive) {
+  d<-paste('ΔTE:',signif(z$deltaTE,3))
+  if(isTRUE(descriptive)||!is.finite(z$CI_low)||!is.finite(z$CI_high))
+    return(paste(d,if(isTRUE(descriptive))'(descriptive: no interval, p-value or FDR)' else '95% interval: not available','FDR:',translation_fdr_text(z$FDR,descriptive)))
+  paste(d,'95% interval:',signif(z$CI_low,3),'to',signif(z$CI_high,3),'FDR:',translation_fdr_text(z$FDR,descriptive))
+}
+translation_display_table <- function(z, descriptive) {
+  if(!isTRUE(descriptive))return(z)
+  drop<-intersect(c('SE','pvalue','FDR','CI_low','CI_high'),names(z))
+  drop<-drop[vapply(drop,function(x)all(is.na(z[[x]])),logical(1))]
+  keep<-setdiff(names(z),drop)
+  if(data.table::is.data.table(z))z[,keep,with=FALSE] else z[,keep,drop=FALSE]
 }

@@ -2,7 +2,7 @@
 % Please edit documentation in R/precompute_stability.R
 \name{rc_register_stability_products}
 \alias{rc_register_stability_products}
-\title{Register the stability product (called by the lead's one registration point)}
+\title{Register the stability product (called from the central product registration)}
 \usage{
 rc_register_stability_products()
 }

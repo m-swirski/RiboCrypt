@@ -273,7 +273,8 @@ differential_fit_ratio <- function(num, den, num_group, den_group, num_sf, den_s
 
 #' Regulation classes from the RNA, Ribo and TE tests of a contrast
 #'
-#' Classes of deltaTE (Chothani et al. 2019), as in ORFik::DTEG.analysis(complex.categories = TRUE)
+#' Classes from which of the RNA, Ribo and TE tests are significant and their directions, as in
+#' ORFik::DTEG.analysis(complex.categories = TRUE) (based on: Chothani et al. 2019, deltaTE)
 #' with explicit names (ORFik name in brackets):
 #'  - "Translation": TE and Ribo significant, RNA not [Translation]
 #'  - "Forwarded": RNA and Ribo significant, TE not: the mRNA change is passed on [Forwarded]

@@ -184,7 +184,7 @@ app_search_request <- function(query, gene_index = NULL, metadata = NULL, organi
     })
 }
 
-#' Page a searched gene opens (Håkon 2026-12-02: the lead decides; phase 4)
+#' Page a searched gene opens
 #'
 #' The gene card: a typed gene is a question about the gene (is it expressed / translated, where, in which
 #' libraries), which the card answers for the whole atlas from one stored row per library, and its buttons

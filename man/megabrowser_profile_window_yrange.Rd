@@ -11,7 +11,7 @@ megabrowser_profile_window_yrange(plot, profiles)
 }
 \description{
 The profile is drawn over the whole region, like the heatmap, so autoscale / double-click show the full gene
-(t1210-rc-6c-profile). Its y range stays that of the view window (the initial view): a peak outside it (e.g. at
+Its y range stays that of the view window (the initial view): a peak outside it (e.g. at
 the 5' end) is clipped instead of flattening the window's profile.
 }
 \keyword{internal}

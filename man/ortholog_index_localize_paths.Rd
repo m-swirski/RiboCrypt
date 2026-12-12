@@ -14,7 +14,7 @@ x with mapped paths
 }
 \description{
 The index is built in a processing container (paths under ~/livemount/Bio_data/) and read by the
-ribocrypt.org container, which sees the same storage at ~/Bio_data/ (AGENTS.md: published experiment csv
+ribocrypt.org container, which sees the same storage at ~/Bio_data/ (published experiment csv
 files get the same rewrite). When the recorded reference directory does not exist
 here but its rewrite does, every absolute path of the species table and of the inputs is rewritten; with
 the paths left unmapped every organism would count as stale (slow path).

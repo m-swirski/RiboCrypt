@@ -247,8 +247,8 @@ rc_request_collection <- function(state, collection, session = shiny::getDefault
 #' data.table threads of the app process (`options(RiboCrypt.dt_threads)`)
 #'
 #' Applied once when the app is built (data.table::setDTthreads, process-wide). data.table's own default is half
-#' the cores (24 on the 48-core konsola). Measured in an app process on konsola under load ~29/48
-#' (t1210-rc-speed-r4): human ATF4-region heatmap (6761 libraries, caches cleared, 3 rounds) 1 thread 2.97 s,
+#' the cores (24 on a 48-core server). Measured in an app process on a 48-core server under load ~29/48
+#' (2026-12-10): human ATF4-region heatmap (6761 libraries, caches cleared, 3 rounds) 1 thread 2.97 s,
 #' 2: 3.09 s, 4: 3.29 s, 8: 4.30 s (one 9.0 s), 24: 3.70 s (2.9-10.9 s); gene-index sort 0.11 s at 1-2 threads vs
 #' 0.30 s at 24; Tracks / gene card / species switch within noise. Default 2: as fast as 1 on this host, keeps
 #' some parallel sorting where cores are free, and avoids the stalls of 24 OpenMP threads on a shared host.

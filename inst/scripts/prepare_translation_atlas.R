@@ -46,7 +46,7 @@ extras<-list(terms=fread(file.path(run,'fig4/GO_functional_AUROC.csv')),
              retained=fread(file.path(run,'model_screen/all_models_retained_candidates.csv')),
              memberships=fread(file.path(run,'fig4/measured_gene_GO_memberships.csv')))
 experiments<-unique(c(units$ribo_experiment,units$rna_experiment))
-bundle<-c(list(version=1L,species='Homo sapiens',TE=p$profiles$TE,RNA=p$profiles$RNA,genes=as.data.frame(p$genes),contexts=as.data.frame(p$contexts),source_run=run,source_experiments=experiments,visibility='public',pooling='Mean within study/context, then equal mean across studies; contexts may mix treatments',TE_definition='Versioned Cenik-style ILR regression / CLR reconstructed residuals; gene order and universe frozen',reference=reference),extras)
+bundle<-c(list(version=1L,species='Homo sapiens',TE=p$profiles$TE,RNA=p$profiles$RNA,genes=as.data.frame(p$genes),contexts=as.data.frame(p$contexts),source_run=run,source_experiments=experiments,visibility='public',pooling='Mean within study/context, then equal mean across studies; contexts may mix treatments',TE_definition='Per-pair ILR regression of Ribo-seq on RNA-seq centred log-ratios; TE = residual mapped back to CLR; gene order and universe frozen',reference=reference),extras)
 saveRDS(bundle,file.path(out,'atlas.rds'))
 # The full all-gene matrix is deliberately not serialized for browsing.
 x<-bundle$TE;xc<-x-rowMeans(x);v<-rowSums(xc^2)

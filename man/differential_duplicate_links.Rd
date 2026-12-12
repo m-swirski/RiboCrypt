@@ -19,6 +19,6 @@ collections and counts use it once. Its own study still needs it for its design 
 of a KO study whose WT reads were first deposited with an earlier study): the source design pairs
 it with that study's RNA. The link lets the differential design of the study use the library
 under its own Run and labels, with the data of the kept copy; nothing in the sheets, FINAL lists,
-experiments or merges changes (Håkon 2026-12-02 decision 3).
+experiments or merges changes.
 }
 \keyword{internal}

@@ -565,7 +565,7 @@ megabrowser_anchor_profile_plot <- function(profiles, x_range, dark = FALSE) {
 #' y range of the top profile from the view window (the line covers the whole region)
 #'
 #' The profile is drawn over the whole region, like the heatmap, so autoscale / double-click show the full gene
-#' (t1210-rc-6c-profile). Its y range stays that of the view window (the initial view): a peak outside it (e.g. at
+#' Its y range stays that of the view window (the initial view): a peak outside it (e.g. at
 #' the 5' end) is clipped instead of flattening the window's profile.
 #' @param profiles data.table(position, group, value, in_window)
 #' @keywords internal

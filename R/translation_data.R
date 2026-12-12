@@ -23,6 +23,35 @@ translation_read_bundle <- function(directory) {
   x
 }
 
+# Plain-language method text of the "Which genes move together?" view. The TE
+# definition string stored in a release can carry an older, person-named label;
+# releases from the standard atlas pipeline (ILR regression residuals) get the
+# description of the computation instead.
+translation_te_method_text <- function(definition = NULL) {
+  standard <- paste0(
+    'TE per gene and matched Ribo-seq/RNA-seq library pair: genes with at least 1 CPM in at least 70% of the ',
+    'libraries of both assays are kept (replication-dependent histone genes excluded; all other genes are summed ',
+    'into one "others" part); counts are converted to centred log-ratios (CLR) per library; per pair, the Ribo-seq ',
+    'log-ratios are regressed on the RNA-seq log-ratios (least squares in isometric log-ratio coordinates) and the ',
+    'residual, mapped back to CLR, is the TE (translation not explained by mRNA level). Gene set and gene order are ',
+    'fixed for the release.')
+  if (is.null(definition) || length(definition) != 1L || is.na(definition) || !nzchar(definition) ||
+      grepl('ILR regression', definition, fixed = TRUE)) return(standard)
+  as.character(definition)
+}
+
+translation_neighbour_method_text <- function() {
+  paste0(
+    'Neighbours: the TE profile of the selected gene over the selected contexts (at least three) is compared with ',
+    'every other gene by the proportionality coefficient rho = 2 cov(x, y) / (var(x) + var(y)) of the per-gene ',
+    'centred profiles (-1 to 1; 1 = identical profiles). Genes are ranked by |rho|: positive = coordinated, ',
+    'negative = opposing. TE_rho is this score on TE profiles, RNA_rho the same score on the RNA (CLR) profiles; ',
+    'genes with a flat profile over the selected contexts get no score.')
+}
+
+translation_method_reference <- function()
+  'Based on: Liu et al. 2025, Nature Biotechnology, doi:10.1038/s41587-025-02718-5 (TE covariation across cell types).'
+
 translation_neighbours <- function(bundle, gene_id, contexts = colnames(bundle$TE), n = 50L, precomputed = NULL) {
   if (!gene_id %in% rownames(bundle$TE)) stop('Gene is not in this atlas.')
   if (length(contexts) < 3L || anyDuplicated(contexts) || !all(contexts %in% colnames(bundle$TE)))

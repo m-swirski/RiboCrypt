@@ -207,20 +207,19 @@ differential_level_pairs <- function(levels, all_pairs_max = 4L, coverage = NULL
 #' \describe{
 #'  \item{infection_agent}{CONDITION is infected (also "<x>_infected"): the part names the agent,
 #'   strain or dose (hiv1, PR8deltaNS1, DENV2, MOI_10) and is appended to the perturbation level
-#'   ("infected hiv1"). Håkon 2026-12-02 decision 1.}
+#'   ("infected hiv1").}
 #'  \item{matched_control}{The part is a matched-control word (siCTRL, shCtrl, non-targeting, mock,
 #'   uninfected) or, in a study with infection-agent rows, an agent part on a control-like row (the
 #'   mock of that infection set, e.g. "WT low_SARS2"): appended to the perturbation level
-#'   ("control siCTRL"), which stays control-like. siCTRL convention: curation 2026-12-01; mock = WT:
-#'   2026-11-27.}
+#'   ("control siCTRL"), which stays control-like.}
 #'  \item{treatment}{The part contains a treatment word (DMSO, tamoxifen, queuine, fasting / AL,
 #'   noFBS, TGFb, torin, rapamycin, AZD, untreated, normal, starvation, recovery ...): it becomes
 #'   the separate biological factor TREATMENT, so genotype x treatment designs give genotype
 #'   contrasts per treatment and treatment contrasts per genotype. The vehicle (DMSO, vehicle) is
 #'   the untreated level (""), so a DMSO arm matches an unlabelled control of the other modality. When TREATMENT is fully
 #'   determined by the perturbation in a study (aliased, e.g. WT always AL and starved always
-#'   fasting), it is folded into the perturbation level instead. Håkon 2026-12-02 decision 1;
-#'   PRJEB7901 2026-12-01 (generic CONDITION, detail in FRACTION).}
+#'   fasting), it is folded into the perturbation level instead (e.g. PRJEB7901: generic CONDITION,
+#'   detail in FRACTION).}
 #' }
 #' Values with an IP marker (RiboTag, TRAP) stay protocol as a whole (the cell type belongs to the IP).
 #' @return data.table(rule, condition, fraction_part, target, decided)
@@ -231,7 +230,7 @@ differential_fraction_rules <- function() {
     condition = c("^(.+_)?infected$", "", ""),
     fraction_part = c(".", differential_matched_control_pattern(), differential_treatment_pattern()),
     target = c("PERTURBATION", "PERTURBATION", "TREATMENT"),
-    decided = c("Hakon 2026-12-02 (1)", "curation 2026-12-01 siCTRL; 2026-11-27 mock = WT", "Hakon 2026-12-02 (1); PRJEB7901 2026-12-01"))
+    decided = c("design rule 2026-12-02 (1)", "curation 2026-12-01 siCTRL; 2026-11-27 mock = WT", "design rule 2026-12-02 (1); PRJEB7901 2026-12-01"))
 }
 
 #' @rdname differential_fraction_rules

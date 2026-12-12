@@ -148,7 +148,7 @@ differential_duplicate_sources <- function(metadata_sources = getOption("RiboCry
 #' of a KO study whose WT reads were first deposited with an earlier study): the source design pairs
 #' it with that study's RNA. The link lets the differential design of the study use the library
 #' under its own Run and labels, with the data of the kept copy; nothing in the sheets, FINAL lists,
-#' experiments or merges changes (Håkon 2026-12-02 decision 3).
+#' experiments or merges changes.
 #' @param meta data.frame of sheet rows with Run, BioProject, LIBRARYTYPE, KEEP, COMMENT (+ design columns)
 #' @return data.table: the KEEP = FALSE rows with a link, plus kept, kept_bioproject
 #' @keywords internal

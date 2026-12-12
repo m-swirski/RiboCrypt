@@ -147,7 +147,7 @@ test_that("RGST status gets a colour and legend entry; uncoloured statuses still
   expect_equal(unname(cols["new-status"]), "#bdbdbd")
   expect_equal(names(cols)[1:4], meta$status_levels)
   lab <- RiboCrypt:::explain_status_labels(meta)
-  expect_match(lab[["RGST"]], "reproducible gene-specific trend")
+  expect_match(lab[["RGST"]], "Reproducible gene-specific trend")
   meta$status_labels <- c("RGST" = "RGST (renamed)")
   expect_equal(RiboCrypt:::explain_status_labels(meta)[["RGST"]], "RGST (renamed)")
   html <- as.character(RiboCrypt:::explain_status_legend_ui(meta))

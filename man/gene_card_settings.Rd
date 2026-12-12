@@ -2,11 +2,11 @@
 % Please edit documentation in R/page_gene_card.R
 \name{gene_card_settings}
 \alias{gene_card_settings}
-\title{Page settings drawer: Lead A's rc_page_settings() when it exists, else the same markup}
+\title{Page settings drawer: rc_page_settings() when it exists, else the same markup}
 \usage{
 gene_card_settings(id, ..., title = "Settings")
 }
 \description{
-Page settings drawer: Lead A's rc_page_settings() when it exists, else the same markup
+Page settings drawer: rc_page_settings() when it exists, else the same markup
 }
 \keyword{internal}

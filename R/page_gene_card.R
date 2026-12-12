@@ -65,7 +65,7 @@ gene_card_css <- function() {
   "
 }
 
-#' Page settings drawer: Lead A's rc_page_settings() when it exists, else the same markup
+#' Page settings drawer: rc_page_settings() when it exists, else the same markup
 #' @keywords internal
 gene_card_settings <- function(id, ..., title = "Settings") {
   fn <- get0("rc_page_settings", mode = "function")

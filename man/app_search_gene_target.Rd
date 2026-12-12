@@ -2,7 +2,7 @@
 % Please edit documentation in R/app_search.R
 \name{app_search_gene_target}
 \alias{app_search_gene_target}
-\title{Page a searched gene opens (Håkon 2026-12-02: the lead decides; phase 4)}
+\title{Page a searched gene opens}
 \usage{
 app_search_gene_target()
 }

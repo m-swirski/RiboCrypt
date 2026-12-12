@@ -792,7 +792,7 @@ study_stability <- function(lib) {
   out[]
 }
 
-#' Register the stability product (called by the lead's one registration point)
+#' Register the stability product (called from the central product registration)
 #'
 #' `library_stability`: one file per organism collection (`<collection>/app_products/
 #' library_stability.fst`) with the libraries of all modalities of that organism.

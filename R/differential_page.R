@@ -405,10 +405,10 @@ differential_method_text <- function(method = differential_method()) {
     p(b("Selection groups (live). "), "Ribo-seq CDS counts of the collection for two groups of the selection, same model. Inside the studies that hold both groups the study is a blocking term (~ study + group). ",
       "When no study holds both groups, the across-study model ~ group is offered: group and study (laboratory, protocol, batch) are then confounded and libraries of one study are not independent replicates, ",
       "so its p-values are too small by an unknown factor: use it to rank genes, not to claim regulation."),
-    p(b("Regulation classes "), "(deltaTE, Chothani et al. 2019; as ORFik::DTEG.analysis) at FDR 5% of the RNA, Ribo and TE tests: ",
+    p(b("Regulation classes "), "(which of the RNA, Ribo and TE tests are significant at FDR 5%, and in which direction; the classes of ORFik::DTEG.analysis): ",
       shiny::tags$i("Translation"), " (TE and Ribo), ", shiny::tags$i("Forwarded"), " (RNA and Ribo, TE unchanged), ", shiny::tags$i("Intensified"),
       " (all three, TE with RNA), ", shiny::tags$i("Buffered"), " (TE against RNA, or TE and RNA without a Ribo change), ",
-      shiny::tags$i("mRNA only / Ribo only / TE only"), " (one test alone)."),
+      shiny::tags$i("mRNA only / Ribo only / TE only"), " (one test alone). Based on: Chothani et al. 2019 (deltaTE)."),
     p(b("Credits. "), "edgeR: Chen, Chen, Lun, Baldoni and Smyth 2025; DESeq2: Love, Huber and Anders 2014; ashr: Stephens 2017. ",
       "Model invariants and browser interaction after Kornel Labun's DESeq translation browser; regulation classes after ORFik (H. Tjeldnes) and deltaTE."))
 }

@@ -69,7 +69,7 @@ test_that("v1.18 store: D3 status colour, dORF type colour, E-term hover, legend
   expect_equal(col[["D3"]], "#dfc27d")
   expect_equal(col[["translated ORF (classifier v3 dORF/doORF)"]], "#238b45")
   hov <- setNames(lapply(p$x$data, `[[`, "hovertext"), nm)
-  expect_match(hov$D3, "<b>D3</b>")
+  expect_match(hov$D3, "<b>D3 (3'UTR stop-distance profile", fixed = TRUE)  # hover shows the status legend label
   expect_match(hov$D3, "E terms: 3'UTR RNA term, D3 stop-distance profile")
   expect_match(hov$`translated ORF (classifier v3 dORF/doORF)`, "E terms: 3'UTR RNA term, called dORF/doORF term")
   expect_match(hov$understood, "E terms: per-gene CDS contrast")

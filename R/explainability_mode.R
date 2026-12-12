@@ -543,7 +543,7 @@ explain_status_defaults <- function() {
   list(colors = c("understood" = "#a1d99b", "RGST" = "#6baed6", "not understood" = "#de2d26",
                   "study-specific" = "#fd8d3c", "family-level" = "#9e9ac8", "unknown" = "#d9d9d9",
                   "contamination" = "#8c510a"),
-       labels = c("RGST" = "RGST (reproducible gene-specific trend)"))
+       labels = c("RGST" = "Reproducible gene-specific trend"))
 }
 
 #' Status colours for a store: store colours override the defaults; any status
@@ -559,6 +559,14 @@ explain_status_colors <- function(meta) {
   lv <- meta$status_levels
   if (length(lv)) cols <- cols[c(intersect(lv, names(cols)), setdiff(names(cols), lv))]
   cols
+}
+
+#' Display name of window statuses in hovers (legend label, e.g. the full name of an abbreviated status).
+#' @noRd
+explain_status_display <- function(status, meta) {
+  lab <- tryCatch(explain_status_labels(meta), error = function(e) character(0))
+  out <- as.character(status); hit <- !is.na(out) & out %in% names(lab)
+  out[hit] <- unname(lab[out[hit]]); out
 }
 
 #' Legend labels per status (store meta$status_labels override the defaults).
@@ -706,7 +714,7 @@ explain_status_panel <- function(ex, display_range) {
   note <- if (!is.null(dt$note) && !is.null(meta$note_levels)) meta$note_levels[dt$note] else rep(NA_character_, nrow(dt))
   hover <- sprintf(
     "%s<br>%s window %d-%d nt: <b>%s</b>%s%s<br>O = %s, E = %s, log2 O/E = %.2f<br>all-mapper track: %s",
-    dt$label, region, dt$start, dt$end, status,
+    dt$label, region, dt$start, dt$end, explain_status_display(status, meta),
     ifelse(is.na(type), "", paste0("<br>", type)),
     ifelse(is.na(note), "", paste0("<br><i>", note, "</i>")),
     format(round(dt$O), big.mark = ",", trim = TRUE), format(round(dt$E), big.mark = ",", trim = TRUE),
@@ -1177,7 +1185,7 @@ explain_expected_provenance <- function(meta, observed = list()) {
     paste0(study, if (!is.null(n) && length(n) && !is.na(n)) paste0(" (", n, " libraries)") else "")
   text <- paste0(
     "<b>Expected E (", scope, ")</b>",
-    "<br>Model: explainability store ", f$version, if (nzchar(f$annotation)) paste0(", ", f$annotation) else "",
+    "<br>Model: expected-coverage model ", f$version, if (nzchar(f$annotation)) paste0(", ", f$annotation) else "",
     "<br>Fitting cohort: ", f$cohort, ", ", f$mapper,
     "<br>Observed: ", obs, ", ", obs_mapper,
     if (!identical(obs_mapper, f$mapper)) paste0(" (E was fitted on ", f$mapper, ")") else "",

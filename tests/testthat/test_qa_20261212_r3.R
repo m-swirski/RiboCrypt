@@ -89,3 +89,25 @@ test_that("QA3-19: Codon atlas hides the previous selection's counts while they 
   expect_match(html, 'class="shiny-html-output ca-status" id="codon_atlas-status"', fixed = TRUE)
   expect_match(html, ".ca-status.recalculating>*{visibility:hidden}", fixed = TRUE)
 })
+
+test_that("QA3-07: QC Read lengths links carry the metric, grouping and sort", {
+  st <- readlength_share_settings("offset", "study", "main_length")
+  expect_identical(st, list(rl_value = "offset", rl_group = "study"))
+  expect_length(readlength_share_settings("share", "selection", "main_length"), 0L)
+  expect_identical(readlength_share_settings("bogus", NULL, "depth"), list(rl_sort = "depth"))
+  r <- rc_view_request("qc", tab = "readlengths", settings = st)
+  url <- app_share_link_url(r, collection = "all_samples-Homo_sapiens")
+  expect_match(url, "tab=readlengths", fixed = TRUE)
+  expect_match(url, "rl_value=offset", fixed = TRUE); expect_match(url, "rl_group=study", fixed = TRUE)
+  back <- app_share_link_parse(url)$request
+  expect_identical(rc_view_request_setting(back, "rl_value"), "offset")
+  expect_identical(rc_view_request_setting(back, "rl_group"), "study")
+  # the level's current view reads the module inputs
+  input <- list(`qc-tabs` = "readlengths", `qc-readlengths-value` = "frame0", `qc-readlengths-group_by` = "study",
+                `qc-readlengths-sort_by` = "depth")
+  state <- list(subset = shiny::reactiveVal(NULL), request = shiny::reactiveVal(NULL), views = list())
+  v <- shiny::isolate(rc_level_current_views(input, state)$qc())
+  expect_identical(v$settings, list(rl_value = "frame0", rl_group = "study", rl_sort = "depth"))
+  # the module applies them on arrival
+  expect_match(paste(deparse(body(readlength_explorer_server)), collapse = "\n"), "rl_value", fixed = TRUE)
+})

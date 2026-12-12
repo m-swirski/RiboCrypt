@@ -25,7 +25,9 @@ rc_view_request_view_fields <- function() c("isoform", "region", "tab", "from")
 #' scale (scale), Codon atlas ribosome site (site), Gene card Best libraries Top N (top_n). Each is one
 #' query key of the same name.
 #' @keywords internal
-rc_view_request_setting_fields <- function() c("dstudy", "dcontrast", "dview", "dmeasures", "min_reads", "scale", "site", "top_n")
+#' QC Read lengths metric / grouping / sort (rl_value, rl_group, rl_sort; QA round 3, 07).
+rc_view_request_setting_fields <- function() c("dstudy", "dcontrast", "dview", "dmeasures", "min_reads", "scale", "site", "top_n",
+                                               "rl_value", "rl_group", "rl_sort")
 
 #' Setting of a request (rc_view_request_setting_fields()), NULL when the request has none
 #' @param r rc_view_request or NULL

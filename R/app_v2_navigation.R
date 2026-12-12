@@ -376,7 +376,9 @@ rc_level_current_views <- function(input, state) {
       if (identical(input[["qc-tabs"]], "study") && ok(input[["qc-study"]])) return(rc_view_request("qc", study = input[["qc-study"]]))
       if (identical(input[["qc-tabs"]], "collection")) return(rc_view_request("qc"))
       # QA-12: Read lengths is its own tab; the run of the Library tab is shared only from that tab
-      if (identical(input[["qc-tabs"]], "readlengths")) return(rc_view_request("qc", tab = "readlengths"))
+      if (identical(input[["qc-tabs"]], "readlengths")) return(rc_view_request("qc", tab = "readlengths",
+        settings = readlength_share_settings(input[["qc-readlengths-value"]], input[["qc-readlengths-group_by"]],
+                                             input[["qc-readlengths-sort_by"]])))  # QA round 3, 07
       if (ok(input[["qc-run"]])) rc_view_request("qc", run = input[["qc-run"]]) else rc_view_request("qc")
     }))
 }

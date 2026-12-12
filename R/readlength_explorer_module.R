@@ -74,9 +74,18 @@ readlength_explorer_clicked_run <- function(binned, rows, y) {
 #' @return list(trust = reactive data.table, clicked = reactive Run)
 #' @keywords internal
 readlength_explorer_server <- function(id, data, subset = shiny::reactive(NULL), on_run = function(run) NULL, max_rows = NULL,
-                                       collection = shiny::reactive(NULL)) {
+                                       collection = shiny::reactive(NULL), request = shiny::reactive(NULL)) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
+    # QA round 3, 07: a Read lengths link restores the metric, grouping and sort it was copied with
+    shiny::observeEvent(request(), {
+      r <- request()
+      if (!is_rc_view_request(r) || !identical(r$level, "qc") || !identical(r$tab, "readlengths")) return()
+      v <- rc_view_request_setting(r, "rl_value"); g <- rc_view_request_setting(r, "rl_group"); o <- rc_view_request_setting(r, "rl_sort")
+      if (isTRUE(v %in% readlength_share_choices()$value)) shinyWidgets::updateRadioGroupButtons(session, "value", selected = v)
+      if (isTRUE(g %in% readlength_share_choices()$group_by)) shiny::updateSelectInput(session, "group_by", selected = g)
+      if (isTRUE(o %in% readlength_share_choices()$sort_by)) shiny::updateSelectInput(session, "sort_by", selected = o)
+    })
     is_phone <- rc_session_is_cellphone(session)
     max_rows <- max_rows %||% if (is_phone) 300L else 600L
     mapper <- shiny::reactive(if (isTRUE(input$mapper %in% c("all", "unique"))) input$mapper else "all")
@@ -184,4 +193,21 @@ readlength_explorer_csv_provenance <- function(collection, subset, mapper, quali
     normalisation = paste("share = P-sites of the length / all P-sites of the library; frame0 = frame-0 P-sites / P-sites",
                           "of the length; median over the libraries of a study, then median and quartiles over studies",
                           "(the study is the unit)"))
+}
+
+#' Read lengths view choices that a share link carries (QA round 3, 07), defaults first
+#' @keywords internal
+readlength_share_choices <- function() list(value = c("share", "frame0", "offset"),
+                                            group_by = c("selection", "study", "inhibitor", "grade", "none"),
+                                            sort_by = c("main_length", "frame0_main", "depth", "study"))
+
+#' Share-link settings of the Read lengths view: only known, non-default choices (short links)
+#' @param value,group_by,sort_by character(1) or NULL, the module inputs
+#' @return named list (rl_value, rl_group, rl_sort)
+#' @keywords internal
+readlength_share_settings <- function(value = NULL, group_by = NULL, sort_by = NULL) {
+  ch <- readlength_share_choices()
+  pick <- function(x, opts) if (is.character(x) && length(x) == 1L && x %in% opts[-1]) x
+  Filter(Negate(is.null), list(rl_value = pick(value, ch$value), rl_group = pick(group_by, ch$group_by),
+                               rl_sort = pick(sort_by, ch$sort_by)))
 }

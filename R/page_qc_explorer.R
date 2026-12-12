@@ -474,7 +474,7 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
     readlength_explorer_server("readlengths", data, subset, on_run = function(r) {
       shiny::updateSelectizeInput(session, "run", choices = qc_library_choices(tab()), selected = r, server = TRUE)
       bslib::nav_select("tabs", "library", session = session)
-    }, collection = collection)
+    }, collection = collection, request = request)
 
     # ---- Collection ----
     subset_hash <- shiny::reactive(rc_subset_display_key(subset()))  # libraries + group names, order, colours

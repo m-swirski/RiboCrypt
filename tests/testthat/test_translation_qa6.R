@@ -123,3 +123,9 @@ test_that('QA6-14: descriptive results show no NA interval and no empty inferent
   expect_identical(translation_display_table(z,FALSE),z)
   z2<-transform(z,SE=.1,CI_low=1,CI_high=1.4,FDR=.01);expect_match(translation_effect_text(z2,FALSE),'95% interval: 1 to 1.4',fixed=TRUE)
 })
+
+test_that('QA6 lead D: a negative or blank |ΔTE| filter is treated as 0',{
+  expect_identical(translation_effect_cutoff(-1),0);expect_identical(translation_effect_cutoff(NA),0)
+  expect_identical(translation_effect_cutoff(.5),.5)
+  expect_match(paste(deparse(body(translation_data_server)),collapse=' '),'translation_effect_cutoff(input$effect)',fixed=TRUE)
+})

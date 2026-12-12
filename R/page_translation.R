@@ -294,9 +294,9 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     output$download_ui<-shiny::renderUI(translation_download_control(session$ns('download'),!is.null(result())))
     output$fit_status<-shiny::renderUI({r<-result();shiny::tagList(if(!is.null(r))translation_scope_note('study',translation_result_scope(r)),if(!is.null(r))shiny::p(shiny::strong(translation_direction_label(r))),shiny::p(fit_message()))})
     filtered<-shiny::reactive({
-      rc_access_check();r<-result();shiny::req(r);z<-r$table
-      z$Evidence<-if(r$descriptive)ifelse(abs(z$deltaTE)>=input$effect,'Effect filter passed','Below effect filter') else
-        ifelse(!is.na(z$FDR)&z$FDR<=input$fdr&abs(z$deltaTE)>=input$effect,'Differential TE','Other / insufficient evidence')
+      rc_access_check();r<-result();shiny::req(r);z<-r$table;eff<-translation_effect_cutoff(input$effect)
+      z$Evidence<-if(r$descriptive)ifelse(abs(z$deltaTE)>=eff,'Effect filter passed','Below effect filter') else
+        ifelse(!is.na(z$FDR)&z$FDR<=input$fdr&abs(z$deltaTE)>=eff,'Differential TE','Other / insufficient evidence')
       z
     })
     output$differential<-plotly::renderPlotly({
@@ -587,3 +587,6 @@ translation_display_table <- function(z, descriptive) {
   keep<-setdiff(names(z),drop)
   if(data.table::is.data.table(z))z[,keep,with=FALSE] else z[,keep,drop=FALSE]
 }
+
+# QA6 lead D: |ΔTE| is a magnitude; a negative or blank filter means no filter (0), never NA evidence
+translation_effect_cutoff <- function(x) {x<-suppressWarnings(as.numeric(x));if(length(x)!=1L||!is.finite(x)||x<0)0 else x}

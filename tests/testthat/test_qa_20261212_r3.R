@@ -83,3 +83,9 @@ test_that("QA3-05: Copy link never shows the link of the previous view after the
     expect_match(last(), "scope=all", fixed = TRUE)
   })
 })
+
+test_that("QA3-19: Codon atlas hides the previous selection's counts while they are recomputed", {
+  html <- as.character(codon_atlas_ui("codon_atlas"))
+  expect_match(html, 'class="shiny-html-output ca-status" id="codon_atlas-status"', fixed = TRUE)
+  expect_match(html, ".ca-status.recalculating>*{visibility:hidden}", fixed = TRUE)
+})

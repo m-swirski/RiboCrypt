@@ -21,6 +21,9 @@ codon_atlas_css <- function() {
 .ca-head h2{font-size:1.5rem;font-weight:650;margin:6px 0 2px;letter-spacing:-0.01em}
 .ca-sub{color:var(--rc-muted,#5d5c58);font-size:0.86rem;max-width:920px;margin:0 0 10px;line-height:1.4}
 .ca-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.ca-status.recalculating{opacity:1!important;position:relative}
+.ca-status.recalculating>*{visibility:hidden}
+.ca-status.recalculating::after{content:'Updating the library counts for the current selection...';position:absolute;left:0;top:0;font-size:0.82rem;color:var(--rc-muted,#5d5c58)}
 .ca-chip{font-size:0.78rem;padding:3px 10px;border-radius:999px;background:#f1f0ed;color:#3b3a37;white-space:nowrap}
 .ca-chip b{font-weight:650}
 .ca-chip.ca-main{background:#e4eefb;color:#12407a}
@@ -107,7 +110,8 @@ codon_atlas_ui <- function(id = "codon_atlas", label = "Codon atlas") {
                  shiny::p(class = "ca-sub", "Log2 relative dwell time per codon: how long ribosomes wait with the codon in the A, P or E site,",
                           "relative to the average sense codon of the same library (0 = average, +1 = twice as long). ",
                           codon_atlas_help_icon(codon_atlas_what_text()))),
-      shiny::uiOutput(ns("status")),
+      # QA round 3, 19: the counts of the previous selection are hidden (not greyed) while the new ones are computed
+      shiny::uiOutput(ns("status"), class = "ca-status"),
       shiny::div(class = "ca-controls",
         # QA round 3, 02: Positions is one joint model anchored on the A site; the site choice does not apply there
         shiny::conditionalPanel(sprintf("input['%s'] !== 'positions'", ns("view")),

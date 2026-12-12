@@ -193,6 +193,8 @@ test_that("module server: chips, headline, views, groups, gene jump", {
     r <- view_request()
     expect_s3_class(r, "rc_view_request"); expect_equal(r$level, "single_locus"); expect_equal(r$locus$id, "ENST1")
     expect_equal(current_view <- session$returned$current_view()$level, "stop_atlas")
+    # QA-13: the Absolute pause scale (set above) is in the share link
+    expect_match(app_share_link_url(session$returned$current_view()), "scale=absolute", fixed = TRUE)
   })
 })
 

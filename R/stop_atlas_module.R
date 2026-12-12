@@ -341,7 +341,28 @@ stop_atlas_server <- function(id = "stop_atlas", subset = shiny::reactive(NULL),
         for (j in names(d)[num]) data.table::set(d, j = j, value = signif(d[[j]], 5))
         data.table::fwrite(d, file)
       })
-    list(current_view = shiny::reactive(rc_view_request("stop_atlas", subset())), view_request = shiny::reactive(view_request()),
+    # QA-13: the pause scale (Absolute / Relative) travels with the share link and is restored from it
+    shiny::observeEvent(request(), {
+      sc <- stop_atlas_request_scale(request())
+      if (!is.null(sc)) shinyWidgets::updateRadioGroupButtons(session, "pause_scale", selected = sc)
+    })
+    current_view <- shiny::reactive(rc_view_request("stop_atlas", subset(), settings = stop_atlas_share_settings(input$pause_scale)))
+    list(current_view = current_view, view_request = shiny::reactive(view_request()),
          shown_table = shown_table, selection = selection)
   })
+}
+
+#' Share-link setting of the stop codon pause scale: scale=absolute for "Absolute" (default relative; QA-13)
+#' @param pause_scale input value ("pause" absolute, "pause_rel" relative)
+#' @keywords internal
+stop_atlas_share_settings <- function(pause_scale) {
+  if (identical(pause_scale, "pause")) list(scale = "absolute") else list()
+}
+
+#' Pause-scale input value of a stop-codon request (`scale=absolute|relative`), NULL when absent (QA-13)
+#' @param r rc_view_request
+#' @keywords internal
+stop_atlas_request_scale <- function(r) {
+  if (!is_rc_view_request(r) || !identical(r$level, "stop_atlas")) return(NULL)
+  switch(rc_view_request_setting(r, "scale") %||% "", absolute = "pause", relative = "pause_rel", NULL)
 }

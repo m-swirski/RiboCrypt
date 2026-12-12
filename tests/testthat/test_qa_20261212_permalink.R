@@ -56,3 +56,21 @@ test_that("QA-08: the Heatmap link keeps a non-default minimum reads per library
     expect_match(app_share_link_url(session$userData$views$single_locus()), "min_reads=1000", fixed = TRUE)
   })
 })
+
+test_that("QA-13: the stop codon link keeps the Absolute pause scale", {
+  expect_equal(stop_atlas_share_settings("pause"), list(scale = "absolute"))
+  expect_equal(stop_atlas_share_settings("pause_rel"), list())
+  r <- app_share_link_parse(app_share_link_url(rc_view_request("stop_atlas", settings = stop_atlas_share_settings("pause"))))$request
+  expect_equal(stop_atlas_request_scale(r), "pause")
+  expect_equal(stop_atlas_request_scale(rc_view_request("stop_atlas", settings = list(scale = "relative"))), "pause_rel")
+  expect_null(stop_atlas_request_scale(rc_view_request("stop_atlas")))
+  expect_null(stop_atlas_request_scale(rc_view_request("tis_atlas", settings = list(scale = "absolute"))))
+  # module wiring: test_stop_atlas.R (module server test)
+  # the app's Copy link reads the module's view once the page was opened
+  shiny::testServer(qa_views_server, {
+    st <- session$userData$state
+    expect_null(session$userData$views$stop_atlas()$settings)
+    st$views$stop_atlas <- rc_view_request("stop_atlas", settings = list(scale = "absolute"))
+    expect_equal(session$userData$views$stop_atlas()$settings$scale, "absolute")
+  })
+})

@@ -242,7 +242,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         if (nzchar(rank_options()$table_key)) paste(key, rank_options()$table_key, sep = ":") else key
       })
       megabrowser_rank_server(input, session, df, metadata_plus, controller, gene_name_list, id,
-                              go_to_locus = function(locus) go_to_locus(locus))
+                              go_to_locus = function(locus) go_to_locus(locus), selection = function() subset())
       subset_colours <- reactive(if (is.null(active_subset())) NULL else rc_subset_group_colours(active_subset()))
       subset_colour_key <- reactive(if (is.null(subset_colours())) "none" else paste(subset_colours(), collapse = ""))
       # Raw counts of the subset's libraries: CDS share and relative colours use P-sites, not the

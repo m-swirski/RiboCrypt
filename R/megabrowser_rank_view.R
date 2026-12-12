@@ -901,6 +901,22 @@ megabrowser_apply_preset_state <- function(session, state) {
   invisible(values)
 }
 
+#' Success message of the Fig. 6C preset: which libraries it applies to (QA7-F6-B)
+#'
+#' The preset keeps the scope: with an active selection it ranks only that selection's libraries, the
+#' paper figure ranks every human library (selection scope: all libraries).
+#' @param selection rc_subset or NULL (no selection: the whole collection)
+#' @return character(1)
+#' @keywords internal
+megabrowser_fig6c_scope_message <- function(selection) {
+  if (is.null(selection)) return("Fig. 6C settings applied to all libraries of this collection: plotting ATF4 ranked by ISR score.")
+  n <- length(unique(rc_subset_runs(selection)))
+  label <- if (length(selection$label) == 1L && nzchar(selection$label)) sprintf(" '%s'", selection$label) else ""
+  sprintf(paste("Fig. 6C settings applied to the current selection%s (%s libraries): plotting ATF4 ranked by ISR score.",
+                "The paper figure ranks every human library: set the selection to all libraries for it."),
+          label, format(n, big.mark = ","))
+}
+
 #' The rank view controls of the View options drawer
 #' @keywords internal
 megabrowser_rank_controls <- function(ns) {
@@ -946,8 +962,10 @@ megabrowser_ratio_label <- function(regions, preset = megabrowser_fig6c_preset()
 #' Server side of the rank view controls: rank choices, sidebar side / width and the Fig. 6C preset
 #' @param metadata_plus reactive, metadata with the collection's product columns
 #' @param go_to_locus function(list(gene, tx)): select the isoform and plot
+#' @param selection function returning the active rc_subset or NULL (the preset keeps it; QA7-F6-B)
 #' @keywords internal
-megabrowser_rank_server <- function(input, session, df, metadata_plus, controller, gene_name_list, id, go_to_locus) {
+megabrowser_rank_server <- function(input, session, df, metadata_plus, controller, gene_name_list, id, go_to_locus,
+                                    selection = function() NULL) {
   ns <- session$ns
   observe({
     choices <- megabrowser_rank_choices(metadata_plus())
@@ -985,7 +1003,7 @@ megabrowser_rank_server <- function(input, session, df, metadata_plus, controlle
     if (v$enrichment_metadata %in% names(metadata_plus()))
       updateSelectizeInput(session, "enrichment_metadata", selected = v$enrichment_metadata,
                            choices = c("Grouping" = "grouping", stats::setNames(names(metadata_plus()), names(metadata_plus()))), server = TRUE)
-    showNotification("Paper preset (Fig. 6C) set: plotting ATF4 ranked by ISR score.", type = "message")
+    showNotification(megabrowser_fig6c_scope_message(selection()), type = "message", duration = 8)
     # the Settings values take effect on Plot: plot after they have reached the server
     locus <- list(gene = genes$label[hit], tx = preset$tx)
     shinyjs::delay(700, go_to_locus(locus))

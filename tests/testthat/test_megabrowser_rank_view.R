@@ -348,3 +348,16 @@ test_that("QA7-H04: the preset applier sends every control of the state", {
   expect_setequal(names(sent), c(names(st$settings), names(st$view)))
   expect_identical(sent$rank_by$value, ""); expect_false(sent$anchor_fc$value); expect_equal(as.numeric(sent$anchor_bin$value), 1)
 })
+
+test_that("QA7-F6-B: the Fig. 6C preset says it applies to the current selection, not every human library", {
+  tip <- megabrowser_fig6c_tooltip()
+  expect_match(tip, "current selection", fixed = TRUE)
+  expect_no_match(tip, "every human library ranked", fixed = TRUE)
+  html <- as.character(megabrowser_view_controls(shiny::NS("mb")))
+  expect_match(html, "Apply the Fig. 6C settings to the current selection", fixed = TRUE)
+  expect_match(megabrowser_fig6c_scope_message(NULL), "all libraries of this collection", fixed = TRUE)
+  sel <- rc_subset(list(DMSO = paste0("SRR", 1:8), ISRIB = paste0("SRR", 9:16)), "Homo sapiens", label = "two groups")
+  msg <- megabrowser_fig6c_scope_message(sel)
+  expect_match(msg, "current selection 'two groups' (16 libraries)", fixed = TRUE)
+  expect_match(msg, "every human library", fixed = TRUE)
+})

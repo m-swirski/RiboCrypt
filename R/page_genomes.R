@@ -177,6 +177,9 @@ genomes_server <- function(id, all_exp, metadata, collections = all_exp$name) {
                                              export = TRUE, escape = FALSE, digits = NULL))
     row <- shiny::reactive({
       i <- input$table_rows_selected
+      # QA round 3, 10: a selected row the search / column filters hide has no details card and no action
+      shown <- input$table_rows_all
+      if (!is.null(shown) && !isTRUE(i %in% shown)) return(NULL)
       if (length(i) == 1L && i <= nrow(tab)) tab[i] else NULL
     })
     output$card <- shiny::renderUI({

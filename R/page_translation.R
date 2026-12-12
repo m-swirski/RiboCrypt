@@ -327,13 +327,13 @@ translation_data_server <- function(input, output, session, browser_options=NULL
       if(!is.null(input$pathway)&&nzchar(input$pathway))z<-z[z$GO_ID==input$pathway,] else {shiny::req(input$gene);z<-z[z$gene_id==input$gene,]}
       z
     })
-    output$candidates<-rc_render_table({z<-as.data.frame(candidates());cols<-intersect(c('symbol','gene_id','GO_name','GO_ID','TE_rank','TE_percentile','RNA_percentile','term_TE_AUROC','term_RNA_AUROC','TE_mean_abs_rho','all_models_pass'),names(z));rc_table(z[,cols,drop=FALSE],selection='single',page_length=10L)})
+    output$candidates<-rc_render_table({z<-as.data.frame(candidates());shiny::validate(shiny::need(nrow(z)>0,translation_go_empty_message(input$broad,input$pathway)));cols<-intersect(c('symbol','gene_id','GO_name','GO_ID','TE_rank','TE_percentile','RNA_percentile','term_TE_AUROC','term_RNA_AUROC','TE_mean_abs_rho','all_models_pass'),names(z));rc_table(z[,cols,drop=FALSE],selection='single',page_length=10L)})
     shiny::observeEvent(input$candidates_rows_selected,{i<-input$candidates_rows_selected;if(length(i)){g<-candidates()$gene_id[i[1]];shiny::updateSelectizeInput(session,'gene',selected=g)}})
     output$term_performance<-plotly::renderPlotly({shiny::req(input$mode=='What functions are suggested?');b<-go_bundle();z<-b$terms;plotly::plot_ly(z,x=~RNA_AUROC,y=~TE_AUROC,text=~paste(GO_name,GO_ID,'members:',n_genes),type='scattergl',mode='markers') |>
       plotly::layout(xaxis=list(title='RNA leave-one-gene-out AUROC'),yaxis=list(title='TE leave-one-gene-out AUROC'),shapes=list(list(type='line',x0=0,y0=0,x1=1,y1=1,line=list(dash='dash',color='gray'))))})
     output$members<-rc_render_table({
       shiny::req(input$mode=='What functions are suggested?');b<-go_bundle();term<-input$pathway
-      if(is.null(term)||!nzchar(term)){z<-candidates();shiny::validate(shiny::need(nrow(z)>0,'No candidate rows for this gene in the selected evidence set. Choose a pathway or include exploratory candidates.'));term<-z$GO_ID[1]}
+      if(is.null(term)||!nzchar(term)){z<-candidates();shiny::validate(shiny::need(nrow(z)>0,translation_go_empty_message(input$broad,input$pathway)));term<-z$GO_ID[1]}
       m<-b$memberships[b$memberships$GO_ID==term,];m$status<-'Known GO member';rc_table(m,page_length=10L)
     })
     invisible(list(base=base))
@@ -444,3 +444,12 @@ translation_qc_arm_counts <- function(before, after) {
 translation_direction_label <- function(r) sprintf('Effects are %s minus %s (comparison minus reference, log\u2082): RNA, Ribo and \u0394TE > 0 mean higher in %s than in %s.%s',
   r$comparison,r$reference,r$comparison,r$reference,if(isTRUE(r$descriptive))' Descriptive mode: FDR and significance do not apply.' else '')
 translation_fdr_text <- function(fdr, descriptive) if(isTRUE(descriptive))rep('not applicable (descriptive)',length(fdr)) else as.character(signif(fdr,3))
+
+# QA4-19: an empty GO view means no row passed this evidence tier, not that the gene has no function
+translation_go_empty_message <- function(broad=FALSE, pathway=NULL) {
+  next_step<-if(length(pathway)&&nzchar(pathway))'Next: choose another pathway, or clear the pathway (Selected gene) to return to the gene.' else
+    if(isTRUE(broad))'Next: choose a pathway to see its known members, or pick another gene.' else
+    "Next: tick 'Include broader exploratory GO candidates' (Atlas settings) or choose a pathway."
+  paste(if(isTRUE(broad))'No rows passed this evidence tier (including exploratory candidates).' else 'No rows passed this evidence tier.',
+    'This is not evidence that the gene has no function.',next_step)
+}

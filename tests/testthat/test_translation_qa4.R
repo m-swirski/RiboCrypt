@@ -61,3 +61,13 @@ test_that('QA4-16: results are comparison minus reference; descriptive mode hide
   html<-as.character(translation_body_ui('te'))
   expect_match(html,'data-display-if="!input.descriptive"',fixed=TRUE);expect_match(html,'display filter only',fixed=TRUE)
 })
+
+test_that('QA4-19: GO empty state names the evidence tier and the next action, disclaimer kept',{
+  m<-translation_go_empty_message(FALSE)
+  expect_match(m,'No rows passed this evidence tier',fixed=TRUE);expect_match(m,'not evidence that the gene has no function',fixed=TRUE)
+  expect_match(m,'Include broader exploratory GO candidates',fixed=TRUE)
+  expect_match(translation_go_empty_message(TRUE),'including exploratory',fixed=TRUE)
+  expect_match(translation_go_empty_message(FALSE,'GO:1'),'clear the pathway',fixed=TRUE)
+  expect_match(as.character(translation_body_ui('te')),'neither probabilities|not probabilities or candidate-level significance')
+  expect_false(grepl('No candidate rows for this gene',paste(deparse(body(translation_data_server)),collapse=' '),fixed=TRUE))
+})

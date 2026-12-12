@@ -171,6 +171,7 @@ RiboCrypt_app <- function(
     rc_first_render_script(),  # input$rc_first_render: the landing tab has rendered (idle work for hidden pages waits)
     rc_selectize_type_replace_script(),  # single selectize boxes: typing replaces the value (no Backspace first)
     rc_selectize_server_value_script(),  # server-side selectize updates show the value before the choices arrive
+    rc_no_webgl_notice_script(),  # one "no WebGL" notice instead of plotly's overlay per graph (QA 2026-12-12 #20)
     rc_home_preload_ui(home_enabled, all_exp, metadata, all_exp_meta$name),  # atlas data in the page
     plotly_startup_dependencies(browser_options[["plot_on_start"]]),
     rc_observatory_plotly_preload(!is.null(all_exp_meta) && nrow(all_exp_meta) > 0L,

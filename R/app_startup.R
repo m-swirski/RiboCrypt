@@ -430,3 +430,15 @@ rc_plotly_session_load <- function(session = shiny::getDefaultReactiveDomain(), 
   shiny::insertUI("head", "beforeEnd", ui = htmltools::tagList(dep), immediate = TRUE, session = session)
   invisible(TRUE)
 }
+
+#' One app-wide "no WebGL" notice instead of plotly's overlay on every graph (inst/js/no_webgl_notice.js)
+#'
+#' plotly.js covers each graph whose WebGL context fails with a grey "WebGL is not supported by your browser"
+#' overlay (div.no-webgl): a Tracks view showed several, more after each redraw (QA 2026-12-12 #20). The script
+#' hides those overlays (axes and SVG parts stay visible) and shows one dismissible capability notice.
+#' @return a script tag
+#' @keywords internal
+rc_no_webgl_notice_script <- function() {
+  shiny::tags$script(shiny::HTML(paste(readLines(system.file("js", "no_webgl_notice.js", package = "RiboCrypt"), warn = FALSE),
+                                       collapse = "\n")))
+}

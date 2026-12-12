@@ -150,6 +150,7 @@ rc_app_v2_state <- function() {
        gene = shiny::reactiveVal(NULL),  # gene: NULL or list(id, label, input), rc_context_bar.R
        species = shiny::reactiveVal(NULL),  # species: organism shared by all pages (species_pairing.R)
        species_pending = new.env(),  # species_pending$collection / $tracks: list(org, time) of follower switches in flight
+       tracks_subset = shiny::reactiveVal(NULL),  # QA-05/06/07: subset Single locus > Tracks draws (context bar)
        origin = shiny::reactiveVal(NULL))  # origin: NULL or list(tab, label): page a jump came from (rc_back_link.R)
 }
 

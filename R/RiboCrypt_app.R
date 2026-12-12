@@ -247,7 +247,7 @@ RiboCrypt_app <- function(
       "browser", all_exp, without_readlengths_env, df,
       experiments, tx, cds, libs, org, gene_name_list,
       rv, browser_options, templates = templates,
-      selection = list(subset = v2$subset, collection = v2$collection, request = v2$request,
+      selection = list(subset = v2$subset, collection = v2$collection, request = v2$request, shown = v2$tracks_subset,
                        known_runs = selection_tracks_known_runs_fn(metadata))
     )
     rc_context_bar_server(input, output, session, v2, gene_index = gene_name_list)

@@ -124,3 +124,44 @@ test_that("QA-19: codon atlas site travels in the request", {
   expect_match(app_share_link_url(r, collection = "all_samples-Homo_sapiens"),
                "level=codon_atlas&run=ERR2812352&site=P&collection=all_samples-Homo_sapiens", fixed = TRUE)
 })
+
+test_that("QA-05/06/07: the header names a plot-local Tracks subset next to the selection", {
+  liver <- rc_subset(list(liver = paste0("SRR", 1:3)), "Homo sapiens", label = "liver")
+  sel <- rc_subset(list(liver = paste0("SRR", 1:3), brain = paste0("SRR", 4:5)), "Homo sapiens", label = "liver + brain")
+  # 05: link replay, no selection in the header
+  m <- rc_context_model(NULL, NULL, shown = liver)
+  expect_equal(m$local$n, 3L)
+  expect_match(m$description, "Plot shows 'liver' (3 libraries), not the selection. Selection: No selection", fixed = TRUE)
+  html <- as.character(rc_context_bar_content(m))
+  expect_match(html, "rc-ctx-chip-local"); expect_match(html, "Plot: liver")
+  # 06: QC -> Tracks single run while liver + brain is selected
+  run <- rc_subset(list(ERR2812352 = "ERR2812352"), "Homo sapiens", label = "ERR2812352")
+  expect_match(rc_context_model(NULL, sel, shown = run)$description, "Plot shows 'ERR2812352' (1 library)", fixed = TRUE)
+  # the plot shows the selection: no local chip
+  expect_null(rc_context_model(NULL, sel, shown = sel)$local)
+  expect_null(rc_context_model(NULL, sel)$local)
+  # 07: another species is named
+  yeast <- rc_subset(list(SRR1049093 = "SRR1049093"), "Saccharomyces cerevisiae", label = "SRR1049093")
+  expect_equal(rc_context_local_scope(yeast, NULL, "Homo sapiens")$organism, "Saccharomyces cerevisiae")
+  expect_null(rc_context_local_scope(run, NULL, "Homo sapiens")$organism)
+  # 07: the address bar names the locus drawn and the run's species
+  r <- rc_view_request("single_locus", yeast, locus = "ATF4-ENSG00000128272", target = "browser")
+  q <- browser_request_shown_query(r, "YEL009C")
+  expect_match(q, "locus=YEL009C", fixed = TRUE)
+  expect_match(q, "collection=all_samples-Saccharomyces_cerevisiae", fixed = TRUE)
+  expect_false(grepl("ATF4", q))
+  expect_equal(app_share_link_parse(q)$request$subset$groups, yeast$groups)
+  expect_null(browser_request_shown_query(r, ""))
+})
+
+test_that("QA-05/06: Tracks publishes the subset it draws to the app state", {
+  shown <- shiny::reactiveVal(NULL); sel <- shiny::reactiveVal(NULL); req <- shiny::reactiveVal(NULL)
+  liver <- rc_subset(list(liver = c("SRR1", "SRR2")), "Homo sapiens", label = "liver")
+  shiny::testServer(function(input, output, session) {
+    browser_selection_server(input, session, list(subset = sel, collection = shiny::reactive(NULL), request = req, shown = shown),
+                             df = shiny::reactive(NULL), all_exp = NULL, gene_name_list = shiny::reactive(NULL), rv = shiny::reactiveValues())
+  }, {
+    sel(liver); session$flushReact()
+    expect_identical(shown()$hash, liver$hash)
+  })
+})

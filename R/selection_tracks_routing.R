@@ -523,7 +523,8 @@ selection_tracks_collection <- function(organism, active = NULL, all_exp = NULL)
 #' in the Heatmap). A request without a subset keeps the active selection. Resolves the subset to a routing
 #' table (selection_tracks_routes()) when the subset's organism matches the experiment open in Tracks, and
 #' applies the request's locus (gene / isoform) and draws.
-#' @param selection NULL (no app v2 state: Tracks as before) or list(subset, collection, request) of reactives
+#' @param selection NULL (no app v2 state: Tracks as before) or list(subset, collection, request, shown (optional
+#'  reactiveVal that receives the subset drawn)) of reactives
 #' @return list(active = reactive(NULL | list(routes, collection, label)), subset = reactive(rc_subset Tracks
 #'  draws, or NULL), connect_arrival = function(pending))
 #' @keywords internal
@@ -535,6 +536,9 @@ browser_selection_server <- function(input, session, selection, df, all_exp, gen
   }
   track_subset <- shiny::reactiveVal(NULL)
   shiny::observeEvent(selection$subset(), track_subset(selection$subset()), ignoreNULL = FALSE)
+  # QA-05/06/07: the subset drawn is published (selection$shown, v2$tracks_subset) so the header can say
+  # when Tracks shows a one-off subset (link replay, QC / Samples -> Tracks) instead of the selection
+  if (shiny::is.reactive(selection$shown)) shiny::observe(selection$shown(track_subset()))
   active <- shiny::reactive({
     x <- track_subset()
     if (is.null(x) || isFALSE(input$use_selection)) return(NULL)
@@ -622,14 +626,47 @@ browser_selection_server <- function(input, session, selection, df, all_exp, gen
       }
     })
     # after a species switch the gene list changes: apply the waiting request then
+    url_fix <- shiny::reactiveVal(NULL)
     shiny::observeEvent(gene_name_list(), {
       w <- waiting()
       shiny::req(w)
       if (Sys.time() > w$until) return(waiting(NULL))
-      if (apply_locus(w)) waiting(NULL)
+      if (apply_locus(w)) return(waiting(NULL))
+      # QA-07: the locus is not in the new species (Tracks draws its default gene): the address bar
+      # must name the locus drawn, not the one of the request
+      if (is.null(url_fix())) {
+        shiny::showNotification(sprintf("%s is not in %s: Tracks shows its default gene.", w$locus$gene %||% w$locus$id,
+                                        w$subset$organism %||% w$organism %||% "this species"), type = "warning", duration = 8)
+        url_fix(w)
+      }
     }, ignoreInit = TRUE)
+    shiny::observeEvent(input$tx, {
+      w <- url_fix()
+      shiny::req(w, nzchar(input$tx %||% ""), !is.null(root))
+      url_fix(NULL)
+      q <- browser_request_shown_query(w, input$tx)
+      if (!is.null(q)) shiny::updateQueryString(rc_history_entry("browser", q), mode = "replace", session = root)
+    })
   }
   list(active = active, subset = shiny::reactive(track_subset()), connect_arrival = connect_arrival)
+}
+
+#' Share-link query of a track request with the locus Tracks actually draws (QA-07)
+#'
+#' A cross-species request (e.g. Samples -> Tracks of a yeast run while the app gene is human ATF4) draws
+#' the new species' default gene; the address bar then names that gene and the request's species collection.
+#' @param r rc_view_request (single locus, target browser)
+#' @param tx character(1), transcript drawn
+#' @return character(1) query ("?level=...") or NULL
+#' @keywords internal
+browser_request_shown_query <- function(r, tx) {
+  if (!is_rc_view_request(r) || !is.character(tx) || length(tx) != 1L || is.na(tx) || !nzchar(tx)) return(NULL)
+  org <- r$subset$organism %||% r$organism
+  shown <- tryCatch(rc_view_request("single_locus", r$subset, locus = tx, target = "browser", organism = r$organism),
+                    error = function(e) NULL)
+  if (is.null(shown)) return(NULL)
+  col <- if (is.character(org) && length(org) == 1L && nzchar(org)) paste0("all_samples-", gsub(" ", "_", org))
+  sub("^[^?]*", "", app_share_link_url(shown, "", collection = col))
 }
 
 #' Is this a request for the track browser (single locus, target "browser")?

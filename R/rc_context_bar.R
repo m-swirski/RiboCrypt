@@ -79,7 +79,7 @@ rc_subset_describe <- function(x) {
 #' @param max_groups groups shown as chips; the rest are summarised as "+k more"
 #' @return list(species, collection, total, groups = data.frame(name, n, description), more, description)
 #' @noRd
-rc_context_model <- function(collection, subset, max_groups = 4L) {
+rc_context_model <- function(collection, subset, max_groups = 4L, shown = NULL) {
   species <- if (is.null(collection)) NA_character_ else
     tryCatch(as.character(BiocGenerics::organism(collection)), error = function(e) NA_character_)
   total <- if (is.null(collection)) NA_integer_ else tryCatch(nrow(collection), error = function(e) NA_integer_)
@@ -96,9 +96,33 @@ rc_context_model <- function(collection, subset, max_groups = 4L) {
     groups$colour <- unname(rc_subset_group_colours(subset)[g])  # the Select page's group colours
   }
   more <- max(0L, nrow(groups) - max_groups)
+  local <- rc_context_local_scope(shown, subset, species)
+  if (!is.null(local)) description <- paste0(local$text, " Selection: ", description)
   list(species = species, collection = if (is.null(collection)) NA_character_ else ORFik::name(collection),
        total = total, groups = utils::head(groups, max_groups), more = more, description = description,
-       label = if (is.null(subset)) "All" else subset$label)
+       label = if (is.null(subset)) "All" else subset$label, local = local)
+}
+
+#' Plot-local scope of the page shown (QA-05/06/07)
+#'
+#' Single locus > Tracks can draw a one-off subset (a shared link's subset, a run opened from QC or Samples,
+#' possibly of another species) that is not the active selection. The header then says what the plot shows
+#' next to the selection instead of only the selection.
+#' @param shown rc_subset the page draws, or NULL
+#' @param subset active rc_subset or NULL
+#' @param species character(1), species of the header (NA when none)
+#' @return NULL (the plot shows the selection) or list(label, n, organism, text)
+#' @noRd
+rc_context_local_scope <- function(shown, subset, species = NA_character_) {
+  if (!is_rc_subset(shown)) return(NULL)
+  if (is_rc_subset(subset) && identical(shown$hash, subset$hash)) return(NULL)
+  n <- length(unique(unlist(shown$groups, use.names = FALSE)))
+  other <- is.character(shown$organism) && length(shown$organism) == 1L && !is.na(shown$organism) &&
+    is.character(species) && length(species) == 1L && !is.na(species) && !identical(shown$organism, species)
+  label <- shown$label %||% "subset"
+  list(label = label, n = n, organism = if (other) shown$organism,
+       text = sprintf("Plot shows '%s' (%s %s%s), not the selection.", label, format(n, big.mark = ","),
+                      if (n == 1L) "library" else "libraries", if (other) paste0(", ", shown$organism) else ""))
 }
 
 #' Bar HTML from the model
@@ -117,6 +141,10 @@ rc_context_bar_content <- function(m) {
       lapply(seq_len(nrow(m$groups)), function(i) chip(m$groups$name[i], m$groups$n[i], m$groups$description[i] %||% m$description,
                                                        colour = if (nrow(m$groups) > 1L) m$groups$colour[i])),
       if (m$more > 0L) tags$span(class = "rc-ctx-chip rc-ctx-more", title = m$description, paste0("+", m$more, " more"))),
+    # QA-05/06/07: the plot shows a one-off subset, not the selection
+    if (!is.null(m$local)) tags$span(class = "rc-ctx-local", role = "status",
+      chip(paste0("Plot: ", m$local$label, if (!is.null(m$local$organism)) paste0(" (", m$local$organism, ")")),
+           m$local$n, m$local$text, cls = "rc-ctx-chip-local")),
     tags$span(class = "rc-ctx-desc", m$description))
 }
 
@@ -179,7 +207,11 @@ rc_context_bar_js <- function() {
 #' @param gene_index reactive app gene list (value, label) or NULL: symbols for gene boxes that hold bare gene ids
 #' @noRd
 rc_context_bar_server <- function(input, output, session, v2, gene_index = NULL) {
-  output$rc_ctx_selection <- shiny::renderUI(rc_context_bar_content(rc_context_model(v2$collection(), v2$subset())))
+  output$rc_ctx_selection <- shiny::renderUI({
+    # QA-05/06/07: on Tracks, the subset it draws (when it is not the selection)
+    shown <- if (identical(input$navbarID, "browser") && shiny::is.reactive(v2$tracks_subset)) v2$tracks_subset()
+    rc_context_bar_content(rc_context_model(v2$collection(), v2$subset(), shown = shown))
+  })
   # The gene of the gene page the user is on: its gene box when it changes, and again when the tab is shown.
   # Gene boxes of pages that are not shown are not read: they get their default gene while the app starts, which
   # would replace the gene of a link (#gene_card?gene=ALB) or of the page the user is on.

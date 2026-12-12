@@ -336,6 +336,9 @@ rc_level_current_views <- function(input, state) {
   ok <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
   list(
     single_locus = shiny::reactive({
+      # QA7-F6-A: the Heatmap's own view once it has plotted (committed transcript + paper preset id)
+      committed <- if (!is.null(state$views)) state$views[["single_locus_megabrowser"]]
+      if (is_rc_view_request(committed)) return(committed)
       tx <- input[["browser_allsamp-tx"]]
       if (ok(tx)) rc_view_request("single_locus", state$subset(), locus = tx, target = "megabrowser",
                                   settings = megabrowser_share_settings(input[["browser_allsamp-min_count"]]))  # QA-08

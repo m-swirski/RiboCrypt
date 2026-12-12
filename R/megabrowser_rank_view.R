@@ -909,6 +909,104 @@ megabrowser_fig6c_preset <- function() {
                    colorbar_below = TRUE, axis_title = TRUE, rank_stats = TRUE))
 }
 
+#' Defaults of the rank view controls (megabrowser_rank_controls()), the state a preset resets
+#' @keywords internal
+megabrowser_rank_view_defaults <- function() {
+  list(rank_by = "", rank_stretch = FALSE, rank_breaks = "90", anchor_fc = FALSE, anchor_region = "",
+       anchor_rows = "0-50", anchor_clip = 4, anchor_bin = 1, rank_smooth = 0, rank_ratio = "", view_window = "",
+       sidebar_right = FALSE, sidebar_width = 8, model_top = FALSE, model_regions = "", profile_dark = FALSE,
+       x_origin = "", colorbar_below = FALSE, axis_title = FALSE, rank_stats = FALSE)
+}
+
+#' Full control state of a paper preset (QA7-H04)
+#'
+#' Every preset sets the same controls: the ones it does not use are reset to their defaults, so a preset
+#' gives the same state from a clean page and after another preset or hand edits (Fig. 2D after Fig. 6C
+#' kept the ISR ranking, anchor fold change and 3-nt position bin).
+#' @param preset "fig2d" (megabrowser_paper_preset()) or "fig6c" (megabrowser_fig6c_preset())
+#' @param default_normalization the page's default normalization (first megabrowser normalization)
+#' @return list(settings = Settings inputs, view = rank view inputs (megabrowser_rank_view_defaults() names))
+#' @keywords internal
+megabrowser_preset_state <- function(preset = c("fig2d", "fig6c"),
+                                     default_normalization = unname(megabrowser_normalizations())[1]) {
+  preset <- match.arg(preset)
+  view <- megabrowser_rank_view_defaults()
+  settings <- list(region_type = "leader+cds", min_count = 100L, kmer = 1L, frame = FALSE,
+                   normalization = default_normalization, relative_reference = FALSE,
+                   collapsed_clusters = FALSE, collapsed_translons = FALSE)
+  if (preset == "fig2d") {
+    p <- megabrowser_paper_preset()
+    settings[c("region_type", "min_count", "kmer", "normalization")] <- list(p$region_type, p$min_count, p$kmer, p$normalization)
+    settings$relative_reference <- TRUE
+  } else {
+    p <- megabrowser_fig6c_preset()
+    settings <- utils::modifyList(settings, p$settings)
+    view <- utils::modifyList(view, p$view[intersect(names(p$view), names(view))])
+  }
+  list(settings = settings, view = view)
+}
+
+#' Versioned preset ids of share links (`preset=`; QA7-F6-A): id -> megabrowser_preset_state() name
+#' @keywords internal
+megabrowser_share_preset_ids <- function() c(fig6c_v1 = "fig6c")
+
+#' Share-link preset id of the current controls: the id whose full state the inputs equal, else NULL
+#' @param values named list (or shiny input) of the megabrowser inputs
+#' @return character(1) preset id or NULL
+#' @keywords internal
+megabrowser_share_preset <- function(values) {
+  for (id in names(megabrowser_share_preset_ids())) {
+    st <- megabrowser_preset_state(megabrowser_share_preset_ids()[[id]])
+    want <- c(st$settings, st$view)
+    same <- vapply(names(want), function(k) {
+      v <- values[[k]]
+      length(v) == 1L && !is.na(v) && identical(as.character(v), as.character(want[[k]]))
+    }, logical(1))
+    if (all(same)) return(id)
+  }
+  NULL
+}
+
+#' Preset state of a share link's `preset=` id, NULL for none or an unknown id
+#' @param r rc_view_request or NULL
+#' @keywords internal
+megabrowser_request_preset <- function(r) {
+  id <- rc_view_request_setting(r, "preset")
+  if (is.null(id) || !id %in% names(megabrowser_share_preset_ids())) return(NULL)
+  megabrowser_preset_state(megabrowser_share_preset_ids()[[id]])
+}
+
+#' Send a preset state (megabrowser_preset_state()) to the inputs
+#' @keywords internal
+megabrowser_apply_preset_state <- function(session, state) {
+  values <- c(state$settings, state$view)
+  for (id in names(values)) {
+    v <- values[[id]]
+    if (id == "kmer") updateSliderInput(session, id, value = v)
+    else if (id %in% c("region_type", "normalization", "rank_by")) updateSelectizeInput(session, id, selected = v)
+    else if (is.logical(v)) updateCheckboxInput(session, id, value = v)
+    else if (is.numeric(v)) updateNumericInput(session, id, value = v)
+    else updateTextInput(session, id, value = v)
+  }
+  invisible(values)
+}
+
+#' Success message of the Fig. 6C preset: which libraries it applies to (QA7-F6-B)
+#'
+#' The preset keeps the scope: with an active selection it ranks only that selection's libraries, the
+#' paper figure ranks every human library (selection scope: all libraries).
+#' @param selection rc_subset or NULL (no selection: the whole collection)
+#' @return character(1)
+#' @keywords internal
+megabrowser_fig6c_scope_message <- function(selection) {
+  if (is.null(selection)) return("Fig. 6C settings applied to all libraries of this collection: plotting ATF4 ranked by ISR score.")
+  n <- length(unique(rc_subset_runs(selection)))
+  label <- if (length(selection$label) == 1L && nzchar(selection$label)) sprintf(" '%s'", selection$label) else ""
+  sprintf(paste("Fig. 6C settings applied to the current selection%s (%s libraries): plotting ATF4 ranked by ISR score.",
+                "The paper figure ranks every human library: set the selection to all libraries for it."),
+          label, format(n, big.mark = ","))
+}
+
 #' The rank view controls of the View options drawer
 #' @keywords internal
 megabrowser_rank_controls <- function(ns) {
@@ -955,8 +1053,10 @@ megabrowser_ratio_label <- function(regions, preset = megabrowser_fig6c_preset()
 #' Server side of the rank view controls: rank choices, sidebar side / width and the Fig. 6C preset
 #' @param metadata_plus reactive, metadata with the collection's product columns
 #' @param go_to_locus function(list(gene, tx)): select the isoform and plot
+#' @param selection function returning the active rc_subset or NULL (the preset keeps it; QA7-F6-B)
 #' @keywords internal
-megabrowser_rank_server <- function(input, session, df, metadata_plus, controller, gene_name_list, id, go_to_locus) {
+megabrowser_rank_server <- function(input, session, df, metadata_plus, controller, gene_name_list, id, go_to_locus,
+                                    selection = function() NULL) {
   ns <- session$ns
   observe({
     choices <- megabrowser_rank_choices(metadata_plus())
@@ -989,23 +1089,12 @@ megabrowser_rank_server <- function(input, session, df, metadata_plus, controlle
                        type = "warning", duration = 10)
       return()
     }
-    s <- preset$settings; v <- preset$view
-    updateSelectizeInput(session, "region_type", selected = s$region_type)
-    updateNumericInput(session, "min_count", value = s$min_count)
-    updateSliderInput(session, "kmer", value = s$kmer)
-    updateCheckboxInput(session, "frame", value = s$frame)
-    for (box in c("collapsed_clusters", "collapsed_translons")) updateCheckboxInput(session, box, value = FALSE)
-    updateSelectizeInput(session, "rank_by", selected = v$rank_by)
-    for (box in c("rank_stretch", "anchor_fc", "sidebar_right", "model_top", "profile_dark", "colorbar_below", "axis_title", "rank_stats"))
-      updateCheckboxInput(session, box, value = v[[box]])
-    for (text in c("rank_breaks", "anchor_region", "anchor_rows", "rank_ratio", "view_window", "model_regions", "x_origin"))
-      updateTextInput(session, text, value = v[[text]])
-    for (number in c("anchor_clip", "anchor_bin", "rank_smooth", "sidebar_width"))
-      updateNumericInput(session, number, value = v[[number]])
+    v <- preset$view
+    megabrowser_apply_preset_state(session, megabrowser_preset_state("fig6c"))
     if (v$enrichment_metadata %in% names(metadata_plus()))
       updateSelectizeInput(session, "enrichment_metadata", selected = v$enrichment_metadata,
                            choices = c("Grouping" = "grouping", stats::setNames(names(metadata_plus()), names(metadata_plus()))), server = TRUE)
-    showNotification("Paper preset (Fig. 6C) set: plotting ATF4 ranked by ISR score.", type = "message")
+    showNotification(megabrowser_fig6c_scope_message(selection()), type = "message", duration = 8)
     # the Settings values take effect on Plot: plot after they have reached the server
     locus <- list(gene = genes$label[hit], tx = preset$tx)
     shinyjs::delay(700, go_to_locus(locus))

@@ -20,9 +20,7 @@ megabrowser_view_controls <- function(ns) {
         # rank view preset (megabrowser_rank_view.R): sets the options below to the paper's Fig. 6C
         actionButton(ns("fig6c_preset"), "Paper preset (Fig. 6C)", icon = icon("book"),
                      class = "btn-sm btn-outline-secondary mega-fig6c-preset",
-                     title = paste("ATF4 footprints of every human library ranked by ISR score: stretched percentile axis",
-                                   "(50, 90), fold change against the leader anchor and the bottom-50% libraries,",
-                                   "sidebar on the right (ISR score, known stress, uORF2 / CDS)"))),
+                     title = megabrowser_fig6c_tooltip())),
       megabrowser_rank_controls(ns),
       div(class = "mega-layout-controls mega-display-controls",
         tags$label(class = "mega-display-option", tags$input(type = "checkbox", checked = "checked",
@@ -134,4 +132,13 @@ megabrowser_subset_controls <- function(ns) {
     actionButton(ns("paper_preset"), "Paper preset (Fig. 2D)", icon = icon("book"),
                  title = paste("12-nt bins, leader + CDS region, libraries with >= 100 P-sites in it,",
                                "share of region, colour relative to the reference group (cap: 98th percentile of |log2|)"))))
+}
+
+#' Tooltip of the Fig. 6C preset: it applies to the current selection (QA7-F6-B)
+#' @noRd
+megabrowser_fig6c_tooltip <- function() {
+  paste("Apply the Fig. 6C settings to the current selection: ATF4 footprints ranked by ISR score, stretched",
+        "percentile axis (50, 90), fold change against the leader anchor and the bottom-50% libraries, sidebar on",
+        "the right (ISR score, known stress, uORF2 / CDS). The selection is kept; the paper figure ranks every",
+        "human library (selection: all libraries).")
 }

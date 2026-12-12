@@ -43,11 +43,23 @@
     var opts = imageOptions(gd, msg);
     return root.Plotly.downloadImage(gd, opts).then(function () { report(true); }, function (e) { report(false, String(e)); });
   }
-  var api = { findPlot: findPlot, safeName: safeName, imageOptions: imageOptions, exportImage: exportImage };
+  // QA round 3, 17: the server disables the Export menu while the shown view has no result
+  function setState(msg) {
+    var doc = root.document, b = doc && doc.getElementById(msg.id);
+    if (!b) return false;
+    var on = msg.enabled !== false;
+    b.disabled = !on;
+    b.classList.toggle('disabled', !on);
+    b.setAttribute('aria-disabled', on ? 'false' : 'true');
+    if (msg.title) b.setAttribute('title', msg.title);
+    return true;
+  }
+  var api = { findPlot: findPlot, safeName: safeName, imageOptions: imageOptions, exportImage: exportImage, setState: setState };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.rcExport = api;
   if (root.Shiny && root.Shiny.addCustomMessageHandler && !root.rcExportInstalled) {
     root.rcExportInstalled = true;
     root.Shiny.addCustomMessageHandler('rc-export-image', exportImage);
+    root.Shiny.addCustomMessageHandler('rc-export-state', setState);
   }
 })(typeof window !== 'undefined' ? window : globalThis);

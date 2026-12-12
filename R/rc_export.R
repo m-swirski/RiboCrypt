@@ -57,7 +57,7 @@ rc_app_version <- local({
 #' @keywords internal
 rc_export_provenance <- function(page, sentence = "", collection = NULL, organism = NULL, subset = NULL,
                                  metadata = NULL, request = NULL, normalisation = NULL,
-                                 n_libraries = NULL, n_studies = NULL, restricted = FALSE, r_call = NULL) {
+                                 n_libraries = NULL, n_studies = NULL, restricted = FALSE, r_call = NULL, extra = NULL) {
   col_name <- if (is.null(collection)) NULL else if (is.character(collection)) collection[1] else
     tryCatch(ORFik::name(collection), error = function(e) NULL)
   if (is.null(organism)) organism <- if (!is.null(subset)) subset$organism else if (!is.null(collection) && !is.character(collection))
@@ -75,7 +75,7 @@ rc_export_provenance <- function(page, sentence = "", collection = NULL, organis
        subset_label = if (is.null(subset)) NULL else subset$label,
        subset_description = if (is.null(subset)) NULL else rc_export_subset_description(subset),
        groups = groups, n_libraries = n_libraries, n_studies = n_studies, normalisation = normalisation,
-       request = request, subset = subset, restricted = isTRUE(restricted), r_call = r_call,
+       request = request, subset = subset, restricted = isTRUE(restricted), r_call = r_call, extra = extra,
        version = rc_app_version()$version, commit = rc_app_version()$commit, date = as.character(Sys.Date()))
 }
 
@@ -139,6 +139,7 @@ rc_export_methods_text <- function(prov, link = NA_character_, link_complete = T
   sentence <- trimws(prov$sentence %||% "")
   if (nzchar(sentence) && !grepl("[.!?]$", sentence)) sentence <- paste0(sentence, ".")
   norm <- if (ok(prov$normalisation)) paste0("Normalisation: ", prov$normalisation, ".")
+  if (length(prov$extra)) norm <- c(paste0(paste(gsub("_", " ", names(prov$extra)), prov$extra, sep = ": ", collapse = "; "), "."), norm)
   view <- if (ok(link)) paste0("View: ", link, if (!isTRUE(link_complete))
     " (the selection is too large for the link: use the exported Run list)", ".")
   paste(c(first, if (nzchar(sentence)) sentence, norm, view), collapse = " ")
@@ -170,9 +171,11 @@ rc_export_csv_header <- function(prov, link = NA_character_) {
             data = if (isTRUE(prov$restricted)) "restricted data",
             libraries = prov$n_libraries, studies = prov$n_studies,
             selection = prov$subset_label %||% "none (all libraries)", selection_made_by = prov$subset_description,
-            groups = if (length(g)) paste(sprintf("%s n=%s", names(g), g), collapse = ", "),
-            normalisation = prov$normalisation, content = gsub("[\r\n]+", " ", prov$sentence %||% ""),
-            view = if (!is.na(link)) link)
+            groups = if (length(g)) paste(sprintf("%s n=%s", names(g), g), collapse = ", "))
+  # QA round 3, 03: what the model actually used (effective n, eligibility, exclusions) next to the scope totals
+  if (length(prov$extra)) f <- c(f, as.list(prov$extra))
+  f <- c(f, list(normalisation = prov$normalisation, content = gsub("[\r\n]+", " ", prov$sentence %||% ""),
+            view = if (!is.na(link)) link))
   f <- f[!vapply(f, function(x) is.null(x) || !length(x) || is.na(x[1]) || !nzchar(as.character(x[1])), logical(1))]
   paste0("# ", names(f), ": ", vapply(f, function(x) as.character(x)[1], character(1)))
 }
@@ -246,13 +249,21 @@ rc_export_ui <- function(id, figure = TRUE, label = "Download") {
 #' @param provenance reactive rc_export_provenance()
 #' @param filename reactive character, file name without extension
 #' @param scope CSS selector searched for a graph when `plot_id` gives none
+#' @param available NULL or reactive logical: FALSE disables the menu (no result in the shown view)
 #' @return list(methods = reactive character): the last methods text shown
 #' @keywords internal
 rc_export_server <- function(id, plot_id = NULL, data = shiny::reactive(NULL),
                              provenance = shiny::reactive(rc_export_provenance(page = "RiboCrypt")),
-                             filename = shiny::reactive("ribocrypt"), scope = NULL) {
+                             filename = shiny::reactive("ribocrypt"), scope = NULL, available = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
+    # QA round 3, 17: no result shown (e.g. Compare groups without two groups) = no export actions
+    is_available <- function() is.null(available) || isTRUE(tryCatch(available(), error = function(e) FALSE))
+    if (!is.null(available)) shiny::observe({
+      ok <- is_available()
+      session$sendCustomMessage("rc-export-state", list(id = ns("menu"), enabled = ok,
+        title = if (ok) "Download what is plotted, with its provenance" else "Nothing to export: this view has no result yet"))
+    })
     pid <- function() if (shiny::is.reactive(plot_id)) plot_id() else plot_id
     link <- function(prov) rc_export_link(prov, base = tryCatch(getHostFromURL(session), error = function(e) ""))
     image <- function(format) session$sendCustomMessage("rc-export-image", list(
@@ -267,7 +278,7 @@ rc_export_server <- function(id, plot_id = NULL, data = shiny::reactive(NULL),
       filename = function() paste0(filename(), ".csv"),
       content = function(file) {
         prov <- provenance(); l <- link(prov)
-        d <- tryCatch(data(), error = function(e) NULL)
+        d <- if (is_available()) tryCatch(data(), error = function(e) NULL)
         if (is.null(d)) d <- data.frame(note = "No table for this view")
         d <- as.data.frame(d)
         d[] <- lapply(d, function(col) if (is.list(col)) vapply(col, function(v) paste(v, collapse = "|"), character(1)) else col)
@@ -284,6 +295,7 @@ rc_export_server <- function(id, plot_id = NULL, data = shiny::reactive(NULL),
     last <- shiny::reactiveVal(NULL)
     shiny::observeEvent(input$methods, {
       # QA round 2, item 14: never an empty dialog; the CSV provenance lines are the fallback, no text = a notice
+      if (!is_available()) return(shiny::showNotification("Nothing to export: this view has no result yet.", type = "warning", duration = 4))
       prov <- tryCatch(provenance(), error = function(e) NULL)
       text <- rc_export_methods_or_provenance(prov, link)
       if (is.null(text)) return(shiny::showNotification("No methods text for this chart.", type = "warning", duration = 4))

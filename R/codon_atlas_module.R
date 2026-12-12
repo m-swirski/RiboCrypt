@@ -109,7 +109,9 @@ codon_atlas_ui <- function(id = "codon_atlas", label = "Codon atlas") {
                           codon_atlas_help_icon(codon_atlas_what_text()))),
       shiny::uiOutput(ns("status")),
       shiny::div(class = "ca-controls",
-        shinyWidgets::radioGroupButtons(ns("site"), "Ribosome site", choices = c("A", "P", "E"), selected = "A", size = "sm"),
+        # QA round 3, 02: Positions is one joint model anchored on the A site; the site choice does not apply there
+        shiny::conditionalPanel(sprintf("input['%s'] !== 'positions'", ns("view")),
+          shinyWidgets::radioGroupButtons(ns("site"), "Ribosome site", choices = c("A", "P", "E"), selected = "A", size = "sm")),
         shiny::selectInput(ns("group"), "Libraries", choices = c(`All selected libraries` = "__all__"), width = "260px"),
         shiny::checkboxInput(ns("elongation_only"), "Elongating ribosomes only (no initiation inhibitors, mito, disome)", TRUE)),
       views,
@@ -453,7 +455,7 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
         })
     })
     output$download <- shiny::downloadHandler(
-      filename = function() sprintf("RC_codon_atlas_%s_%s_%s.csv", codon_atlas_org_key(organism()), input$view %||% "code", site()),
+      filename = function() paste0(codon_atlas_export_filename(organism(), input$view %||% "code", site()), ".csv"),
       content = function(file) {
         d <- shown_table()
         num <- vapply(d, is.double, logical(1))
@@ -463,7 +465,8 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
 
     current_view <- shiny::reactive({
       run <- if (identical(input$view, "library") && isTruthy(input$run)) input$run
-      rc_view_request("codon_atlas", subset(), run = run, settings = codon_atlas_share_settings(site()),
+      rc_view_request("codon_atlas", subset(), run = run,
+                      settings = if (!identical(input$view, "positions")) codon_atlas_share_settings(site()),
                       tab = if (is.null(run) && isTruthy(input$view) && !identical(input$view, "code")) input$view)
     })
     # Export menu (rc_export.R): the figure of the shown view, its table and a methods text
@@ -475,12 +478,17 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
         for (j in names(d)[vapply(d, is.double, logical(1))]) data.table::set(d, j = j, value = signif(d[[j]], 5))
         d
       }),
-      provenance = shiny::reactive(rc_export_provenance(page = "Codon atlas", collection = collection(), subset = subset(), metadata = meta(),
-        sentence = paste0("Relative codon dwell at the ribosome ", site(), " site (view: ", input$view %||% "code", "): per-library ",
-                          "quasi-Poisson model of P-site counts per codon position with a level per gene, coefficients centred over the 61 ",
-                          "sense codons and summarised over study medians."),
-        normalisation = "log2 relative dwell (0 = mean of the sense codons)", request = current_view())),
-      filename = shiny::reactive(sprintf("RC_codon_atlas_%s_%s_%s", codon_atlas_org_key(organism()), input$view %||% "code", site())))
+      provenance = shiny::reactive({
+        view <- input$view %||% "code"
+        n_sub <- if (is.null(subset())) NA_integer_ else length(unique(unlist(subset()$groups)))
+        rc_export_provenance(page = "Codon atlas", collection = collection(), subset = subset(), metadata = meta(),
+          sentence = codon_atlas_export_sentence(view, site()),
+          extra = codon_atlas_export_counts(codon_atlas_selection_counts(selection(), n_sub), isTRUE(input$elongation_only),
+                                            group = if (!identical(input$group, "__all__")) input$group),
+          normalisation = "log2 relative dwell (0 = mean of the sense codons)", request = current_view())
+      }),
+      available = shiny::reactive(codon_atlas_export_available(input$view %||% "code", length(groups()))),
+      filename = shiny::reactive(codon_atlas_export_filename(organism(), input$view %||% "code", site())))
 
     list(current_view = current_view, shown_table = shown_table)
   })
@@ -506,3 +514,52 @@ codon_atlas_runs_of <- function(selection, grp = NULL) {
 codon_atlas_share_settings <- function(site) {
   if (is.character(site) && length(site) == 1L && site %in% c("A", "P", "E")) list(site = site) else list()
 }
+
+#' Export texts of the Codon atlas (QA round 3, 02 / 03 / 06 / 17)
+#'
+#' Positions is one joint model per library over codon positions -10 to +5 relative to the A site, so its
+#' text, file name and link never name the site selector's value (identical data were labelled A or P).
+#' @param view character(1) tab value; `site` "A", "P" or "E"
+#' @return codon_atlas_export_sentence: character(1) content / methods sentence
+#' @keywords internal
+codon_atlas_export_sentence <- function(view, site) {
+  if (identical(view, "positions")) return(paste0(
+    "Joint positional model relative to the A site (view: positions): per library, one quasi-Poisson model of P-site counts ",
+    "with a level per gene and codon terms at positions -10 to +5 codons from the A site (0 = A site, -1 = P site, -2 = E site), ",
+    "fitted jointly; coefficients centred over the 61 sense codons per position, per-study medians of the libraries, then the ",
+    "median over studies. The ribosome site selector does not apply to this view."))
+  paste0("Relative codon dwell at the ribosome ", site, " site (view: ", view, "): per-library ",
+         "quasi-Poisson model of P-site counts per codon position with a level per gene, coefficients centred over the 61 ",
+         "sense codons and summarised over study medians.")
+}
+
+#' @rdname codon_atlas_export_sentence
+#' @param counts codon_atlas_selection_counts(); `elongation_only` logical; `group` character(1) or NULL (one group shown)
+#' @return codon_atlas_export_counts: named character, extra provenance lines: libraries and studies in the model,
+#'   eligibility and exclusions (the "libraries" / "studies" lines stay the collection or selection totals)
+#' @keywords internal
+codon_atlas_export_counts <- function(counts, elongation_only = TRUE, group = NULL) {
+  fmt <- function(x) format(as.integer(x), big.mark = ",", trim = TRUE)
+  ex <- c(`P-site register flag` = counts[["register"]], `failed fit` = counts[["fit"]], `low depth` = counts[["low_depth"]],
+          `not elongating` = counts[["not_elongation"]])
+  ex <- ex[!is.na(ex) & ex > 0]
+  c(libraries_with_fit = fmt(counts[["fitted"]]),
+    libraries_in_model = fmt(counts[["used"]]), studies_in_model = fmt(counts[["studies"]]),
+    eligibility = paste0("register test passed, fit converged, >= 1,000 fitted genes",
+                         if (isTRUE(elongation_only)) "; elongating ribosomes only (no initiation inhibitors, mito, disome)"),
+    excluded = if (length(ex)) paste(sprintf("%s %s", fmt(ex), names(ex)), collapse = ", ") else "none",
+    group_shown = if (length(group) == 1L && !is.na(group) && nzchar(group)) group)
+}
+
+#' @rdname codon_atlas_export_sentence
+#' @return codon_atlas_export_filename: character(1) without extension (no site for Positions)
+#' @keywords internal
+codon_atlas_export_filename <- function(organism, view, site) {
+  paste(c("RC_codon_atlas", codon_atlas_org_key(organism), view, if (!identical(view, "positions")) site), collapse = "_")
+}
+
+#' @rdname codon_atlas_export_sentence
+#' @param n_groups integer, selection groups with usable libraries
+#' @return codon_atlas_export_available: logical(1), FALSE when the shown view has no result (Compare groups needs two groups)
+#' @keywords internal
+codon_atlas_export_available <- function(view, n_groups) !(identical(view, "compare") && isTRUE(n_groups < 2L))

@@ -21,3 +21,51 @@ test_that("QA3-01: result permalinks without a subset say scope=all and block th
   expect_identical(back$request$tab, "positions")
   expect_null(back$request$subset)
 })
+
+test_that("QA3-02: Positions exports describe the A-anchored joint model, whatever the site selector says", {
+  sp <- codon_atlas_export_sentence("positions", "P"); sa <- codon_atlas_export_sentence("positions", "A")
+  expect_identical(sp, sa)
+  expect_match(sp, "relative to the A site", fixed = TRUE)
+  expect_false(grepl("ribosome P site", sp, fixed = TRUE))
+  expect_match(codon_atlas_export_sentence("code", "P"), "ribosome P site", fixed = TRUE)
+  expect_identical(codon_atlas_export_filename("Homo sapiens", "positions", "P"),
+                   codon_atlas_export_filename("Homo sapiens", "positions", "A"))
+  expect_identical(codon_atlas_export_filename("Homo sapiens", "code", "P"), "RC_codon_atlas_homo_sapiens_code_P")
+})
+
+test_that("QA3-03: the codon CSV header separates the model n (eligibility, exclusions) from the scope totals", {
+  sel <- data.table::data.table(Run = paste0("R", 1:6), group = factor("all"), study = c("S1", "S1", "S2", "S3", "S3", "S4"),
+                                quality = c("ok", "ok", "ok", "register", "low_depth", "ok"),
+                                elongation = c(TRUE, TRUE, TRUE, TRUE, TRUE, FALSE))
+  sel[, used := quality == "ok" & elongation]
+  ex <- codon_atlas_export_counts(codon_atlas_selection_counts(sel), TRUE)
+  expect_identical(ex[["libraries_in_model"]], "3")
+  expect_identical(ex[["studies_in_model"]], "2")
+  expect_match(ex[["excluded"]], "1 P-site register flag", fixed = TRUE)
+  expect_match(ex[["excluded"]], "1 not elongating", fixed = TRUE)
+  expect_match(ex[["eligibility"]], "elongating ribosomes only", fixed = TRUE)
+  prov <- rc_export_provenance(page = "Codon atlas", collection = "all_samples-Homo_sapiens", n_libraries = 6753L, n_studies = 665L,
+                               sentence = codon_atlas_export_sentence("positions", "A"), extra = ex)
+  head <- rc_export_csv_header(prov)
+  expect_true("# libraries: 6753" %in% head)
+  expect_true("# libraries_in_model: 3" %in% head)
+  expect_true("# studies_in_model: 2" %in% head)
+  f <- tempfile(fileext = ".csv")
+  rc_export_write_csv(data.frame(codon = "AAA", position = 0L), f, prov)
+  p <- attr(rc_export_read_csv(f), "provenance")
+  expect_identical(p[["libraries_in_model"]], "3")
+  expect_match(rc_export_methods_text(prov), "libraries in model: 3", fixed = TRUE)
+})
+
+test_that("QA3-17: no export without a result (Compare groups with fewer than two groups)", {
+  expect_false(codon_atlas_export_available("compare", 1L))
+  expect_true(codon_atlas_export_available("compare", 2L))
+  expect_true(codon_atlas_export_available("code", 0L))
+  shiny::testServer(rc_export_server, args = list(data = shiny::reactive(data.frame(a = 1)),
+                                                  available = shiny::reactive(FALSE)), {
+    session$setInputs(methods = 1)
+    expect_null(last())
+    f <- output$csv
+    expect_false(any(grepl("^a$", readLines(f))))
+  })
+})

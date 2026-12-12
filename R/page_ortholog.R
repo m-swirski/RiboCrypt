@@ -294,9 +294,12 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       choices <- if (length(labels)) labels[order(names(labels))] else character(0)
       updateSelectizeInput(session, "targets", choices = choices, selected = sel)
     }, ignoreNULL = FALSE)
+    # QA round 3, 16: "Add all" is disabled while no species passes the filter (and does nothing if pressed)
+    observe(updateActionButton(session, "add_all", disabled = !length(tryCatch(pool(), error = function(e) character()))))
     observeEvent(input$add_all, {
-      all_mode(TRUE)
       p <- pool()
+      if (!length(p)) return(showNotification("No species passes the read filter: nothing to add.", type = "warning", duration = 4))
+      all_mode(TRUE)
       updateSelectizeInput(session, "targets", selected = p)
       if (length(p)) wanted$targets <- p
       wanted$plot <- TRUE  # an explicit request for the comparison: drawn once the selection arrived
@@ -407,7 +410,9 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
         if (blocked) "The ortholog view uses pooled merged tracks, which are disabled in authenticated sessions.",
         if (!is.null(subset())) "The ortholog view shows the merged tracks of all libraries per organism; the library subset is not applied.",
         if (is.null(table_source())) "No ortholog table for this reference species: orthologs are matched by gene symbol.",
-        if (!requireNamespace("pwalign", quietly = TRUE)) "The ortholog view needs the Bioconductor package 'pwalign'."
+        if (!requireNamespace("pwalign", quietly = TRUE)) "The ortholog view needs the Bioconductor package 'pwalign'.",
+        if (plot_trigger() > 0L && ortholog_reference_only(tryCatch(view_data(), error = function(e) NULL)))
+          ortholog_reference_only_text()
       )
       if (length(msgs)) div(class = "alert alert-info", lapply(msgs, p))
     })
@@ -447,7 +452,12 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
     })
     output$download <- downloadHandler(
       filename = function() paste0("ortholog_view_", input$ref_tx, ".csv"),
-      content = function(file) data.table::fwrite(view_data()$tracks, file))
+      content = function(file) {
+        d <- view_data()
+        # QA round 3, 16: a view without any other species is labelled as such, not framed as a comparison
+        if (ortholog_reference_only(d)) writeLines(paste("#", ortholog_reference_only_text()), file)
+        data.table::fwrite(d$tracks, file, append = ortholog_reference_only(d), col.names = TRUE)
+      })
     list(subset_out = reactive(NULL))
   })
 }
@@ -464,4 +474,17 @@ ortholog_request_gene <- function(ids, g) {
     if (length(hit)) return(hit[1])
   }
   NA_character_
+}
+
+#' TRUE when an ortholog view holds only the reference species (no ortholog passed / was chosen; QA round 3, 16)
+#' @param d ortholog_view_data() or NULL
+#' @keywords internal
+ortholog_reference_only <- function(d) {
+  !is.null(d) && !length(d$alignments) && length(d$species) <= 1L
+}
+
+#' @rdname ortholog_reference_only
+#' @keywords internal
+ortholog_reference_only_text <- function() {
+  "Reference only: no other species is shown (none passes the read filter or none is selected); this is not an ortholog alignment."
 }

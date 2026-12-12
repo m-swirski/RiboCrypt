@@ -211,7 +211,8 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     output$overview_exclusions<-rc_render_table(rc_table({shiny::req(input$mode=='Species overview');overview()$exclusions},page_length=6L))
     output$match_summary<-shiny::renderUI({
       u<-selected_units();shiny::p(paste(nrow(u),'matched profiles selected for this contrast. Counts load only when a fit is requested.'),shiny::br(),
-        if(custom_pairs)'This cohort comes from your paired-count object. Confirm independent biological replication and material identity before inference.' else 'The supplied atlas mapping is metadata-supported; shared biological material has not been established. Confirm replication and material identity before inferential paired analysis.')
+        if(custom_pairs)'This cohort comes from your paired-count object. Confirm independent biological replication and material identity before inference.' else 'The supplied atlas mapping is metadata-supported; shared biological material has not been established. Confirm replication and material identity before inferential paired analysis.',
+        translation_balance_ui(translation_context_balance(u,input$reference,input$comparison)))
     })
     output$pairs<-rc_render_table({u<-selected_units();rc_table(u,page_length=5L)})
     active_key<-shiny::reactiveVal(NULL)
@@ -399,4 +400,30 @@ translation_result_scope <- function(r) {
   ctx<-if(!is.null(u$context))unique(u$context[!is.na(u$context)]) else character()
   paste0('study ',if(length(st))paste(st,collapse=', ') else 'unknown','; ',r$comparison,' vs ',r$reference,'; ',
     if(length(ctx)==1L)paste('context',ctx) else paste(length(ctx),'contexts'),'; ',nrow(u),' profiles')
+}
+
+# QA4-13: n per arm x context before a fit, and a warning (only) when a context or batch
+# occurs in one arm: then arm and context/batch are confounded. Model behaviour is unchanged.
+translation_context_balance <- function(units, reference, comparison) {
+  empty<-list(table=data.frame(context=character(),reference=integer(),comparison=integer()),warnings=character())
+  if(!nrow(units)||length(reference)!=1L||length(comparison)!=1L||is.na(reference)||is.na(comparison)||identical(reference,comparison))return(empty)
+  u<-units[units$condition%in%c(reference,comparison),,drop=FALSE];if(!nrow(u))return(empty)
+  ctx<-if('context'%in%names(u))ifelse(is.na(u$context)|!nzchar(u$context),'Unspecified',u$context) else rep('Unspecified',nrow(u))
+  lv<-sort(unique(ctx));tab<-data.frame(context=lv,reference=vapply(lv,function(x)sum(ctx==x&u$condition==reference),integer(1)),
+    comparison=vapply(lv,function(x)sum(ctx==x&u$condition==comparison),integer(1)),row.names=NULL)
+  one_arm<-function(v,what){
+    v<-ifelse(is.na(v)|!nzchar(v),'Unspecified',v);lv<-unique(v);if(length(lv)<2L)return(character())
+    only<-lv[vapply(lv,function(x)length(unique(u$condition[v==x]))<2L,logical(1))]
+    vapply(only,function(x)sprintf('%s "%s" occurs only in %s: arm and %s are confounded.',what,x,
+      if(all(u$condition[v==x]==reference))paste('the reference arm',reference) else paste('the comparison arm',comparison),tolower(what)),character(1),USE.NAMES=FALSE)
+  }
+  bcol<-intersect(c('batch','study'),names(u))[1]
+  list(table=tab,warnings=c(one_arm(ctx,'Context'),if(!is.na(bcol))one_arm(u[[bcol]],if(bcol=='batch')'Batch' else 'Study (batch)')))
+}
+translation_balance_ui <- function(b) {
+  if(!nrow(b$table))return(NULL)
+  rows<-lapply(seq_len(nrow(b$table)),function(i)shiny::tags$tr(shiny::tags$td(b$table$context[i]),shiny::tags$td(b$table$reference[i]),shiny::tags$td(b$table$comparison[i])))
+  shiny::div(class='translation-balance',shiny::tags$table(class='table table-condensed',style='width:auto;font-size:12px;margin:6px 0;',
+    shiny::tags$thead(shiny::tags$tr(shiny::tags$th('Context'),shiny::tags$th('n reference'),shiny::tags$th('n comparison'))),shiny::tags$tbody(rows)),
+    if(length(b$warnings))shiny::div(class='alert alert-warning',style='padding:6px 10px;font-size:12px;',lapply(b$warnings,shiny::div)))
 }

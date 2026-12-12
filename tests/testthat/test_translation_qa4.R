@@ -33,3 +33,14 @@ test_that('QA4-12: the three scopes are named in the UI and on a result',{
   expect_identical(translation_result_scope(r),'study s1, s2; KO vs WT; 2 contexts; 7 profiles')
   expect_match(paste(deparse(body(translation_data_server)),collapse=' '),'translation_result_scope(r)',fixed=TRUE)
 })
+
+test_that('QA4-13: n per arm x context and a warning for a context or batch in one arm',{
+  b<-translation_context_balance(qa4_units(),'WT','KO')
+  expect_identical(b$table$context,c('HEK293','HeLa'));expect_identical(b$table$reference,c(2L,2L));expect_identical(b$table$comparison,c(0L,3L))
+  expect_true(any(grepl('Context "HEK293" occurs only in the reference arm WT',b$warnings,fixed=TRUE)))
+  expect_true(any(grepl('Study (batch) "s2" occurs only in the comparison arm KO',b$warnings,fixed=TRUE)))
+  u<-qa4_units();u$context<-'HeLa';u$study<-'s1'
+  expect_length(translation_context_balance(u,'WT','KO')$warnings,0L)
+  expect_match(as.character(translation_balance_ui(b)),'alert-warning',fixed=TRUE)
+  expect_null(translation_balance_ui(translation_context_balance(u[0,],'WT','KO')))
+})

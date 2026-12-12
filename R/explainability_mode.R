@@ -427,6 +427,9 @@ explain_locus_data <- function(explain, display_range,
   if (!length(out$ids) && !nrow(out$translons) && !nrow(out$paraloc)) return(NULL)
   out$status <- rbindlist(out$status)
   out$expected <- rbindlist(out$expected)
+  if (nrow(out$expected)) {
+    data.table::setattr(out$expected, "provenance", explain_expected_provenance(store$meta, explain$observed))
+  }
   out$plddt <- rbindlist(out$plddt)
   out$features <- rbindlist(out$features)
   out
@@ -870,10 +873,14 @@ explain_add_expected_traces <- function(plots, expected, profiles, withFrames,
     if (is.null(line) || i < 1L || i > length(plots)) next
     p <- plots[[i]]
     if (is.null(p$x$data) || length(p$x$layoutAttrs)) p <- suppressWarnings(plotly::plotly_build(p))
+    # QA4-03: the curve says what E is fitted to (model, fitting vs observed cohort, mappers, units)
+    prov <- attr(expected, "provenance") %||%
+      list(label = "Expected E (atlas expectation)", text = "Expected E (atlas expectation)")
     p$x$data[[length(p$x$data) + 1L]] <- list(
       type = "scatter", mode = "lines", x = I(line$x), y = I(line$y), xaxis = "x", yaxis = "y",
       line = list(color = "#7b3294", width = 2, shape = "hv"),
-      connectgaps = FALSE, name = "Expected (E)", hoverinfo = "skip", showlegend = FALSE,
+      connectgaps = FALSE, name = prov$label, hovertemplate = paste0(prov$text, "<extra></extra>"),
+      hoverinfo = "text", showlegend = FALSE,
       meta = list(rc_explain = "expected"))
     plots[[i]] <- p
   }
@@ -912,8 +919,14 @@ explain_controller <- function(input, dff, tx_grl, display_region,
                               type = "message")
     }
   }
+  study <- tryCatch(as.character(name(dff)), error = function(e) NA_character_)
+  nlib <- tryCatch(nrow(dff), error = function(e) NA_integer_)
   list(active = length(ids) > 0, layers = layers, ids = ids, store_dir = store$dir,
-       tx_exons = if (length(ids)) tx_grl[ids] else NULL)
+       tx_exons = if (length(ids)) tx_grl[ids] else NULL,
+       # observed cohort of the drawn tracks (QA4-03 provenance of the expected curve)
+       observed = list(study = study, n_libraries = nlib,
+                       unique = isTRUE(browser_input_or_default(input, "unique_align", FALSE)),
+                       dual = isTRUE(browser_input_or_default(input, "dual_mappers", FALSE))))
 }
 
 #' Hash part for explainability inputs.
@@ -937,6 +950,7 @@ explain_settings_ui <- function(ns) {
       sprintf("input['%s'] == true", ns("explain_mode")),
       checkboxGroupInput(ns("explain_layers"), NULL, choices = explain_layer_choices(tl),
                          selected = c("status", "expected", "exons"), inline = TRUE),
+      explain_fit_note_ui(stores),
       explain_status_legend_store(stores),
       explain_translons_legend_ui(tl$translons$meta),
       if (isTRUE(tl$has_paraloc)) paraloc_legend_ui(Filter(Negate(is.null), lapply(stores, function(s) s$paraloc))[[1]]$meta)))
@@ -1074,4 +1088,61 @@ explain_pending_request_server <- function(input, session, request) {
     pending(NULL)
   })
   invisible(pending)
+}
+
+# ---- what the expected curve is fitted to (QA4-03) -------------------------
+
+#' Fitting cohort of a store's expectation E.
+#'
+#' Store meta may state it (fit_cohort, fit_experiment, fit_mapper); stores up to v118m do not,
+#' and were built from the organism's merged atlas master (all_merged-<Organism>, unique-mapper
+#' track; builder build_explain_store_v118m.R), which is the fallback.
+#' @noRd
+explain_fit_info <- function(meta) {
+  org <- meta$organism %||% ""
+  list(version = meta$version %||% "unknown version",
+       experiment = meta$fit_experiment %||% paste0("all_merged-", gsub(" ", "_", org)),
+       cohort = meta$fit_cohort %||% paste0("merged ", org, " atlas (all libraries)"),
+       mapper = meta$fit_mapper %||% "unique mappers",
+       annotation = meta$annotation %||% "")
+}
+
+#' Provenance of the expected curve next to an observed track (QA4-03).
+#' @param meta store meta (meta.rds)
+#' @param observed list(study, n_libraries, unique, dual) of the drawn tracks
+#' @return list(label = short trace name, text = full hover text, fitted_here = logical)
+#' @noRd
+explain_expected_provenance <- function(meta, observed = list()) {
+  f <- explain_fit_info(meta)
+  study <- observed$study %||% NA_character_
+  fitted_here <- !is.na(study) && identical(as.character(study), f$experiment)
+  obs_mapper <- if (isTRUE(observed$dual)) "unique + all mappers" else
+    if (isTRUE(observed$unique)) "unique mappers" else "all mappers"
+  scope <- if (fitted_here) "Atlas expectation; fitted to this atlas track" else
+    "Atlas expectation; not fitted to this study"
+  n <- observed$n_libraries
+  obs <- if (is.na(study)) "this track" else
+    paste0(study, if (!is.null(n) && length(n) && !is.na(n)) paste0(" (", n, " libraries)") else "")
+  text <- paste0(
+    "<b>Expected E (", scope, ")</b>",
+    "<br>Model: explainability store ", f$version, if (nzchar(f$annotation)) paste0(", ", f$annotation) else "",
+    "<br>Fitting cohort: ", f$cohort, ", ", f$mapper,
+    "<br>Observed: ", obs, ", ", obs_mapper,
+    if (!identical(obs_mapper, f$mapper)) paste0(" (E was fitted on ", f$mapper, ")") else "",
+    "<br>Units: E shape scaled so its total over the shown windows equals this track's",
+    " observed P-site coverage at usable positions (relative shape, not an independent prediction of level)")
+  list(label = paste0("Expected E (", f$version, "; ", scope, ")"), text = text, fitted_here = fitted_here)
+}
+
+#' Settings note: what each store's expected curve is fitted to (QA4-03).
+#' @noRd
+explain_fit_note_ui <- function(stores) {
+  if (!length(stores)) return(NULL)
+  txt <- vapply(stores, function(s) {
+    f <- explain_fit_info(s$meta)
+    paste0(f$version, ": ", f$cohort, ", ", f$mapper)
+  }, character(1))
+  tags$div(class = "explain-fit-note", style = "font-size:12px;",
+           tags$b("Expected E: "), "atlas expectation, not fitted to the selected study (",
+           paste(txt, collapse = "; "), "). Scaled to each track's observed coverage in the shown windows.")
 }

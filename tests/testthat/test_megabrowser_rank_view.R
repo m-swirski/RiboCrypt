@@ -361,3 +361,28 @@ test_that("QA7-F6-B: the Fig. 6C preset says it applies to the current selection
   expect_match(msg, "current selection 'two groups' (16 libraries)", fixed = TRUE)
   expect_match(msg, "every human library", fixed = TRUE)
 })
+
+test_that("QA7-F6-A: Copy link carries a versioned Fig. 6C preset id that restores the full preset", {
+  c6 <- megabrowser_preset_state("fig6c")
+  values <- c(c6$settings, c6$view)
+  expect_identical(megabrowser_share_preset(values), "fig6c_v1")
+  expect_null(megabrowser_share_preset(utils::modifyList(values, list(anchor_fc = FALSE))))
+  d2 <- megabrowser_preset_state("fig2d")
+  expect_null(megabrowser_share_preset(c(d2$settings, d2$view)))
+  # numeric inputs come back from the browser as doubles
+  expect_identical(megabrowser_share_preset(utils::modifyList(values, list(kmer = 1, min_count = 100, anchor_bin = 3))), "fig6c_v1")
+  r <- rc_view_request("single_locus", NULL, locus = "ENST00000674920", target = "megabrowser",
+                       settings = megabrowser_share_settings(100, megabrowser_share_preset(values)))
+  url <- app_share_link_url(r, base = "https://ribocrypt.org", collection = "all_samples-Homo_sapiens", explicit_scope = TRUE)
+  expect_match(url, "preset=fig6c_v1", fixed = TRUE)
+  expect_match(url, "locus=ENST00000674920", fixed = TRUE)
+  back <- app_share_link_parse(url)$request
+  expect_identical(megabrowser_request_preset(back), c6)
+  expect_identical(back$locus$id %||% back$locus, "ENST00000674920")
+  # an unknown (future) version is ignored, a link without a preset applies none
+  bad <- rc_view_request("single_locus", NULL, locus = "ATF4", target = "megabrowser", settings = list(preset = "fig6c_v9"))
+  expect_null(megabrowser_request_preset(bad))
+  expect_null(megabrowser_request_preset(app_share_link_parse("https://ribocrypt.org?level=single_locus&locus=ATF4")$request))
+  expect_identical(megabrowser_share_settings(50, "fig6c_v1"), list(min_reads = "50", preset = "fig6c_v1"))
+  expect_identical(megabrowser_share_settings(100), list())
+})

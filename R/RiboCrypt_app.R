@@ -346,7 +346,7 @@ RiboCrypt_app <- function(
             metadata, browser_options, rv, templates = templates,
             subset = v2$subset, request = v2$request
           )
-          rc_connect_level(v2, mb, subset_to = "clusters", session = session)
+          rc_connect_level(v2, mb, subset_to = "clusters", session = session, level = "single_locus_megabrowser")
         }, prewarm = rc_megabrowser_prewarm_delay(), prewarm_on = "tutorial")
         on_first_tab(input, "Observatory", function() {
           obs <- observatory_server(

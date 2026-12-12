@@ -290,10 +290,12 @@ megabrowser_request_min_reads <- function(r) {
 
 #' Share-link setting of the Heatmap's minimum reads per library: only a non-default value (UI default 100; QA-08)
 #' @param min_count input value of the Heatmap
+#' @param preset NULL or a megabrowser_share_preset() id
 #' @return list(min_reads = ) or empty list
 #' @keywords internal
-megabrowser_share_settings <- function(min_count) {
+megabrowser_share_settings <- function(min_count, preset = NULL) {
+  out <- if (is.null(preset)) list() else list(preset = preset)  # QA7-F6-A: versioned paper preset id
   v <- suppressWarnings(as.numeric(min_count))
-  if (length(v) != 1L || is.na(v) || v < 0 || v == 100) return(list())
-  list(min_reads = format(v, scientific = FALSE, trim = TRUE))
+  if (length(v) != 1L || is.na(v) || v < 0 || v == 100) return(out)
+  c(list(min_reads = format(v, scientific = FALSE, trim = TRUE)), out)
 }

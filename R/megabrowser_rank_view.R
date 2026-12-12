@@ -886,6 +886,36 @@ megabrowser_preset_state <- function(preset = c("fig2d", "fig6c"),
   list(settings = settings, view = view)
 }
 
+#' Versioned preset ids of share links (`preset=`; QA7-F6-A): id -> megabrowser_preset_state() name
+#' @keywords internal
+megabrowser_share_preset_ids <- function() c(fig6c_v1 = "fig6c")
+
+#' Share-link preset id of the current controls: the id whose full state the inputs equal, else NULL
+#' @param values named list (or shiny input) of the megabrowser inputs
+#' @return character(1) preset id or NULL
+#' @keywords internal
+megabrowser_share_preset <- function(values) {
+  for (id in names(megabrowser_share_preset_ids())) {
+    st <- megabrowser_preset_state(megabrowser_share_preset_ids()[[id]])
+    want <- c(st$settings, st$view)
+    same <- vapply(names(want), function(k) {
+      v <- values[[k]]
+      length(v) == 1L && !is.na(v) && identical(as.character(v), as.character(want[[k]]))
+    }, logical(1))
+    if (all(same)) return(id)
+  }
+  NULL
+}
+
+#' Preset state of a share link's `preset=` id, NULL for none or an unknown id
+#' @param r rc_view_request or NULL
+#' @keywords internal
+megabrowser_request_preset <- function(r) {
+  id <- rc_view_request_setting(r, "preset")
+  if (is.null(id) || !id %in% names(megabrowser_share_preset_ids())) return(NULL)
+  megabrowser_preset_state(megabrowser_share_preset_ids()[[id]])
+}
+
 #' Send a preset state (megabrowser_preset_state()) to the inputs
 #' @keywords internal
 megabrowser_apply_preset_state <- function(session, state) {

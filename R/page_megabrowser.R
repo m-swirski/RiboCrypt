@@ -295,7 +295,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       observeEvent(input$paper_preset, {
         # QA7-H04: the full state, Fig. 6C-only controls (ranking, anchor fold change, position bin) reset
         megabrowser_apply_preset_state(session, megabrowser_preset_state("fig2d"))
-        showNotification("Paper preset set: press Plot to redraw.", type = "message")
+        showNotification("Fig. 2D settings set: press Update plot to redraw.", type = "message")
       })
       output$subset_active <- reactive(!is.null(active_subset()))
       outputOptions(output, "subset_active", suspendWhenHidden = FALSE)
@@ -594,6 +594,17 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
           req(FALSE)
         }
         if (isTRUE(locus$fallback)) showNotification(locus$notice, type = "warning", duration = 8)
+        # QA7-F6-A: the link's paper preset (preset=fig6c_v1): its full control state, then plot after it arrived
+        preset <- megabrowser_request_preset(r)
+        if (!is.null(preset)) {
+          megabrowser_apply_preset_state(session, preset)
+          # the rank choices may not be listed yet on a fresh page: send them with the value
+          updateSelectizeInput(session, "rank_by", selected = preset$view$rank_by,
+                               choices = c("Off (clusters / metadata order)" = "", megabrowser_rank_choices(metadata_plus())))
+          if (preset$view$rank_by == megabrowser_fig6c_preset()$view$rank_by)
+            pending_enrichment(list(value = megabrowser_fig6c_preset()$view$enrichment_metadata, until = Sys.time() + 30))
+          return(shinyjs::delay(700, go_to_locus(locus)))
+        }
         # QA-08: the link's minimum reads per library; the numeric input reaches the server debounced,
         # so the plot waits for it
         min_reads <- megabrowser_request_min_reads(r)
@@ -648,7 +659,14 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
                                 as.character(BiocGenerics::organism(controller()$dff)),
                                 label = paste("Megabrowser clusters", controller()$id))
       })
-      return(list(rv = rv, subset_out = subset_out, view_request = reactive(view_request())))
+      # QA7-F6-A: the share link of the plotted (committed) transcript, with the paper preset id of the controls
+      current_view <- reactive({
+        tx <- tryCatch(controller()$id, error = function(e) NULL)
+        if (!is.character(tx) || length(tx) != 1L || !nzchar(tx)) return(NULL)
+        rc_view_request("single_locus", subset(), locus = tx, target = "megabrowser",
+                        settings = megabrowser_share_settings(input$min_count, megabrowser_share_preset(input)))
+      })
+      return(list(rv = rv, subset_out = subset_out, view_request = reactive(view_request()), current_view = current_view))
     }
   )
 }

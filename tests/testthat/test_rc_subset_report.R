@@ -161,3 +161,12 @@ test_that("report module: action buttons return a new subset", {
     expect_match(as.character(output$body$html), "Selection report")
   })
 })
+
+test_that("QA2-08: one shared study holding every library is not called 'Partly paired'", {
+  m <- toy_meta()
+  f <- rc_subset_fairness(toy_subset(m, c("SRR001", "SRR003")), m)   # one chx + one frozen library, both in P1
+  expect_identical(f$level, "partly")
+  expect_identical(f$text, "All libraries in 1 shared study; sample pairing not assessed")
+  partly <- rc_subset_fairness(toy_subset(m, m[BioProject %in% c("P1", "P5", "P6"), Run]), m)
+  expect_match(partly$text, "^Partly paired: 1 shared study")
+})

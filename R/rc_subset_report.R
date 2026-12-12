@@ -244,7 +244,11 @@ rc_subset_fairness <- function(subset, metadata, grades = NULL, min_shared = 3L,
   }
   text <- switch(level,
     paired = sprintf("Paired: %s shared studies", fmt(min(pairs$shared))),
-    partly = sprintf("Partly paired: %s shared %s", fmt(min(pairs$shared)), if (min(pairs$shared) == 1L) "study" else "studies"),
+    # QA round 2, 08: this verdict is about study overlap; with every library in shared studies, "Partly paired"
+    # read as a claim about (missing) sample pairing
+    partly = if (n_paired == nrow(tab)) sprintf("All libraries in %s shared %s; sample pairing not assessed",
+                                                fmt(length(in_all)), if (length(in_all) == 1L) "study" else "studies") else
+      sprintf("Partly paired: %s shared %s", fmt(min(pairs$shared)), if (min(pairs$shared) == 1L) "study" else "studies"),
     confounded = "Confounded with study: no shared study")
   list(level = level, n_shared_studies = as.integer(min(pairs$shared)), n_paired_libraries = as.integer(n_paired),
        text = text, lines = do.call(rbind, lines), pairs = pairs, imbalance = imbalance, n_no_study = n_no_study)

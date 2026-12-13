@@ -85,7 +85,7 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
                        sliderInput(ns("clusters"), "K-means clusters", min = 1, max = 20, value = 5)),
       div(class = "rc-tool rc-tool-end", actionButton(ns("to_metaloci"), "Meta-loci of this set", icon = icon("align-center"),
         class = "btn-outline-secondary",
-        title = "Open the start-codon meta-locus of all coding transcripts with the same libraries"))
+        title = "Open the start-codon meta-locus of all coding transcripts with the libraries plotted here"))
     ),
     tags$hr(),
     megabrowser_view_controls(ns),
@@ -619,8 +619,18 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       })
       observeEvent(input$to_metaloci, {
         locus <- if (isTruthy(input$tx)) input$tx else NULL
-        # The shared subset itself (not its restriction to this table), so the levels keep one subset.
-        view_request(rc_view_request("meta_loci", subset(), locus = locus,
+        # daily QA 2026-12-13 02: the libraries plotted here (minimum reads, ranking, visible groups), in the selection's
+        # groups; the full selection when all of it is plotted
+        cols <- tryCatch(colnames(table()$table), error = function(e) character())
+        shown <- tryCatch(selected_groups(), error = function(e) character())
+        if (length(cols) && length(shown)) {
+          g <- megabrowser_display_groups(grouped_metadata()$meta, cols)
+          cols <- cols[unlist(g[intersect(shown, names(g))], use.names = FALSE)]
+        }
+        h <- rc_handoff_plotted_subset(subset(), cols, tryCatch(runIDs(df()), error = function(e) cols),
+                                       as.character(BiocGenerics::organism(controller()$dff)))
+        if (!is.null(h$note)) showNotification(h$note, type = "message", duration = 8)
+        view_request(rc_view_request("meta_loci", h$subset, locus = locus,
                                      locus_set = list(source = "stored", id = "TIS")))
       })
       observeEvent(request(), {

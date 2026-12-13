@@ -16,6 +16,8 @@
 * After a link or jump is resolved (e.g. a gene of another species replaced), the address bar is replaced with the
   link of the shown view. "Open in Tracks / Heatmap" from a table row uses the remembered gene only when the row's
   species has it.
+* "Meta-loci of this set" hands over the libraries plotted in the Heatmap (in the selection's groups) and says how many
+  of the selection that is.
 
 ## Optional coverage transform plug-in point (2026-12-13)
 

@@ -19,6 +19,20 @@ qc_request_target <- function(r) {
   list(run = run, study = study, tab = if (!is.null(run)) "library" else "study")
 }
 
+#' Metric selects of the Collection tab: the link's values when the collection lists them, else the defaults
+#' @param r rc_view_request or NULL
+#' @param metrics character, available metrics (qc_available_metrics())
+#' @return list(hist_metric, x, y)
+#' @keywords internal
+qc_link_metric_selection <- function(r, metrics) {
+  schema <- rc_link_schema()$qc
+  pick <- function(key) {
+    v <- if (is_rc_view_request(r) && identical(r$level, "qc")) rc_view_request_setting(r, key)
+    if (!is.null(v) && v %in% metrics) v else schema[[key]]$default
+  }
+  list(hist_metric = pick("qc_hist"), x = pick("qc_x"), y = pick("qc_y"))
+}
+
 #' Choices of the library picker: names "Run | study | grade", values Run
 #' @keywords internal
 qc_library_choices <- function(tab) {
@@ -269,9 +283,11 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
                                   selected = want_study)
       if (isTRUE(want$run %in% tab()$Run) || !is.null(want_study)) pending(NULL)
       m <- qc_available_metrics(tab())
-      shiny::updateSelectInput(session, "hist_metric", choices = m, selected = "frame0_top")
-      shiny::updateSelectInput(session, "x", choices = m, selected = "psites_unique")
-      shiny::updateSelectInput(session, "y", choices = m, selected = "frame0_top")
+      # link state (app_link_state.R): a link's metric choices are applied now that the metrics are listed
+      want_m <- qc_link_metric_selection(shiny::isolate(request()), m)
+      shiny::updateSelectInput(session, "hist_metric", choices = m, selected = want_m$hist_metric)
+      shiny::updateSelectInput(session, "x", choices = m, selected = want_m$x)
+      shiny::updateSelectInput(session, "y", choices = m, selected = want_m$y)
     })
 
     example_run <- shiny::reactiveVal(NULL)
@@ -296,6 +312,7 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
       if (!is.null(study)) shiny::updateSelectizeInput(session, "study", choices = qc_study_choices(tab()),
                                                        selected = study, server = TRUE)
       bslib::nav_select("tabs", t$tab, session = session)
+      rc_link_apply(session, "qc", request(), prefix = "qc-")  # chart settings of the link (mapper, landmark, ...)
     })
 
     # ---- Library ----

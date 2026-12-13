@@ -377,12 +377,13 @@ rc_level_current_views <- function(input, state) {
     gene_card = shiny::reactive(state$views$gene_card %||% rc_view_request("gene_card", state$subset())),
     qc = shiny::reactive({
       if (identical(input[["qc-tabs"]], "study") && ok(input[["qc-study"]])) return(rc_view_request("qc", study = input[["qc-study"]]))
-      if (identical(input[["qc-tabs"]], "collection")) return(rc_view_request("qc"))
+      # link state (app_link_state.R): the tab's chart settings travel with the link (QA 2026-12-13 03)
+      if (identical(input[["qc-tabs"]], "collection")) return(rc_view_request("qc", settings = rc_link_capture("qc", input, "collection")))
       # QA-12: Read lengths is its own tab; the run of the Library tab is shared only from that tab
       if (identical(input[["qc-tabs"]], "readlengths")) return(rc_view_request("qc", tab = "readlengths",
         settings = readlength_share_settings(input[["qc-readlengths-value"]], input[["qc-readlengths-group_by"]],
                                              input[["qc-readlengths-sort_by"]])))  # QA round 3, 07
-      if (ok(input[["qc-run"]])) rc_view_request("qc", run = input[["qc-run"]]) else rc_view_request("qc")
+      if (ok(input[["qc-run"]])) rc_view_request("qc", run = input[["qc-run"]], settings = rc_link_capture("qc", input, "library")) else rc_view_request("qc")
     }))
 }
 

@@ -284,7 +284,8 @@ selection_tracks_hash <- function(routes) {
 #'  ("; 162 of 5,386 selected runs not in the collection coverage, left out")
 #' @param threshold share of missing selected runs above which a group gets a warning (default 5 %)
 #' @param mappers selection_tracks_mapper_mode(): with "unique" / "dual" every group says which mappers it shows
-#'  (merged groups: unique; fst groups: all mappers, the collection fst has no unique-mapper table)
+#'  (merged groups: unique; fst groups: all mappers, the collection fst has no unique-mapper table); with fst
+#'  groups the line starts with a warning that those groups show all mappers only
 #' @keywords internal
 selection_tracks_status <- function(routes, label = NULL, available = NULL, threshold = 0.05, mappers = "all") {
   if (is.null(routes) || !nrow(routes)) return("")
@@ -316,6 +317,14 @@ selection_tracks_status <- function(routes, label = NULL, available = NULL, thre
             if (length(why)) paste0("; ", paste(why, collapse = "; ")) else "")
   }, character(1))
   out <- paste0(out, ". ", paste(parts, collapse = " | "))
+  # Unique mappers asked for but some groups are summed from the collection fst (all mappers only): say so
+  # first and as a warning, the switch is not silently ignored (Håkon 2026-12-13)
+  if (n_f && mappers %in% c("unique", "dual")) {
+    out <- paste0("\u26a0 Selection tracks: all mappers only for ",
+                  if (n_m) sprintf("%d of %d groups", n_f, nrow(routes)) else if (n_f == 1L) "the group" else "every group",
+                  " (no unique-mapper collection; unique mappers are drawn for precomputed merged groups such as all ",
+                  "libraries, or with 'Draw the active selection' off). ", out)
+  }
   emptied <- attr(routes, "emptied")
   if (length(emptied)) out <- paste0(out, ". Not drawn: ", paste(sprintf("'%s' (%s)", names(emptied), emptied), collapse = ", "))
   if (n_f && !is.null(available)) {

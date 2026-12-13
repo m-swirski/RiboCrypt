@@ -235,6 +235,20 @@ test_that("mapper and colour modes: settings -> mode, status names the mappers o
   expect_match(s_u, "kidney: precomputed merged track (2 / 2 runs; unique mappers)", fixed = TRUE)
   expect_match(s_u, "rest: summed from 2 libraries (2 / 2 runs; unique not available for summed groups, shown as all mappers)", fixed = TRUE)
   expect_match(RiboCrypt:::selection_tracks_status(r, "T", mappers = "dual"), "unique mappers, all mappers in grey", fixed = TRUE)
+  # fst groups with a unique / dual switch on: the line starts with a warning (not a silent all-mapper draw)
+  expect_true(startsWith(s_u, "\u26a0 Selection tracks: all mappers only for 1 of 2 groups (no unique-mapper collection"))
+  expect_true(startsWith(RiboCrypt:::selection_tracks_status(r, "T", mappers = "dual"), "\u26a0 Selection tracks: all mappers only"))
+  expect_false(grepl("all mappers only", s_all, fixed = TRUE))
+  x_f <- RiboCrypt:::rc_subset(list(a = c("R1", "R3")), "Homo sapiens", label = "F")
+  r_f <- RiboCrypt:::selection_tracks_routes(x_f, sel_coll, sel_cand)
+  expect_identical(r_f$route, "fst")
+  expect_true(startsWith(RiboCrypt:::selection_tracks_status(r_f, "F", mappers = "unique"),
+                         "\u26a0 Selection tracks: all mappers only for the group"))
+  # merged-only selections keep the plain line
+  x_m <- RiboCrypt:::rc_subset(list(kidney = c("R1", "R2")), "Homo sapiens", label = "M")
+  r_m <- RiboCrypt:::selection_tracks_routes(x_m, sel_coll, sel_cand)
+  expect_identical(r_m$route, "merged")
+  expect_false(grepl("all mappers only", RiboCrypt:::selection_tracks_status(r_m, "M", mappers = "unique"), fixed = TRUE))
 })
 
 test_that("merged path: all or unique-mapper track of the merged library", {

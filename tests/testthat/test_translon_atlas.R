@@ -29,6 +29,24 @@ test_that("tables are found and summarised per class", {
   expect_equal(g[class == "uORF"]$atg, 1L)
 })
 
+test_that("a symlinked alias species directory is listed once, under the real directory name", {
+  dir <- withr::local_tempdir()
+  translon_atlas_fixture(dir)
+  skip_if_not(file.symlink(file.path(dir, "saccharomyces_cerevisiae"), file.path(dir, "saccharomyces_cerevisiae_s288c")))
+  # alias sorting before its target too
+  skip_if_not(file.symlink(file.path(dir, "zz_unknown_species"), file.path(dir, "aa_alias_of_zz")))
+  tables <- translon_atlas_tables(dir)
+  expect_equal(tables$species_dir, c("homo_sapiens", "saccharomyces_cerevisiae", "zz_unknown_species"))
+  expect_false(anyDuplicated(normalizePath(tables$path)) > 0)
+  out <- translon_atlas_build(dir, file.path(withr::local_tempdir(), "atlas.fst"))
+  expect_setequal(unique(out$species_dir), c("homo_sapiens", "saccharomyces_cerevisiae", "zz_unknown_species"))
+  # only an alias whose target lives outside the references directory: kept under the alias name
+  other <- withr::local_tempdir(); translon_atlas_fixture(other)
+  dir2 <- withr::local_tempdir()
+  skip_if_not(file.symlink(file.path(other, "homo_sapiens"), file.path(dir2, "human_alias")))
+  expect_equal(translon_atlas_tables(dir2)$species_dir, "human_alias")
+})
+
 test_that("summary is cached by mtime and the product is used when current", {
   dir <- withr::local_tempdir()
   translon_atlas_fixture(dir)

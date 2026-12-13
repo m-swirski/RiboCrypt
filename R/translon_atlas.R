@@ -13,12 +13,25 @@ translon_table_file <- function(ref_dir) {
 }
 
 #' Species reference directories with a translon table
+#'
+#' Symlinked alias directories (e.g. `cryptococcus_neoformans_var._grubii -> cryptococcus_neoformans`)
+#' reach the same table: one row per real table, named by the directory that is not a symlink
+#' (else the name of the link target, else the first name in sort order).
 #' @param ref_root character, the references directory (parent of the organism directories)
 #' @return data.table(species_dir, organism, path, mtime)
 #' @keywords internal
 translon_atlas_tables <- function(ref_root) {
   paths <- Sys.glob(translon_table_file(file.path(ref_root, "*")))
   dirs <- basename(dirname(dirname(paths)))
+  if (length(paths) > 1L) {
+    real <- normalizePath(paths, mustWork = FALSE)
+    is_link <- nzchar(Sys.readlink(dirname(dirname(paths))))
+    target_name <- basename(dirname(dirname(real)))
+    rank <- ifelse(!is_link, 0L, ifelse(dirs == target_name, 1L, 2L))
+    keep <- unlist(lapply(split(seq_along(paths), real), function(i) i[order(rank[i], dirs[i])][1L]), use.names = FALSE)
+    keep <- sort(keep)
+    paths <- paths[keep]; dirs <- dirs[keep]
+  }
   data.table::data.table(species_dir = dirs, organism = translon_organism_name(dirs), path = paths,
                          mtime = as.numeric(file.mtime(paths)))
 }

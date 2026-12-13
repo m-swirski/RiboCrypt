@@ -226,6 +226,9 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
     result_body <- function() {
       req(nrow(groups()) > 0)
       cnt <- counts()
+      # QA 2026-12-13, 07: no library passing the minimum is a normal, final result (an error here ended the session)
+      eligible <- metalocus_eligible(cnt, input$min_psites %||% 0)
+      validate(need(eligible$n > 0L, eligible$message))
       res <- metalocus_view(cnt, groups(), input$normalise, input$order_by, anchor_kind(), input$min_psites %||% 0)
       res$product <- rc_product_info(cnt)  # provenance badge (NULL for on-demand sources)
       res
@@ -287,17 +290,20 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
     output$heatmap <- rc_render_plotly(metalocus_heatmap_plot(result(), input$heatmap_mode, row_cap))
     output$profile <- rc_render_plotly(libmatrix_frame_profile_plot(result()$profile, metalocus_value_label(result()$normalise)))
     output$frame_share <- rc_render_plotly(libmatrix_frame_share_plot(result()$frame_share, result()$region))
+    difference <- reactive({
+      res <- result()
+      a <- input$group_a; b <- input$group_b
+      if (!(isTruthy(a) && isTruthy(b) && a != b)) return(NULL)
+      study <- if (isTRUE(input$within_study) && !is.null(metadata) && "BioProject" %in% names(metadata))
+        as.character(metadata$BioProject[match(rownames(res$values), metadata$Run)]) else NULL
+      tryCatch(libmatrix_difference(res$values, res$groups$group, a, b, study), error = function(e) {
+        showNotification(conditionMessage(e), type = "warning"); NULL
+      })
+    })
     output$overlay <- rc_render_plotly({
       res <- result()
       a <- input$group_a; b <- input$group_b
-      difference <- NULL
-      if (isTruthy(a) && isTruthy(b) && a != b) {
-        study <- if (isTRUE(input$within_study) && !is.null(metadata) && "BioProject" %in% names(metadata))
-          as.character(metadata$BioProject[match(rownames(res$values), metadata$Run)]) else NULL
-        difference <- tryCatch(libmatrix_difference(res$values, res$groups$group, a, b, study), error = function(e) {
-          showNotification(conditionMessage(e), type = "warning"); NULL
-        })
-      }
+      difference <- difference()
       label <- if (is.null(difference)) "" else sprintf("%s - %s%s", a, b,
         if (is.na(attr(difference, "studies"))) "" else sprintf(" (%d studies)", attr(difference, "studies")))
       profiles <- data.table::data.table(position = res$profile$position, group = res$profile$group, value = res$profile$value)
@@ -359,7 +365,15 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
       Libraries = metalocus_library_table(result()),
       `Frame share` = data.table::as.data.table(result()$frame_share),
       `Loci as rows` = { r <- loci_rows(); data.table::data.table(locus = rownames(r$values), peak_score = as.numeric(r$score), r$values) },
+      `Groups side by side` = metalocus_comparison_table(result()$profile, difference(), input$group_a, input$group_b),
       data.table::as.data.table(result()$profile)))
+    # QA 2026-12-13, 01 / 07: no export without a current result, and no "comparison" export of one group
+    export_available <- reactive({
+      ok <- tryCatch(!is.null(result()), error = function(e) FALSE)
+      if (!ok) return(FALSE)
+      if (identical(input$tabs, "Groups side by side")) return(nlevels(droplevels(result()$groups$group)) >= 2L)
+      TRUE
+    })
     norm_text <- reactive(c(share = "share of the library's P-sites in the window", z = "z-score within the library", raw = "P-sites (raw counts)")[[input$normalise]])
     rc_export_server("export", plot_id = export_plot, data = export_data,
                      provenance = reactive(rc_export_provenance(
@@ -369,11 +383,15 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
                                           set_label(), c(stored = "stored motif table", annotation = "annotation class", codon = "codon motif", upload = "uploaded regions")[[input$source]],
                                           input$window[1], input$window[2], norm_text(), format(input$min_psites %||% 0, big.mark = ",")),
                        collection = collection(), subset = subset(), metadata = metadata, normalisation = norm_text(),
+                       # input (selection) vs effective (plotted) libraries, QA 2026-12-13, 01
+                       extra = tryCatch(metalocus_export_counts(result(), groups()), error = function(e) NULL),
                        request = tryCatch({
                          ls <- rc_metalocus_input_locus_set(input$source, input$motif, input$class, input$codons, input$anchor)
                          if (!is.null(ls)) rc_view_request("meta_loci", subset(), locus_set = ls)
                        }, error = function(e) NULL))),
-                     filename = reactive(gsub("[^A-Za-z0-9._-]+", "_", sprintf("RC_metaloci_%s_%s", set_label(), tolower(input$tabs %||% "libraries")))))
+                     filename = reactive(gsub("[^A-Za-z0-9._-]+", "_", sprintf("RC_metaloci_%s_%s", set_label(), tolower(input$tabs %||% "libraries")))),
+                     available = export_available,
+                     runs = reactive(data.table::data.table(Run = rownames(result()$values), group = as.character(result()$groups$group))))
 
     peaks <- reactive(data.table::data.table(Run = names(result()$peak), group = as.character(result()$groups$group),
                                              metaloci_peak = unname(result()$peak), locus_set = set_label()))
@@ -418,4 +436,49 @@ metalocus_css <- function() {
 @media (max-width: 760px) { .rc-metaloci-export { margin-bottom: 4px !important; }
   #metalocus-tabs { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
   #metalocus-tabs > li > a { white-space: nowrap; padding: 8px 10px; } }"))
+}
+
+#' Libraries that pass the P-site minimum of a meta-loci count matrix
+#' @param counts numeric matrix, libraries x positions
+#' @param min_psites numeric
+#' @return list(n = passing libraries, message = terminal-state text when none passes)
+#' @keywords internal
+metalocus_eligible <- function(counts, min_psites = 0) {
+  tot <- rowSums(counts)
+  n <- sum(tot >= max(min_psites, 1e-9))
+  list(n = n, message = sprintf(paste("No library has at least %s P-sites in the window (%s libraries, highest %s):",
+                                      "lower 'Minimum P-sites in window per library'."),
+                                format(min_psites, big.mark = ",", scientific = FALSE), format(nrow(counts), big.mark = ","),
+                                format(if (length(tot)) max(tot) else 0, big.mark = ",", scientific = FALSE)))
+}
+
+#' Export counts of a meta-loci view: libraries asked for vs libraries plotted (QA 2026-12-13, 01)
+#' @param res metalocus_view() result
+#' @param groups metalocus_groups() table (libraries with collection data; attribute "missing")
+#' @return named character
+#' @keywords internal
+metalocus_export_counts <- function(res, groups) {
+  missing <- length(attr(groups, "missing"))
+  c(libraries_in_selection = as.character(nrow(groups) + missing),
+    libraries_without_collection_data = as.character(missing),
+    libraries_below_psite_minimum = as.character(res$n_low),
+    libraries_plotted = as.character(nrow(res$values)),
+    groups_plotted = as.character(nlevels(droplevels(res$groups$group))))
+}
+
+#' Table of the Groups side by side export: the group profiles and, when two groups are compared,
+#' the difference track (QA 2026-12-13, 01)
+#' @param profile libmatrix_group_profile() table
+#' @param difference libmatrix_difference() table or NULL
+#' @param a,b character, compared groups
+#' @return data.table(group, position, frame, value, libraries)
+#' @keywords internal
+metalocus_comparison_table <- function(profile, difference = NULL, a = NULL, b = NULL) {
+  out <- data.table::as.data.table(profile)
+  out[, group := as.character(group)]
+  if (is.null(difference) || !nrow(difference)) return(out[])
+  d <- data.table::data.table(group = sprintf("%s - %s", a, b), position = as.integer(difference$position),
+                              frame = as.integer(difference$position) %% 3L, value = as.numeric(difference$difference),
+                              libraries = NA_integer_)
+  rbind(out, d, fill = TRUE)[]
 }

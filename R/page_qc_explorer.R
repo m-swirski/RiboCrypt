@@ -25,6 +25,22 @@ qc_library_choices <- function(tab) {
   stats::setNames(tab$Run, paste0(tab$Run, " | ", tab$study, " | ", tab$grade))
 }
 
+#' QC study named by a request: the study itself, or the one study whose accession / BioProject it is
+#' (Data > Studies and study cards send "PRJNA231536"; the QC table names it "PRJNA231536-saccharomyces_cerevisiae")
+#' @param study character(1) or NULL
+#' @param tab QC collection table (columns study, optionally BioProject)
+#' @return character(1) or NULL (unknown or ambiguous)
+#' @keywords internal
+qc_resolve_study <- function(study, tab) {
+  if (!is.character(study) || length(study) != 1L || is.na(study) || !nzchar(study) || !nrow(tab)) return(NULL)
+  studies <- unique(as.character(tab$study))
+  if (study %in% studies) return(study)
+  hit <- unique(c(studies[sub("-.*$", "", studies) == study],
+                  if ("BioProject" %in% names(tab)) as.character(tab$study[tab$BioProject %in% study])))
+  hit <- hit[!is.na(hit)]
+  if (length(hit) == 1L) hit else NULL
+}
+
 #' Choices of the study picker: names "study (n libraries)", values study, largest first
 #' @keywords internal
 qc_study_choices <- function(tab) {
@@ -248,9 +264,10 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
       }
       shiny::updateSelectizeInput(session, "run", choices = qc_library_choices(tab()), server = TRUE,
                                   selected = run_sel)
+      want_study <- qc_resolve_study(want$study, tab())
       shiny::updateSelectizeInput(session, "study", choices = qc_study_choices(tab()), server = TRUE,
-                                  selected = if (isTRUE(want$study %in% tab()$study)) want$study)
-      if (isTRUE(want$run %in% tab()$Run) || isTRUE(want$study %in% tab()$study)) pending(NULL)
+                                  selected = want_study)
+      if (isTRUE(want$run %in% tab()$Run) || !is.null(want_study)) pending(NULL)
       m <- qc_available_metrics(tab())
       shiny::updateSelectInput(session, "hist_metric", choices = m, selected = "frame0_top")
       shiny::updateSelectInput(session, "x", choices = m, selected = "psites_unique")
@@ -274,8 +291,10 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
       if (!is.null(t$run)) example_run(NULL)
       if (!is.null(t$run)) shiny::updateSelectizeInput(session, "run", choices = qc_library_choices(tab()),
                                                        selected = t$run, server = TRUE)
-      if (!is.null(t$study)) shiny::updateSelectizeInput(session, "study", choices = qc_study_choices(tab()),
-                                                         selected = t$study, server = TRUE)
+      # QA 2026-12-13, 02: Data > Studies sends the BioProject (PRJNA231536); select the QC study it names
+      study <- if (!is.null(t$study)) tryCatch(qc_resolve_study(t$study, tab()), error = function(e) NULL)
+      if (!is.null(study)) shiny::updateSelectizeInput(session, "study", choices = qc_study_choices(tab()),
+                                                       selected = study, server = TRUE)
       bslib::nav_select("tabs", t$tab, session = session)
     })
 
@@ -493,6 +512,10 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
                                 "massiveNGSpipe::collection_frames_update(\"%s\"); the Library and Study tabs read the",
                                 "per-sample QC files instead."), ORFik::name(collection())),
                 if (is.null(qc_library_table())) "The library QC table is not configured: options(RiboCrypt.library_qc = <csv>).")
+      # QA 2026-12-13, 04: "Active subset" without one falls back to all libraries: say so
+      if (identical(input$scope, "subset") && is.null(subset()))
+        msgs <- c(msgs, sprintf("No active subset: showing all %s libraries of the collection. Make a selection in Select to narrow this.",
+                                format(nrow(tab()), big.mark = ",")))
       if (length(msgs)) shiny::div(class = "alert alert-secondary", lapply(msgs, shiny::p))
     })
     output$collection_tiles <- shiny::renderUI(qc_grade_tiles(scoped()$grade))

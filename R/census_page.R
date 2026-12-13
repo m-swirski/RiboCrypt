@@ -27,6 +27,43 @@ census_counts <- function(metadata, by, top = NULL) {
   out[]
 }
 
+#' Caption of the label chart: stated labels and unlabelled libraries counted apart (QA 2026-12-13, 05:
+#' "(not stated)" is missing annotation, not a label)
+#' @param counts census_counts() of all labels
+#' @param what character(1), lower-case label kind ("tissue")
+#' @param top_n integer, labels drawn
+#' @return character(1)
+#' @keywords internal
+census_label_note <- function(counts, what, top_n = 20L) {
+  missing <- counts$label == "(not stated)"
+  n <- sum(!missing)
+  unstated <- sum(counts$libraries[missing])
+  shown <- utils::head(counts, top_n)
+  paste0(sprintf("%d stated %s label%s", n, what, if (n == 1L) "" else "s"),
+         if (unstated > 0L) sprintf("; %s without a %s label (\"(not stated)\" bar)", rc_n_label(unstated, sum(counts$studies[missing])), what) else "",
+         if (nrow(counts) > top_n) sprintf("; the %d bars shown hold %.0f %% of the libraries", top_n,
+                                           100 * sum(shown$libraries) / sum(counts$libraries)) else "",
+         ". Bar label: libraries \u00b7 studies.")
+}
+
+#' Run list of an Atlas species chart: one row per library with the label(s) it is counted under
+#' @param rows metadata rows of the species (census_species_data()$rows)
+#' @param cols character, metadata columns of the chart (e.g. "TISSUE", or c("TISSUE", "INHIBITOR"))
+#' @return data.table(Run, study, <cols>; empty labels "(not stated)")
+#' @keywords internal
+census_run_list <- function(rows, cols) {
+  rows <- data.table::as.data.table(rows)
+  study_col <- rc_study_column(rows)
+  out <- data.table::data.table(Run = as.character(rows$Run),
+                                study = if (is.null(study_col)) NA_character_ else as.character(rows[[study_col]]))
+  for (cl in cols) {
+    v <- if (cl %in% names(rows)) trimws(as.character(rows[[cl]])) else rep(NA_character_, nrow(rows))
+    v[is.na(v) | !nzchar(v)] <- "(not stated)"
+    data.table::set(out, j = cl, value = v)
+  }
+  unique(out, by = "Run")
+}
+
 #' Cross table of two metadata columns
 #' @param metadata sample metadata
 #' @param row,col column names
@@ -624,9 +661,7 @@ census_server <- function(id, metadata, experiments = NULL, collections = charac
     }) |> sk("species_note")
     output$label_title <- shiny::renderText(sprintf("%s (top %d)", by_label(), min(top_n, nrow(label_all())))) |> sk("label_title")
     output$label_note <- shiny::renderText({
-      a <- label_all()
-      sprintf("%d %s labels in total%s. Bar label: libraries · studies.", nrow(a), tolower(by_label()),
-              if (nrow(a) > top_n) sprintf("; the %d shown hold %.0f %% of the libraries", top_n, 100 * sum(label_tab()$libraries) / sum(a$libraries)) else "")
+      census_label_note(label_all(), tolower(by_label()), top_n)
     }) |> sk("label_note")
     output$cross_title <- shiny::renderText(sprintf("%s × inhibitor", by_label())) |> sk("cross_title")
     output$labels <- rc_render_plotly({
@@ -704,10 +739,12 @@ census_server <- function(id, metadata, experiments = NULL, collections = charac
                      filename = shiny::reactive("ribocrypt_atlas_countries"))
     rc_export_server("export_labels", plot_id = ns("labels"), data = label_all,
                      provenance = prov(function() sprintf("Libraries and studies per %s label (counts; curated sample sheet).", tolower(by_label())), species = TRUE),
-                     filename = shiny::reactive(paste0("ribocrypt_atlas_", gsub(" ", "_", input$species), "_", tolower(by()))))
+                     filename = shiny::reactive(paste0("ribocrypt_atlas_", gsub(" ", "_", input$species), "_", tolower(by()))),
+                     runs = shiny::reactive(census_run_list(sp_rows(), by())))
     rc_export_server("export_inhibitor", plot_id = ns("inhibitor"), data = shiny::reactive(census_counts(sp_rows(), "INHIBITOR")),
                      provenance = prov(function() "Libraries and studies per translation inhibitor label (counts; harmonised across studies).", species = TRUE),
-                     filename = shiny::reactive(paste0("ribocrypt_atlas_", gsub(" ", "_", input$species), "_inhibitor")))
+                     filename = shiny::reactive(paste0("ribocrypt_atlas_", gsub(" ", "_", input$species), "_inhibitor")),
+                     runs = shiny::reactive(census_run_list(sp_rows(), "INHIBITOR")))
     rc_export_server("export_cross", plot_id = ns("cross"),
                      data = shiny::reactive({
                        cr <- cross()
@@ -717,7 +754,8 @@ census_server <- function(id, metadata, experiments = NULL, collections = charac
                        d
                      }),
                      provenance = prov(function() sprintf("Libraries and studies per %s label and inhibitor (counts).", tolower(by_label())), species = TRUE),
-                     filename = shiny::reactive(paste0("ribocrypt_atlas_", gsub(" ", "_", input$species), "_", tolower(by()), "_x_inhibitor")))
+                     filename = shiny::reactive(paste0("ribocrypt_atlas_", gsub(" ", "_", input$species), "_", tolower(by()), "_x_inhibitor")),
+                     runs = shiny::reactive(census_run_list(sp_rows(), c(by(), "INHIBITOR"))))
     list(select_request = shiny::reactive(select_request()))
   })
 }

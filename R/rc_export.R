@@ -217,6 +217,18 @@ rc_export_r_snippet <- function(prov) {
     prov$r_call)
 }
 
+#' Table of the Run list export: the plotted libraries when the page gives them, else the active
+#' selection, else a note
+#' @param plotted data.frame(Run, group, ...) or NULL
+#' @param subset rc_subset or NULL
+#' @return data.frame
+#' @keywords internal
+rc_export_runs_table <- function(plotted, subset = NULL) {
+  if (is.data.frame(plotted) && nrow(plotted) && "Run" %in% names(plotted)) return(as.data.frame(plotted))
+  if (!is.null(subset)) return(rc_subset_table(subset))
+  data.frame(note = "No selection: all libraries of the collection")
+}
+
 #' Export menu
 #' @param id module id
 #' @param figure logical, show the figure items (FALSE for pages without a plotly graph)
@@ -253,11 +265,15 @@ rc_export_ui <- function(id, figure = TRUE, label = "Download") {
 #' @param filename reactive character, file name without extension
 #' @param scope CSS selector searched for a graph when `plot_id` gives none
 #' @param available NULL or reactive logical: FALSE disables the menu (no result in the shown view)
+#' @param runs NULL or reactive data.frame(Run, group): the libraries the view plots. The Run list export
+#' writes it (QA 2026-12-13, 06: a page without an active selection exported no Run at all); NULL = the
+#' active selection's table
 #' @return list(methods = reactive character): the last methods text shown
 #' @keywords internal
 rc_export_server <- function(id, plot_id = NULL, data = shiny::reactive(NULL),
                              provenance = shiny::reactive(rc_export_provenance(page = "RiboCrypt")),
-                             filename = shiny::reactive("ribocrypt"), scope = NULL, available = NULL) {
+                             filename = shiny::reactive("ribocrypt"), scope = NULL, available = NULL,
+                             runs = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
     # QA round 3, 17: no result shown (e.g. Compare groups without two groups) = no export actions
@@ -291,8 +307,8 @@ rc_export_server <- function(id, plot_id = NULL, data = shiny::reactive(NULL),
       filename = function() "ribocrypt_selection.csv",
       content = function(file) {
         prov <- provenance(); l <- link(prov)
-        tab <- if (is.null(prov$subset)) data.frame(note = "No selection: all libraries of the collection")
-               else rc_subset_table(prov$subset)
+        plotted <- if (!is.null(runs) && is_available()) tryCatch(runs(), error = function(e) NULL)
+        tab <- rc_export_runs_table(plotted, prov$subset)
         rc_export_write_csv(tab, file, prov, l$url)
       })
     last <- shiny::reactiveVal(NULL)

@@ -472,6 +472,7 @@ compute_collection_table <- function(path, lib_sizes, df,
                                      enrichment_term = metadata_field[1],
                                      clusters = 1, runs = NULL) {
   columns <- NULL
+  collection_runs <- runIDs(df)  # the parent collection: megafst membership is compared to it, not to a selection
   if (!is.null(runs)) {
     df <- df[runIDs(df) %in% as.character(runs), ]
     if (nrow(df) == 0) stop("None of the selected libraries are in this collection")
@@ -481,7 +482,8 @@ compute_collection_table <- function(path, lib_sizes, df,
   # library sizes can briefly disagree. Use the libraries present in all of them and report the rest.
   if (identical(normalization, "cpm") && is.character(lib_sizes) && length(lib_sizes) == 1) lib_sizes <- readRDS(lib_sizes)
   usable <- collection_usable_runs(path, runIDs(df), metadata,
-                                   if (identical(normalization, "cpm")) lib_sizes else NULL)
+                                   if (identical(normalization, "cpm")) lib_sizes else NULL,
+                                   collection_runs = collection_runs)
   mismatch <- attr(usable, "mismatch")
   if (length(usable) == 0) stop("No library is in the collection, its megafst and the metadata at the same time: ",
                                 collection_mismatch_message(mismatch))
@@ -545,15 +547,19 @@ collection_megafst_runs <- local({
 #' @param runs character, Run ids of the collection experiment (df)
 #' @param metadata data.table with a Run column (done-samples metadata)
 #' @param lib_sizes named numeric (by Run) or NULL
+#' @param collection_runs character, all Run ids of the collection experiment when `runs` is a selection
+#' of it: megafst columns outside the selection are not a mismatch (QA 2026-12-13: a 16-library study
+#' reported "6737 in megafst but not in the collection")
 #' @return character, usable Run ids (collection order) with attribute "mismatch": a list of Run vectors
 #'  (not_in_megafst, megafst_not_in_collection, not_in_metadata, no_lib_size), empty when everything agrees
 #' @keywords internal
-collection_usable_runs <- function(path, runs, metadata, lib_sizes = NULL) {
+collection_usable_runs <- function(path, runs, metadata, lib_sizes = NULL, collection_runs = runs) {
   runs <- as.character(runs)
+  collection_runs <- union(as.character(collection_runs), runs)
   mega <- tryCatch(collection_megafst_runs(path), error = function(e) runs)
   meta <- if (!is.null(metadata) && "Run" %in% colnames(metadata)) as.character(metadata$Run) else runs
   mismatch <- list(not_in_megafst = setdiff(runs, mega),
-                   megafst_not_in_collection = setdiff(mega, runs),
+                   megafst_not_in_collection = setdiff(mega, collection_runs),
                    not_in_metadata = setdiff(intersect(runs, mega), meta))
   if (!is.null(lib_sizes) && !is.null(names(lib_sizes)))
     mismatch$no_lib_size <- setdiff(Reduce(intersect, list(runs, mega, meta)), names(lib_sizes)[lib_sizes > 0])

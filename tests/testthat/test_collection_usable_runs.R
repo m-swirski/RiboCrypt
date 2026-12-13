@@ -15,3 +15,17 @@ test_that("collection_usable_runs keeps libraries present everywhere and reports
   expect_length(attr(ok, "mismatch"), 0)
   expect_identical(RiboCrypt:::collection_mismatch_message(list()), "")
 })
+
+test_that("a selection is compared to its parent collection, not reported as a megafst mismatch (QA 2026-12-13)", {
+  skip_if_not_installed("fst")
+  d <- tempfile(); dir.create(d); on.exit(unlink(d, recursive = TRUE))
+  f <- file.path(d, "mega.fst")
+  fst::write_fst(data.frame(A = 1:3, B = 1:3, X = 1:3), f)
+  meta <- data.table::data.table(Run = c("A", "B", "X"))
+  u <- RiboCrypt:::collection_usable_runs(f, "A", meta, collection_runs = c("A", "B", "X"))
+  expect_identical(as.character(u), "A")
+  expect_length(attr(u, "mismatch"), 0)
+  # a real rebuild mismatch is still reported with a selection
+  u2 <- RiboCrypt:::collection_usable_runs(f, "A", meta, collection_runs = c("A", "B"))
+  expect_identical(attr(u2, "mismatch")$megafst_not_in_collection, "X")
+})

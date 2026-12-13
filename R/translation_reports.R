@@ -98,9 +98,10 @@ translation_reports_column <- function(z, reports, html = TRUE, ns_input = 'repo
   if (!isTRUE(html)) { out[has] <- lab; return(out) }
   esc <- function(x) htmltools::htmlEscape(x, attribute = TRUE)
   out[!has] <- none
-  # The leading verdict word keeps sorting and the table search meaningful; the click must not select the row.
+  # The leading verdict word keeps sorting and the table search meaningful; the click must not select the row
+  # (DT selects rows on mousedown, so both events stop here).
   out[has] <- sprintf(paste0('<button type="button" class="btn btn-xs translation-report-btn verdict-%s" title="Open the review" ',
-    'onclick="event.stopPropagation();Shiny.setInputValue(\'%s\',this.dataset.key,{priority:\'event\'});" data-key="%s">%s &#9656;</button>'),
+    'onmousedown="event.stopPropagation();" onclick="event.stopPropagation();Shiny.setInputValue(\'%s\',this.dataset.key,{priority:\'event\'});" data-key="%s">%s &#9656;</button>'),
     esc(r$verdict), esc(ns_input), esc(r$report_key), esc(lab))
   out
 }

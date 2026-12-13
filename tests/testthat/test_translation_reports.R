@@ -51,6 +51,7 @@ test_that('join: exact gene|term, else gene|*, not_reviewed shows as not reviewe
   expect_match(h[1], '^<button[^>]+verdict-likely')
   expect_match(h[1], 'data-key="ENSG00000999999|GO:0006520"', fixed = TRUE)
   expect_match(h[1], "event.stopPropagation();Shiny.setInputValue('translation-report_open'", fixed = TRUE)
+  expect_match(h[1], 'onmousedown="event.stopPropagation();"', fixed = TRUE)
   expect_true(endsWith(h[1], '>likely (medium) &#9656;</button>'))
   expect_false(grepl('<button', h[2], fixed = TRUE))
   expect_match(h[2], 'not yet reviewed', fixed = TRUE)
@@ -59,12 +60,12 @@ test_that('join: exact gene|term, else gene|*, not_reviewed shows as not reviewe
   expect_identical(translation_reports_column(z[0], r), character())
 })
 
-test_that('All novel display: Report column after Evidence tier, absent without reports', {
+test_that('All novel display: Report column after the gene columns, absent without reports', {
   x <- fn_fixture_dir(); d <- reports_fixture_dir(); on.exit(unlink(c(x, d), recursive = TRUE))
   fn <- translation_functions_read(x); z <- translation_all_novel(fn)
   expect_false('Report' %in% names(translation_all_novel_display(z, fn)))
   dd <- translation_all_novel_display(z, fn, reports = translation_reports_read(d))
-  expect_identical(names(dd)[1:9], c('Gene', 'gene_id', 'Gene GO annotation', 'Term', 'GO_ID', 'Ontology', 'Term family', 'Evidence tier', 'Report'))
+  expect_identical(names(dd)[1:9], c('Gene', 'gene_id', 'Gene GO annotation', 'Report', 'Term', 'GO_ID', 'Ontology', 'Term family', 'Evidence tier'))
   expect_identical(translation_all_novel_display(z, fn, html = FALSE, reports = translation_reports_read(d))$Report,
                    c('likely (medium)', 'not yet reviewed', 'possible (low)'))
 })

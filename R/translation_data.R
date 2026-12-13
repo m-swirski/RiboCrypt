@@ -499,8 +499,7 @@ translation_all_novel_display <- function(z, fn, html = TRUE, reports = NULL, re
   d$`Term family` <- translation_term_family(fn, z$GO_ID)
   if ('TE_score' %in% names(z)) d$`TE score` <- z$TE_score
   if (!is.null(reports)) d$Report <- translation_reports_column(z, reports, html = html, ns_input = report_input)
-  first <- c('Gene', 'gene_id', 'Gene GO annotation', 'Term', 'GO_ID', 'Ontology', 'Term family', 'Evidence tier',
-             intersect('Report', names(d)),
+  first <- c('Gene', 'gene_id', 'Gene GO annotation', intersect('Report', names(d)), 'Term', 'GO_ID', 'Ontology', 'Term family', 'Evidence tier',
              intersect(c('z (random-set)', 'q (random-set null)', 'TE score'), names(d)), 'TE percentile', 'RNA percentile')
   d[, c(first, setdiff(names(d), first)), drop = FALSE]
 }

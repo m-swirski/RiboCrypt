@@ -1,5 +1,22 @@
 # RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
 
+## Share links: one link-state mechanism (2026-12-13)
+
+* Precedence: a link that carries any selection or view setting wins as a whole over restored state (the last
+  selection of Select is not restored over it, also when another collection was opened first); keys the link does not
+  carry use the defaults. One key list (`rc_link_state_keys()`) is used by R and by the browser-side restore check.
+* Per-level link schema (`rc_link_schema()`): QC Library links carry the Frame usage mapper and the Start/stop
+  metaprofile landmark; QC Collection links carry scope, grouping, histogram metric, scatter axes and colour. Values
+  equal to the default are left out; invalid values are dropped with a notice; metric selects are applied when the
+  collection lists them.
+* Heatmap links are a named preset plus overrides (`preset=` + packed `hv=`): collapse, ranking, stretch, anchor,
+  sidebar, normalisation, smoothing, frames and region travel; returning the controls to the preset gives the plain
+  preset link again. Draw-time controls come from the drawn result. A link's state is read back before the plot is
+  drawn (no fixed delay).
+* After a link or jump is resolved (e.g. a gene of another species replaced), the address bar is replaced with the
+  link of the shown view. "Open in Tracks / Heatmap" from a table row uses the remembered gene only when the row's
+  species has it.
+
 ## Optional coverage transform plug-in point (2026-12-13)
 
 * Tracks can apply a display transform to frame-coloured coverage tracks from a runtime-registered provider

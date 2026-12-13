@@ -137,6 +137,7 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
         rc_pretty_switch(ns("collapsed_introns"), "Collapse introns", value = FALSE, status = "success", fill = TRUE))
     ),
     if (include_library_controls) uiOutput(ns("selection_status")),
+    uiOutput(ns("cov_transform_status")),
     # Colour of selection-group tracks (Håkon 2026-12-03): reading frames (default) or the group colour;
     # shown only while a selection is drawn (browser_selection_server())
     if (include_library_controls) shinyjs::hidden(div(id = ns("colour_mode_wrap"), class = "rc-colour-mode",
@@ -291,6 +292,9 @@ browser_server <- function(id, all_experiments, env, df, experiments,
       # "Colour: Frame | Group" redraws at once (as pressing Update plot); not an event of the controller itself,
       # so the default view's first screen gets no extra event when the input arrives
       observeEvent(input$colour_mode, shinyjs::click("go"), ignoreInit = TRUE)
+
+      # status line of the optional coverage transform (empty unless unlocked + switched on)
+      output$cov_transform_status <- renderUI(cov_transform_status_ui(mainPlotControls()$cov_transform))
 
       output$dynamic_display_status <- renderText({
         settings <- mainPlotControls()$dynamic_display

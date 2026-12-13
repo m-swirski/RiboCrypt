@@ -76,13 +76,16 @@ browser_dynamic_client_config <- function(raw, smooth, frame_colors, input_id, s
 # versions. The 27 nt padding is a multiple of three, preserving frame phase.
 # The caller uses the raw profile alone if complete padding is unavailable.
 #' @noRd
-browser_dynamic_dual_profiles <- function(display_range, reads, frames_subset, log_scale) {
+browser_dynamic_dual_profiles <- function(display_range, reads, frames_subset, log_scale, transforms = NULL) {
+  count_obs <- NULL
   extended <- extendTrailers(extendLeaders(display_range, 27L), 27L)
   original_length <- as.numeric(widthPerGroup(display_range, FALSE))[1L]
   padded_length <- as.numeric(widthPerGroup(extended, FALSE))[1L]
   if (!is.finite(original_length) || !is.finite(padded_length) || padded_length != original_length + 54L) return(NULL)
-  per_track <- lapply(reads, function(read) {
-    padded <- getRiboProfile(extended, read, kmers = 1L)
+  transforms <- if (length(transforms)) rep_len(transforms, length(reads)) else vector("list", length(reads))
+  per_track <- lapply(seq_along(reads), function(k) {
+    read <- reads[[k]]
+    padded <- getRiboProfile(extended, read, kmers = 1L, transform = transforms[[k]])
     if (nrow(padded) != padded_length) return(NULL)
     raw <- data.table::copy(padded[seq.int(28L, 27L + original_length)])
     raw[, position := seq_len(.N)]
@@ -93,10 +96,18 @@ browser_dynamic_dual_profiles <- function(display_range, reads, frames_subset, l
       use <- which(c("red", "green", "blue") %in% frames_subset) - 1L
       raw[!(frame %in% use), count := 0]
       smooth[!(frame %in% use), count := 0]
+      if ("count_obs" %in% names(raw)) {
+        raw[!(frame %in% use), count_obs := 0]
+        smooth[!(frame %in% use), count_obs := 0]
+      }
     }
     if (isTRUE(log_scale)) {
       raw[, count := log2(count + 1)]
       smooth[, count := log2(count + 1)]
+      if ("count_obs" %in% names(raw)) {
+        raw[, count_obs := log2(count_obs + 1)]
+        smooth[, count_obs := log2(count_obs + 1)]
+      }
     }
     list(raw = raw, smooth = smooth)
   })

@@ -26,7 +26,8 @@
 
 #' Registered experimental features (unlocked together by the code).
 #' @noRd
-rc_experimental_features <- function() c("explain", track_ext_feature(), "translation", "showcase_private")
+rc_experimental_features <- function() c("explain", track_ext_feature(), "translation", "showcase_private",
+                                          cov_transform_feature())
 
 #' Experimental unlock code from a file
 #'
@@ -307,7 +308,7 @@ experimental_unlock_feedback_js <- function() {
 #' @noRd
 experimental_settings_ui <- function(ns, unlock = !experimental_unlock_on_home()) {
   tagList(if (isTRUE(unlock)) experimental_unlock_ui(ns), uiOutput(ns("explain_settings")),
-          uiOutput(ns("track_ext_settings")))
+          uiOutput(ns("track_ext_settings")), uiOutput(ns("cov_transform_settings")))
 }
 
 #' Whether the app being built has an unlock configured (set by RiboCrypt_app).
@@ -354,5 +355,10 @@ experimental_unlock_server <- function(input, output, session, settings = TRUE) 
     track_ext_settings_ui(session$ns)
   })
   shiny::outputOptions(output, "track_ext_settings", suspendWhenHidden = FALSE)
+  output$cov_transform_settings <- shiny::renderUI({
+    shiny::req(experimental_feature_enabled(session, cov_transform_feature()))
+    cov_transform_settings_ui(session$ns)
+  })
+  shiny::outputOptions(output, "cov_transform_settings", suspendWhenHidden = FALSE)
   invisible(status)
 }

@@ -36,13 +36,27 @@ explorer_resolve_coverage <- function(dataset, locus, collection_path, all_runs,
   result
 }
 
-explorer_browser_controller_data <- function(input, selected_tx, display_region, experiment_df, tx, dataset, cache, kmer) {
+explorer_browser_controller_data <- function(input, selected_tx, display_region, experiment_df, tx, dataset, cache, kmer,
+                                             cov_transform = list(active = FALSE)) {
   path <- collection_path_from_exp(experiment_df, selected_tx, grl_all = tx())
   locus <- browser_extend_display_range(display_region, input$extendLeaders,
                                         input$extendTrailers, experiment_df)
   groups <- explorer_resolve_coverage(dataset, locus, path, as.character(experiment_df$Run), cache = cache)
   mat <- do.call(cbind, groups)
-  profiles <- build_collection_profiles(as.list(seq_along(groups)), mat, kmer)
+  observed <- NULL
+  if (isTRUE(cov_transform$active)) {
+    # per-library columns are needed for the transform: read them for the groups (pooled tracks are sums)
+    runs <- unique(unlist(dataset$groups, use.names = FALSE))
+    reads <- tryCatch(as.matrix(load_collection(path, grl = locus, columns = runs)), error = function(e) NULL)
+    if (!is.null(reads) && all(runs %in% colnames(reads))) {
+      tm <- cov_transform_group_matrix(reads, lapply(dataset$groups, match, table = colnames(reads)),
+                                       cov_transform, locus)
+      observed <- mat
+      mat <- tm$transformed
+      colnames(mat) <- names(groups)
+    }
+  }
+  profiles <- build_collection_profiles(as.list(seq_along(groups)), mat, kmer, observed = observed)
   list(dff = experiment_df, reads = mat, profiles = profiles,
        library_selections = dataset$groups, hash_suffix = dataset$hash)
 }

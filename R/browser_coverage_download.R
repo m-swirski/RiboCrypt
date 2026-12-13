@@ -6,7 +6,8 @@ browser_coverage_table <- function(plot, dynamic_mode = NULL) {
   profiles <- if (isTRUE(dynamic_mode %in% c("area", "lines")) && !is.null(snapshot$smooth_profiles)) snapshot$smooth_profiles else snapshot$profiles
   positions <- profiles[[1]]$position
   stopifnot(all(vapply(profiles, function(x) identical(x$position, positions), logical(1))))
-  values <- lapply(profiles, function(x) x$count)
+  # observed counts: a display-only coverage transform keeps them in count_obs (coverage_transform.R)
+  values <- lapply(profiles, function(x) if (!is.null(x$count_obs)) x$count_obs else x$count)
   labels <- snapshot$labels
   if (isTRUE(snapshot$summary)) {
     values <- c(list(Reduce(`+`, values)), rev(values))

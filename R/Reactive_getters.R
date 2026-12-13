@@ -309,15 +309,20 @@ browser_track_panel_shiny <- function(mainPlotControls, bottom_panel, session,
   timing_phase("track controls")
   # Get NGS data track panels
   try_dual_profiles <- client_dynamic && !use_fst && is.null(profiles)
+  # optional coverage transform per library track (coverage_transform.R; NULL when off)
+  transforms <- if (is.null(profiles) && !use_fst && isTRUE(controls$cov_transform$active)) {
+    cov_transform_track_functions(controls$cov_transform, as.character(ORFik::runIDs(controls$dff)), withFrames)
+  }
   dual_profiles <- if (try_dual_profiles) {
-    browser_dynamic_dual_profiles(bottom_panel$display_range, reads, frames_subset, log_scale)
+    browser_dynamic_dual_profiles(bottom_panel$display_range, reads, frames_subset, log_scale,
+                                  transforms = transforms)
   } else NULL
   if (!is.null(dual_profiles)) profiles <- dual_profiles$raw
   if (is.null(profiles)) {
     profiles <- multiOmicsPlot_all_profiles(
       bottom_panel$display_range, reads, kmers,
       kmers_type, frames_type, frames_subset,
-      withFrames, log_scale, BPPARAM
+      withFrames, log_scale, BPPARAM, transforms = transforms
     )
   }
   smooth_profiles <- NULL
@@ -329,7 +334,7 @@ browser_track_panel_shiny <- function(mainPlotControls, bottom_panel, session,
         data.table::copy(profile), 9L, kmers_type = "mean", split_by_frame = TRUE))
     } else if (!try_dual_profiles) {
       multiOmicsPlot_all_profiles(bottom_panel$display_range, reads, 9L,
-        kmers_type, "area", frames_subset, withFrames, log_scale, BPPARAM)
+        kmers_type, "area", frames_subset, withFrames, log_scale, BPPARAM, transforms = transforms)
     }
   }
   timing_phase("coverage profiles")
@@ -342,8 +347,10 @@ browser_track_panel_shiny <- function(mainPlotControls, bottom_panel, session,
     BPPARAM,
     templates = templates, is_cellphone = isTRUE(controls$is_cellphone)
   )
+  # explain mode compares with observed counts (also when a coverage transform is shown)
   track_panel$plots <- explain_add_expected_traces(
-    track_panel$plots, bottom_panel$explain_expected, profiles, withFrames,
+    track_panel$plots, bottom_panel$explain_expected,
+    if (is.null(bottom_panel$explain_expected)) profiles else cov_transform_observed(profiles), withFrames,
     log_scale, summary_track, frames_type
   )
   # dual mappers: the experiment's libraries, or (selection groups, use_fst) merged groups' all-mapper tracks

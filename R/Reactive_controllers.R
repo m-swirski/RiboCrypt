@@ -4,7 +4,8 @@
 browser_collection_controller_data <- function(input, selected_tx, display_region,
                                                experiment_df, tx,
                                                library_selections,
-                                               library_selection_labels = NULL, kmer = input$kmer) {
+                                               library_selection_labels = NULL, kmer = input$kmer,
+                                               cov_transform = list(active = FALSE)) {
   path <- collection_path_from_exp(experiment_df, selected_tx, grl_all = tx())
   profile_display_range <- browser_extend_display_range(display_region, input$extendLeaders,
                                                        input$extendTrailers, experiment_df)
@@ -26,7 +27,12 @@ browser_collection_controller_data <- function(input, selected_tx, display_regio
   lib_sel <- apply_library_selection_labels(lib_sel, library_selection_labels)
   lib_sel <- rename_all_merged_library_selections(lib_sel, path)
 
-  profiles <- build_collection_profiles(
+  profiles <- if (isTRUE(cov_transform$active)) {
+    tm <- cov_transform_group_matrix(reads_mat, matched_selections$selection_indices, cov_transform,
+                                     profile_display_range)
+    build_collection_profiles(as.list(seq_len(ncol(tm$transformed))), tm$transformed, kmer,
+                              observed = tm$observed)
+  } else build_collection_profiles(
     matched_selections$selection_indices,
     reads_mat,
     kmer
@@ -99,6 +105,11 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
                                                         isolate(input$other_tx), isolate(input$add_translon),
                                                         isolate(input$add_translons_transcode))
     customRegions <- c(uorf_annotation, translon_annotation)
+    # Optional coverage transform (experimental, off unless unlocked + switched on; coverage_transform.R)
+    cov_transform <- cov_transform_controller(
+      input, df(), isolate(input$tx), tx = display_region,
+      cds = observed_cds_annotation(isolate(input$tx), cds, FALSE),
+      mapper = if (isTRUE(input$unique_align) || isTRUE(input$dual_mappers)) "unique" else "all")
 
     # View controller
     collapsed_introns_width <- input$collapsed_introns_width
@@ -132,7 +143,8 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
     if (is_selection) {
       selection_data <- selection_tracks_controller_data(
         input, selection$routes, display_region, selection$collection, isolate(input$tx), tx,
-        if (dynamic$active && isTRUE(input$withFrames) && !isTRUE(input$summary_track)) 1L else dynamic$kmer)
+        if (dynamic$active && isTRUE(input$withFrames) && !isTRUE(input$summary_track)) 1L else dynamic$kmer,
+        cov_transform = cov_transform)
       dff <- selection_data$dff
       reads <- selection_data$reads
       profiles <- selection_data$profiles
@@ -148,7 +160,8 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
       lib_labels <- if (is.null(library_selection_labels)) NULL else library_selection_labels()
       collection_data <- if (!is.null(explorer_dataset)) explorer_browser_controller_data(
         input, isolate(input$tx), display_region, df(), tx, explorer_dataset,
-        explorer_cache, if (dynamic$active && isTRUE(input$withFrames) && !isTRUE(input$summary_track)) 1L else dynamic$kmer
+        explorer_cache, if (dynamic$active && isTRUE(input$withFrames) && !isTRUE(input$summary_track)) 1L else dynamic$kmer,
+        cov_transform = cov_transform
       ) else browser_collection_controller_data(
         input = input,
         selected_tx = isolate(input$tx),
@@ -156,7 +169,8 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
         experiment_df = df(),
         tx = tx,
         library_selections = library_selections(),
-        library_selection_labels = lib_labels, kmer = if (dynamic$active && isTRUE(input$withFrames) && !isTRUE(input$summary_track)) 1L else dynamic$kmer
+        library_selection_labels = lib_labels, kmer = if (dynamic$active && isTRUE(input$withFrames) && !isTRUE(input$summary_track)) 1L else dynamic$kmer,
+        cov_transform = cov_transform
       )
       dff <- collection_data$dff
       reads <- collection_data$reads
@@ -206,6 +220,12 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
     }
     hash_strings[c("hash_bottom", "hash_browser")] <- lapply(
       hash_strings[c("hash_bottom", "hash_browser")], paste, track_ext_hash(track_ext), sep = "|ext|")
+    if (isTRUE(cov_transform$active)) {
+      cov_transform$note <- if (is_observatory) {
+        cov_transform_note(cov_transform, unlist(selected_library_groups, use.names = FALSE), "collection")
+      } else cov_transform_note(cov_transform, runIDs(dff), "library")
+    }
+    hash_strings$hash_browser <- paste(hash_strings$hash_browser, cov_transform_hash(cov_transform), sep = "|ct|")
 
 
     frames_subset <- input$frames_subset
@@ -246,6 +266,7 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
                    reads_all = reads_all,
                    explain = explain,
                    track_ext = track_ext,
+                   cov_transform = cov_transform,
                    junctions = junction_controller(input),
                    exon_strip = exon_strip_controller(input, tx(), explain, collapsed_introns_width),
                    custom_annot = custom_annot_controller(input, tx(), cds()),

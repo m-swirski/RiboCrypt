@@ -72,15 +72,19 @@ collection_profile_template <- function(reads_mat) {
 }
 
 #' @noRd
-build_collection_profile <- function(selection_idx, reads_mat, profile_template, kmer) {
+build_collection_profile <- function(selection_idx, reads_mat, profile_template, kmer, observed = NULL) {
+  count_obs <- NULL
+  counts <- data.table::data.table(
+    count = matrixStats::rowSums2(
+      reads_mat,
+      cols = selection_idx,
+      na.rm = TRUE
+    )
+  )
+  # observed counts next to transformed ones (coverage_transform.R)
+  if (!is.null(observed)) counts[, count_obs := matrixStats::rowSums2(observed, cols = selection_idx, na.rm = TRUE)]
   cbind(
-    data.table::data.table(
-      count = matrixStats::rowSums2(
-        reads_mat,
-        cols = selection_idx,
-        na.rm = TRUE
-      )
-    ),
+    counts,
     profile_template
   ) |>
     smoothenMultiSampCoverage(
@@ -91,14 +95,15 @@ build_collection_profile <- function(selection_idx, reads_mat, profile_template,
 }
 
 #' @noRd
-build_collection_profiles <- function(selection_indices, reads_mat, kmer) {
+build_collection_profiles <- function(selection_indices, reads_mat, kmer, observed = NULL) {
   profile_template <- collection_profile_template(reads_mat)
   lapply(
     selection_indices,
     build_collection_profile,
     reads_mat = reads_mat,
     profile_template = profile_template,
-    kmer = kmer
+    kmer = kmer,
+    observed = observed
   )
 }
 
@@ -190,10 +195,11 @@ build_browser_track_plots <- function(profiles, withFrames, frame_colors, colors
 #' @noRd
 build_single_browser_profile <- function(read, with_frames, kmer, log_scale,
                                          display_range, kmers_type, frames_type,
-                                         frames_subset, extended_range = NULL) {
+                                         frames_subset, extended_range = NULL, transform = NULL) {
   args <- list(display_range, read, with_frames, kmer, log_scale, kmers_type,
                type = frames_type, frames_subset = frames_subset)
   if (!is.null(extended_range)) args$extended_range <- extended_range
+  if (!is.null(transform)) args$transform <- transform
   do.call(getProfileWrapper, args)
 }
 
@@ -215,12 +221,14 @@ browser_shared_smoothing_ranges <- function(display_range, kmers, n) {
 #' @noRd
 build_browser_profiles <- function(display_range, reads, kmers, kmers_type,
                                    frames_type, frames_subset, withFrames,
-                                   log_scale, BPPARAM) {
+                                   log_scale, BPPARAM, transforms = NULL) {
   n <- if (any(lengths(list(reads, withFrames, kmers, log_scale)) == 0L)) 0L else
     max(lengths(list(reads, withFrames, kmers, log_scale)))
   shared_ranges <- browser_shared_smoothing_ranges(display_range, kmers, n)
   profile_args <- list(reads, withFrames, kmers, log_scale,
                        extended_range = shared_ranges)
+  # optional per-track coverage transform (coverage_transform.R)
+  if (length(transforms) && n > 0L) profile_args$transform <- rep_len(transforms, n)
 
   if (is(BPPARAM, "SerialParam")) {
     return(do.call(

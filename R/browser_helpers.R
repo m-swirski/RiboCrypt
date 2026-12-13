@@ -185,7 +185,7 @@ multiOmicsPlot_all_track_plots <- function(profiles, withFrames, frame_colors, c
 
 multiOmicsPlot_all_profiles <- function(display_range, reads, kmers,
                                         kmers_type, frames_type, frames_subset,
-                                        withFrames, log_scale, BPPARAM) {
+                                        withFrames, log_scale, BPPARAM, transforms = NULL) {
   force(display_range)
   force(reads)
   force(kmers)
@@ -203,7 +203,8 @@ multiOmicsPlot_all_profiles <- function(display_range, reads, kmers,
     frames_subset,
     withFrames,
     log_scale,
-    BPPARAM
+    BPPARAM,
+    transforms = transforms
   )
   return(profiles)
 }

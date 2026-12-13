@@ -1,5 +1,16 @@
 # RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
 
+## Optional coverage transform plug-in point (2026-12-13)
+
+* Tracks can apply a display transform to frame-coloured coverage tracks from a runtime-registered provider
+  (`options(RiboCrypt.coverage_transform = <list | package | .R file>)` or an AES-256-GCM encrypted plug-in bundle via
+  `options(RiboCrypt.private_bundle_config = <DCF file: bundle, key, label>)`). It is an experimental feature
+  (`cov_transform`): the switch appears in the browser settings only for unlocked sessions, the provider is loaded only
+  when an unlocked session switches it on, and plot cache keys include its state. Single libraries, merged tracks and
+  selection / collection groups (positions x libraries matrix per group) are supported; heatmaps and the megabrowser
+  never transform. Observed counts are kept (`count_obs`): the coverage export and explain mode use them. Without a
+  provider nothing changes.
+
 ## Home wheel: most-studied species emphasised (2026-12-11)
 
 * Species with more than 1,000 Ribo-seq libraries (human, mouse, S. cerevisiae, E. coli) are emphasised on the Home

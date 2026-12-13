@@ -378,13 +378,24 @@ selection_tracks_index_path <- function(collection) {
 #'  runs of fst groups that the collection fst does not hold (dropped)
 #' @keywords internal
 selection_tracks_coverage <- function(routes, locus, collection_path,
-                                      merged_paths = selection_tracks_merged_path, unique = FALSE) {
+                                      merged_paths = selection_tracks_merged_path, unique = FALSE,
+                                      cov_transform = list(active = FALSE)) {
   stopifnot(nrow(routes) > 0)
   width <- sum(BiocGenerics::width(unlist(locus)))
   mat <- matrix(0, nrow = width, ncol = nrow(routes), dimnames = list(NULL, routes$label))
+  # optional coverage transform (coverage_transform.R): transformed groups in mat, observed sums kept aside
+  transform_on <- isTRUE(cov_transform$active)
+  observed <- if (transform_on) mat else NULL
+  mapper <- if (isTRUE(unique)) "unique" else "all"
   for (i in which(routes$route == "merged")) {
     path <- merged_paths(routes$experiment[i], routes$library[i], unique = isTRUE(unique))
     mat[, i] <- as.numeric(ORFik::coveragePerTiling(locus, path, as.data.table = TRUE)$count)
+    if (transform_on) {
+      observed[, i] <- mat[, i]
+      y <- cov_transform_apply(mat[, i], utils::modifyList(cov_transform, list(experiment = routes$experiment[i])),
+                               locus, routes$runs[[i]], kind = "merged", mapper = mapper)
+      if (!is.null(y)) mat[, i] <- y
+    }
   }
   missing <- character()
   fst_rows <- which(routes$route == "fst")
@@ -401,10 +412,18 @@ selection_tracks_coverage <- function(routes, locus, collection_path,
       for (i in fst_rows) {
         cols <- intersect(routes$runs[[i]], colnames(reads))
         if (length(cols)) mat[, i] <- matrixStats::rowSums2(reads, cols = match(cols, colnames(reads)), na.rm = TRUE)
+        if (transform_on && length(cols)) {
+          observed[, i] <- mat[, i]
+          sub <- if (identical(cols, colnames(reads))) reads else reads[, match(cols, colnames(reads)), drop = FALSE]
+          if (anyNA(sub)) sub[is.na(sub)] <- 0
+          y <- cov_transform_apply(sub, cov_transform, locus, cols, kind = "collection")
+          if (!is.null(y)) mat[, i] <- y
+        }
       }
     }
   }
   attr(mat, "fst_missing") <- missing
+  if (transform_on) attr(mat, "observed") <- observed
   mat
 }
 
@@ -499,22 +518,32 @@ selection_tracks_fst_columns <- function(collection_path) {
 #' @return list(dff, reads, profiles, library_selections, routes, fst_missing, reads_all (dual mode: all-mapper
 #'  merged paths per group, NULL for fst groups; else NULL), mapper_mode)
 #' @keywords internal
-selection_tracks_controller_data <- function(input, routes, display_region, collection, selected_tx, tx, kmer) {
+selection_tracks_controller_data <- function(input, routes, display_region, collection, selected_tx, tx, kmer,
+                                             cov_transform = list(active = FALSE)) {
+  count_obs <- NULL
   path <- collection_path_from_exp(collection, selected_tx, grl_all = tx())
   locus <- browser_extend_display_range(display_region, input$extendLeaders,
                                         input$extendTrailers, collection)
   mode <- selection_tracks_mapper_mode(input$unique_align, input$dual_mappers)
-  mat <- selection_tracks_coverage(routes, locus, path, unique = mode != "all")
+  mat <- selection_tracks_coverage(routes, locus, path, unique = mode != "all", cov_transform = cov_transform)
   # dual mode: the all-mapper merged track as the grey area behind each merged group (fst groups: none)
   reads_all <- if (mode == "dual") lapply(seq_len(nrow(routes)), function(i)
     if (routes$route[i] == "merged") selection_tracks_merged_path(routes$experiment[i], routes$library[i]) else NULL)
   if (!is.null(reads_all) && all(vapply(reads_all, is.null, logical(1)))) reads_all <- NULL
-  profiles <- build_collection_profiles(as.list(seq_len(ncol(mat))), mat, kmer)
-  if (isTRUE(input$log_scale)) profiles <- lapply(profiles, function(p) p[, count := log2(count + 1)])
+  observed <- attr(mat, "observed")
+  profiles <- build_collection_profiles(as.list(seq_len(ncol(mat))), mat, kmer, observed = observed)
+  has_obs <- !is.null(observed)
+  if (isTRUE(input$log_scale)) profiles <- lapply(profiles, function(p) {
+    if (has_obs) p[, count_obs := log2(count_obs + 1)]
+    p[, count := log2(count + 1)]
+  })
   frames_subset <- input$frames_subset
   if (length(frames_subset) && !any(c("", "all") %in% frames_subset)) {
     keep <- which(c("red", "green", "blue") %in% frames_subset)  # template frames are 1, 2, 3
-    profiles <- lapply(profiles, function(p) p[!(as.integer(as.character(frame)) %in% keep), count := 0])
+    profiles <- lapply(profiles, function(p) {
+      if (has_obs) p[!(as.integer(as.character(frame)) %in% keep), count_obs := 0]
+      p[!(as.integer(as.character(frame)) %in% keep), count := 0]
+    })
   }
   names(profiles) <- routes$label
   list(dff = collection, reads = mat, profiles = profiles,

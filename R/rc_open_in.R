@@ -248,6 +248,24 @@ rc_open_in_apply <- function(state, r, organism = NULL, collections = character(
   rc_apply_view_request(state, r, session)
 }
 
+#' Gene of a jump to Tracks / Heatmap of a species: the remembered gene when that species' collection has it, else
+#' a housekeeping gene of the collection (study_card_heatmap_locus())
+#' @param organism character(1) or NULL, species of the row
+#' @param preferred character(1) or NULL, the remembered gene (label, symbol or transcript)
+#' @param collections character, collection names
+#' @param genes function(collection name) -> data.table(value, label) or NULL
+#' @return character(1) or NULL; `preferred` when the species or its gene list is unknown
+#' @keywords internal
+rc_open_in_locus <- function(organism, preferred, collections, genes = study_card_collection_genes) {
+  if (!is.character(organism) || length(organism) != 1L || is.na(organism)) return(preferred)
+  coll <- paste0("all_samples-", gsub(" ", "_", organism))
+  if (!coll %in% collections) return(preferred)
+  g <- tryCatch(genes(coll), error = function(e) NULL)
+  if (is.null(g) || !nrow(g)) return(preferred)
+  if (is.character(preferred) && length(preferred) == 1L && preferred %in% g$value) return(preferred)  # a transcript id
+  study_card_heatmap_locus(g, preferred)
+}
+
 #' Row actions server (app level)
 #'
 #' @param input,output,session root session
@@ -290,10 +308,12 @@ rc_row_actions_server <- function(input, output, session, state, metadata = NULL
   jump <- function(target) {
     c0 <- ctx()
     shiny::req(c0)
+    # QA 2026-12-13 overnight 08: the remembered gene only when the row's species has it (else a gene of that species)
+    locus <- if (target %in% c("tracks", "heatmap")) rc_open_in_locus(c0$organism, default_locus(), collections) else default_locus()
     r <- tryCatch(switch(c0$type,
-      library = rc_open_in_request(target, run = c0$id, organism = c0$organism, locus = default_locus()),
+      library = rc_open_in_request(target, run = c0$id, organism = c0$organism, locus = locus),
       study = rc_open_in_request(target, study = c0$study, runs = if (target == "qc") NULL else c0$runs,
-                                 organism = c0$organism, locus = default_locus()),
+                                 organism = c0$organism, locus = locus),
       gene = rc_open_in_request(target, locus = c0$locus)),
       error = function(e) { shiny::showNotification(conditionMessage(e), type = "warning", session = session); NULL })
     shiny::req(r)

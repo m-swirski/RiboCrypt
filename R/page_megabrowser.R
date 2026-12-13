@@ -210,6 +210,13 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       controller <- reactive(mb_controller_shiny(input, df, gene_name_list, cds, tx)) %>%
         bindCache(browser_controller_cache_version(), input_to_list(input)) %>%
         bindEvent(draw(), ignoreInit = FALSE, ignoreNULL = TRUE)
+      # Link state (megabrowser_link_state.R): draw-time controls as they were when the shown result was drawn, and the
+      # paper preset that is the base of the link (set by the preset button or by a link, cleared by Fig. 2D)
+      link_kmer <- browser_options[["default_kmer"]] %||% 1
+      drawn_controls <- reactive(c(megabrowser_link_values(input, link_kmer)[megabrowser_link_draw_keys()],
+                                   list(min_count = input$min_count))) %>%
+        bindEvent(draw(), ignoreInit = FALSE, ignoreNULL = TRUE)
+      link_preset <- reactiveVal(NULL)
       # Libraries to read: with a subset only its libraries of this collection (the ATF4 showcase reads
       # 14 columns instead of all ~5,400 and skips k-means over the whole collection); NULL = all.
       read_runs <- reactive(megabrowser_read_runs(subset(), tryCatch(runIDs(df()), error = function(e) NULL)))
@@ -318,6 +325,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       observeEvent(input$paper_preset, {
         # QA7-H04: the full state, Fig. 6C-only controls (ranking, anchor fold change, position bin) reset
         megabrowser_apply_preset_state(session, megabrowser_preset_state("fig2d"))
+        link_preset(NULL)
         showNotification("Fig. 2D settings set: press Update plot to redraw.", type = "message")
       })
       output$subset_active <- reactive(!is.null(active_subset()))
@@ -499,8 +507,10 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
 
       # Additional plots and tables
       pending_enrichment <- reactiveVal(NULL)
-      observeEvent(input$fig6c_preset, pending_enrichment(list(value = megabrowser_fig6c_preset()$view$enrichment_metadata,
-                                                                   until = Sys.time() + 30)), priority = 10)
+      observeEvent(input$fig6c_preset, {
+        link_preset("fig6c_v1")
+        pending_enrichment(list(value = megabrowser_fig6c_preset()$view$enrichment_metadata, until = Sys.time() + 30))
+      }, priority = 10)
       observeEvent(table(), {
         choices <- c("Grouping" = "grouping", stats::setNames(names(metadata_plus()), names(metadata_plus())))
         # value set by a preset: its column may not be listed yet, and the tables the preset draws arrive before the
@@ -624,23 +634,28 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
           req(FALSE)
         }
         if (isTRUE(locus$fallback)) showNotification(locus$notice, type = "warning", duration = 8)
-        # QA7-F6-A: the link's paper preset (preset=fig6c_v1): its full control state, then plot after it arrived
-        preset <- megabrowser_request_preset(r)
+        # QA7-F6-A + daily QA 2026-12-13 01: the link's paper preset (preset=fig6c_v1) and its overrides (hv=): the
+        # full control state (base + overrides), then plot after it arrived
+        preset <- megabrowser_link_decode(r, link_kmer)
         if (!is.null(preset)) {
+          link_preset(preset$preset)
           megabrowser_apply_preset_state(session, preset)
           # the rank choices may not be listed yet on a fresh page: send them with the value
           updateSelectizeInput(session, "rank_by", selected = preset$view$rank_by,
                                choices = c("Off (clusters / metadata order)" = "", megabrowser_rank_choices(metadata_plus())))
-          if (preset$view$rank_by == megabrowser_fig6c_preset()$view$rank_by)
+          if (identical(preset$preset, "fig6c_v1") && identical(preset$view$rank_by, megabrowser_fig6c_preset()$view$rank_by))
             pending_enrichment(list(value = megabrowser_fig6c_preset()$view$enrichment_metadata, until = Sys.time() + 30))
-          return(shinyjs::delay(700, go_to_locus(locus)))
+          min_reads <- megabrowser_request_min_reads(r)
+          if (!is.null(min_reads)) updateNumericInput(session, "min_count", value = min_reads)
+          return(megabrowser_when_inputs(input, megabrowser_link_expected(preset, min_reads), function(ok) go_to_locus(locus)))
         }
         # QA-08: the link's minimum reads per library; the numeric input reaches the server debounced,
         # so the plot waits for it
         min_reads <- megabrowser_request_min_reads(r)
         if (!is.null(min_reads) && !identical(as.numeric(isolate(input$min_count)), min_reads)) {
           updateNumericInput(session, "min_count", value = min_reads)
-          shinyjs::delay(700, go_to_locus(locus))
+          # plot once the value is back from the browser (read-back, not a fixed delay)
+          megabrowser_when_inputs(input, list(min_count = min_reads), function(ok) go_to_locus(locus))
         } else go_to_locus(locus)
       })
       # Select a gene / isoform (list(gene, tx)) and plot it: used by incoming requests and the Fig. 6C preset
@@ -689,12 +704,17 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
                                 as.character(BiocGenerics::organism(controller()$dff)),
                                 label = paste("Megabrowser clusters", controller()$id))
       })
-      # QA7-F6-A: the share link of the plotted (committed) transcript, with the paper preset id of the controls
+      # QA7-F6-A + daily QA 2026-12-13 01: the share link of the plotted (committed) transcript: draw-time controls of
+      # that result, display controls as shown, written as the preset base + overrides
       current_view <- reactive({
         tx <- tryCatch(controller()$id, error = function(e) NULL)
         if (!is.character(tx) || length(tx) != 1L || !nzchar(tx)) return(NULL)
-        rc_view_request("single_locus", subset(), locus = tx, target = "megabrowser",
-                        settings = megabrowser_share_settings(input$min_count, megabrowser_share_preset(input)))
+        drawn <- drawn_controls()
+        values <- utils::modifyList(megabrowser_link_values(input, link_kmer), drawn[setdiff(names(drawn), "min_count")])
+        enc <- megabrowser_link_encode(values, link_preset(), link_kmer)
+        settings <- megabrowser_share_settings(drawn$min_count, enc$preset)
+        if (!is.null(enc$hv)) settings$hv <- enc$hv
+        rc_view_request("single_locus", subset(), locus = tx, target = "megabrowser", settings = settings)
       })
       return(list(rv = rv, subset_out = subset_out, view_request = reactive(view_request()), current_view = current_view))
     }

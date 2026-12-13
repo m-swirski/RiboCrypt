@@ -885,3 +885,34 @@ test_that("allsamples_sidebar_plotly reuses shared cluster label template", {
   expect_length(built$x$layout$annotations, 2)
   expect_equal(vapply(built$x$layout$annotations, `[[`, character(1), "text"), c("1", "2"))
 })
+
+test_that("modebar Autoscale on a linked megabrowser track resets all tracks (Fig. 6C, 2026-12-13)", {
+  node <- Sys.which("node")
+  skip_if(!nzchar(node), "Node.js is required for JavaScript tests")
+  p <- RiboCrypt:::addMegabrowserDoubleClickReset(
+    plotly::plot_ly(x = 1:10, y = 1:10, type = "scatter", mode = "lines"),
+    reset_range = c(1, 100), peer_ids = c("plot-a", "plot-b"))
+  hook <- p$jsHooks$render[[length(p$jsHooks$render)]]
+  code <- withr::local_tempfile(fileext = ".js"); writeLines(hook$code, code)
+  data <- withr::local_tempfile(fileext = ".json"); writeLines(jsonlite::toJSON(hook$data, auto_unbox = TRUE), data)
+  withr::local_envvar(RC_MB_RESET_HOOK = code, RC_MB_RESET_DATA = data)
+  result <- suppressWarnings(system2(node, c("--test", shQuote(test_path("js", "megabrowser-autoscale-reset.cjs"))), stdout = TRUE, stderr = TRUE))
+  expect_null(attr(result, "status"), info = paste(result, collapse = "\n"))
+})
+
+test_that("megabrowser gene symbol comes from the plotted transcript, not the gene input", {
+  genes <- data.table::data.table(value = c("ENST1", "ENST2"), label = c("ATF4-ENSG1", "DDIT3-ENSG2"))
+  expect_identical(RiboCrypt:::megabrowser_gene_symbol("ENST1", genes, NULL), "ATF4")
+  expect_identical(RiboCrypt:::megabrowser_gene_symbol("ENST2", genes, "ATF4-ENSG1"), "DDIT3")
+  expect_identical(RiboCrypt:::megabrowser_gene_symbol("ENSTX", genes, "ATF4-ENSG1"), "ATF4")
+  expect_identical(RiboCrypt:::megabrowser_gene_symbol("ENSTX", genes, NULL), "")
+})
+
+test_that("rank sidebar flag follows the display table", {
+  t <- data.table::data.table(a = 1)
+  expect_false(RiboCrypt:::megabrowser_is_rank_sidebar(t))
+  attr(t, "rank_view") <- list(column = "x")
+  expect_true(RiboCrypt:::megabrowser_is_rank_sidebar(t))
+  attr(t, "collapsed_clusters") <- TRUE
+  expect_false(RiboCrypt:::megabrowser_is_rank_sidebar(t))
+})

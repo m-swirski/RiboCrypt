@@ -430,14 +430,15 @@ function(el, x, data) {
     Plotly.relayout(target, buildResetLayout(layout));
   }
 
-  function triggerReset() {
+  function triggerReset(ownLayout) {
     if (el.__rcMegabrowserResetBusy) return false;
     el.__rcMegabrowserResetBusy = true;
     setTimeout(function() {
-      applyReset(el, data.reset_layout);
+      applyReset(el, ownLayout || data.reset_layout);
       (data.peer_ids || []).forEach(function(id) {
         var peer = document.getElementById(id);
-        if (peer) applyReset(peer, data.peer_reset_layout);
+        // a peer with its own reset (the heatmap: all rows) uses it, so a reset from any track resets every axis
+        if (peer) applyReset(peer, typeof peer.__rcMegaOwnResetLayout === 'function' ? peer.__rcMegaOwnResetLayout() : data.peer_reset_layout);
       });
       setTimeout(function() {
         el.__rcMegabrowserResetBusy = false;
@@ -468,6 +469,30 @@ function(el, x, data) {
       }, true);
     });
   };
+
+  // Modebar 'Autoscale' on any of the linked tracks (top profile, heatmap, gene model) resets all of them like
+  // a double-click. Plotly's own autoscale rescaled only the clicked plot: the peer tracks send no relayout
+  // events to the server, so the heatmap kept its zoom (Fig. 6C, 2026-12-13). The clicked plot keeps the
+  // y range it was rendered with unless the reset layout sets one (top profile: the view window's y range).
+  var sentY = x && x.layout && x.layout.yaxis;
+  el.__rcMegaOwnResetLayout = function() {
+    var own = buildResetLayout(data.reset_layout);
+    if (own['yaxis.range'] === undefined && sentY && Array.isArray(sentY.range) && sentY.autorange === false) {
+      own['yaxis.range'] = sentY.range.slice();
+      own['yaxis.autorange'] = false;
+    }
+    return own;
+  };
+  el.__rcMegaAutoscaleReset = function() { return triggerReset(el.__rcMegaOwnResetLayout()); };
+  // bound on every render (a re-render purges the plot's listeners), the previous handler removed first
+  if (typeof el.on === 'function') {
+    if (el.__rcMegaAutoscaleFn && typeof el.removeListener === 'function') el.removeListener('plotly_relayout', el.__rcMegaAutoscaleFn);
+    el.__rcMegaAutoscaleFn = function(evt) {
+      if (!evt || el.__rcMegabrowserResetBusy) return;
+      if (evt['xaxis.autorange'] === true || evt['yaxis.autorange'] === true) el.__rcMegaAutoscaleReset();
+    };
+    el.on('plotly_relayout', el.__rcMegaAutoscaleFn);
+  }
 
   attachInnerDblclick();
   captureInitialResetLayout(el);

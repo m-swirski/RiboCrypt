@@ -171,6 +171,30 @@ megabrowser_mid_reset_plot <- function(plot, controller, table, ns) {
   )
 }
 
+#' Gene symbol of the plotted transcript (CDS box and x title of the layout options)
+#'
+#' From the gene list row of the plotted transcript, not the gene input: a preset link plots before the gene
+#' box has reported its value, which drew "Position from the  start codon" and a bare "CDS" (2026-12-13).
+#' @param tx plotted transcript id; @param genes gene list (column value = transcript, column 2 = gene label)
+#' @param gene_input the gene input, fallback when the transcript is not in the list
+#' @noRd
+megabrowser_gene_symbol <- function(tx, genes, gene_input = NULL) {
+  label <- NULL
+  if (length(tx) == 1L && is.data.frame(genes) && "value" %in% names(genes) && ncol(genes) >= 2L) {
+    hit <- match(tx, genes$value)
+    if (!is.na(hit)) label <- as.character(genes[[2]][hit])
+  }
+  if (!length(label) || !nzchar(label)) label <- gene_input %||% ""
+  sub("-.*$", "", as.character(label)[1])
+}
+
+#' Rank view sidebar (score, metadata strip, region ratio) instead of the metadata sidebar
+#' @noRd
+megabrowser_is_rank_sidebar <- function(table) {
+  !is.null(attr(table, "rank_view")) && !isTRUE(attr(table, "collapsed_clusters")) &&
+    !isTRUE(attr(table, "collapsed_translons"))
+}
+
 #' Add double-click reset behavior to a megabrowser peer track.
 #' @noRd
 megabrowser_peer_reset_plot <- function(plot, controller, table, peer_ids) {
@@ -310,7 +334,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         shown <- display_table()$table
         view <- attr(shown, "rank_view")
         cds <- megabrowser_cds_bounds(controller()$display_region, controller()$annotation, controller()$id)
-        gene <- sub("-.*$", "", isolate(input$gene) %||% "")
+        gene <- megabrowser_gene_symbol(controller()$id, isolate(gene_name_list()), isolate(input$gene))
         boxes <- if (isTRUE(layout$model_top)) megabrowser_model_boxes(layout$model_regions, cds, paste(gene, "CDS"))
         full <- megabrowser_reset_range_shiny(controller, table)
         window <- rank_options()$window
@@ -531,11 +555,13 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         grouped_metadata(), metadata_plus(), enrichment_field())) %>%
         bindCache(controller()$table_hash, controller()$enrichment_term, enrichment_field(), subset_order_key())
 
+      # The class lets the rank sidebar's strip headers draw above its plot area. Set by an observer, not inside
+      # output$d: that output is cached (bindCache), and a cache hit (e.g. the Fig. 6C preset link after the same
+      # view was drawn once) skips its body, so the class stayed off and the headers were clipped (2026-12-13).
+      observe(shinyjs::toggleClass("workspace", "mega-rank-sidebar", condition = megabrowser_is_rank_sidebar(display_table()$table)))
       output$d <- renderPlotly({
         shown <- display_table()
-        rank_sidebar <- !is.null(attr(shown$table, "rank_view")) && !isTRUE(attr(shown$table, "collapsed_clusters")) &&
-          !isTRUE(attr(shown$table, "collapsed_translons"))
-        shinyjs::toggleClass("workspace", "mega-rank-sidebar", condition = rank_sidebar)
+        rank_sidebar <- megabrowser_is_rank_sidebar(shown$table)
         if (rank_sidebar) {  # rank view: score, the Enrichment metadata column and the region ratio on the heatmap's row axis
           field <- enrichment_field()
           strip <- if (!identical(field, "grouping") && field %in% names(metadata_plus()) && !is.numeric(metadata_plus()[[field]]))

@@ -34,6 +34,7 @@ test_that("Tracks -> Heatmap sends one single-locus view request at the locus sh
     expect_identical(r$locus$id, "ENST00000337304")
     expect_identical(r$locus$gene, "ATF4-ENSG00000128272")
     expect_true(is.numeric(attr(r, "nonce")))
+    expect_false(attr(r, "draw"))  # select only: the heatmap draws on Update plot (Håkon 2026-12-13)
     expect_length(f$calls$pushes, 0L)
   }))
 })

@@ -1,7 +1,7 @@
-# Draw on arrival (app v2 phase 3, workflow T2): default gene per species, and auto-draw of the
-# Heatmap (MegaBrowser) when it is cheap. Cost guard: the automatic draw runs only when the default
-# view is already in the app cache (someone drew it since the app started) or the selection is small;
-# otherwise the page shows one sentence with the expected time and a "Draw heatmap" button.
+# Arrival (app v2 phase 3, workflow T2): default gene per species. The Heatmap (MegaBrowser) is NOT drawn
+# on arrival (Håkon 2026-12-13: a visit drew the default gene, and a later selection change redrew it while the
+# user was elsewhere): it shows "Press Update plot" until the user presses it, a link / single-locus request
+# or a paper preset presses it. rc_auto_draw_decision() is kept for the meta-loci and track browser arrivals.
 # Off switch for all automatic draws of this file: options(RiboCrypt.auto_draw = FALSE).
 
 #' Gene symbols tried as the default gene of a species, in order (after the launcher's default)
@@ -109,11 +109,11 @@ rc_empty_count_text <- function(gene, n) {
   paste0(gene, ": 0 plotted / ", format(n, big.mark = ",", scientific = FALSE, trim = TRUE), " selected")
 }
 
-#' Heatmap (MegaBrowser) arrival: draw automatically when cheap, else ask; state line, loading and
-#' dropped-library notes above the plot
+#' Heatmap (MegaBrowser) arrival: never draws by itself (press Update plot); state line, loading,
+#' dropped-library and "settings changed" notes above the plot
 #'
-#' Called once inside browser_allsamp_server(). It never computes anything itself: it presses the
-#' module's own "go" (same cached path as a user click) and reads the finished table.
+#' Called once inside browser_allsamp_server(). It never computes anything itself: its buttons (lower the minimum
+#' count) press the module's own "go" (same cached path as a user click) and it reads the finished table.
 #' @param input,output,session module session of the megabrowser
 #' @param df reactive ORFik experiment (collection)
 #' @param subset reactive rc_subset or NULL
@@ -121,9 +121,11 @@ rc_empty_count_text <- function(gene, n) {
 #' @param table_all reactive megabrowser table of all libraries (finished after a draw)
 #' @param table reactive megabrowser table shown (restricted to the selection)
 #' @param tab navbar tab value of the page
+#' @param drawn_subset reactive rc_subset or NULL: the selection of the drawn heatmap (bound to the draw);
+#' the state line of a drawn heatmap describes it, and a different live `subset` shows "press Update plot"
 #' @keywords internal
 rc_megabrowser_arrival_server <- function(input, output, session, df, subset, request, table_all, table,
-                                          tab = "MegaBrowser") {
+                                          tab = "MegaBrowser", drawn_subset = subset) {
   ns <- session$ns
   shiny::insertUI(paste0("#", ns("mb_tabs")), "beforeBegin", immediate = TRUE, session = session,
                   ui = tags$div(class = "rc-arrival", style = "padding:0 12px;", shiny::uiOutput(ns("rc_arrival"))))
@@ -131,9 +133,10 @@ rc_megabrowser_arrival_server <- function(input, output, session, df, subset, re
   root_input <- tryCatch(session$rootScope()$input, error = function(e) NULL)
   visible <- shiny::reactive(is.null(root_input) || identical(root_input$navbarID, tab))
   # (helpers never fail the page: a missing collection gives NA / a neutral key)
+  n_all <- function() tryCatch(nrow(df()), error = function(e) NA_integer_)
   n_libs <- shiny::reactive({
     s <- subset()
-    if (is.null(s)) tryCatch(nrow(df()), error = function(e) NA_integer_) else length(rc_subset_runs(s))
+    if (is.null(s)) n_all() else length(rc_subset_runs(s))
   })
   key <- shiny::reactive(rc_drawn_key(tryCatch(ORFik::name(df()), error = function(e) "collection"), input$tx %||% "",
                                       if (!is.null(subset())) subset()$hash))
@@ -141,14 +144,13 @@ rc_megabrowser_arrival_server <- function(input, output, session, df, subset, re
   shiny::observeEvent(ready(), {
     shiny::req(identical(state(), "init"), visible(), nzchar(input$gene %||% ""), nzchar(input$tx %||% ""))
     r <- shiny::isolate(request())
-    if (is_rc_view_request(r) && identical(r$level, "single_locus") && identical(r$target, "megabrowser")) {
+    if (is_rc_view_request(r) && identical(r$level, "single_locus") && identical(r$target, "megabrowser") &&
+        !isFALSE(attr(r, "draw"))) {
       state("drawing")  # the request handler of the page draws it
       return()
     }
-    if (identical(rc_auto_draw_decision(n_libs(), rc_drawn_has(key())), "draw")) {
-      state("drawing")
-      want_go(TRUE)
-    } else state("ask")
+    # no automatic draw (Håkon 2026-12-13): the user presses Update plot
+    state("ask")
   })
   # Press the page's "go" only when the isoform select has settled ON THE CLIENT and the app is idle:
   # while the page starts, the gene observers empty and refill the select, and a draw in between
@@ -157,9 +159,20 @@ rc_megabrowser_arrival_server <- function(input, output, session, df, subset, re
   want_go <- function(x) if (isTRUE(x)) press_go()
   shiny::observeEvent(input$go, state("drawing"), ignoreInit = TRUE)
   shiny::observeEvent(input$rc_draw, want_go(TRUE))
+  drawn_tx <- shiny::reactiveVal(NULL)
   shiny::observeEvent(table_all(), {
     rc_drawn_note(shiny::isolate(key()))
+    drawn_tx(shiny::isolate(input$tx))
     state("drawn")
+  })
+  # selection of the drawn heatmap (its count / label) and whether the inputs moved on since
+  drawn_sel <- function() tryCatch(drawn_subset(), error = function(e) NULL)
+  changed <- shiny::reactive({
+    if (!identical(state(), "drawn")) return(FALSE)
+    hash <- function(s) if (is.null(s)) "All" else s$hash
+    live <- tryCatch(hash(subset()), error = function(e) NA_character_)
+    !identical(live, hash(drawn_sel())) ||
+      (nzchar(input$tx %||% "") && !identical(input$tx, drawn_tx()))
   })
   # No library reaches the minimum read count (QA 2026-12-12 #04): the table is a validation error
   # (megabrowser_min_count_empty_condition()); show the empty state instead of the last drawn counts.
@@ -199,9 +212,8 @@ rc_megabrowser_arrival_server <- function(input, output, session, df, subset, re
     if (identical(st, "init")) return(NULL)
     # (the loading note is already in the page: the draw starts in the same flush as the click)
     if (identical(st, "ask")) return(tagList(busy, rc_empty_state(
-      sprintf("Heatmap of %s in %s libraries takes about %d s the first time.", gene, format(n, big.mark = ","),
-              rc_heatmap_estimate_s(n)), icon = "table-cells",
-      button = shiny::actionButton(ns("rc_draw"), "Draw heatmap", class = "btn-primary"))))
+      sprintf("Press Update plot to draw the heatmap of %s in %s libraries (about %d s the first time).", gene,
+              format(n, big.mark = ","), rc_heatmap_estimate_s(n)), icon = "table-cells")))
     if (identical(st, "empty")) return(tagList(rc_states_css(),
       tags$p(class = "rc-locus-state", style = "margin:4px 0; font-weight:600;",
              rc_empty_count_text(gene, n)), rc_empty_state(
@@ -211,7 +223,14 @@ rc_megabrowser_arrival_server <- function(input, output, session, df, subset, re
       text = paste("The heatmap was not updated:", fail_msg() %||% "the request failed.",
                    "Any heatmap still shown is from the previous request (stale)."))))
     shown <- if (identical(st, "drawn")) tryCatch(ncol(table()$table), error = function(e) NA_integer_) else NA_integer_
-    tagList(rc_states_css(), line, busy,
+    if (identical(st, "drawn")) {  # the line describes the drawn heatmap, not the selection made since
+      d <- drawn_sel()
+      n <- if (is.null(d)) n_all() else length(rc_subset_runs(d))
+      line <- tags$p(class = "rc-locus-state", style = "margin:4px 0; font-weight:600;", rc_locus_state_text(gene, n, d))
+    }
+    stale <- if (isTRUE(changed())) tags$p(class = "rc-note rc-settings-changed", style = "margin:2px 0;",
+      "Gene or selection changed: press Update plot to redraw the heatmap.")
+    tagList(rc_states_css(), line, stale, busy,
             rc_dropped_note(shown, n, "are below the minimum count at this locus or have no coverage data"))
   })
   shiny::outputOptions(output, "rc_arrival", suspendWhenHidden = FALSE)

@@ -241,22 +241,30 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
                                    list(min_count = input$min_count))) %>%
         bindEvent(draw(), ignoreInit = FALSE, ignoreNULL = TRUE)
       link_preset <- reactiveVal(NULL)
+      # The selection as it was at the last draw (Håkon 2026-12-13): the heatmap draws only on Update plot (or a
+      # link / preset that presses it). A selection, collection or species changed elsewhere (Selection page)
+      # must not read the libraries again or redraw while the user is in another mode; it takes effect on the
+      # next draw (the arrival line says the settings changed). live_subset stays for the preset notice.
+      live_subset <- subset
+      drawn_subset <- reactive(live_subset()) %>% bindEvent(draw(), ignoreInit = FALSE, ignoreNULL = TRUE)
       # Libraries to read: with a subset only its libraries of this collection (the ATF4 showcase reads
       # 14 columns instead of all ~5,400 and skips k-means over the whole collection); NULL = all.
-      read_runs <- reactive(megabrowser_read_runs(subset(), tryCatch(runIDs(df()), error = function(e) NULL)))
+      read_runs <- reactive(megabrowser_read_runs(live_subset(), tryCatch(runIDs(df()), error = function(e) NULL))) %>%
+        bindEvent(draw(), ignoreInit = FALSE, ignoreNULL = TRUE)
       read_runs_key <- reactive(if (is.null(read_runs())) "all" else rc_product_runs_digest(read_runs()))
       # Table
       table_all <- reactive(compute_collection_table_shiny(controller, metadata = metadata, runs = read_runs())) %>%
         bindCache(controller()$table_hash, read_runs_key()) %>%
         bindEvent(controller()$table_hash, read_runs_key(), ignoreInit = FALSE, ignoreNULL = TRUE)
       # phase 3 T2 (rc_defaults.R): draw on arrival when cheap, else ask; state / loading / dropped lines
-      rc_megabrowser_arrival_server(input, output, session, df, subset, request, table_all, function() table())
+      rc_megabrowser_arrival_server(input, output, session, df, live_subset, request, table_all, function() table(),
+                                    drawn_subset = drawn_subset)
       # The arrival line owns the empty / failed message (one scoped state, QA 2026-12-12 r3 #11):
       # downstream panels go blank instead of each repeating the same validation text.
       table_shown <- reactive(megabrowser_quiet_failure(table_all()))
       # User-defined subset (app v2): restrict + group rows; NULL keeps the full table.
       active_subset <- reactive({
-        s <- subset()
+        s <- drawn_subset()
         if (is.null(s)) return(NULL)
         rc_subset_restrict(s, colnames(table_shown()$table))
       })
@@ -273,7 +281,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         if (nzchar(rank_options()$table_key)) paste(key, rank_options()$table_key, sep = ":") else key
       })
       megabrowser_rank_server(input, session, df, metadata_plus, controller, gene_name_list, id,
-                              go_to_locus = function(locus) go_to_locus(locus), selection = function() subset())
+                              go_to_locus = function(locus) go_to_locus(locus), selection = function() live_subset())
       subset_colours <- reactive(if (is.null(active_subset())) NULL else rc_subset_group_colours(active_subset()))
       subset_colour_key <- reactive(if (is.null(subset_colours())) "none" else paste(subset_colours(), collapse = ""))
       # Raw counts of the subset's libraries: CDS share and relative colours use P-sites, not the
@@ -289,7 +297,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       table <- reactive({
         base <- if (is.null(active_subset())) table_shown() else
           # the full subset (not active_subset()): its runs missing from the table are counted as hidden
-          megabrowser_subset_table(table_shown(), subset(), input$subset_order, cds_share())
+          megabrowser_subset_table(table_shown(), drawn_subset(), input$subset_order, cds_share())
         # rank view (megabrowser_rank_view.R; unchanged when "Rank libraries by" is off)
         megabrowser_rank_apply(base, rank_options(), metadata_plus(),
                                counts = if (!is.null(rank_options()$rank_by) && !is.null(rank_options()$window)) rank_counts(),
@@ -653,7 +661,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
           g <- megabrowser_display_groups(grouped_metadata()$meta, cols)
           cols <- cols[unlist(g[intersect(shown, names(g))], use.names = FALSE)]
         }
-        h <- rc_handoff_plotted_subset(subset(), cols, tryCatch(runIDs(df()), error = function(e) cols),
+        h <- rc_handoff_plotted_subset(drawn_subset(), cols, tryCatch(runIDs(df()), error = function(e) cols),
                                        as.character(BiocGenerics::organism(controller()$dff)))
         if (!is.null(h$note)) showNotification(h$note, type = "message", duration = 8)
         view_request(rc_view_request("meta_loci", h$subset, locus = locus,
@@ -670,6 +678,8 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
           req(FALSE)
         }
         if (isTRUE(locus$fallback)) showNotification(locus$notice, type = "warning", duration = 8)
+        # a mode switch (Tracks -> Heatmap) only carries the locus: no draw until Update plot (Håkon 2026-12-13)
+        if (isFALSE(attr(r, "draw"))) return(go_to_locus(locus, draw = FALSE))
         # QA7-F6-A + daily QA 2026-12-13 01: the link's paper preset (preset=fig6c_v1) and its overrides (hv=): the
         # full control state (base + overrides), then plot after it arrived
         preset <- megabrowser_link_decode(r, link_kmer)
@@ -694,11 +704,14 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
           megabrowser_when_inputs(input, list(min_count = min_reads), function(ok) go_to_locus(locus))
         } else go_to_locus(locus)
       })
-      # Select a gene / isoform (list(gene, tx)) and plot it: used by incoming requests and the Fig. 6C preset
-      go_to_locus <- function(locus) {
-        plot_coming()
+      # Select a gene / isoform (list(gene, tx)) and plot it: used by incoming requests and the Fig. 6C preset.
+      # draw = FALSE selects it only (Tracks -> Heatmap mode switch): the user presses Update plot.
+      go_to_locus <- function(locus, draw = TRUE) {
+        if (draw) plot_coming()
+        locus$draw <- draw
+        press <- function() if (isTRUE(locus$draw)) shinyjs::click("go")
         start <- megabrowser_request_start(isolate(input$gene), isolate(input$tx), locus)
-        if (start == "plot") { pending_locus(NULL); shinyjs::click("go"); return() }
+        if (start == "plot") { pending_locus(NULL); press(); return() }
         if (start == "tx") {
           locus$until <- Sys.time() + 15
           pending_locus(locus)  # the isoform observer plots once it is selected (megabrowser_pending_locus_step())
@@ -718,7 +731,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         # fallback for a request that changes neither gene nor isoform; never plots with another (or an empty)
         # isoform (phase 3 T2: a fixed delay drew "Empty transcript isoform given" on a busy server)
         shinyjs::delay(900, isolate(if (!is.null(pending_locus()) && identical(input$tx, locus$tx)) {
-          pending_locus(NULL); shinyjs::click("go") }))
+          pending_locus(NULL); press() }))
       }
       pending_locus <- reactiveVal(NULL)
       observeEvent(list(input$gene, input$tx), {
@@ -729,7 +742,10 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         if (step == "apply") tx_update_select_isolated(p$gene, gene_name_list(), selected = p$tx, page = id)
         # plot once the isoform is still the requested one a moment later (late resets of the init round)
         if (step == "plot") shinyjs::delay(megabrowser_request_settle_ms(), isolate({
-          if (!is.null(pending_locus()) && identical(input$tx, p$tx)) { pending_locus(NULL); shinyjs::click("go") }
+          if (!is.null(pending_locus()) && identical(input$tx, p$tx)) {
+            pending_locus(NULL)
+            if (!isFALSE(p$draw)) shinyjs::click("go")
+          }
         }))
       }, ignoreInit = TRUE)
       # K-means clusters as an rc_subset, offered to the Observatory subset builder (round trip).
@@ -750,7 +766,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         enc <- megabrowser_link_encode(values, link_preset(), link_kmer)
         settings <- megabrowser_share_settings(drawn$min_count, enc$preset)
         if (!is.null(enc$hv)) settings$hv <- enc$hv
-        rc_view_request("single_locus", subset(), locus = tx, target = "megabrowser", settings = settings)
+        rc_view_request("single_locus", tryCatch(drawn_subset(), error = function(e) NULL), locus = tx, target = "megabrowser", settings = settings)
       })
       return(list(rv = rv, subset_out = subset_out, view_request = reactive(view_request()), current_view = current_view))
     }

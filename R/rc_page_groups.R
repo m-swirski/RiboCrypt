@@ -197,7 +197,8 @@ rc_locus_mode_sync_action <- function(from, to, shown, target = NULL, drawn = FA
 #' Single locus: one locus across its plot modes
 #'
 #' When the user switches mode (Tracks <-> Heatmap), the new mode shows the gene and isoform of the mode
-#' left. Heatmap: a view request (the MegaBrowser's own pending-locus mechanism and arrival cost guard).
+#' left. Heatmap: a select-only view request (attribute draw = FALSE: gene / isoform set, no draw until
+#' Update plot).
 #' Tracks: the track browser's gene / isoform selects are set (locus_follower()) and "Update plot" is
 #' pressed once the isoform has settled. A gene that the open experiment of Tracks does not annotate is
 #' reported, not guessed.
@@ -227,7 +228,8 @@ rc_locus_mode_sync_server <- function(input, session, v2, browser_genes) {
     action <- rc_locus_mode_sync_action(from, to, shown, target, isTRUE(drawn[[to]]))
     if (identical(action, "request")) {
       r <- rc_view_request("single_locus", v2$subset(), locus = list(id = shown$tx, gene = shown$gene), target = "megabrowser")
-      v2$request(structure(r, nonce = stats::runif(1)))
+      # select the locus only: a mode switch is no request to draw (Håkon 2026-12-13, press Update plot)
+      v2$request(structure(r, nonce = stats::runif(1), draw = FALSE))
     } else if (identical(action, "follow")) {
       hit <- locus_resolve_gene(list(id = shown$gene, tx = shown$tx), index())
       if (is.null(hit)) {

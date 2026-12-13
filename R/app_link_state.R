@@ -203,20 +203,23 @@ rc_link_confirm <- function(input, expected, on_done, timeout_s = 20) {
 
 # ----------------------------------------------------------------------------- canonical address bar
 
-#' Query of the view that was shown for a request, when it differs from the request's link
+#' Query of a request whose locus was resolved to another one by its page
 #'
+#' Only the resolution is taken from the page's committed view (the locus, e.g. a gene of another species replaced by
+#' a default gene); everything else stays as the request asked for it (settings and subset are applied from the request
+#' itself, and a view committed while the controls still arrive would describe an intermediate state).
 #' @param r rc_view_request (the request that was applied)
 #' @param view rc_view_request or NULL (the page's committed view)
 #' @param collection character(1) or NULL
-#' @return character(1) query ("?level=...") or NULL when nothing differs / no view
+#' @return character(1) query ("?level=...") or NULL when the locus is the same / no view
 #' @keywords internal
 rc_link_canonical_query <- function(r, view, collection = NULL) {
   if (!is_rc_view_request(r) || !is_rc_view_request(view)) return(NULL)
   if (!identical(r$level, view$level) || !identical(r$target, view$target)) return(NULL)
-  view$from <- r$from  # the back-link of the request stays
-  want <- app_share_link_url(r, "", collection = collection)
-  got <- app_share_link_url(view, "", collection = collection)
-  if (identical(want, got)) NULL else got
+  if (is.null(view$locus) || identical(r$locus$id, view$locus$id) || identical(r$isoform, view$locus$id)) return(NULL)
+  r$locus <- view$locus
+  r$isoform <- NULL
+  app_share_link_url(r, "", collection = collection)
 }
 
 #' Keys of state$views that hold the committed view of a request's page

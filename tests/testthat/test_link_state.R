@@ -129,6 +129,13 @@ test_that("canonical address bar: a resolved view replaces the requested one; th
   expect_match(q, "from=data", fixed = TRUE)                       # back-link kept
   expect_match(q, "collection=all_samples-Saccharomyces_cerevisiae", fixed = TRUE)
   expect_null(rc_link_canonical_query(r, structure(c(unclass(r)[setdiff(names(r), "from")]), class = "rc_view_request"), "c"))
+  # settings of an intermediate committed view (controls still arriving) never reach the address bar: only the locus
+  rp <- rc_view_request("single_locus", NULL, locus = "ATF4", target = "megabrowser", settings = list(preset = "fig6c_v1"))
+  vp <- rc_view_request("single_locus", NULL, locus = "ENST00000674920", target = "megabrowser", settings = list(hv = "abc"))
+  qp <- rc_link_canonical_query(rp, vp)
+  expect_match(qp, "locus=ENST00000674920&preset=fig6c_v1", fixed = TRUE); expect_false(grepl("hv=", qp))
+  expect_null(rc_link_canonical_query(rc_view_request("single_locus", NULL, locus = "ENST00000674920", target = "megabrowser",
+                                                      settings = list(preset = "fig6c_v1")), vp))
   expect_null(rc_link_canonical_query(r, NULL))
   expect_null(rc_link_canonical_query(r, rc_view_request("qc", run = "SRR1")))
   expect_identical(rc_link_view_key(r), "single_locus_megabrowser")

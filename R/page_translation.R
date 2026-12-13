@@ -89,7 +89,9 @@ translation_body_ui <- function(id) {
 translation_all_novel_ui <- function(ns) {
   t<-translation_function_tiers()[1:4,]
   shiny::tagList(
-    shiny::p(class='text-muted',style='font-size:12px;','Every stored prediction whose gene is not annotated to the term in the GO snapshot, over all scored terms. Select a row to open the gene in the Gene tab.'),
+    shiny::p(class='text-muted',style='font-size:12px;','Every stored prediction whose gene is not annotated to the term in the GO snapshot, over all scored terms. Select a row to open the gene in the Gene tab.',
+      'Report = an agent review of the prediction (click the verdict to read it); TE co-variation is a hypothesis generator, and the TE-specific and Robust tiers are not yet validated by later GO annotation.'),
+    translation_report_css(),
     shiny::div(style='margin-bottom:6px;',
       shiny::actionButton(ns('an_preset_robust'),'Robust tier',class='btn-default btn-xs'),
       shiny::actionButton(ns('an_preset_unannotated'),'Unannotated genes with a prediction',class='btn-default btn-xs')),
@@ -138,6 +140,7 @@ translation_server <- function(id, browser_options=NULL, all_experiments=NULL, g
 translation_data_server <- function(input, output, session, browser_options=NULL, all_experiments=NULL, gate=TRUE) {
     if(isTRUE(gate)&&!experimental_feature_enabled(session,'translation'))return(invisible(NULL))
     directory<-translation_data_dir(browser_options)
+    reports_dir<-translation_reports_dir(browser_options)
     # Resolve a moving `current` alias once per session, before any lazy reads.
     if(dir.exists(directory))directory<-normalizePath(directory,mustWork=TRUE)
     index<-if(file.exists(file.path(directory,'datasets.csv'))) as.data.frame(data.table::fread(file.path(directory,'datasets.csv'))) else
@@ -465,8 +468,14 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     output$all_novel_summary<-shiny::renderUI({z<-all_novel();shiny::span(class='translation-all-novel-summary',translation_all_novel_summary(z,an_filters()$min_tier))})
     output$all_novel<-rc_render_table({z<-all_novel();f<-an_filters()
       shiny::validate(shiny::need(nrow(z)>0,translation_functions_empty_message(f$min_tier,TRUE,f$strict)))
-      d<-translation_all_novel_display(z,functions())
-      rc_table(d,selection='single',page_length=15L,escape=setdiff(names(d),'Gene GO annotation'))})
+      d<-translation_all_novel_display(z,functions(),reports=translation_reports_read(reports_dir),report_input=session$ns('report_open'))
+      rc_table(d,selection='single',page_length=15L,escape=setdiff(names(d),c('Gene GO annotation','Report')))})
+    # Report modal: the key comes from the client, so it is only looked up in the (gated) reports table.
+    shiny::observeEvent(input$report_open,{rc_access_check();k<-input$report_open
+      shiny::req(is.character(k),length(k)==1L,nchar(k)<=200L)
+      r<-translation_reports_read(reports_dir);shiny::req(!is.null(r))
+      r<-r[r$report_key==k&r$verdict%in%translation_report_verdicts()];shiny::req(nrow(r)==1L)
+      shiny::showModal(translation_report_modal(r))})
     shiny::observeEvent(input$all_novel_rows_selected,{i<-input$all_novel_rows_selected;z<-all_novel();shiny::req(length(i)==1L,i<=nrow(z))
       select_gene(z$gene_id[i]);shiny::updateTabsetPanel(session,'mode',selected='gene')})
     shiny::observeEvent(input$an_preset_robust,{shiny::updateSelectInput(session,'an_tier',selected='robust');shiny::updateCheckboxInput(session,'an_unannotated',value=FALSE)})
@@ -474,7 +483,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     output$all_novel_download<-shiny::downloadHandler(filename=function()'translation_all_novel_predictions.csv',content=function(file){
       rc_access_check(capability='download');fn<-functions();if(is.null(fn))stop(translation_functions_needs_release_note())
       f<-an_filters();z<-translation_all_novel(fn,f$min_tier,f$strict,f$unannotated_only,f$include_moderate,f$max_q,f$collapse)
-      translation_functions_write_csv(translation_all_novel_display(z,fn,html=FALSE),fn,c(list(view='all_novel'),f),file)})
+      translation_functions_write_csv(translation_all_novel_display(z,fn,html=FALSE,reports=translation_reports_read(reports_dir)),fn,c(list(view='all_novel'),f),file)})
     # ---- Term benchmark sub-view: stored term AUROCs; a click opens the term in By term.
     output$term_performance<-plotly::renderPlotly({shiny::req(mode()=='functions',fn_view()=='benchmark');fn<-functions()
       p<-if(!is.null(fn)) {z<-translation_term_benchmark(fn)

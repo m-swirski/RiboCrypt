@@ -489,7 +489,8 @@ translation_all_novel_summary <- function(z, min_tier = 'primary') {
 }
 
 # Display of the All novel table: chip column for GO-unannotated genes (HTML when html = TRUE, text in CSV).
-translation_all_novel_display <- function(z, fn, html = TRUE) {
+# reports: agent review table (translation_reports_read()); NULL = no Report column.
+translation_all_novel_display <- function(z, fn, html = TRUE, reports = NULL, report_input = 'report_open') {
   d <- translation_functions_display(z, fn)
   un <- translation_gene_unannotated(fn, z)
   chip <- if (isTRUE(html)) ifelse(un, '<span class="label label-warning translation-unannotated-chip">GO-unannotated</span>', '') else
@@ -497,7 +498,9 @@ translation_all_novel_display <- function(z, fn, html = TRUE) {
   d$`Gene GO annotation` <- chip
   d$`Term family` <- translation_term_family(fn, z$GO_ID)
   if ('TE_score' %in% names(z)) d$`TE score` <- z$TE_score
+  if (!is.null(reports)) d$Report <- translation_reports_column(z, reports, html = html, ns_input = report_input)
   first <- c('Gene', 'gene_id', 'Gene GO annotation', 'Term', 'GO_ID', 'Ontology', 'Term family', 'Evidence tier',
+             intersect('Report', names(d)),
              intersect(c('z (random-set)', 'q (random-set null)', 'TE score'), names(d)), 'TE percentile', 'RNA percentile')
   d[, c(first, setdiff(names(d), first)), drop = FALSE]
 }

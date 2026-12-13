@@ -162,3 +162,40 @@ test_that("locked session: Gene and Functions tab outputs serve no data and no p
   })
   assign("wrong", numeric(), envir = .rc_experimental_env)
 })
+
+test_that("locked session: agent review reports are never read or shown", {
+  withr::local_options(RiboCrypt.experimental_unlock = NULL, RiboCrypt.experimental_unlock_file = NULL)
+  d <- translation_gate_dir()
+  src <- testthat::test_path("fixtures", "translation_functions")
+  file.copy(file.path(src, translation_functions_files()), d)
+  rep_dir <- tempfile("translation-gate-reports"); dir.create(rep_dir)
+  file.copy(testthat::test_path("fixtures", "translation_reports", "reports_current.csv"), rep_dir)
+  v <- experimental_unlock_setup(gate_dummy)
+  reads <- 0L; shown <- 0L
+  local_mocked_bindings(translation_reports_read = function(dir) { reads <<- reads + 1L; stop("read") },
+                        translation_functions_read = function(dir) { reads <<- reads + 1L; stop("read") })
+  local_mocked_bindings(read_fst = function(...) { reads <<- reads + 1L; stop("read") }, .package = "fst")
+  local_mocked_bindings(read.csv = function(...) { reads <<- reads + 1L; stop("read") }, .package = "utils")
+  local_mocked_bindings(showModal = function(...) { shown <<- shown + 1L; invisible() }, .package = "shiny")
+  shiny::testServer(function(input, output, session) {
+    experimental_session_init(session, v, now = function() 1e6)
+    translation_server("translation", c(translation_data_dir = d, translation_reports_dir = rep_dir))
+  }, {
+    session$flushReact()
+    session$setInputs(`translation-species` = "Secretus specius", `translation-mode` = "functions",
+                      `translation-fn_view` = "all_novel", `translation-an_tier` = "robust")
+    session$setInputs(`translation-report_open` = "ENSG00000999999|GO:0006520", `translation-an_preset_robust` = 1,
+                      `translation-an_preset_unannotated` = 1)
+    session$flushReact()
+    for (o in c("all_novel", "all_novel_summary", "all_novel_download"))
+      expect_error(output[[paste0("translation-", o)]], info = o)
+    gate <- paste(unlist(output$`translation-gate`), collapse = " ")
+    expect_match(gate, "Custom access only", fixed = TRUE)
+    expect_false(grepl("Toy conclusion|likely", gate))
+    expect_identical(reads, 0L)
+    expect_identical(shown, 0L)
+  })
+  # no static route or resource path exposes the reports directory
+  expect_false(any(grepl("reports", names(shiny::resourcePaths()), fixed = TRUE)))
+  assign("wrong", numeric(), envir = .rc_experimental_env)
+})

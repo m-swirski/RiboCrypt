@@ -26,7 +26,10 @@ test_that("locked session: notice only, no data outputs, no file reads", {
   d <- translation_gate_dir()
   v <- experimental_unlock_setup(gate_dummy)
   reads <- 0L
-  local_mocked_bindings(translation_cached_read = function(path) { reads <<- reads + 1L; stop("read") })
+  local_mocked_bindings(translation_cached_read = function(path) { reads <<- reads + 1L; stop("read") },
+                        translation_read_json = function(path) { reads <<- reads + 1L; stop("read") },
+                        translation_tier_calibration = function(dir) { reads <<- reads + 1L; stop("read") },
+                        translation_go_source_date = function(snapshot) { reads <<- reads + 1L; stop("read") })
   shiny::testServer(function(input, output, session) {
     experimental_session_init(session, v, now = function() 1e6)
     translation_server("translation", c(translation_data_dir = d))
@@ -37,10 +40,14 @@ test_that("locked session: notice only, no data outputs, no file reads", {
     expect_false(grepl("Secretus", gate, fixed = TRUE))
     for (o in c("overview_summary", "overview_qc", "overview_coverage", "overview_exclusions", "status",
                 "pairs", "differential", "differential_table", "neighbours", "candidates", "members",
-                "download", "methods_card", "precomputed_list", "fit_status", "fit_gate"))
+                "download", "methods_card", "precomputed_list", "fit_status", "fit_gate", "about"))
       expect_error(output[[paste0("translation-", o)]], info = o)
     # forcing inputs from the client changes nothing
     session$setInputs(`translation-species` = "Secretus specius", `translation-fit` = 1)
+    # About tab (release facts, GO snapshot, calibration): nothing for a locked session either
+    session$setInputs(`translation-mode` = "about", `translation-to_about` = 1)
+    session$flushReact()
+    expect_error(output$`translation-about`); expect_error(output$`translation-methods_card`)
     session$flushReact()
     expect_identical(reads, 0L)
     expect_identical(experimental_try_unlock(session, "wrong"), "wrong")

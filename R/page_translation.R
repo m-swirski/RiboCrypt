@@ -15,7 +15,7 @@ translation_body_ui <- function(id) {
     shiny::sidebarLayout(shiny::sidebarPanel(
       shiny::selectInput(ns('species'),'Species',choices=NULL),
       shiny::uiOutput(ns('status')),
-      shiny::conditionalPanel(condition="input.mode !== 'atlas'",ns=ns,shiny::selectizeInput(ns('gene'),'Gene',choices=NULL)),
+      shiny::conditionalPanel(condition="input.mode !== 'atlas' && input.mode !== 'about'",ns=ns,shiny::selectizeInput(ns('gene'),'Gene',choices=NULL)),
       shiny::conditionalPanel(condition="input.mode === 'contrasts'",ns=ns,
       shiny::tags$hr(),
       translation_scope_note('study'),
@@ -45,7 +45,7 @@ translation_body_ui <- function(id) {
       shiny::conditionalPanel(condition='input.descriptive',ns=ns,shiny::helpText(style='font-size:12px;','Descriptive mode: no test is run, so FDR and significance do not apply; only the |ΔTE| display filter below is used.')),
       shiny::numericInput(ns('effect'),'Minimum |ΔTE| (log₂; display filter only)',value=.5,min=0,step=.1),
       shiny::uiOutput(ns('download_ui'))),
-      shiny::conditionalPanel(condition="input.mode !== 'atlas'",ns=ns,shiny::tags$details(shiny::tags$summary('Atlas settings (Reference atlas)'),
+      shiny::conditionalPanel(condition="input.mode !== 'atlas' && input.mode !== 'about'",ns=ns,shiny::tags$details(shiny::tags$summary('Atlas settings (Reference atlas)'),
         shiny::div(class='translation-context-picker',shiny::selectizeInput(ns('contexts'),'Atlas contexts',choices=NULL,multiple=TRUE)),
         shiny::numericInput(ns('n_neighbours'),'Neighbours to display',value=30,min=5,max=100),
         shiny::checkboxInput(ns('broad'),'Include broader exploratory GO candidates',FALSE))),
@@ -78,7 +78,10 @@ translation_body_ui <- function(id) {
         rc_table_output(ns('differential_table'))),
       shiny::tabPanel(lab[['atlas']],value='atlas',icon=shiny::icon('earth-americas'),translation_tab_question(q[['atlas']]),translation_scope_note('atlas'),shiny::uiOutput(ns('overview_summary')),
         shiny::fluidRow(shiny::column(6,plotly::plotlyOutput(ns('overview_qc'),height='340px')),shiny::column(6,plotly::plotlyOutput(ns('overview_coverage'),height='340px'))),
-        rc_table_output(ns('overview_exclusions')),shiny::uiOutput(ns('methods_card'))),
+        rc_table_output(ns('overview_exclusions')),
+        shiny::p(style='margin-top:12px;',shiny::icon('circle-info'),' ',shiny::actionLink(ns('to_about'),'Methods, GO snapshot and release details: About tab'))),
+      shiny::tabPanel(lab[['about']],value='about',icon=shiny::icon('circle-info'),translation_tab_question(q[['about']]),
+        shiny::uiOutput(ns('about'))),
       selected='gene'),width=9)))
 }
 
@@ -191,7 +194,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     gene_initialized<-shiny::reactiveVal(NULL);go_initialized<-shiny::reactiveVal(NULL)
     shiny::observeEvent(list(input$species,input$mode),{
       shiny::req(input$mode,input$species)
-      if(mode()=='atlas')return()
+      if(mode()%in%c('atlas','about'))return()
       if(!identical(gene_initialized(),base())) {
         b<-bundle()
         shiny::updateSelectizeInput(session,'gene',choices=gene_choices(),selected=if('ATF4'%in%b$genes$symbol)b$genes$gene_id[match('ATF4',b$genes$symbol)] else b$genes$gene_id[1],server=TRUE)
@@ -276,11 +279,22 @@ translation_data_server <- function(input, output, session, browser_options=NULL
         shiny::p('Curated correspondence is metadata-supported; exact biological material is not established for every pair. Counts-ready pairs pass additional pairing, CDS and context-support gates before atlas inclusion.'),
         shiny::p(paste('Reference atlas:',x$counts[['atlas_pairs']],'pairs; minimum CLR-count R²',x$reference_cutoff,'. Differential QC filters narrow this available cohort; they do not rebuild the saved GO reference.')))
     })
-    output$methods_card<-shiny::renderUI({
-      shiny::req(mode()=='atlas');check_scope(header())
-      f<-file.path(base(),'release.json');rel<-if(file.exists(f))tryCatch(jsonlite::read_json(f),error=function(e)NULL) else NULL
-      translation_methods_card(rel,translation_tier_calibration(base()))
+    # About tab: release facts, pipeline and tier calibration; the full method text (Methods card) is
+    # collapsed below it. Facts, GO version and calibration are shown once, in the About panel.
+    output$about<-shiny::renderUI({
+      shiny::req(mode()=='about');h<-header();check_scope(h)
+      rel<-translation_read_json(file.path(base(),'release.json'))
+      man<-translation_read_json(file.path(base(),'function_manifest.json'))
+      ov<-file.path(base(),'overview.rds');counts<-if(file.exists(ov)){x<-translation_cached_read(ov);check_scope(x);x$counts} else NULL
+      go<-rel$go_snapshot %||% man$go_snapshot
+      facts<-translation_about_facts(rel,man,h,counts,base(),translation_go_source_date(go))
+      translation_about_ui(facts,translation_tier_calibration(base()),man$tier_counts,shiny::uiOutput(session$ns('methods_card')))
     })
+    output$methods_card<-shiny::renderUI({
+      shiny::req(mode()=='about');check_scope(header())
+      translation_methods_card(NULL,NULL,open=FALSE,footer=FALSE,title='Full method text')
+    })
+    shiny::observeEvent(input$to_about,shiny::updateTabsetPanel(session,'mode',selected='about'))
     output$overview_qc<-plotly::renderPlotly({
       shiny::req(mode()=='atlas');x<-overview();z<-x$pairs;z<-z[is.finite(z$matched_R2),];z$cohort<-ifelse(z$included_in_primary,'In reference atlas','Outside reference atlas')
       plotly::plot_ly(z,x=~matched_R2,color=~cohort,type='histogram',nbinsx=35) |>
@@ -845,10 +859,10 @@ translation_precomputed_list_ui <- function(x) {
 }
 
 # Methods card of the Atlas tab: app-side algorithm descriptions only.
-translation_methods_card <- function(release=NULL, calibration=NULL) {
+translation_methods_card <- function(release=NULL, calibration=NULL, open=TRUE, footer=TRUE, title='Methods') {
   go<-if(is.list(release)&&!is.null(release$go_snapshot))paste(unlist(release$go_snapshot),collapse=' ') else 'not recorded in this release'
   key<-if(is.list(release)&&!is.null(release$build_key))as.character(release$build_key)[1] else if(is.list(release)&&!is.null(release$release))as.character(release$release)[1] else NULL
-  shiny::tags$details(open=NA,class='translation-methods-card',style='margin-top:12px;',shiny::tags$summary(shiny::strong('Methods')),
+  shiny::tags$details(open=if(isTRUE(open))NA,class='translation-methods-card',style='margin-top:12px;',shiny::tags$summary(shiny::strong(title)),
     shiny::p(shiny::strong('Translational efficiency (TE). '),translation_te_method_text()),
     shiny::p(shiny::strong('Partners. '),translation_neighbour_method_text()),
     shiny::p(shiny::strong('Function suggestions. '),'For each Gene Ontology term with at least a minimal number of measured members, every gene is scored by its mean absolute TE correlation to the term members (degree normalised) and ranked among non-members; known members get a held-out percentile (leave-one-member-out). Only terms whose members are recovered with held-out AUROC > 0.8 are scored. Evidence tiers: Primary = top 1% of the term and coherent with the members; TE-specific = Primary and not suggested by RNA; Robust = TE-specific and passing all alternative TE definitions. Ranks are hypotheses, not probabilities.'),
@@ -859,5 +873,5 @@ translation_methods_card <- function(release=NULL, calibration=NULL) {
         lapply(seq_len(nrow(calibration)),function(i){r<-calibration[i,];shiny::tags$tr(shiny::tags$td(c(robust='Robust',te_specific='TE-specific',primary='Primary',te_top_1_percent='TE top 1% (any)',rna_top_1_percent='RNA top 1% (comparison)')[[r$tier]] %||% r$tier),
           shiny::tags$td(if(is.na(r$n_predictions_old_labels))'not calibrated' else format(r$n_predictions_old_labels,big.mark=',')),shiny::tags$td(if(is.na(r$n_later_annotated))'' else r$n_later_annotated),
           shiny::tags$td(if(is.na(r$hit_rate))'' else sprintf('%.2f%%',100*r$hit_rate)),shiny::tags$td(if(is.na(r$fold_over_baseline))'' else sprintf('%.1f',r$fold_over_baseline)))}))),
-    shiny::p(class='text-muted',style='font-size:12px;',paste0('GO snapshot: ',go,if(!is.null(key))paste0(' · release: ',key) else '')))
+    if(isTRUE(footer))shiny::p(class='text-muted',style='font-size:12px;',paste0('GO snapshot: ',go,if(!is.null(key))paste0(' · release: ',key) else '')))
 }

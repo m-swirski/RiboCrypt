@@ -143,7 +143,7 @@ test_that('tab ids: labels are aliases, the server compares ids only', {
   expect_identical(translation_mode_id('Species overview'), 'atlas')
   expect_identical(translation_mode_id('gene'), 'gene'); expect_identical(translation_mode_id(NULL), '')
   ids <- names(translation_tab_ids())
-  expect_identical(ids, c('gene', 'functions', 'partners', 'contrasts', 'atlas'))
+  expect_identical(ids, c('gene', 'functions', 'partners', 'contrasts', 'atlas', 'about'))
   html <- as.character(translation_body_ui('te'))
   for (id in ids) expect_match(html, sprintf('data-value="%s"', id), fixed = TRUE)
   src <- paste(deparse(translation_data_server), collapse = '\n')
@@ -151,7 +151,7 @@ test_that('tab ids: labels are aliases, the server compares ids only', {
   # a relabelled tab still drives the same logic: the server only sees the id
   d <- fn_fixture_dir(); on.exit(unlink(d, recursive = TRUE))
   local_mocked_bindings(translation_tab_ids = function() c(gene = 'G', functions = 'Renamed functions', partners = 'P',
-                                                          contrasts = 'C', atlas = 'A'))
+                                                          contrasts = 'C', atlas = 'A', about = 'Ab'))
   shiny::testServer(fn_data_module, args = list(browser_options = c(translation_data_dir = d)), {
     session$setInputs(species = 'Homo sapiens', mode = 'functions', gene = fn_atf4, pathway = '')
     expect_identical(srv$mode(), 'functions'); expect_identical(srv$candidates()$GO_ID, c('GO:0036499', 'GO:0006520'))

@@ -57,10 +57,17 @@ translation_body_ui <- function(id) {
         shiny::uiOutput(ns('gene_view'))),
       shiny::tabPanel(lab[['functions']],value='functions',icon=shiny::icon('lightbulb'),translation_tab_question(q[['functions']]),translation_scope_note('atlas','full saved atlas, all contexts'),
         shiny::p('Candidate ranks are hypotheses, not probabilities or candidate-level significance. Negative coordination can support a regulatory relationship.'),
-        shiny::selectizeInput(ns('pathway'),'Pathway (optional; clears gene filtering)',choices=NULL),
-        shiny::uiOutput(ns('functions_controls')),
-        rc_table_output(ns('candidates')),plotly::plotlyOutput(ns('term_performance'),height='400px'),
-        shiny::uiOutput(ns('members_frame'))),
+        # Sub-views (DESIGN 2.3, step 7): one view at a time; hidden outputs stay suspended (no work).
+        shinyWidgets::radioGroupButtons(ns('fn_view'),NULL,choices=stats::setNames(names(translation_functions_views()),translation_functions_views()),selected='term',size='sm'),
+        shiny::conditionalPanel(condition="input.fn_view !== 'all_novel' && input.fn_view !== 'benchmark'",ns=ns,
+          shiny::selectizeInput(ns('pathway'),'Term (optional; sorted by novel predictions; empty = selected gene)',choices=NULL,width='100%'),
+          shiny::uiOutput(ns('functions_controls')),
+          rc_table_output(ns('candidates')),
+          shiny::uiOutput(ns('members_frame'))),
+        shiny::conditionalPanel(condition="input.fn_view === 'all_novel'",ns=ns,translation_all_novel_ui(ns)),
+        shiny::conditionalPanel(condition="input.fn_view === 'benchmark'",ns=ns,
+          shiny::p(class='text-muted',style='font-size:12px;','Held-out (leave-one-gene-out) AUROC of each scored term with TE and with RNA profiles; points above the diagonal are better predicted by translation than by RNA co-expression. Select a point to open the term in By term.'),
+          plotly::plotlyOutput(ns('term_performance'),height='440px'))),
       shiny::tabPanel(lab[['partners']],value='partners',icon=shiny::icon('circle-nodes'),translation_tab_question(q[['partners']]),shiny::uiOutput(ns('atlas_note')),
         plotly::plotlyOutput(ns('profiles'),height='350px'),
         plotly::plotlyOutput(ns('network'),height='420px'),rc_table_output(ns('neighbours'))),
@@ -73,6 +80,26 @@ translation_body_ui <- function(id) {
         shiny::fluidRow(shiny::column(6,plotly::plotlyOutput(ns('overview_qc'),height='340px')),shiny::column(6,plotly::plotlyOutput(ns('overview_coverage'),height='340px'))),
         rc_table_output(ns('overview_exclusions')),shiny::uiOutput(ns('methods_card'))),
       selected='gene'),width=9)))
+}
+
+# All novel sub-view (DESIGN 2.3 view 2): genome-wide gene x term table, filtered and paged server-side.
+translation_all_novel_ui <- function(ns) {
+  t<-translation_function_tiers()[1:4,]
+  shiny::tagList(
+    shiny::p(class='text-muted',style='font-size:12px;','Every stored prediction whose gene is not annotated to the term in the GO snapshot, over all scored terms. Select a row to open the gene in the Gene tab.'),
+    shiny::div(style='margin-bottom:6px;',
+      shiny::actionButton(ns('an_preset_robust'),'Robust tier',class='btn-default btn-xs'),
+      shiny::actionButton(ns('an_preset_unannotated'),'Unannotated genes with a prediction',class='btn-default btn-xs')),
+    shiny::fluidRow(
+      shiny::column(3,shiny::selectInput(ns('an_tier'),'Evidence tier',choices=stats::setNames(t$tier,paste(t$label,'and better')),selected='primary')),
+      shiny::column(3,shiny::selectInput(ns('an_max_q'),'q (random-set null) at most',choices=c(Any='any','0.05'='0.05','0.01'='0.01','0.001'='0.001'),selected='any')),
+      shiny::column(3,shiny::checkboxInput(ns('an_unannotated'),'GO-unannotated genes only',FALSE),
+        shiny::checkboxInput(ns('an_strict'),'Strict novel (no broader or similar term annotated)',FALSE)),
+      shiny::column(3,shiny::checkboxInput(ns('an_collapse'),'Collapse similar terms (best row per gene)',TRUE),
+        shiny::checkboxInput(ns('an_moderate'),'Also show moderately predictable terms (held-out TE AUROC 0.7-0.8)',FALSE))),
+    shiny::div(style='display:flex;gap:12px;align-items:center;',shiny::uiOutput(ns('all_novel_summary')),
+      shiny::downloadButton(ns('all_novel_download'),'CSV',class='btn-xs')),
+    rc_table_output(ns('all_novel')))
 }
 
 .translation_cache <- new.env(parent=emptyenv())
@@ -152,18 +179,27 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     })
     # Tab id of the current mode; old label strings are accepted as aliases (translation_mode_id()).
     mode<-shiny::reactive(translation_mode_id(input$mode))
+    gene_choices<-shiny::reactive({b<-bundle();labels<-ifelse(is.na(b$genes$symbol)|!nzchar(b$genes$symbol),b$genes$gene_id,paste0(b$genes$symbol,' · ',b$genes$gene_id))
+      stats::setNames(b$genes$gene_id,labels)})
+    # Term picker: with function products, scored terms sorted by novel predictions (Primary and better).
+    term_choices<-shiny::reactive({fn<-functions()
+      if(!is.null(fn))return(c('Selected gene'='',translation_term_choices(fn)))
+      terms<-go_bundle()$terms;c('Selected gene'='',stats::setNames(terms$GO_ID,paste(terms$GO_name,terms$GO_ID)))})
+    # Server-side selectize: a value is shown only if its option is sent with it, so choices go along.
+    select_gene<-function(g){shiny::updateSelectizeInput(session,'gene',choices=gene_choices(),selected=g,server=TRUE)}
+    fn_view<-shiny::reactive({v<-input$fn_view;if(is.null(v)||!v%in%names(translation_functions_views()))'term' else v})
     gene_initialized<-shiny::reactiveVal(NULL);go_initialized<-shiny::reactiveVal(NULL)
     shiny::observeEvent(list(input$species,input$mode),{
       shiny::req(input$mode,input$species)
       if(mode()=='atlas')return()
       if(!identical(gene_initialized(),base())) {
-        b<-bundle();labels<-ifelse(is.na(b$genes$symbol)|!nzchar(b$genes$symbol),b$genes$gene_id,paste0(b$genes$symbol,' · ',b$genes$gene_id))
-        shiny::updateSelectizeInput(session,'gene',choices=stats::setNames(b$genes$gene_id,labels),selected=if('ATF4'%in%b$genes$symbol)b$genes$gene_id[match('ATF4',b$genes$symbol)] else b$genes$gene_id[1],server=TRUE)
+        b<-bundle()
+        shiny::updateSelectizeInput(session,'gene',choices=gene_choices(),selected=if('ATF4'%in%b$genes$symbol)b$genes$gene_id[match('ATF4',b$genes$symbol)] else b$genes$gene_id[1],server=TRUE)
         ctx<-colnames(b$TE);shiny::updateSelectizeInput(session,'contexts',choices=ctx,selected=ctx,server=TRUE)
         gene_initialized(base())
       }
       if(mode()=='functions'&&!identical(go_initialized(),base())) {
-        terms<-go_bundle()$terms;shiny::updateSelectizeInput(session,'pathway',choices=c('Selected gene'='',stats::setNames(terms$GO_ID,paste(terms$GO_name,terms$GO_ID))),server=TRUE);go_initialized(base())
+        shiny::updateSelectizeInput(session,'pathway',choices=term_choices(),server=TRUE);go_initialized(base())
       }
     })
     pair_metadata<-shiny::reactive({
@@ -361,7 +397,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     functions<-shiny::reactive({check_scope(header());translation_functions_read(base())})
     fn_filters<-shiny::reactive(list(novel_only=if(is.null(input$fn_novel_only))TRUE else isTRUE(input$fn_novel_only),
       strict=isTRUE(input$fn_strict),min_tier=if(is.null(input$fn_tier)||!nzchar(input$fn_tier))'primary' else input$fn_tier,
-      include_moderate=isTRUE(input$fn_moderate)))
+      include_moderate=isTRUE(input$fn_moderate),unannotated_only=isTRUE(input$fn_unannotated)))
     output$functions_controls<-shiny::renderUI({
       shiny::req(mode()=='functions');fn<-functions()
       if(is.null(fn))return(shiny::div(class='alert alert-info',translation_functions_needs_release_note()))
@@ -370,7 +406,9 @@ translation_data_server <- function(input, output, session, browser_options=NULL
         shiny::column(3,shiny::checkboxInput(session$ns('fn_novel_only'),'Novel only (not in the GO snapshot)',f$novel_only)),
         shiny::column(3,shiny::checkboxInput(session$ns('fn_strict'),'Strict novel (no broader or similar term annotated)',f$strict)),
         shiny::column(4,shiny::selectInput(session$ns('fn_tier'),'Evidence tier',choices=stats::setNames(t$tier,paste(t$label,'and better')),selected=f$min_tier)),
-        shiny::column(12,shiny::checkboxInput(session$ns('fn_moderate'),'Also show moderately predictable terms (held-out TE AUROC 0.7-0.8)',f$include_moderate)),
+        shiny::column(6,shiny::checkboxInput(session$ns('fn_moderate'),'Also show moderately predictable terms (held-out TE AUROC 0.7-0.8)',f$include_moderate)),
+        shiny::column(4,shiny::conditionalPanel(condition="input.pathway && input.pathway !== ''",ns=session$ns,
+          shiny::checkboxInput(session$ns('fn_unannotated'),'GO-unannotated genes only',f$unannotated_only))),
         shiny::column(2,shiny::downloadButton(session$ns('functions_download'),'CSV'))),
         shiny::tags$details(shiny::tags$summary(paste('Evidence tiers; GO snapshot:',if(is.null(fn$manifest$go_snapshot))'unknown' else fn$manifest$go_snapshot)),
           shiny::tags$ul(lapply(seq_len(nrow(translation_function_tiers())),function(i){x<-translation_function_tiers()[i,];shiny::tags$li(shiny::strong(x$label),': ',x$definition)})),
@@ -380,7 +418,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
       shiny::req(mode()=='functions');rc_access_check();fn<-functions()
       if(!is.null(fn)) {
         f<-fn_filters()
-        if(!is.null(input$pathway)&&nzchar(input$pathway))return(translation_term_candidates(fn,input$pathway,f$novel_only,f$strict,f$min_tier))
+        if(!is.null(input$pathway)&&nzchar(input$pathway))return(translation_term_candidates(fn,input$pathway,f$novel_only,f$strict,f$min_tier,unannotated_only=f$unannotated_only))
         shiny::req(input$gene);return(translation_gene_functions(fn,input$gene,f$novel_only,f$strict,f$min_tier,include_moderate=f$include_moderate))
       }
       b<-go_bundle();z<-if(isTRUE(input$broad))b$candidates else b$retained
@@ -398,9 +436,42 @@ translation_data_server <- function(input, output, session, browser_options=NULL
     output$functions_download<-shiny::downloadHandler(filename=function()'translation_function_suggestions.csv',content=function(file){
       rc_access_check(capability='download');fn<-functions();if(is.null(fn))stop(translation_functions_needs_release_note())
       f<-fn_filters();translation_functions_write_csv(candidates_table(),fn,c(list(gene=if(nzchar(input$pathway%||%''))'' else input$gene,term=input$pathway%||%''),f),file)})
-    shiny::observeEvent(input$candidates_rows_selected,{i<-input$candidates_rows_selected;if(length(i)){g<-candidates()$gene_id[i[1]];shiny::updateSelectizeInput(session,'gene',selected=g)}})
-    output$term_performance<-plotly::renderPlotly({shiny::req(mode()=='functions');b<-go_bundle();z<-b$terms;plotly::plot_ly(z,x=~RNA_AUROC,y=~TE_AUROC,text=~paste(GO_name,GO_ID,'members:',n_genes),type='scattergl',mode='markers') |>
-      plotly::layout(xaxis=list(title='RNA leave-one-gene-out AUROC'),yaxis=list(title='TE leave-one-gene-out AUROC'),shapes=list(list(type='line',x0=0,y0=0,x1=1,y1=1,line=list(dash='dash',color='gray'))))})
+    shiny::observeEvent(input$candidates_rows_selected,{i<-input$candidates_rows_selected;if(length(i)){g<-candidates()$gene_id[i[1]];select_gene(g)}})
+    # ---- All novel sub-view: stored rows only, filtered in R, paged server-side (rc_render_table).
+    an_filters<-shiny::reactive(list(min_tier=if(is.null(input$an_tier)||!nzchar(input$an_tier))'primary' else input$an_tier,
+      max_q=if(is.null(input$an_max_q)||identical(input$an_max_q,'any'))NA_real_ else as.numeric(input$an_max_q),
+      strict=isTRUE(input$an_strict),unannotated_only=isTRUE(input$an_unannotated),
+      collapse=if(is.null(input$an_collapse))TRUE else isTRUE(input$an_collapse),include_moderate=isTRUE(input$an_moderate)))
+    all_novel<-shiny::reactive({
+      shiny::req(mode()=='functions',fn_view()=='all_novel');rc_access_check();fn<-functions()
+      shiny::validate(shiny::need(!is.null(fn),translation_functions_needs_release_note()))
+      f<-an_filters()
+      translation_all_novel(fn,f$min_tier,f$strict,f$unannotated_only,f$include_moderate,f$max_q,f$collapse)
+    })
+    output$all_novel_summary<-shiny::renderUI({z<-all_novel();shiny::span(class='translation-all-novel-summary',translation_all_novel_summary(z,an_filters()$min_tier))})
+    output$all_novel<-rc_render_table({z<-all_novel();f<-an_filters()
+      shiny::validate(shiny::need(nrow(z)>0,translation_functions_empty_message(f$min_tier,TRUE,f$strict)))
+      d<-translation_all_novel_display(z,functions())
+      rc_table(d,selection='single',page_length=15L,escape=setdiff(names(d),'Gene GO annotation'))})
+    shiny::observeEvent(input$all_novel_rows_selected,{i<-input$all_novel_rows_selected;z<-all_novel();shiny::req(length(i)==1L,i<=nrow(z))
+      select_gene(z$gene_id[i]);shiny::updateTabsetPanel(session,'mode',selected='gene')})
+    shiny::observeEvent(input$an_preset_robust,{shiny::updateSelectInput(session,'an_tier',selected='robust');shiny::updateCheckboxInput(session,'an_unannotated',value=FALSE)})
+    shiny::observeEvent(input$an_preset_unannotated,{shiny::updateSelectInput(session,'an_tier',selected='primary');shiny::updateCheckboxInput(session,'an_unannotated',value=TRUE)})
+    output$all_novel_download<-shiny::downloadHandler(filename=function()'translation_all_novel_predictions.csv',content=function(file){
+      rc_access_check(capability='download');fn<-functions();if(is.null(fn))stop(translation_functions_needs_release_note())
+      f<-an_filters();z<-translation_all_novel(fn,f$min_tier,f$strict,f$unannotated_only,f$include_moderate,f$max_q,f$collapse)
+      translation_functions_write_csv(translation_all_novel_display(z,fn,html=FALSE),fn,c(list(view='all_novel'),f),file)})
+    # ---- Term benchmark sub-view: stored term AUROCs; a click opens the term in By term.
+    output$term_performance<-plotly::renderPlotly({shiny::req(mode()=='functions',fn_view()=='benchmark');fn<-functions()
+      p<-if(!is.null(fn)) {z<-translation_term_benchmark(fn)
+        plotly::plot_ly(z,x=~RNA_AUROC,y=~TE_AUROC,color=~family,colors=c(Predictable='#2f6db3',Moderate='#9aa5b1'),customdata=~GO_ID,
+          text=~paste0(GO_name,' (',GO_ID,')<br>members: ',n_members,'<br>novel predictions (Primary+): ',n_novel),hoverinfo='text',type='scattergl',mode='markers')
+      } else {z<-go_bundle()$terms;plotly::plot_ly(z,x=~RNA_AUROC,y=~TE_AUROC,customdata=~GO_ID,text=~paste(GO_name,GO_ID,'members:',n_genes),type='scattergl',mode='markers')}
+      p<-plotly::layout(p,xaxis=list(title='RNA leave-one-gene-out AUROC'),yaxis=list(title='TE leave-one-gene-out AUROC'),shapes=list(list(type='line',x0=0,y0=0,x1=1,y1=1,line=list(dash='dash',color='gray'))))
+      htmlwidgets::onRender(p,sprintf("function(el){el.on('plotly_click',function(d){var p=d&&d.points&&d.points[0];if(p&&p.customdata&&window.Shiny)Shiny.setInputValue('%s',String(p.customdata),{priority:'event'});});}",session$ns('benchmark_term')))})
+    shiny::observeEvent(input$benchmark_term,{g<-input$benchmark_term;shiny::req(length(g)==1L,g%in%term_choices())
+      shiny::updateSelectizeInput(session,'pathway',choices=term_choices(),selected=g,server=TRUE)
+      shinyWidgets::updateRadioGroupButtons(session,'fn_view',selected='term')})
     members_term<-shiny::reactive({
       term<-input$pathway
       if(is.null(term)||!nzchar(term)){z<-candidates();shiny::req(nrow(z)>0);term<-z$GO_ID[1]}
@@ -510,7 +581,7 @@ translation_data_server <- function(input, output, session, browser_options=NULL
       shiny::updateSelectInput(session,'reference',selected=r$reference);shiny::updateSelectInput(session,'comparison',selected=r$comparison)
       shiny::updateTabsetPanel(session,'mode',selected='contrasts')
     })
-    invisible(list(base=base,gene_contrasts=gene_contrasts,preselect=preselect,functions=functions,candidates=candidates,candidates_table=candidates_table,term_members=term_members,
+    invisible(list(base=base,all_novel=all_novel,term_choices=term_choices,fn_view=fn_view,gene_contrasts=gene_contrasts,preselect=preselect,functions=functions,candidates=candidates,candidates_table=candidates_table,term_members=term_members,
                    mode=mode,gene_tiles=gene_tiles,gene_fn_rows=gene_fn_rows,gene_detail=gene_detail,gene_partners=gene_partners,gene_contexts=gene_contexts))
 }
 

@@ -419,6 +419,97 @@ translation_functions_write_csv <- function(table, fn, filters, file) {
   invisible(file)
 }
 
+# ---- Functions sub-views (DESIGN 2.3, step 7): By term / All novel / Term benchmark. All read stored
+# products only (function_scores, function_terms, gene_summary); nothing is computed from reads or fitted.
+translation_functions_views <- function() c(term = 'By term', all_novel = 'All novel', benchmark = 'Term benchmark')
+
+translation_novel_tiers <- function(min_tier = 'primary') {
+  tiers <- translation_function_tiers()$tier[1:4]
+  if (!min_tier %in% tiers) stop('Unknown evidence tier: ', min_tier)
+  tiers[seq_len(match(min_tier, tiers))]
+}
+
+# Term family = the multiple-testing family of q_random: predictable (held-out TE AUROC > 0.8) or moderate (0.7-0.8).
+translation_term_family <- function(fn, GO_ID) {
+  if (!'term_tier' %in% names(fn$terms)) return(rep('Predictable', length(GO_ID)))
+  tt <- fn$terms$term_tier[match(GO_ID, fn$terms$GO_ID)]
+  out <- unname(c(predictable = 'Predictable', moderate = 'Moderate')[tt])
+  out[is.na(out)] <- 'Unscored'
+  out
+}
+
+# Novel predictions per scored term at min_tier and better (0 for scored terms without one).
+translation_term_novel_counts <- function(fn, min_tier = 'primary') {
+  want_tiers <- translation_novel_tiers(min_tier)
+  s <- fn$scores
+  scored <- unique(s$GO_ID)
+  n <- s[s$novelty_class != 'known_member' & s$evidence_tier %in% want_tiers, .N, by = 'GO_ID']
+  out <- data.table::data.table(GO_ID = scored, n_novel = n$N[match(scored, n$GO_ID)])
+  out[is.na(n_novel), n_novel := 0L]
+  out
+}
+
+# Term picker choices: scored terms sorted by the number of novel predictions (Primary and better), then name.
+translation_term_choices <- function(fn, min_tier = 'primary') {
+  n <- translation_term_novel_counts(fn, min_tier)
+  t <- fn$terms[match(n$GO_ID, fn$terms$GO_ID)]
+  nm <- ifelse(is.na(t$GO_name), n$GO_ID, t$GO_name)
+  fam <- translation_term_family(fn, n$GO_ID)
+  o <- order(-n$n_novel, fam == 'Moderate', nm)  # ties: predictable terms first
+  lab <- sprintf('%s (%s) · %s novel%s', nm, n$GO_ID, format(n$n_novel, big.mark = ',', trim = TRUE),
+                 ifelse(fam == 'Moderate', ' · moderate term', ''))
+  stats::setNames(n$GO_ID[o], lab[o])
+}
+
+translation_gene_unannotated <- function(fn, z) {
+  g <- fn$genes$go_unannotated[match(z$gene_id, fn$genes$gene_id)]
+  (g %in% TRUE) | z$novelty_class == 'novel_unannotated_gene'
+}
+
+#' All novel predictions over all terms (both families), filtered server-side.
+#' @param max_q NA (no q filter) or the largest q_random kept (ignored on releases without q_random)
+#' @keywords internal
+translation_all_novel <- function(fn, min_tier = 'primary', strict = FALSE, unannotated_only = FALSE,
+                                  include_moderate = FALSE, max_q = NA_real_, collapse = TRUE) {
+  z <- fn$scores[fn$scores$novelty_class != 'known_member' & fn$scores$evidence_tier %in% translation_novel_tiers(min_tier)]
+  z <- translation_functions_drop_moderate(z, fn$terms, include_moderate)
+  z <- translation_functions_filter(z, novel_only = TRUE, strict = strict, min_tier = min_tier)
+  if (isTRUE(unannotated_only)) z <- z[translation_gene_unannotated(fn, z)]
+  q <- suppressWarnings(as.numeric(max_q))
+  if (length(q) == 1L && is.finite(q) && 'q_random' %in% names(z)) z <- z[!is.na(z$q_random) & z$q_random <= q]
+  if (isTRUE(collapse)) z <- translation_functions_collapse(z, fn$terms)
+  z
+}
+
+translation_all_novel_summary <- function(z, min_tier = 'primary') {
+  sprintf('%s novel predictions: %s genes, %s terms (%s tier and better; %s of the genes have no GO annotation).',
+          format(nrow(z), big.mark = ','), format(data.table::uniqueN(z$gene_id), big.mark = ','),
+          format(data.table::uniqueN(z$GO_ID), big.mark = ','), translation_function_tier_label(min_tier),
+          format(data.table::uniqueN(z$gene_id[z$novelty_class == 'novel_unannotated_gene']), big.mark = ','))
+}
+
+# Display of the All novel table: chip column for GO-unannotated genes (HTML when html = TRUE, text in CSV).
+translation_all_novel_display <- function(z, fn, html = TRUE) {
+  d <- translation_functions_display(z, fn)
+  un <- translation_gene_unannotated(fn, z)
+  chip <- if (isTRUE(html)) ifelse(un, '<span class="label label-warning translation-unannotated-chip">GO-unannotated</span>', '') else
+    ifelse(un, 'GO-unannotated', '')
+  d$`Gene GO annotation` <- chip
+  d$`Term family` <- translation_term_family(fn, z$GO_ID)
+  if ('TE_score' %in% names(z)) d$`TE score` <- z$TE_score
+  first <- c('Gene', 'gene_id', 'Gene GO annotation', 'Term', 'GO_ID', 'Ontology', 'Term family', 'Evidence tier',
+             intersect(c('z (random-set)', 'q (random-set null)', 'TE score'), names(d)), 'TE percentile', 'RNA percentile')
+  d[, c(first, setdiff(names(d), first)), drop = FALSE]
+}
+
+# Term benchmark: held-out TE vs RNA AUROC of the scored terms with their novel counts.
+translation_term_benchmark <- function(fn, min_tier = 'primary') {
+  n <- translation_term_novel_counts(fn, min_tier)
+  t <- fn$terms[fn$terms$GO_ID %in% n$GO_ID & !is.na(fn$terms$TE_AUROC) & !is.na(fn$terms$RNA_AUROC)]
+  data.frame(GO_ID = t$GO_ID, GO_name = t$GO_name, n_members = t$n_members, TE_AUROC = t$TE_AUROC, RNA_AUROC = t$RNA_AUROC,
+             family = translation_term_family(fn, t$GO_ID), n_novel = n$n_novel[match(t$GO_ID, n$GO_ID)], stringsAsFactors = FALSE)
+}
+
 # ---- Stable tab ids (DESIGN 2.1): the server compares ids, never labels. Old labels stay accepted as
 # aliases (tests, scripts, saved states that sent the label as mode).
 translation_tab_ids <- function() c(gene = 'Gene', functions = 'Functions',

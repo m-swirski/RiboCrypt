@@ -139,12 +139,15 @@ test_that("locked session: Gene and Functions tab outputs serve no data and no p
     for (m in c("gene", "functions", "Gene")) {
       session$setInputs(`translation-species` = "Secretus specius", `translation-mode` = m,
                         `translation-gene` = "ENSG00000128272", `translation-pathway` = "GO:0006520",
-                        `translation-gene_functions_rows_selected` = 1L, `translation-fn_novel_only` = FALSE)
+                        `translation-gene_functions_rows_selected` = 1L, `translation-fn_novel_only` = FALSE,
+                        `translation-fn_view` = "all_novel", `translation-an_tier` = "exploratory",
+                        `translation-all_novel_rows_selected` = 1L, `translation-benchmark_term` = "GO:0006520")
       session$flushReact()
       for (o in c("gene_view", "gene_header", "gene_tiles", "gene_functions", "gene_term_detail_frame",
                   "gene_term_detail", "gene_partners", "gene_contexts", "gene_contexts_text",
                   "functions_controls", "candidates", "members_frame", "members", "term_performance",
-                  "functions_download", "gene_contrasts_frame", "gene_contrasts"))
+                  "functions_download", "gene_contrasts_frame", "gene_contrasts",
+                  "all_novel", "all_novel_summary", "all_novel_download"))
         expect_error(output[[paste0("translation-", o)]], info = paste(m, o))
     }
     expect_match(paste(unlist(output$`translation-gate`), collapse = " "), "Custom access only", fixed = TRUE)

@@ -222,19 +222,15 @@ rc_select_restore_state <- function(json, organism, collection, known_runs) {
   if (length(state$groups)) state else NULL
 }
 
-#' URL parameters that carry a selection (the same list is in inst/js/umap_selection_restore.js; a test compares them)
+#' URL parameters that keep the stored selection from being restored: any selection or view setting (Håkon
+#' 2026-12-13, rc_link_state_keys(); the same list is in inst/js/umap_selection_restore.js; a test compares them)
 #' @keywords internal
-rc_select_restore_url_keys <- function() c("subset", "subset_hash", "run", "runs", "study", "selection", "selections", "explorer_recipe", "libraries", "scope")
+rc_select_restore_url_keys <- function() rc_link_state_keys()
 
-#' Does the URL carry a selection? (share links, Observatory URLs, explorer recipes)
+#' Does the URL carry a selection or a view setting? (share links, Observatory URLs, explorer recipes)
 #' @param query named list (parsed query string); `hash` character(1) URL hash
 #' @keywords internal
-rc_select_restore_url_has_selection <- function(query = list(), hash = "") {
-  hash <- as.character(hash %||% "")[1]; if (is.na(hash)) hash <- ""
-  keys <- rc_select_restore_url_keys()
-  hash_query <- if (grepl("?", hash, fixed = TRUE)) names(shiny::parseQueryString(sub("^[^?]*\\?", "", hash))) else character()
-  any(keys %in% c(names(query), hash_query))
-}
+rc_select_restore_url_has_selection <- function(query = list(), hash = "") rc_link_query_has_state(query, hash)
 
 #' May the stored selection be restored now?
 #'
@@ -244,10 +240,15 @@ rc_select_restore_url_has_selection <- function(query = list(), hash = "") {
 #' @param url_selection logical, the URL of this session carries a selection
 #' @param first logical, this is the first collection opened in the session
 #' @param sent_organism organism of the selection a page sent to Select (NULL = none)
+#' @param organism,collection organism and collection being opened
+#' @param url_collection collection named by the start URL (`collection=`), or NULL
 #' @keywords internal
-rc_select_restore_allowed <- function(n_groups, url_selection = FALSE, first = TRUE, sent_organism = NULL, organism = NULL) {
+rc_select_restore_allowed <- function(n_groups, url_selection = FALSE, first = TRUE, sent_organism = NULL, organism = NULL,
+                                      collection = NULL, url_collection = NULL) {
   if (isTRUE(n_groups > 0L)) return(FALSE)
   if (isTRUE(url_selection) && isTRUE(first)) return(FALSE)
+  # the link's own collection, also when another collection was answered first (default collection of the page)
+  if (isTRUE(url_selection) && !is.null(url_collection) && identical(as.character(collection)[1], as.character(url_collection)[1])) return(FALSE)
   if (!is.null(sent_organism) && identical(as.character(sent_organism)[1], as.character(organism)[1])) return(FALSE)
   TRUE
 }
@@ -368,8 +369,9 @@ observatory_presets_controller <- function(input, output, session, libraries_df,
   notice <- shiny::reactiveVal(NULL)
   armed <- shiny::reactiveVal(NULL)     # collection whose groups are written to the browser
   asked <- character()                  # collections asked for in this session
-  url_selection <- rc_select_restore_url_has_selection(shiny::isolate(shiny::getQueryString(session)),
-                                                       shiny::isolate(session$clientData$url_hash))
+  url_query <- session$userData$rc_url_query %||% shiny::isolate(shiny::getQueryString(session))  # the start URL
+  url_selection <- rc_select_restore_url_has_selection(url_query, shiny::isolate(session$clientData$url_hash))
+  url_collection <- if (is.character(url_query$collection) && length(url_query$collection) == 1L) url_query$collection
   message_restore <- function(...) session$sendCustomMessage("rcSelectRestore", list(...))
   restored <- NULL                       # the state the restore notice describes
   shiny::observeEvent(libraries_df(), {
@@ -385,7 +387,8 @@ observatory_presets_controller <- function(input, output, session, libraries_df,
     first <- !length(asked); asked <<- c(asked, name)
     sent <- tryCatch(subset_in(), error = function(e) NULL)
     # the client saw the URL the page was opened with; the server sees it only if the app has not rewritten it yet
-    if (rc_select_restore_allowed(length(groups$state()$groups), url_selection || isTRUE(r$url_selection), first, sent$organism, organism())) {
+    if (rc_select_restore_allowed(length(groups$state()$groups), url_selection || isTRUE(r$url_selection), first, sent$organism, organism(),
+                                  collection = name, url_collection = url_collection)) {
       st <- rc_select_restore_state(r$json, organism(), name, as.character(libraries_df()$Run))
       if (!is.null(st)) {
         groups$state(st)

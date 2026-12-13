@@ -307,6 +307,7 @@ RiboCrypt_app <- function(
                                            gene_index = if (species_pairing_on) rc_species_search_index(v2, df, gene_name_list) else gene_name_list,
                                            collection = shiny::reactive(v2$collection())), session = session)
     rc_share_link_servers(input, v2)
+    rc_link_canonical_server(input, session, v2)  # address bar = link of the resolved view (app_link_state.R)
     # phase 3 feature pages (F2): selection report, atlas in numbers, showcase (rc_select_request.R)
     rc_connect_feature(v2, rc_subset_report_server("subset_report", v2$subset, metadata, v2$collection), session)
     on_first_tab(input, "genomes", function() rc_connect_feature(v2, genomes_server(  # Data > Genomes (species_info.csv)

@@ -25,9 +25,14 @@
     if (!store || !collection) return false;
     try { store.removeItem(key(collection)); return true; } catch (e) { return false; }
   }
-  // Does a URL carry a selection (share link, Observatory URL, explorer recipe)? Asked at page load, before the app
-  // rewrites the URL: a selection that arrives by URL is never replaced by the stored one.
-  var URL_KEYS = ["subset", "subset_hash", "run", "runs", "study", "selection", "selections", "explorer_recipe", "libraries", "scope"];
+  // Does a URL carry a selection or a view setting (share link, Observatory URL, explorer recipe)? Asked at page load,
+  // before the app rewrites the URL: a link with any state is never mixed with the stored selection (Hakon 2026-12-13).
+  // Same list as rc_link_state_keys() in R/app_link_state.R (a test compares them).
+  var URL_KEYS = ["subset", "subset_hash", "run", "runs", "study", "selection", "selections", "explorer_recipe", "libraries", "scope",
+    "locus", "locus_set", "motif", "isoform", "region", "tab", "translon",
+    "dstudy", "dcontrast", "dview", "dmeasures", "min_reads", "scale", "site", "top_n", "rl_value", "rl_group", "rl_sort", "preset", "hv",
+    "qc_mapper", "qc_anchor", "qc_scope", "qc_grade_by", "qc_colour", "qc_hist", "qc_x", "qc_y",
+    "gene", "tx", "library", "obs_state"];
   function urlHasSelection(search, hash) {
     var names = [];
     try {

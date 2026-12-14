@@ -376,16 +376,17 @@ differential_pair_state <- function(tab, ref, cmp, within = TRUE, across = FALSE
 differential_pair_state_ui <- function(st, ns) {
   if (is.null(st)) return(NULL)
   small <- function(...) shiny::tags$div(class = paste0("rc-diff-pair rc-diff-pair-", st$mode), style = "font-size:12px; line-height:1.45; margin-bottom:6px;", ...)
-  caveat <- "Group and study (laboratory, protocol, batch) are then confounded, and libraries of one study are not independent replicates: p-values are too small by an unknown factor. Good for ranking candidates, not for claiming regulation."
+  caveat <- "Group and study (laboratory, protocol, batch) are then fully confounded, and libraries of one study are not independent replicates: the page returns effect sizes only (no p-values, FDR or significance). Good for ranking candidates, not for claiming regulation."
   if (st$mode == "within") return(small(sprintf("Model ~ study + group on %d libraries of the %d stud%s holding both groups (the study is a blocking term).",
                                                 st$n_within, st$n_shared, if (st$n_shared == 1L) "y" else "ies")))
   if (st$mode == "blocked") return(small(style = "font-size:12px; line-height:1.45; margin-bottom:6px; color:#a8641a;",
     shiny::tags$b("No study holds both groups, "), sprintf("so the within-study model has no libraries (%d libraries of %d stud%s vs %d of %d). ",
                                                            st$n_cmp, st$n_studies_cmp, if (st$n_studies_cmp == 1L) "y" else "ies", st$n_ref, st$n_studies_ref),
-    "You can compare the groups across studies with the model ~ group. ", caveat, shiny::tags$br(),
-    shiny::actionButton(ns("g_across"), "Compare across studies (~ group)", class = "btn-outline-secondary btn-sm", style = "margin-top:4px;")))
+    "You can rank the genes of the two groups across studies. ", caveat, shiny::tags$br(),
+    shiny::actionButton(ns("g_across"), "Compare across studies (effect sizes only)", class = "btn-outline-secondary btn-sm", style = "margin-top:4px;")))
   small(style = "font-size:12px; line-height:1.45; margin-bottom:6px; color:#a8641a;",
-        sprintf("Across-study model on all %d libraries (%d vs %d); the study is a blocking term only where the design allows it. ", st$n_cmp + st$n_ref, st$n_cmp, st$n_ref),
+        sprintf("Across-study %s on all %d libraries (%d vs %d)%s. ", if (st$n_shared == 0L) "comparison" else "model", st$n_cmp + st$n_ref, st$n_cmp, st$n_ref,
+          if (st$n_shared == 0L) "" else "; the study is a blocking term only where the design allows it"),
         if (st$n_shared == 0L) caveat else "Libraries of studies holding one group only are included: differences between those studies add to the group difference.",
         if (isTRUE(st$forced)) shiny::actionLink(ns("g_within_again"), " Back to the within-study model"))
 }
@@ -393,7 +394,8 @@ differential_pair_state_ui <- function(st, ns) {
 #' Note of a custom contrast (index column `note`)
 #' @keywords internal
 differential_custom_note <- function(res, st) {
-  across <- if (identical(st$mode, "across") && isTRUE(res$confounded)) "across studies, ~ group: group and study confounded, p-values not reliable" else
+  across <- if (identical(st$mode, "across") && isTRUE(res$confounded) && !isTRUE(res$tested)) "across studies: group and study fully confounded, effect sizes only (no p-values)" else
+    if (identical(st$mode, "across") && isTRUE(res$confounded)) "across studies, ~ group: group and study confounded, p-values not reliable" else
     if (identical(st$mode, "across")) "across studies (libraries of studies holding one group included)" else ""
   paste(c(across[nzchar(across)], res$note[nzchar(res$note) & !isTRUE(res$confounded)]), collapse = "; ")
 }
@@ -603,8 +605,8 @@ differential_method_text <- function(method = differential_method()) {
       "(numerator comparison - numerator reference) - (denominator comparison - denominator reference), by the same ", info$test, ". It needs replicates of both assays in both groups.")),
     why,
     p(b("Selection groups (live). "), "Ribo-seq CDS counts of the collection for two groups of the selection, same model. Inside the studies that hold both groups the study is a blocking term (~ study + group). ",
-      "When no study holds both groups, the across-study model ~ group is offered: group and study (laboratory, protocol, batch) are then confounded and libraries of one study are not independent replicates, ",
-      "so its p-values are too small by an unknown factor: use it to rank genes, not to claim regulation."),
+      "When no study holds both groups, an across-study comparison is offered: group and study (laboratory, protocol, batch) are then fully confounded and libraries of one study are not independent replicates, ",
+      "so no test is made: effect sizes only, to rank genes, not to claim regulation. With at least one shared study the across-study model keeps the study as a blocking term where the design allows it."),
     p(b("Regulation classes "), "(which of the RNA, Ribo and TE tests are significant at FDR 5%, and in which direction; the classes of ORFik::DTEG.analysis): ",
       shiny::tags$i("Translation"), " (TE and Ribo), ", shiny::tags$i("Forwarded"), " (RNA and Ribo, TE unchanged), ", shiny::tags$i("Intensified"),
       " (all three, TE with RNA), ", shiny::tags$i("Buffered"), " (TE against RNA, or TE and RNA without a Ribo change), ",
@@ -966,6 +968,7 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       # its build date, the changed inputs and the 'Update plot' button
       shiny::tagList(badge, shiny::tags$span(style = "margin-left:10px;"), differential_summary_tags(rows),
                      if (input$source == "groups" && isTRUE(custom()$confounded)) shiny::tags$div(class = "rc-diff-confounded", style = "color:#a8641a; font-size:12px;",
+                       if (!isTRUE(custom()$tested)) "Across-study comparison: no study holds both groups, so group and study are fully confounded and libraries of one study are not independent replicates. Effect sizes only: no p-values, FDR or significance; use the ranking, do not claim regulation from this plot." else
                        "Across-study comparison: group and study are confounded and libraries of one study are not independent replicates. P-values and FDR are too small by an unknown factor: use the ranking, do not claim regulation from this plot."))
     })
 
@@ -1087,7 +1090,7 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       paste0("Differential expression, ", title(), ": ", paste(lab[shown()], collapse = ", "), " as log2 fold change (comparison / reference", if (isTRUE(input$shrunk) && tested) ", ashr-shrunken for display" else "",
              "). Raw counts, size factors by median of ratios per assay; ",
              if (tested) paste0(differential_method_info(m)$model, ", ", differential_method_info(m)$test, ", ", differential_method_info(m)$fdr, "; design ", i$design[1], ".") else "no replicates: effect sizes only, no p-values.",
-             if (input$source == "groups" && isTRUE(custom()$confounded)) " Across-study comparison: group and study are confounded; p-values are not reliable." else "",
+             if (input$source == "groups" && isTRUE(custom()$confounded)) (if (!isTRUE(custom()$tested)) " Across-study comparison: group and study fully confounded; effect sizes only." else " Across-study comparison: group and study are confounded; p-values are not reliable.") else "",
              if (!is.null(stale())) paste0(" Result status: ", stale()$text, ".") else "")
     })
     rc_export_server("export", plot_id = ns("plot"), data = shiny::reactive(differential_stamp_stale(table(), stale())),

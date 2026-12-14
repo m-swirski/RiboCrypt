@@ -199,7 +199,12 @@ test_that("custom contrast of selection groups: blocked on study when possible, 
   split <- data.table::data.table(Run = colnames(rna), group = group, study = rep(c("a", "b"), each = 4))
   expect_error(differential_custom(rna, split, "ctrl", "trt", within_study = TRUE), "Both groups need libraries")
   ac <- differential_custom(rna, split, "ctrl", "trt", within_study = FALSE)
-  expect_true(ac$tested); expect_true(ac$confounded)
-  expect_false(grepl("study", ac$design)); expect_match(ac$note, "confounded")
+  # QA 2026-12-14 13: no shared study = fully confounded: effect sizes only, no inference
+  expect_false(ac$tested); expect_true(ac$confounded)
+  expect_true(all(is.na(ac$table$pvalue))); expect_true(all(is.na(ac$table$padj)))
+  expect_match(ac$design, "fully confounded"); expect_match(ac$note, "confounded")
   expect_identical(ac$n_studies, 2L)
+  # a replicated, estimable design with shared studies keeps its test in the across-study mode
+  pa <- differential_custom(rna, paired, "ctrl", "trt", within_study = FALSE)
+  expect_true(pa$tested); expect_false(pa$confounded); expect_true(any(is.finite(pa$table$padj)))
 })

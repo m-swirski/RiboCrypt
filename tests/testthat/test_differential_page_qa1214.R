@@ -209,3 +209,51 @@ test_that("QA 11: page server leads with the arms and shows the study context on
     expect_true(all(c("r3", "r4") %in% qc()$samples$Run))
   })
 })
+
+test_that("QA 13: zero shared studies -> no inference in the plot, status or CSVs; shared studies keep the test", {
+  withr::local_options(list(RiboCrypt.differential_method = NULL))
+  set.seed(13)
+  runs <- sprintf("SRR%02d", 1:8)
+  mu <- stats::rexp(400, 1 / 200) + 20
+  counts <- vapply(1:8, function(i) stats::rnbinom(400, mu = mu * if (i > 4) 1.4 else 1, size = 30), numeric(400))
+  dimnames(counts) <- list(paste0("t", 1:400), runs); storage.mode(counts) <- "integer"
+  df <- ORFik::ORFik.template.experiment()
+  sym <- data.table::data.table(ensembl_tx_name = rownames(counts), ensembl_gene_id = paste0("g", 1:400), external_gene_name = paste0("G", 1:400))
+  local_mocked_bindings(global_collection_counts = function(df) counts, differential_gene_values = function(df) data.table::data.table(tx = character(), gene_id = character(), symbol = character()))
+  local_mocked_bindings(symbols = function(df, ...) sym, .package = "ORFik")
+  run_page <- function(study, check) {
+    meta <- data.table::data.table(Run = runs, BioProject = study, study = study, ScientificName = BiocGenerics::organism(df))
+    sub <- rc_subset(list(a = runs[1:4], b = runs[5:8]), BiocGenerics::organism(df))
+    shiny::testServer(differential_server, args = list(subset = shiny::reactive(sub), collection = shiny::reactive(df), metadata = meta,
+                                                     pair = shiny::reactive(list(ref = "a", cmp = "b", within = TRUE))), {
+      session$setInputs(source = "groups", view = "volcano", mx = "ribo", shrunk = TRUE, fdr_mode = "edger4", top_n = 0)
+      if (identical(pair_state()$mode, "blocked")) session$setInputs(g_across = 1L)
+      session$setInputs(g_run = 1L)
+      check(environment())
+    })
+  }
+  # no study holds both groups: effect sizes only everywhere
+  run_page(rep(c("S1", "S2"), each = 4), function(e) with(e, {
+    expect_identical(pair_state()$n_shared, 0L)
+    expect_false(custom()$tested); expect_true(custom()$confounded)
+    expect_false(index()$tested)
+    expect_identical(index()$fit_type, "none")
+    st <- as.character(output$status$html)
+    expect_match(st, "fully confounded", fixed = TRUE)
+    expect_match(st, "Effect sizes only: no p-values", fixed = TRUE)
+    expect_false(grepl("genes at FDR", st, fixed = TRUE))
+    csv <- data.table::fread(output$download)
+    expect_false(any(grepl("_p$|_FDR$", names(csv))))
+    all <- data.table::fread(output$download_all)
+    expect_true(all(is.na(all$pvalue)) && all(is.na(all$padj)))
+    expect_match(sentence(), "effect sizes only", fixed = TRUE)
+  }))
+  # both groups in each of two studies (replicated, estimable): the test is kept
+  run_page(rep(c("S1", "S2"), 4), function(e) with(e, {
+    expect_identical(pair_state()$mode, "within")
+    expect_true(custom()$tested)
+    expect_true(index()$tested)
+    csv <- data.table::fread(output$download)
+    expect_true(any(grepl("_FDR$", names(csv))))
+  }))
+})

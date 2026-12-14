@@ -85,7 +85,7 @@ test_that("selection groups that share no study: explained, across-study model o
   ui <- as.character(differential_pair_state_ui(st, shiny::NS("x")))
   expect_match(ui, "No study holds both groups", fixed = TRUE)
   expect_match(ui, 'id="x-g_across"', fixed = TRUE)
-  expect_match(ui, "Compare across studies (~ group)", fixed = TRUE)
+  expect_match(ui, "Compare across studies (effect sizes only)", fixed = TRUE)
   expect_match(ui, "confounded", fixed = TRUE)
   expect_match(ui, "not independent replicates", fixed = TRUE)
   ac <- differential_pair_state(tab, "a", "b", within = TRUE, across = TRUE)
@@ -97,8 +97,10 @@ test_that("selection groups that share no study: explained, across-study model o
   expect_identical(c(w$mode, w$n_shared, w$n_within), c("within", "2", "8"))
   expect_false(grepl("g_across", as.character(differential_pair_state_ui(w, shiny::NS("x"))), fixed = TRUE))
   expect_identical(differential_pair_state(tab2, "a", "b", within = FALSE)$mode, "across")
-  expect_identical(differential_custom_note(list(confounded = TRUE, note = "study could not be used"), ac),
+  expect_identical(differential_custom_note(list(confounded = TRUE, tested = TRUE, note = "study could not be used"), ac),
                    "across studies, ~ group: group and study confounded, p-values not reliable")
+  expect_identical(differential_custom_note(list(confounded = TRUE, tested = FALSE, note = "group and study fully confounded: effect sizes only"), ac),
+                   "across studies: group and study fully confounded, effect sizes only (no p-values)")
 })
 
 test_that("a clicked gene is written in the gene-box value format of the context bar", {

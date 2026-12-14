@@ -381,6 +381,8 @@ differential_ui <- function(id) {
             shiny::column(3, shiny::selectInput(ns("cor_modality"), "Sample correlation of", choices = NULL)),
             shiny::column(9, spin(plotly::plotlyOutput(ns("cor"), height = "420px")))),
           shiny::h5("Libraries"), rc_table_output(ns("samples"))),
+        # the same contrast in every study that has it: stored results only (differential_meta.R)
+        shiny::tabPanel("Across studies", icon = shiny::icon("layer-group"), differential_meta_ui(ns("meta"))),
         shiny::tabPanel("Method", icon = shiny::icon("book"), shiny::div(style = "max-width:900px; font-size:13px; margin-top:8px;", differential_method_text())))))
 }
 
@@ -882,6 +884,7 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       differential_dispersion_note(qc()$dispersion[[disp_model() %||% ""]], differential_index_method(index()))
     })
 
+    differential_meta_server("meta", collection_dir = cdir)  # "Across studies" tab (reads only when the tab is shown)
     # Export menus (R/rc_export.R): figure + plotted table with provenance
     view_now <- shiny::reactive(tryCatch(rc_view_request("global", subset(), study = if (input$source == "study") input$study), error = function(e) NULL))
     sentence <- shiny::reactive({

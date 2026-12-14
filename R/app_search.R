@@ -243,6 +243,46 @@ app_search_miss <- function(query, reason = NULL) {
   list(text = paste0("Nothing found for '", q, "'."), reason = reason, examples = app_search_examples())
 }
 
+#' Scope of the search box: which runs / studies / genes a query is matched against
+#'
+#' Runs and studies are matched in the app's sample metadata (every species of the app, loaded at
+#' start); genes only in the gene list of the active collection, which loads with that collection.
+#' The text is shown under suggestions and in the "loading" status row (QA 2026-12-14 #15).
+#' @param metadata sample metadata (Run, ScientificName) or NULL
+#' @param organism character, organism of the active collection, or NULL
+#' @param genes_ready logical, TRUE when the active collection's gene list is loaded
+#' @return list(runs_ready, genes_ready, runs, genes, text)
+#' @keywords internal
+app_search_scope <- function(metadata = NULL, organism = NULL, genes_ready = FALSE) {
+  runs_ready <- !is.null(metadata) && nrow(metadata) > 0L
+  n_sp <- if (runs_ready && "ScientificName" %in% colnames(metadata))
+    length(unique(stats::na.omit(as.character(metadata$ScientificName)))) else NA_integer_
+  runs <- if (!runs_ready) "not available in this app"
+    else paste0(if (is.na(n_sp)) "all species" else if (n_sp == 1L) "1 species" else
+                  paste0("all ", format(n_sp, big.mark = ","), " species"),
+                " (", format(length(unique(metadata$Run)), big.mark = ","), " runs)")
+  org <- if (length(organism) && !is.na(organism[1]) && nzchar(organism[1])) organism[1] else NULL
+  genes <- if (is.null(org)) "open a collection to search genes"
+    else if (isTRUE(genes_ready)) org else paste(org, "(loading)")
+  list(runs_ready = runs_ready, genes_ready = isTRUE(genes_ready), runs = runs, genes = genes,
+       text = paste0("Runs and studies: ", runs, " · Genes: ", genes))
+}
+
+#' Status row of a query whose index is not ready yet ("Loading ... index (scope: ...)")
+#' @param query character
+#' @param scope app_search_scope() output
+#' @return character, or NULL when the query's index is ready
+#' @keywords internal
+app_search_loading_text <- function(query, scope) {
+  # Runs and studies come from the metadata held since app start: never "loading" on the server (the
+  # client shows "Loading run index" until the server answers its first message, see app_search_js())
+  hit <- app_search_classify(query)
+  if (grepl("^(SRR|ERR|DRR|GSE|PRJ|SRP|ERP|DRP)", toupper(trimws(as.character(query %||% "")[1])))) return(NULL)
+  if (hit$type %in% c("gene", "ensembl") && !isTRUE(scope$genes_ready) && !grepl("^open a collection", scope$genes))
+    return(paste0("Loading gene index (scope: ", sub(" \\(loading\\)$", "", scope$genes), ")\u2026"))
+  NULL
+}
+
 #' Search box UI
 #'
 #' One search module, several placements: the context bar (default instance) and the Home hero
@@ -290,7 +330,8 @@ app_search_js <- function() {
     if (!q || S.inst[c.inst]) return;
     var I = S.inst[c.inst] = {c: c, q: q, box: box}, timer = null, justFocused = false;
     I.send = function(v){ v = (v || '').trim(); if (!v || !window.Shiny) return;
-      box.classList.remove('show'); clearTimeout(timer); I.submitted = v;
+      clearTimeout(timer); I.submitted = v;
+      if (!S.ready) S.status(I, v, S.loadingText(v)); else box.classList.remove('show');
       Shiny.setInputValue(c.submit, {q: v, inst: c.inst, n: Date.now()}, {priority: 'event'}); };
     q.addEventListener('focus', function(){ justFocused = true; q.select(); });
     q.addEventListener('mouseup', function(e){ if (justFocused) { e.preventDefault(); justFocused = false; } });
@@ -303,7 +344,11 @@ app_search_js <- function() {
       justFocused = false; clearTimeout(timer); I.submitted = null;
       var v = q.value.trim();
       if (v.length < 2) { box.classList.remove('show'); return; }
-      timer = setTimeout(function(){ if (window.Shiny) Shiny.setInputValue(c.typed, {q: v, inst: c.inst, n: Date.now()}, {priority: 'event'}); }, 200);
+      timer = setTimeout(function(){
+        // QA 2026-12-14 #15: until the server has answered once (it builds the session first), say that the
+        // index is loading and in which scope, instead of an empty box; the query is re-sent on 'ready'
+        if (!S.ready) S.status(I, v, S.loadingText(v));
+        if (window.Shiny && Shiny.setInputValue) Shiny.setInputValue(c.typed, {q: v, inst: c.inst, n: Date.now()}, {priority: 'event'}); }, 200);
     });
     go.addEventListener('click', function(){ I.send(q.value); });
     box.addEventListener('click', function(e){
@@ -318,8 +363,28 @@ app_search_js <- function() {
       if (e.key === 'Escape') { box.classList.remove('show'); q.focus(); }
     });
   };
+  S.ready = false; S.scope = '';
+  S.loadingText = function(v){ return /^(SRR|ERR|DRR|GSE|PRJ|SRP|ERP|DRP)/i.test(v) ?
+    'Loading run index (scope: all species)\u2026' : 'Loading search index (scope: active collection)\u2026'; };
+  S.scopeRow = function(t){ return t ? '<div class=\"rc-search-scope dropdown-item-text text-muted small\">' + esc(t) + '</div>' : ''; };
+  S.status = function(I, q, text, scope){
+    I.waiting = q;
+    I.box.innerHTML = '<div class=\"rc-search-loading dropdown-item-text small\" role=\"status\">' +
+      '<span class=\"spinner-border spinner-border-sm me-1\" aria-hidden=\"true\"></span>' + esc(text) + '</div>' + S.scopeRow(scope);
+    I.box.classList.add('show');
+  };
   S.handle = function(m){
+    if (m.kind === 'ready') {  // first server answer: re-send what was typed or submitted meanwhile, unless
+      S.ready = true; S.scope = m.scope || '';  // the server answers it on its own within 1.5 s (no double jump)
+      setTimeout(function(){ for (var k in S.inst) { var J = S.inst[k], v = J.q.value.trim(); if (!J.waiting) continue; J.waiting = null;
+        if (J.submitted === v && v) Shiny.setInputValue(J.c.submit, {q: v, inst: J.c.inst, n: Date.now()}, {priority: 'event'});
+        else if (v.length >= 2) Shiny.setInputValue(J.c.typed, {q: v, inst: J.c.inst, n: Date.now()}, {priority: 'event'}); } }, 1500);
+      return;
+    }
+    S.ready = true;
     var I = S.inst[m.inst]; if (!I && m.kind !== 'done') return;
+    if (I) { I.waiting = null; if (m.scope) S.scope = m.scope; }
+    if (m.kind === 'loading') { if (I.q.value.trim() === m.q) S.status(I, m.q, m.text, m.scope); return; }
     if (m.kind === 'done') { for (var k in S.inst) { S.inst[k].q.value = ''; S.inst[k].q.blur(); } closeAll(); return; }
     if (m.kind === 'suggest') {
       if (I.q.value.trim() !== m.q || I.submitted === m.q) return;  // an answer to an older text, or the text was submitted meanwhile
@@ -329,13 +394,14 @@ app_search_js <- function() {
           '<span class=\"badge rc-search-badge rc-search-' + esc(it.type) + ' me-1\">' + esc(it.badge) + '</span>' + esc(it.label) +
           '<span class=\"rc-search-target text-muted ms-2\">\\u2192 ' + esc(it.target) + '</span></button>'; }).join('')
         : '<span class=\"dropdown-item-text text-muted small\">No suggestions; press Enter</span>';
+      I.box.innerHTML += S.scopeRow(m.scope);
       I.box.classList.add('show');
     }
     if (m.kind === 'miss') {
       I.box.innerHTML = '<div class=\"rc-search-miss dropdown-item-text small\" role=\"status\"><strong>' + esc(m.text) + '</strong>' +
         (m.reason ? ' <span class=\"text-muted\">' + esc(m.reason) + '</span>' : '') + '<div class=\"mt-1\">Try ' +
         (m.examples || []).map(function(x){ return '<button type=\"button\" class=\"btn btn-link btn-sm p-0 me-1 rc-search-example\" data-value=\"' + esc(x) + '\">' + esc(x) + '</button>'; }).join(' ') +
-        '</div></div>';
+        '</div></div>' + S.scopeRow(m.scope);
       I.box.classList.add('show'); I.q.select();
     }
   };
@@ -352,7 +418,9 @@ app_search_js <- function() {
   var css = document.createElement('style');
   css.textContent = '.rc-search-badge{background:var(--rc-surface,#f1f5f4);color:var(--rc-ink,#1f2d2b);border:1px solid var(--rc-border,#d8e0de);font-weight:600;min-width:4.6em}' +
     '.rc-search-gene{color:var(--rc-accent,#218477)}.rc-search-item{white-space:normal}.rc-search-target{font-size:.85em}' +
-    '.rc-search-miss{white-space:normal;color:var(--rc-ink,#1f2d2b)}';
+    '.rc-search-miss{white-space:normal;color:var(--rc-ink,#1f2d2b)}' +
+    '.rc-search-scope{white-space:normal;font-size:.78em;border-top:1px solid var(--rc-border,#d8e0de);margin-top:2px}' +
+    '.rc-search-loading{white-space:normal;color:var(--rc-ink,#1f2d2b)}';
   document.head.appendChild(css);
 })();"
 }
@@ -367,48 +435,98 @@ app_search_js <- function() {
 #'  gene_name_list), or NULL
 #' @param collection reactive returning the active collection (ORFik experiment) or NULL
 #' @return list(view_request = reactive(rc_view_request or NULL), suggestions = reactive(last
-#'  suggestion items), miss = reactive(last miss, NULL after a hit))
+#'  suggestion items), miss = reactive(last miss, NULL after a hit), pending = reactive(query waiting for
+#'  the gene index or NULL), last_reply = reactive(last message sent to the client))
 #' @keywords internal
 app_search_server <- function(id, all_exp, metadata, gene_index = NULL, collection = shiny::reactive(NULL)) {
   shiny::moduleServer(id, function(input, output, session) {
-    genes <- shiny::reactive(app_search_gene_table(if (shiny::is.reactive(gene_index)) gene_index() else gene_index))
+    raw_genes <- shiny::reactive(if (shiny::is.reactive(gene_index)) gene_index() else gene_index)
+    genes <- shiny::reactive(app_search_gene_table(raw_genes()))
     organism <- function() {
       df <- collection()
       if (is.null(df)) NULL else as.character(BiocGenerics::organism(df))
     }
+    # QA 2026-12-14 #15: gene list of the active collection loaded? (a static NULL gene_index = no genes at all)
+    genes_ready <- shiny::reactive({ g <- raw_genes(); !is.null(g) && isTRUE(nrow(g) > 0L) })
+    scope_organism <- function() {
+      df <- collection()
+      if (is.null(df)) return(NULL)
+      if (is.character(df)) return(gsub("_", " ", sub("^[^-]*-", "", df[1])))  # "all_samples-Homo_sapiens"
+      tryCatch(as.character(BiocGenerics::organism(df)), error = function(e) NULL)
+    }
+    scope <- function() app_search_scope(metadata, scope_organism(), genes_ready())
     # inputs arrive as list(q, inst, n) from any placement (a plain string is accepted too)
     field <- function(x, f, default = NULL) if (is.list(x)) x[[f]] %||% default else if (f == "q") x else default
-    reply <- function(inst, kind, ...) session$sendCustomMessage("rc-app-search", list(inst = inst, kind = kind, ...))
+    last_reply <- shiny::reactiveVal(NULL)
+    reply <- function(inst, kind, ...) {
+      m <- list(inst = inst, kind = kind, ...)
+      last_reply(m)
+      session$sendCustomMessage("rc-app-search", m)
+    }
     suggestions <- shiny::reactiveVal(list())
     miss <- shiny::reactiveVal(NULL)
-    shiny::observeEvent(input$typed, {
-      q <- as.character(field(input$typed, "q", ""))[1]
-      if (is.na(q) || nchar(trimws(q)) < 2L) return()
-      # gene list only for gene-like queries (it is the app's already loaded reactive)
+    pending <- shiny::reactiveVal(NULL)  # list(kind = "typed" / "submit", q, inst): waits for the gene index
+    # the client shows "Loading run index (scope: all species)" until this first answer of the server
+    session$onFlushed(function() {
+      sc <- shiny::isolate(scope())
+      reply("*", "ready", scope = sc$text, runs = sc$runs)
+    }, once = TRUE)
+    suggest <- function(q, inst) {
       hit <- app_search_classify(q)
+      sc <- scope()
+      loading <- app_search_loading_text(q, sc)
+      if (!is.null(loading)) {
+        pending(list(kind = "typed", q = q, inst = inst))
+        reply(inst, "loading", q = trimws(q), text = loading, scope = sc$text)
+        return(invisible())
+      }
+      # gene list only for gene-like queries (it is the app's already loaded reactive)
       items <- app_search_suggestion_items(
         app_search_suggestions(q, if (hit$type %in% c("gene", "ensembl")) genes(), metadata))
       suggestions(items)
-      reply(field(input$typed, "inst", "bar"), "suggest", q = trimws(q), items = items)
+      reply(inst, "suggest", q = trimws(q), items = items, scope = sc$text)
+    }
+    shiny::observeEvent(input$typed, {
+      q <- as.character(field(input$typed, "q", ""))[1]
+      if (is.na(q) || nchar(trimws(q)) < 2L) return()
+      suggest(q, field(input$typed, "inst", "bar"))
     })
     view_request <- shiny::reactiveVal(NULL)
-    shiny::observeEvent(input$submit, {
-      q <- as.character(field(input$submit, "q", ""))[1]
-      inst <- field(input$submit, "inst", "bar")
+    submit <- function(q, inst) {
       hit <- app_search_classify(q)
+      sc <- scope()
+      loading <- app_search_loading_text(q, sc)
+      if (!is.null(loading)) {  # no premature "not found": resolved when the gene index is ready
+        pending(list(kind = "submit", q = q, inst = inst))
+        reply(inst, "loading", q = trimws(q), text = loading, scope = sc$text)
+        return(invisible())
+      }
       res <- app_search_request(q, if (hit$type %in% c("gene", "ensembl")) genes(), metadata, organism(),
                                 experiments = all_exp$name)
       if (is.null(res$request)) {
         m <- app_search_miss(q, res$message)
+        m$scope <- sc$text
         miss(m)
-        reply(inst, "miss", text = m$text, reason = m$reason, examples = as.list(m$examples))
+        reply(inst, "miss", text = m$text, reason = m$reason, examples = as.list(m$examples), scope = sc$text)
       } else {
         miss(NULL)
         reply(inst, "done")  # every placement is cleared: the page (and the bar's gene chip) shows the result
         view_request(res$request)
       }
+    }
+    shiny::observeEvent(input$submit, {
+      pending(NULL)
+      submit(as.character(field(input$submit, "q", ""))[1], field(input$submit, "inst", "bar"))
+    })
+    # the gene index arrived: answer the query that waited for it
+    shiny::observeEvent(genes_ready(), {
+      p <- pending()
+      if (!isTRUE(genes_ready()) || is.null(p)) return()
+      pending(NULL)
+      if (identical(p$kind, "submit")) submit(p$q, p$inst) else suggest(p$q, p$inst)
     })
     list(view_request = shiny::reactive(view_request()), suggestions = shiny::reactive(suggestions()),
-         miss = shiny::reactive(miss()))
+         miss = shiny::reactive(miss()), pending = shiny::reactive(pending()),
+         last_reply = shiny::reactive(last_reply()))
   })
 }

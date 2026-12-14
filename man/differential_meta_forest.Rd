@@ -4,15 +4,18 @@
 \alias{differential_meta_forest}
 \title{Per contrast: log2 FC of a gene set against the other genes}
 \usage{
-differential_meta_forest(long, in_set)
+differential_meta_forest(long, in_set, single = FALSE)
 }
 \arguments{
 \item{long}{data.table, differential_meta_read()}
 
 \item{in_set}{logical along `long` rows (differential_meta_in_set(long$gene, ...))}
+
+\item{single}{logical, use the stored SE for a single gene. Otherwise the median
+interval inverts a two-sided sign test, assuming independent genes.}
 }
 \value{
-data.table(uid, n_set, set_median, set_q25, set_q75, n_other, other_median, other_q25, other_q75,
+data.table(uid, lower, upper, n_set, set_median, set_q25, set_q75, n_other, other_median, other_q25, other_q75,
  share_below): share_below = share of the set's genes below the median of the other genes
 }
 \description{

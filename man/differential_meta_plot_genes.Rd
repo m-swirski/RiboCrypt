@@ -8,7 +8,8 @@ differential_meta_plot_genes(
   genes,
   in_set = rep(FALSE, nrow(genes)),
   set_name = "",
-  max_points = 6000L
+  max_points = 6000L,
+  is_cellphone = FALSE
 )
 }
 \arguments{
@@ -19,6 +20,8 @@ differential_meta_plot_genes(
 \item{set_name}{character(1)}
 
 \item{max_points}{integer, other genes drawn at most (the most extreme mean log2 FC are kept)}
+
+\item{is_cellphone}{logical, use SVG on phones}
 }
 \value{
 plotly

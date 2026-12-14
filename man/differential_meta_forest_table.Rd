@@ -13,7 +13,7 @@ differential_meta_forest_table(contrasts, forest)
 }
 \value{
 data.table, one row per contrast that was read: species, study, contrast, n_cmp, n_ref (after a
- flip), tested, the summary columns; ordered by species, then set median (other median without a set)
+ flip), tested and summary columns. Sorted by species, then drug class and median.
 }
 \description{
 Table of the forest plot: catalog columns + the per-contrast summary, in plot order

@@ -4,15 +4,27 @@
 \alias{differential_meta_server}
 \title{Across studies: server}
 \usage{
-differential_meta_server(id, collection_dir)
+differential_meta_server(
+  id,
+  collection_dir,
+  metadata = shiny::reactive(NULL),
+  active = shiny::reactive(TRUE),
+  is_cellphone = FALSE
+)
 }
 \arguments{
 \item{id}{module id}
 
 \item{collection_dir}{reactive character(1), directory of the shown collection}
+
+\item{metadata}{reactive study metadata for cell line and tissue labels}
+
+\item{active}{reactive logical, load catalogs only while the tab is visible}
+
+\item{is_cellphone}{logical, use SVG for the per-gene plot}
 }
 \value{
-list(contrasts, forest, genes) of reactives (tests)
+list of reactives for the selected contrasts, forest, genes, catalog and matches
 }
 \description{
 Across studies: server

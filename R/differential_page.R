@@ -361,7 +361,7 @@ differential_ui <- function(id) {
       shiny::uiOutput(ns("stored_state")),
       spin(plotly::plotlyOutput(ns("plot"), height = "620px")),
       shiny::uiOutput(ns("gene_card")),
-      shiny::tabsetPanel(
+      shiny::tabsetPanel(id = ns("results"),
         shiny::tabPanel("Genes", icon = shiny::icon("dna"), shiny::div(style = "margin:8px 0;", shiny::tagAppendAttributes(shiny::downloadButton(ns("download"), "Filtered table (csv)", class = "btn-sm",
                                              title = "The rows passing the table's search and column filters (every row when no filter is set)"), `data-rc-pending-action` = ""),
                                            shiny::tagAppendAttributes(shiny::downloadButton(ns("download_all"), "All measures of this contrast (csv)", class = "btn-sm"),
@@ -884,7 +884,8 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       differential_dispersion_note(qc()$dispersion[[disp_model() %||% ""]], differential_index_method(index()))
     })
 
-    differential_meta_server("meta", collection_dir = cdir)  # "Across studies" tab (reads only when the tab is shown)
+    differential_meta_server("meta", collection_dir = cdir, metadata = meta, is_cellphone = is_phone,
+      active = shiny::reactive(active() && identical(input$results, "Across studies")))
     # Export menus (R/rc_export.R): figure + plotted table with provenance
     view_now <- shiny::reactive(tryCatch(rc_view_request("global", subset(), study = if (input$source == "study") input$study), error = function(e) NULL))
     sentence <- shiny::reactive({

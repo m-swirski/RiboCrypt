@@ -8,17 +8,20 @@ differential_meta_plot_forest(
   tab,
   set_name = "",
   measure_label = "Ribo (CDS footprints)",
-  height = max(260, 110 + 26 * nrow(tab))
+  height = max(300, 150 + 28 * nrow(tab)),
+  interval = "iqr"
 )
 }
 \arguments{
 \item{tab}{data.table, differential_meta_forest_table()}
 
-\item{set_name}{character(1), name of the gene set ("" = none: only the all-gene quartiles are drawn)}
+\item{set_name}{character(1), selected gene or gene set}
 
 \item{measure_label}{character(1), x axis measure}
 
 \item{height}{plot height in pixels (default: by the number of contrasts)}
+
+\item{interval}{"iqr" for the set quartiles, "ci" for the median CI or "gene" for the single-gene CI}
 }
 \value{
 plotly

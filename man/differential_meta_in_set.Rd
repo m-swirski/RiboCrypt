@@ -9,9 +9,9 @@ differential_meta_in_set(genes, set = "", custom = "")
 \arguments{
 \item{genes}{character, upper-case gene symbols}
 
-\item{set}{character(1): a name of differential_gene_sets(), "custom" or ""}
+\item{set}{character(1): a name of differential_gene_sets(), "gene", "custom" or ""}
 
-\item{custom}{character(1), pasted symbols (comma / space separated) for set = "custom"}
+\item{custom}{character(1), one symbol for "gene" or pasted symbols for "custom"}
 }
 \value{
 logical along `genes` (all FALSE without a set)

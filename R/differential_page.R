@@ -87,21 +87,35 @@ differential_default_measures <- function(measures, view) {
 }
 
 #' Table shown under the plot (and downloaded)
+#' @param full_precision retain original estimates while preserving the displayed row order
 #' @param w wide table from differential_wide()
 #' @param measures character
 #' @keywords internal
-differential_table <- function(w, measures) {
+differential_table <- function(w, measures, full_precision = FALSE) {
   out <- data.table::data.table(gene = w$gene, id = w$id)
   for (m in measures) {
     for (col in c("lfc", "se", "shrunk", "pvalue", "padj", "mean")) {
       v <- w[[paste0(col, "_", m)]]
       if (!is.null(v) && any(is.finite(v))) data.table::set(out, j = paste0(m, "_", c(lfc = "log2FC", se = "SE", shrunk = "log2FC_shrunk", pvalue = "p", padj = "FDR", mean = "mean")[[col]]),
-                                                             value = signif(v, 3))
+                                                             value = if (full_precision) v else signif(v, 3))
     }
   }
   if ("class" %in% names(w) && any(!is.na(w$class))) out[, regulation := w$class]
   fdr <- grep("_FDR$", names(out), value = TRUE)
-  if (length(fdr)) out[order(do.call(pmin, c(out[, fdr, with = FALSE], na.rm = TRUE)), na.last = TRUE)] else out
+  if (!length(fdr)) return(out)
+  # DT's row indices refer to the compact table, even when rounded FDRs tie.
+  ranks <- lapply(out[, fdr, with = FALSE], signif, digits = 3)
+  out[order(do.call(pmin, c(ranks, na.rm = TRUE)), na.last = TRUE)]
+}
+
+differential_write_precise <- function(tab, file) {
+  # fwrite normally emits at most 15 significant digits. Preserve double round trips.
+  out <- data.table::copy(tab)
+  for (col in names(out)[vapply(out, is.double, logical(1))]) {
+    x <- out[[col]]
+    data.table::set(out, j = col, value = ifelse(is.na(x), NA_character_, sprintf("%.17g", x)))
+  }
+  data.table::fwrite(out, file)
 }
 
 #' Rows of the Differential gene table to export: those passing the table's filters (QA 2026-12-14 03)
@@ -363,7 +377,9 @@ differential_ui <- function(id) {
       shiny::uiOutput(ns("gene_card")),
       shiny::tabsetPanel(
         shiny::tabPanel("Genes", icon = shiny::icon("dna"), shiny::div(style = "margin:8px 0;", shiny::tagAppendAttributes(shiny::downloadButton(ns("download"), "Filtered table (csv)", class = "btn-sm",
-                                             title = "The rows passing the table's search and column filters (every row when no filter is set)"), `data-rc-pending-action` = ""),
+                                             title = "Three significant digits. The rows passing the table's search and column filters (every row when no filter is set)"), `data-rc-pending-action` = ""),
+                                           shiny::tagAppendAttributes(shiny::downloadButton(ns("download_precise"), "Filtered table, full precision (csv)", class = "btn-sm"),
+                                                                      `data-rc-pending-action` = ""),
                                            shiny::tagAppendAttributes(shiny::downloadButton(ns("download_all"), "All measures of this contrast (csv)", class = "btn-sm"),
                                                                       `data-rc-pending-action` = "")),
                         spin(rc_table_output(ns("table")))),
@@ -821,10 +837,11 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
     shiny::observeEvent(input$open_mega, jump("megabrowser"))
     shiny::observeEvent(input$clear_labels, clicked(character()))
 
-    table <- shiny::reactive({
+    make_table <- function(full_precision = FALSE) {
       ms <- sub("^lfc_", "", grep("^lfc_", names(wide()), value = TRUE))
-      differential_table(wide(), ms[order(match(sub("\\..*", "", ms), names(differential_measure_labels())))])
-    })
+      differential_table(wide(), ms[order(match(sub("\\..*", "", ms), names(differential_measure_labels())))], full_precision)
+    }
+    table <- shiny::reactive(make_table())
     output$table <- rc_render_table({
       rc_table(table(), selection = "single", filter = "top", page_length = 15L, digits = 2L)
     })
@@ -839,6 +856,13 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
                                                               input$table_search_columns))
     output$download <- shiny::downloadHandler(filename = function() paste0(file_stem(), table_export()$suffix, ".csv"),
                                               content = function(file) data.table::fwrite(table_export()$data, file))
+    output$download_precise <- shiny::downloadHandler(
+      filename = function() paste0(file_stem(), table_export()$suffix, "_full_precision.csv"),
+      content = function(file) {
+        exact <- differential_table_export(make_table(TRUE), input$table_rows_all, input$table_search,
+                                           input$table_search_columns)
+        differential_write_precise(exact$data, file)
+      })
     output$download_all <- shiny::downloadHandler(
       filename = function() paste0(file_stem(), "_all_measures.csv"),
       content = function(file) {

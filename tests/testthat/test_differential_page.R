@@ -287,3 +287,18 @@ test_that("QA 2026-12-14 03: page server downloads the filtered rows under a dis
     expect_equal(nrow(table_export()$data), 0L)
   })
 })
+
+test_that("QA 08 precise CSV keeps displayed indices across rounded FDR ties", {
+  w <- data.table::data.table(id = letters[1:3], gene = LETTERS[1:3],
+    lfc_disome = c(-3.47726795671707, pi, NA_real_), padj_disome = c(.02104, .02101, .001))
+  compact <- differential_table(w, "disome")
+  exact <- differential_table(w, "disome", TRUE)
+  expect_identical(exact$id, compact$id)
+  expect_equal(compact$disome_log2FC[2], -3.48)
+  f <- withr::local_tempfile()
+  differential_write_precise(differential_table_export(exact, 2:3, "a")$data, f)
+  got <- read.csv(f)
+  expect_identical(got$id, c("a", "b"))
+  expect_identical(got$disome_log2FC, w$lfc_disome[1:2])
+  expect_match(as.character(differential_ui("d")), "d-download_precise")
+})

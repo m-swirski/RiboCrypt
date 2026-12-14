@@ -159,6 +159,48 @@ differential_table_export <- function(tab, rows_all = NULL, search = NULL, searc
        suffix = if (filtered) sprintf("_table_filtered_%d_of_%d", n, n_total) else sprintf("_table_all_%d", n_total))
 }
 
+#' Stale state of a stored study result (QA 2026-12-14 10)
+#' @param index index of differential_study_get() (carries the product provenance) or NULL
+#' @return NULL when the result is current (or not a stored study table), else list(built (day), reason, text)
+#' @keywords internal
+differential_stale_info <- function(index) {
+  info <- if (is.null(index)) NULL else rc_product_info(index)
+  if (is.null(info) || !identical(info$source, "precomputed") || !identical(info$status, "stale")) return(NULL)
+  day <- substr(as.character(info$built_at %||% ""), 1L, 10L)
+  if (is.na(day)) day <- ""
+  reason <- as.character(info$reason %||% "")
+  list(built = day, reason = reason,
+       text = paste0("stale: stored", if (nzchar(day)) paste0(" ", day), ", not current", if (nzchar(reason)) paste0(" (", reason, ")")))
+}
+
+#' Banner above a stale stored result: build date, what changed, Update plot
+#' @param stale differential_stale_info()
+#' @param ns namespace function
+#' @keywords internal
+differential_stale_banner <- function(stale, ns) {
+  if (is.null(stale)) return(NULL)
+  shiny::div(class = "rc-diff-stale", role = "status",
+    style = "border:1px solid #e0b46a; background:#fdf6e9; color:#7a4a0e; border-radius:8px; padding:8px 12px; margin:6px 0; font-size:13px;",
+    shiny::icon("clock-rotate-left"), shiny::tags$b(" Stored result, not current. "),
+    sprintf("Fitted %s; changed since: %s. ", if (nzchar(stale$built)) stale$built else "on an unknown date",
+            if (nzchar(stale$reason)) stale$reason else "unknown"),
+    "It is shown as stored (a stale table is not necessarily wrong); every download of it is marked 'stale'. ",
+    shiny::actionButton(ns("fit_live"), "Update plot", class = "btn-outline-secondary btn-sm", style = "margin-left:6px; padding:0 8px; font-size:12px;",
+                        title = "Fit the model of this study live with the current parameters and inputs (seconds to a few minutes)"))
+}
+
+#' Mark an exported table of a stale stored result (first column result_status)
+#' @param tab data.table
+#' @param stale differential_stale_info() or NULL (table returned unchanged)
+#' @keywords internal
+differential_stamp_stale <- function(tab, stale) {
+  if (is.null(stale)) return(tab)
+  out <- data.table::copy(data.table::as.data.table(tab))
+  data.table::set(out, j = "result_status", value = rep(stale$text, nrow(out)))
+  data.table::setcolorder(out, c("result_status", setdiff(names(out), "result_status")))
+  out
+}
+
 #' Summary line of a contrast: arms, model and tests per measure
 #' @param rows index rows of the contrast (shown measures)
 #' @keywords internal
@@ -582,7 +624,8 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
     output$stored_state <- shiny::renderUI({
       if (!identical(input$source, "study") || !shiny::isTruthy(input$study)) return(NULL)
       s <- study_state()
-      if (is.null(s$not_stored)) return(NULL)
+      # QA 2026-12-14 10: a stale stored result keeps a banner with build date, changed inputs and 'Update plot'
+      if (is.null(s$not_stored)) return(if (!is.null(s$value)) differential_stale_banner(differential_stale_info(s$value$index), ns))
       shiny::updateSelectizeInput(session, "contrast", choices = character(), selected = character())
       rc_empty_state(paste(s$not_stored, "Nothing is fitted until you ask: 'Update plot' fits the model of this study live",
                            "(seconds to a few minutes), or choose a study that lists its contrasts."),
@@ -842,12 +885,9 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
         rc_product_badge(list(id = "te_atlas_contrasts", source = "live", status = "private", reason = paste0("TE atlas release ", basename(normalizePath(te_atlas_dir)), " (private, not a stable product)"),
                               built_at = NA, path = NA, seconds = NA_real_)) else
         rc_product_badge(study()$index, prefix = paste0(differential_method_info(differential_index_method(i))$short, " · "))
-      # a stored table that is not current is shown as it is; the fit with today's parameters is one explicit click away
-      refit <- if (input$source == "study" && identical(rc_product_info(study()$index)$status, "stale") &&
-                   identical(rc_product_info(study()$index)$source, "precomputed"))
-        shiny::actionButton(ns("fit_live"), "Update plot", class = "btn-outline-secondary btn-sm", style = "margin-left:8px; padding:0 8px; font-size:12px;",
-                            title = "Fit the model of this study live with the current parameters and inputs (seconds to a few minutes)")
-      shiny::tagList(badge, refit, shiny::tags$span(style = "margin-left:10px;"), differential_summary_tags(rows),
+      # a stored table that is not current is shown as it is; the banner above the plot (output$stored_state) carries
+      # its build date, the changed inputs and the 'Update plot' button
+      shiny::tagList(badge, shiny::tags$span(style = "margin-left:10px;"), differential_summary_tags(rows),
                      if (input$source == "groups" && isTRUE(custom()$confounded)) shiny::tags$div(class = "rc-diff-confounded", style = "color:#a8641a; font-size:12px;",
                        "Across-study comparison: group and study are confounded and libraries of one study are not independent replicates. P-values and FDR are too small by an unknown factor: use the ranking, do not claim regulation from this plot."))
     })
@@ -895,25 +935,27 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       id <- table()$id[input$table_rows_selected]
       if (length(id) == 1L && !id %in% clicked()) clicked(c(clicked(), id))
     })
-    file_stem <- shiny::reactive(gsub("[^A-Za-z0-9._-]+", "_", paste0("RC_differential_", if (input$source == "study") paste0(input$study, "_", input$contrast) else "subset_groups")))
+    stale <- shiny::reactive(if (identical(input$source, "study")) differential_stale_info(study()$index))
+    file_stem <- shiny::reactive(gsub("[^A-Za-z0-9._-]+", "_", paste0("RC_differential_", if (input$source == "study") paste0(input$study, "_", input$contrast) else "subset_groups",
+                                                                      if (!is.null(stale())) "_stale")))
     # QA 2026-12-14 03: the table export follows the table's search box and column filters (rows_all of DT); the
     # file name says which (filtered n of N, or all N); "All measures of this contrast" stays the full export
     table_export <- shiny::reactive(differential_table_export(table(), input$table_rows_all, input$table_search,
                                                               input$table_search_columns))
     output$download <- shiny::downloadHandler(filename = function() paste0(file_stem(), table_export()$suffix, ".csv"),
-                                              content = function(file) data.table::fwrite(identified(table_export()$data), file))
+                                              content = function(file) data.table::fwrite(differential_stamp_stale(identified(table_export()$data), stale()), file))
     output$download_precise <- shiny::downloadHandler(
       filename = function() paste0(file_stem(), table_export()$suffix, "_full_precision.csv"),
       content = function(file) {
         exact <- differential_table_export(make_table(TRUE), input$table_rows_all, input$table_search,
                                            input$table_search_columns)
-        differential_write_precise(identified(exact$data), file)
+        differential_write_precise(differential_stamp_stale(identified(exact$data), stale()), file)
       })
     output$download_all <- shiny::downloadHandler(
       filename = function() paste0(file_stem(), "_all_measures.csv"),
       content = function(file) {
         l <- if (input$source == "study") study()$results(input$contrast, index()$measure) else long()
-        data.table::fwrite(identified(l), file)
+        data.table::fwrite(differential_stamp_stale(identified(l), stale()), file)
       })
 
     # Samples and model
@@ -960,9 +1002,10 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       paste0("Differential expression, ", title(), ": ", paste(lab[shown()], collapse = ", "), " as log2 fold change (comparison / reference", if (isTRUE(input$shrunk) && tested) ", ashr-shrunken for display" else "",
              "). Raw counts, size factors by median of ratios per assay; ",
              if (tested) paste0(differential_method_info(m)$model, ", ", differential_method_info(m)$test, ", ", differential_method_info(m)$fdr, "; design ", i$design[1], ".") else "no replicates: effect sizes only, no p-values.",
-             if (input$source == "groups" && isTRUE(custom()$confounded)) " Across-study comparison: group and study are confounded; p-values are not reliable." else "")
+             if (input$source == "groups" && isTRUE(custom()$confounded)) " Across-study comparison: group and study are confounded; p-values are not reliable." else "",
+             if (!is.null(stale())) paste0(" Result status: ", stale()$text, ".") else "")
     })
-    rc_export_server("export", plot_id = ns("plot"), data = shiny::reactive(table()),
+    rc_export_server("export", plot_id = ns("plot"), data = shiny::reactive(differential_stamp_stale(table(), stale())),
                      provenance = shiny::reactive(rc_export_provenance(page = "Differential", sentence = sentence(), collection = collection(),
                        subset = if (input$source == "groups") subset() else NULL, metadata = meta(), request = view_now(),
                        normalisation = "median-of-ratios size factors per assay",

@@ -221,7 +221,7 @@ test_that("page server: stored contrast on open, 'not stored' state with the but
     # a study with a stored (here: stale) product is shown without a fit
     session$setInputs(source = "study", fdr_mode = "edger4", view = "2d", study = "s1", contrast = "CONDITION:a_vs_b")
     expect_identical(rc_product_info(study()$index)$status, "stale")
-    expect_null(output$stored_state$html)
+    expect_match(as.character(output$stored_state$html), "Stored result, not current", fixed = TRUE)  # QA 10 banner
     expect_identical(fits, 0L)
     # a study without one: empty state with the button, still no fit
     session$setInputs(study = "s2")

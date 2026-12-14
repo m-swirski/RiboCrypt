@@ -85,3 +85,52 @@ test_that("QA 06: page server switches 1x1 disome to MA and the tested 2x2 back 
     expect_identical(views, c("ma", "volcano"))
   })
 })
+
+test_that("QA 10: a stale stored result carries a banner and every download is marked until a current fit replaces it", {
+  qa_options()
+  expect_null(differential_stale_info(NULL))
+  tab <- data.table::data.table(gene = "G1", id = "t1")
+  expect_identical(differential_stamp_stale(tab, NULL), tab)
+  st <- list(built = "2026-12-09", reason = "inputs changed: countTable_cds.qs", text = "stale: stored 2026-12-09, not current (inputs changed: countTable_cds.qs)")
+  stamped <- differential_stamp_stale(tab, st)
+  expect_identical(names(stamped), c("result_status", "gene", "id")); expect_identical(names(tab), c("gene", "id"))
+  b <- as.character(differential_stale_banner(st, shiny::NS("de")))
+  expect_match(b, "Fitted 2026-12-09; changed since: inputs changed: countTable_cds.qs", fixed = TRUE)
+  expect_match(b, 'id="de-fit_live"', fixed = TRUE)
+
+  root <- withr::local_tempdir()
+  input_file <- file.path(root, "countTable_cds.qs"); writeLines("v1", input_file)
+  fx <- qa_fixture(root)
+  skip_if(inherits(try(fx$write(differential_params(), inputs = input_file), silent = TRUE), "try-error"), "product schema differs from the test fixture")
+  Sys.setFileTime(input_file, Sys.time() + 60); writeLines("v2, more bytes", input_file)  # an input changed after the build
+  df <- ORFik::ORFik.template.experiment()
+  local_mocked_bindings(rc_collection_dir = function(df) fx$coll)
+  shiny::testServer(differential_server, args = qa_server_args(df, fx$coll), {
+    session$setInputs(source = "study", fdr_mode = "edger4", view = "volcano", study = "s1", contrast = "CONDITION:a_vs_b", shrunk = TRUE, mx = "rna")
+    skip_if(!identical(rc_product_info(study()$index)$status, "stale"), "input change not detected on this file system")
+    html <- as.character(output$stored_state$html)
+    expect_match(html, "Stored result, not current", fixed = TRUE)
+    expect_match(html, format(Sys.Date()), fixed = TRUE)                 # build date
+    expect_match(html, "countTable_cds.qs", fixed = TRUE)                # what changed
+    expect_match(html, "Update plot", fixed = TRUE)
+    expect_false(grepl("fit_live", as.character(output$status$html), fixed = TRUE))  # one button, in the banner
+    expect_match(file_stem(), "_stale$")
+    for (d in list(data.table::fread(output$download), data.table::fread(output$download_precise), data.table::fread(output$download_all))) {
+      expect_identical(names(d)[1], "result_status")
+      expect_true(all(startsWith(d$result_status, "stale: stored")))
+    }
+    expect_match(sentence(), "Result status: stale", fixed = TRUE)
+    # the disome contrast of the same stale study stays marked
+    session$setInputs(contrast = "FRACTION:ip_vs_input#disome", view = "ma", mx = "disome")
+    expect_identical(names(data.table::fread(output$download_all))[1], "result_status")
+  })
+  # a current build replaces it: no banner, no status column
+  fx$write(differential_params(), inputs = input_file)
+  shiny::testServer(differential_server, args = qa_server_args(df, fx$coll), {
+    session$setInputs(source = "study", fdr_mode = "edger4", view = "volcano", study = "s1", contrast = "CONDITION:a_vs_b", shrunk = TRUE, mx = "rna")
+    expect_identical(rc_product_info(study()$index)$status, "hit")
+    expect_null(output$stored_state$html)
+    expect_false("result_status" %in% names(data.table::fread(output$download)))
+    expect_false(grepl("_stale", file_stem(), fixed = TRUE))
+  })
+})

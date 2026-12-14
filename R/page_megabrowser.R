@@ -83,9 +83,13 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
       # rows are grouped by the selection's groups while one is active: k-means only without a selection
       conditionalPanel("!output.subset_active", ns = ns, class = "rc-tool rc-tool-wide",
                        sliderInput(ns("clusters"), "K-means clusters", min = 1, max = 20, value = 5)),
-      div(class = "rc-tool rc-tool-end", actionButton(ns("to_metaloci"), "Meta-loci of this set", icon = icon("align-center"),
-        class = "btn-outline-secondary",
-        title = "Open the start-codon meta-locus of all coding transcripts with the libraries plotted here"))
+      # daily QA 2026-12-14 D1: the handoff waits (disabled) while the heatmap redraws, so it always sends the drawn set
+      # (inst/js/result_pending.js)
+      div(class = "rc-tool rc-tool-end", `data-rc-pending-recalc` = ns("myPlotlyPlot"),
+        htmltools::singleton(includeScript(system.file("js", "result_pending.js", package = "RiboCrypt"))),
+        tagAppendAttributes(actionButton(ns("to_metaloci"), "Meta-loci of this set", icon = icon("align-center"),
+          class = "btn-outline-secondary",
+          title = "Open the start-codon meta-locus of all coding transcripts with the libraries plotted here"), `data-rc-pending-action` = ""))
     ),
     tags$hr(),
     megabrowser_view_controls(ns),
@@ -648,7 +652,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       observeEvent(input$open_library, {
         removeModal()
         organism <- as.character(BiocGenerics::organism(controller()$dff))
-        view_request(rc_view_request("single_locus", rc_subset(list(Library = clicked_library()), organism, label = clicked_library()),
+        rc_emit_view_request(view_request, rc_view_request("single_locus", rc_subset(list(Library = clicked_library()), organism, label = clicked_library()),
                                      locus = controller()$id, target = "browser"))
       })
       observeEvent(input$to_metaloci, {
@@ -663,9 +667,12 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         }
         h <- rc_handoff_plotted_subset(drawn_subset(), cols, tryCatch(runIDs(df()), error = function(e) cols),
                                        as.character(BiocGenerics::organism(controller()$dff)))
-        if (!is.null(h$note)) showNotification(h$note, type = "message", duration = 8)
-        view_request(rc_view_request("meta_loci", h$subset, locus = locus,
-                                     locus_set = list(source = "stored", id = "TIS")))
+        # daily QA 2026-12-14 D1: the same set handed off again (back to Heatmap, click again) must navigate again
+        rc_emit_view_request(view_request, rc_view_request("meta_loci", h$subset, locus = locus,
+                                                           locus_set = list(source = "stored", id = "TIS")))
+        # daily QA 2026-12-14 D1: acknowledge after the flush that sends the tab switch and the cohort to Meta-loci, not
+        # at the click (a notification is sent at once, the navigation only when the flush completes)
+        if (!is.null(h$note)) session$onFlushed(function() showNotification(h$note, type = "message", duration = 8, session = session), once = TRUE)
       })
       observeEvent(request(), {
         r <- request()

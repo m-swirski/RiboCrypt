@@ -237,3 +237,28 @@ test_that("Combinations: yeast GCN4 normalisations, regions, frames, ordering, s
   expect_identical(cpm$inputs$rank_by, "ISR_noATF4")
   expect_equal(e2e_counts(cpm)[["libraries"]], preset[["libraries"]])
 })
+
+test_that("Daily QA 2026-12-14 D1: Heatmap 'Meta-loci of this set' navigates (in flight, settled, expanded, link, twice)", {
+  e2e_skip()
+  sc <- c("human_6c_handoff", "human_6c_handoff_settled", "human_6c_handoff_expanded", "human_6c_link_handoff", "human_6c_handoff_twice")
+  rows <- e2e_run(sc)
+  for (r in rows) {
+    what <- paste0(r$scenario, " / ", r$step)
+    expect_false(isTRUE(r$skipped), info = what)
+    expect_null(r$error, info = what)
+    expect_length(unlist(r$js_errors), 0)
+    expect_false(isTRUE(r$state$disconnected), info = what)
+  }
+  last <- c(human_6c_handoff = "collapse, Meta-loci at once (redraw in flight)", human_6c_handoff_settled = "Meta-loci after the collapsed render",
+            human_6c_handoff_expanded = "Meta-loci after expanding", human_6c_link_handoff = "collapse, Copy link + Meta-loci at \"3 rows\"",
+            human_6c_handoff_twice = "Meta-loci (second, same set)")
+  for (s in names(last)) {
+    st <- e2e_step(rows, s, last[[s]])$state
+    expect_identical(st$nav, "metalocus", info = s)                                  # routed, not only acknowledged
+    expect_match(st$metaloci_text, "4,5[0-9][0-9] libraries in 1 group", info = s)  # the plotted cohort, not 6,7xx
+    sent <- Filter(function(n) grepl("^Sent the 4,5[0-9][0-9] libraries plotted", n$text), st$notifications)
+    expect_true(length(sent) >= 1L, info = paste(s, ": acknowledgement after routing"))
+  }
+  message("D1: handoff button disabled 150 ms after collapsing: ",
+          e2e_step(rows, "human_6c_handoff", last[["human_6c_handoff"]])$state$disabled_during_redraw)
+})

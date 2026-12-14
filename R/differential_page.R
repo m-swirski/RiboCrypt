@@ -104,6 +104,27 @@ differential_table <- function(w, measures) {
   if (length(fdr)) out[order(do.call(pmin, c(out[, fdr, with = FALSE], na.rm = TRUE)), na.last = TRUE)] else out
 }
 
+#' Rows of the Differential gene table to export: those passing the table's filters (QA 2026-12-14 03)
+#'
+#' @param tab differential_table() as given to the DataTable (same row order)
+#' @param rows_all input$<table>_rows_all: 1-based rows passing the search box and column filters (all pages)
+#' @param search input$<table>_search (global search text)
+#' @param search_columns input$<table>_search_columns (per-column filter texts)
+#' @return list(data, filtered (logical), n, n_total, suffix (file name part: "_table_filtered_<n>_of_<N>" or
+#'   "_table_all_<N>"))
+#' @keywords internal
+differential_table_export <- function(tab, rows_all = NULL, search = NULL, search_columns = NULL) {
+  set <- function(x) any(nzchar(trimws(as.character(unlist(x)))), na.rm = TRUE)
+  filtered <- set(search) || set(search_columns)
+  rows <- if (filtered) {
+    r <- suppressWarnings(as.integer(unlist(rows_all)))
+    unique(r[!is.na(r) & r >= 1L & r <= nrow(tab)])
+  } else seq_len(nrow(tab))
+  n <- length(rows); n_total <- nrow(tab)
+  list(data = tab[rows], filtered = filtered, n = n, n_total = n_total,
+       suffix = if (filtered) sprintf("_table_filtered_%d_of_%d", n, n_total) else sprintf("_table_all_%d", n_total))
+}
+
 #' Summary line of a contrast: arms, model and tests per measure
 #' @param rows index rows of the contrast (shown measures)
 #' @keywords internal
@@ -289,8 +310,15 @@ differential_ui <- function(id) {
       ".rc-diff .rc-diff-bar{background:#f7f7f5;border:1px solid #e3e2dd;border-radius:8px;padding:10px 12px 2px;margin-bottom:10px}",
       ".rc-diff .rc-diff-status{margin:6px 0 4px;font-size:13px;line-height:1.7}",
       ".rc-diff .rc-diff-card{border:1px solid #e3e2dd;border-radius:8px;padding:8px 12px;margin:6px 0;background:#fff;font-size:13px}",
-      ".rc-diff .btn-group-toggle .btn, .rc-diff .btn-group .btn{padding:3px 12px;font-size:13px}"))),
-    shiny::div(class = "rc-diff",
+      ".rc-diff .btn-group-toggle .btn, .rc-diff .btn-group .btn{padding:3px 12px;font-size:13px}",
+      # QA 2026-12-14 04 (inst/js/result_pending.js): a new study / contrast hides the old summary and disables the
+      # exports at once, until the new summary is sent
+      ".rc-diff.rc-result-pending .rc-diff-summary > .shiny-html-output{display:none}",
+      ".rc-diff.rc-result-pending .rc-diff-summary::before{content:'Reading the new contrast...';color:#8f8e88;font-size:12px}",
+      ".rc-diff.rc-result-pending [data-rc-pending-action]{pointer-events:none;opacity:.45}"))),
+    htmltools::singleton(shiny::includeScript(system.file("js", "result_pending.js", package = "RiboCrypt"))),
+    shiny::div(class = "rc-diff", `data-rc-pending-inputs` = paste(ns(c("source", "study", "contrast", "atlas_contrast", "g_run")), collapse = " "),
+               `data-rc-pending-output` = ns("status"),
       shiny::div(class = "rc-diff-bar",
         shiny::fluidRow(
           shiny::column(3, shiny::radioButtons(ns("source"), "Contrast from", inline = TRUE,
@@ -326,16 +354,18 @@ differential_ui <- function(id) {
                                                  selected = differential_default_method())),
             shiny::column(2, shiny::br(), shiny::checkboxInput(ns("shrunk"), "Shrunken log2 FC", TRUE))))),
       shiny::div(class = "rc-diff-status", style = "display:flex; flex-wrap:wrap; gap:6px 10px; align-items:flex-start; justify-content:space-between;",
-                 shiny::div(style = "flex:1 1 280px; min-width:0;", shiny::uiOutput(ns("status"))),
-                 shiny::div(class = "rc-diff-export", style = "flex:0 0 auto;", rc_export_ui(ns("export"), label = "Download"))),
+                 shiny::div(class = "rc-diff-summary", style = "flex:1 1 280px; min-width:0;", shiny::uiOutput(ns("status"))),
+                 shiny::div(class = "rc-diff-export", `data-rc-pending-action` = "", style = "flex:0 0 auto;", rc_export_ui(ns("export"), label = "Download"))),
       # shown only while the server works: a live model can take minutes, the plot area is otherwise blank
       shiny::div(class = "rc-when-busy", rc_loading_note("Reading the stored contrast, or fitting it live after 'Update plot' (seconds to a few minutes).")),
       shiny::uiOutput(ns("stored_state")),
       spin(plotly::plotlyOutput(ns("plot"), height = "620px")),
       shiny::uiOutput(ns("gene_card")),
       shiny::tabsetPanel(
-        shiny::tabPanel("Genes", icon = shiny::icon("dna"), shiny::div(style = "margin:8px 0;", shiny::downloadButton(ns("download"), "Download table (csv)", class = "btn-sm"),
-                                           shiny::downloadButton(ns("download_all"), "All measures of this contrast (csv)", class = "btn-sm")),
+        shiny::tabPanel("Genes", icon = shiny::icon("dna"), shiny::div(style = "margin:8px 0;", shiny::tagAppendAttributes(shiny::downloadButton(ns("download"), "Filtered table (csv)", class = "btn-sm",
+                                             title = "The rows passing the table's search and column filters (every row when no filter is set)"), `data-rc-pending-action` = ""),
+                                           shiny::tagAppendAttributes(shiny::downloadButton(ns("download_all"), "All measures of this contrast (csv)", class = "btn-sm"),
+                                                                      `data-rc-pending-action` = "")),
                         spin(rc_table_output(ns("table")))),
         shiny::tabPanel("Samples and model", icon = shiny::icon("sliders"),
           shiny::div(style = "display:flex; gap:10px; align-items:flex-start; justify-content:space-between;",
@@ -803,8 +833,12 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       if (length(id) == 1L && !id %in% clicked()) clicked(c(clicked(), id))
     })
     file_stem <- shiny::reactive(gsub("[^A-Za-z0-9._-]+", "_", paste0("RC_differential_", if (input$source == "study") paste0(input$study, "_", input$contrast) else "subset_groups")))
-    output$download <- shiny::downloadHandler(filename = function() paste0(file_stem(), ".csv"),
-                                              content = function(file) data.table::fwrite(table(), file))
+    # QA 2026-12-14 03: the table export follows the table's search box and column filters (rows_all of DT); the
+    # file name says which (filtered n of N, or all N); "All measures of this contrast" stays the full export
+    table_export <- shiny::reactive(differential_table_export(table(), input$table_rows_all, input$table_search,
+                                                              input$table_search_columns))
+    output$download <- shiny::downloadHandler(filename = function() paste0(file_stem(), table_export()$suffix, ".csv"),
+                                              content = function(file) data.table::fwrite(table_export()$data, file))
     output$download_all <- shiny::downloadHandler(
       filename = function() paste0(file_stem(), "_all_measures.csv"),
       content = function(file) {

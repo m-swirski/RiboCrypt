@@ -22,13 +22,13 @@ rc_view_request_view_fields <- function() c("isoform", "region", "tab", "from")
 #' Page settings a share link carries (QA 2026-12-12: the link captures the effective view, not only
 #' the page): Differential study / contrast / plot / measures (dstudy, dcontrast, dview, dmeasures; read
 #' at start by differential_server()), Heatmap minimum reads per library (min_reads), Stop codons pause
-#' scale (scale), Codon atlas ribosome site (site), Gene card Best libraries Top N (top_n). Each is one
+#' scale (scale), Codon atlas ribosome site (site) and Species comparator (other_species, QA 2026-12-14 01), Gene card Best libraries Top N (top_n). Each is one
 #' query key of the same name.
 #' @keywords internal
 #' QC Read lengths metric / grouping / sort (rl_value, rl_group, rl_sort; QA round 3, 07).
 #' Heatmap paper preset id (preset, e.g. fig6c_v1; QA7-F6-A) and Heatmap view overrides (hv, packed; 2026-12-13).
 #' The settings of rc_link_schema() (app_link_state.R) are added at the end.
-rc_view_request_setting_fields <- function() c("dstudy", "dcontrast", "dview", "dmeasures", "min_reads", "scale", "site", "top_n",
+rc_view_request_setting_fields <- function() c("dstudy", "dcontrast", "dview", "dmeasures", "min_reads", "scale", "site", "other_species", "top_n",
                                                "rl_value", "rl_group", "rl_sort", "preset", "hv", rc_link_schema_keys())
 
 #' Setting of a request (rc_view_request_setting_fields()), NULL when the request has none
@@ -298,4 +298,19 @@ rc_url_org_collection <- function(query, collections) {
   cand <- paste0("all_samples-", gsub("[ +]", "_", trimws(x)))
   hit <- match(tolower(cand), tolower(collections))
   if (is.na(hit)) NULL else collections[hit]
+}
+
+#' Send a view request from a module's reactiveVal, also when it equals the previous one
+#'
+#' A reactiveVal ignores a value identical to the one it holds, so a second click that hands off the same view (the
+#' same Heatmap set to Meta-loci after going back; daily QA 2026-12-14 D1) changed nothing and never navigated. Setting
+#' NULL first invalidates the readers; they run once, after the observer, and read the request.
+#' @param rv shiny::reactiveVal holding rc_view_request or NULL
+#' @param r rc_view_request
+#' @return r, invisibly
+#' @keywords internal
+rc_emit_view_request <- function(rv, r) {
+  rv(NULL)
+  rv(r)
+  invisible(r)
 }

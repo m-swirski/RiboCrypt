@@ -498,12 +498,19 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
       t <- data.table::copy(study_table())
       t[, frame0_top := round(frame0_top, 3)]
       t[, psites_unique := qc_format_count(psites_unique)]
-      rc_table(t, selection = "single", digits = NULL)
+      # QA 2026-12-14 05: the Run cell is a button (Tab + Enter / Space opens the library); row click and sort stay
+      t[, Run := qc_run_open_buttons(Run, ns("open_run"))]
+      rc_table(t, selection = "single", digits = NULL, escape = setdiff(names(t), "Run"))
     })
-    shiny::observeEvent(input$study_table_rows_selected, {
-      r <- study_table()$Run[input$study_table_rows_selected]
+    open_study_run <- function(r) {
+      if (length(r) != 1L || is.na(r) || !nzchar(r)) return()
       shiny::updateSelectizeInput(session, "run", choices = qc_library_choices(tab()), selected = r, server = TRUE)
       bslib::nav_select("tabs", "library", session = session)
+    }
+    shiny::observeEvent(input$study_table_rows_selected, open_study_run(study_table()$Run[input$study_table_rows_selected]))
+    shiny::observeEvent(input$open_run, {
+      r <- as.character(input$open_run$run %||% "")
+      if (r %in% study_table()$Run) open_study_run(r)
     })
 
     # ---- Read lengths (phase 3 F3): click a row -> library card ----
@@ -587,4 +594,23 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
 
     list(subset_out = shiny::reactive(subset_out()), view_request = shiny::reactive(view_request()))
   })
+}
+
+#' Keyboard-reachable "open this library" buttons for the Run cells of the QC study table (QA 2026-12-14 05)
+#'
+#' A native button: focusable, Enter and Space click it. The click sends the Run to `input_id` and stops the event,
+#' so the row's own click (DataTables selection -> the same library) does not fire twice. The text stays the Run, so
+#' sorting and search behave as on the plain column.
+#' @param runs character Runs
+#' @param input_id character(1), namespaced input id (input value list(run, n))
+#' @return character HTML, one button per Run
+#' @keywords internal
+qc_run_open_buttons <- function(runs, input_id) {
+  runs <- as.character(runs)
+  esc <- htmltools::htmlEscape(runs, attribute = TRUE)
+  js <- sprintf("event.stopPropagation();Shiny.setInputValue('%s',{run:this.dataset.run,n:Date.now()},{priority:'event'});",
+                gsub("[^A-Za-z0-9_-]", "", input_id))
+  ifelse(is.na(runs), NA_character_,
+         sprintf('<button type="button" class="btn btn-link btn-sm p-0 rc-run-open" data-run="%s" aria-label="Open library %s" onclick="%s">%s</button>',
+                 esc, esc, js, esc))
 }

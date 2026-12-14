@@ -314,6 +314,9 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
       ct <- shiny::isolate(species_cor())
       ch <- stats::setNames(ct$organism, ct$label)
       default <- intersect(c("mus_musculus", "homo_sapiens", "saccharomyces_cerevisiae"), ct$organism)
+      # QA 2026-12-14 01: the comparator of a link / CSV "# view" URL wins over the default
+      wanted <- shiny::isolate(pending_other())
+      if (isTRUE(wanted %in% ct$organism)) default <- wanted
       shiny::tagList(
         shiny::div(class = "ca-note", "Collection-wide values of each organism (median over studies of elongation libraries passing the filters;",
                    "the subset is not applied here). Correlations are over the 61 sense codons, so they are descriptive:",
@@ -323,6 +326,17 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
         shiny::div(class = "ca-split",
           codon_atlas_plot_output(ns("species_rank"), max(260, 40 + 20 * nrow(ct))),
           codon_atlas_plot_output(ns("species_scatter"), if (is_phone) 380 else 560)))
+    })
+    # QA 2026-12-14 01: comparator of a link / CSV "# view" URL, kept until the selector shows it (the selector may be
+    # rendered before or after the request arrives); an organism without a consensus is dropped
+    pending_other <- shiny::reactiveVal(NULL)
+    shiny::observe({
+      want <- pending_other(); have <- input$other
+      if (is.null(want) || is.null(have)) return()
+      if (identical(want, have)) return(pending_other(NULL))
+      ct <- tryCatch(shiny::isolate(species_cor()), error = function(e) NULL)
+      if (!isTRUE(want %in% ct$organism)) return(pending_other(NULL))
+      shiny::updateSelectInput(session, "other", selected = want)
     })
     output$species_rank <- rc_render_plotly(codon_atlas_species_rank_plot(species_cor(), input$other, is_phone, source = ns("species")))
     species_click <- shiny::reactive(suppressWarnings(plotly::event_data("plotly_click", source = ns("species"))))
@@ -371,6 +385,8 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
       site <- rc_view_request_setting(r, "site")
       if (isTRUE(site %in% c("A", "P", "E"))) shinyWidgets::updateRadioGroupButtons(session, "site", selected = site)
       if (!is.null(r$tab) && is.null(r$run)) shiny::updateTabsetPanel(session, "view", selected = r$tab)
+      other <- rc_view_request_setting(r, "other_species")
+      if (!is.null(other)) pending_other(other)  # applied by the Species selector (render or update), see above
     })
     shiny::observe({
       r <- request()
@@ -470,7 +486,8 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
     current_view <- shiny::reactive({
       run <- if (identical(input$view, "library") && isTruthy(input$run)) input$run
       rc_view_request("codon_atlas", subset(), run = run,
-                      settings = if (!identical(input$view, "positions")) codon_atlas_share_settings(site()),
+                      settings = if (!identical(input$view, "positions"))
+                        codon_atlas_share_settings(site(), other = if (identical(input$view, "species")) input$other),
                       tab = if (is.null(run) && isTruthy(input$view) && !identical(input$view, "code")) input$view)
     })
     # Export menu (rc_export.R): the figure of the shown view, its table and a methods text
@@ -487,8 +504,9 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
         n_sub <- if (is.null(subset())) NA_integer_ else length(unique(unlist(subset()$groups)))
         rc_export_provenance(page = "Codon atlas", collection = collection(), subset = subset(), metadata = meta(),
           sentence = codon_atlas_export_sentence(view, site()),
-          extra = codon_atlas_export_counts(codon_atlas_selection_counts(selection(), n_sub), isTRUE(input$elongation_only),
-                                            group = if (!identical(input$group, "__all__")) input$group),
+          extra = if (identical(view, "species")) codon_atlas_species_export_counts(cons(), c(org_key(), input$other), site()) else
+            codon_atlas_export_counts(codon_atlas_selection_counts(selection(), n_sub), isTRUE(input$elongation_only),
+                                      group = if (!identical(input$group, "__all__")) input$group),
           normalisation = "log2 relative dwell (0 = mean of the sense codons)", request = current_view())
       }),
       available = shiny::reactive(codon_atlas_export_available(input$view %||% "code", length(groups()))),
@@ -512,11 +530,43 @@ codon_atlas_runs_of <- function(selection, grp = NULL) {
   s$Run
 }
 
-#' Share-link setting of the Codon atlas ribosome site (QA-19: the CSV's "# view" URL names the site)
+#' Share-link settings of the Codon atlas: ribosome site (QA-19: the CSV's "# view" URL names the site) and the
+#' Species tab's comparator organism (QA 2026-12-14 01: the link and the CSV "# view" URL dropped it)
 #' @param site "A", "P" or "E"
+#' @param other NULL or organism key of the Species "Compare with" selector
 #' @keywords internal
-codon_atlas_share_settings <- function(site) {
-  if (is.character(site) && length(site) == 1L && site %in% c("A", "P", "E")) list(site = site) else list()
+codon_atlas_share_settings <- function(site, other = NULL) {
+  out <- if (is.character(site) && length(site) == 1L && site %in% c("A", "P", "E")) list(site = site) else list()
+  if (is.character(other) && length(other) == 1L && !is.na(other) && nzchar(other)) out$other_species <- other
+  out
+}
+
+#' Provenance lines of the Species export: the two plotted cohorts (QA 2026-12-14 02)
+#'
+#' The Species view plots stored collection-wide consensus values (elongation libraries passing the filters, the
+#' subset and the page's elongation toggle not applied), so the CSV header names the libraries and studies of each
+#' plotted organism, not the totals of the page's own selection.
+#' @param cons codon_atlas_consensus() table (organism, window, offset, n_studies, n_libs, ...)
+#' @param organisms character, organism keys plotted (this collection's, then the comparator)
+#' @param site "A", "P" or "E"
+#' @return named character, extra provenance lines
+#' @keywords internal
+codon_atlas_species_export_counts <- function(cons, organisms, site) {
+  fmt <- function(x) format(as.integer(x), big.mark = ",", trim = TRUE)
+  rng <- function(x) { x <- unique(stats::na.omit(x)); if (!length(x)) "n/a" else if (length(x) == 1L) fmt(x) else
+    paste0(fmt(min(x)), "-", fmt(max(x))) }
+  o <- codon_atlas_sites()[[site]]
+  organisms <- unique(organisms[!is.na(organisms) & nzchar(organisms)])
+  x <- if (is.null(cons)) NULL else cons[cons$window == "EPA" & cons$offset == o & cons$organism %in% organisms]
+  lines <- unlist(lapply(organisms, function(org) {
+    r <- if (is.null(x)) x else x[x$organism == org]
+    stats::setNames(c(if (is.null(r) || !nrow(r)) "n/a" else rng(r$n_libs), if (is.null(r) || !nrow(r)) "n/a" else rng(r$n_studies)),
+                    paste0(org, c("_libraries_in_model", "_studies_in_model")))
+  }))
+  c(species_compared = paste(organisms, collapse = " vs "), lines,
+    eligibility = paste("collection-wide stored consensus per organism: elongating ribosomes only (no initiation inhibitors,",
+                        "mito, disome), register test passed, fit converged; median over studies; the subset and the",
+                        "page's elongation toggle are not applied"))
 }
 
 #' Export texts of the Codon atlas (QA round 3, 02 / 03 / 06 / 17)

@@ -47,6 +47,11 @@ const state = page => page.evaluate(ns => {
       text: e.innerText.replace(/^\s*×\s*/, '').trim().slice(0, 300) })),
     shiny_errors: window.__mb ? window.__mb.errors.slice() : [],
     renders: window.__mb ? window.__mb.n : 0,
+    disabled_during_redraw: window.__mb ? window.__mb.disabled_during_redraw : undefined,
+    nav: window.Shiny && Shiny.shinyapp ? Shiny.shinyapp.$inputValues.navbarID : null, hash: location.hash,
+    handoff_disabled: (() => { const b = document.getElementById(ns + 'to_metaloci'); return b ? !!b.disabled : null; })(),
+    metaloci_text: [...document.querySelectorAll('#metalocus-status, [id^="metalocus-"]')].map(e => e.innerText || '')
+      .filter(t => /librar/.test(t)).join(' | ').slice(0, 400),
     disconnected: !!document.querySelector('#shiny-disconnected-overlay') || !(window.Shiny && Shiny.shinyapp && Shiny.shinyapp.isConnected()),
   };
 }, NS);
@@ -184,6 +189,99 @@ const SCENARIOS = {
     await step('preset + collapse clusters', () => settle(p, () => setBox(p, 'collapsed_clusters', true)));
     await step('preset + collapse clusters off', () => settle(p, () => setBox(p, 'collapsed_clusters', false)));
     await step('preset + normalization cpm + plot', async () => { await openSettings(p); await pickOption(p, 'normalization', 'cpm'); await closeSettings(p); await plot(p); });
+  },
+  // 6. daily QA 2026-12-14 D1: "Meta-loci of this set" clicked during the collapsed-view redraw must either wait
+  //    (button disabled until the redraw is rendered) or navigate; never acknowledge without routing
+  human_6c_handoff: async (p, step) => {
+    const toMeta = async () => {
+      const t0 = Date.now();
+      // a disabled button (redraw in flight) is clicked again as soon as it is enabled, like an impatient user
+      await p.waitForFunction(id => { const b = document.getElementById(id); return b && !b.disabled; }, NS + 'to_metaloci',
+                              { timeout: MAX, polling: 50 });
+      await p.locator('#' + NS + 'to_metaloci').click();
+      await p.waitForFunction(() => Shiny.shinyapp.$inputValues.navbarID === 'metalocus', null, { timeout: 90000, polling: 100 })
+        .catch(() => { throw new Error('no navigation to Meta-loci within 90 s of the click (' + (Date.now() - t0) + ' ms)'); });
+      await idle(p, 1000);
+    };
+    const back = async () => { await p.goto(U + '#MegaBrowser'); };
+    await step('open', () => open(p));
+    await step('paper preset 6C', async () => { await openView(p); await settle(p, () => p.locator('#' + NS + 'fig6c_preset').click()); });
+    await step('collapse, Meta-loci at once (redraw in flight)', async () => {
+      await setBox(p, 'collapsed_clusters', true);
+      await p.waitForTimeout(150);
+      const disabled = await p.evaluate(id => document.getElementById(id).disabled, NS + 'to_metaloci');
+      await p.evaluate(d => { window.__mb.disabled_during_redraw = d; }, disabled);
+      await toMeta();
+    });
+  },
+  // the daily QA's exact steps: app-generated Fig. 6C link, collapse, Copy link and Meta-loci as soon as the header
+  // says 3 rows (before the heatmap redraw has settled)
+  human_6c_link_handoff: async (p, step) => {
+    await step('open the Fig. 6C link', async () => {
+      const n0 = 0;
+      await p.goto(U + '?level=single_locus&target=megabrowser&locus=ENST00000674920&preset=fig6c_v1&scope=all&collection=all_samples-Homo_sapiens',
+                   { timeout: 120000 });
+      await p.waitForFunction(ns => window.__mb && window.__mb.n > 0 && /4,5\d\d libraries \| 4,5\d\d rows/.test(
+        (document.getElementById(ns + 'display_counts') || {}).innerText || ''), NS, { timeout: MAX, polling: 200 });
+      if (!(await idle(p, 1000))) throw new Error('app busy after the link');
+    });
+    await step('collapse, Copy link + Meta-loci at "3 rows"', async () => {
+      await setBox(p, 'collapsed_clusters', true);
+      await p.waitForFunction(ns => / 3 rows/.test((document.getElementById(ns + 'display_counts') || {}).innerText || ''), NS,
+                              { timeout: MAX, polling: 20 });
+      const copy = p.locator('button:visible', { hasText: 'Copy link' }).first();
+      if (await copy.count()) await copy.click({ timeout: 5000 }).catch(() => {});
+      await p.waitForFunction(id => { const b = document.getElementById(id); return b && !b.disabled; }, NS + 'to_metaloci',
+                              { timeout: MAX, polling: 50 });
+      await p.locator('#' + NS + 'to_metaloci').click();
+      await p.waitForFunction(() => Shiny.shinyapp.$inputValues.navbarID === 'metalocus', null, { timeout: 90000, polling: 100 })
+        .catch(() => { throw new Error('no navigation to Meta-loci within 90 s of the click'); });
+      await idle(p, 1000);
+    });
+  },
+  // the same handoff twice in one session (back to the Heatmap through the navbar, click again)
+  human_6c_handoff_twice: async (p, step) => {
+    const go = async () => {
+      await p.waitForFunction(id => { const b = document.getElementById(id); return b && !b.disabled; }, NS + 'to_metaloci',
+                              { timeout: MAX, polling: 50 });
+      await p.locator('#' + NS + 'to_metaloci').click();
+      await p.waitForFunction(() => Shiny.shinyapp.$inputValues.navbarID === 'metalocus', null, { timeout: 90000, polling: 100 })
+        .catch(() => { throw new Error('no navigation to Meta-loci within 90 s of the click'); });
+      await idle(p, 1000);
+    };
+    await step('open', () => open(p));
+    await step('paper preset 6C', async () => { await openView(p); await settle(p, () => p.locator('#' + NS + 'fig6c_preset').click()); });
+    await step('collapse, settled', () => settle(p, () => setBox(p, 'collapsed_clusters', true)));
+    await step('Meta-loci (first)', go);
+    await step('back to the Heatmap', async () => {
+      await p.evaluate(() => { const a = document.querySelector('a[data-value="MegaBrowser"]'); if (a) a.click(); });
+      await p.waitForFunction(() => Shiny.shinyapp.$inputValues.navbarID === 'MegaBrowser', null, { timeout: 30000, polling: 100 });
+      await idle(p, 1000);
+    });
+    await step('Meta-loci (second, same set)', go);
+  },
+  human_6c_handoff_settled: async (p, step) => {
+    await step('open', () => open(p));
+    await step('paper preset 6C', async () => { await openView(p); await settle(p, () => p.locator('#' + NS + 'fig6c_preset').click()); });
+    await step('collapse, settled', () => settle(p, () => setBox(p, 'collapsed_clusters', true)));
+    await step('Meta-loci after the collapsed render', async () => {
+      await p.locator('#' + NS + 'to_metaloci').click();
+      await p.waitForFunction(() => Shiny.shinyapp.$inputValues.navbarID === 'metalocus', null, { timeout: 90000, polling: 100 })
+        .catch(() => { throw new Error('no navigation to Meta-loci within 90 s'); });
+      await idle(p, 1000);
+    });
+  },
+  human_6c_handoff_expanded: async (p, step) => {
+    await step('open', () => open(p));
+    await step('paper preset 6C', async () => { await openView(p); await settle(p, () => p.locator('#' + NS + 'fig6c_preset').click()); });
+    await step('collapse on, then off (expanded)', async () => {
+      await settle(p, () => setBox(p, 'collapsed_clusters', true)); await settle(p, () => setBox(p, 'collapsed_clusters', false)); });
+    await step('Meta-loci after expanding', async () => {
+      await p.locator('#' + NS + 'to_metaloci').click();
+      await p.waitForFunction(() => Shiny.shinyapp.$inputValues.navbarID === 'metalocus', null, { timeout: 90000, polling: 100 })
+        .catch(() => { throw new Error('no navigation to Meta-loci within 90 s'); });
+      await idle(p, 1000);
+    });
   },
 };
 

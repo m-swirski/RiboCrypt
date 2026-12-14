@@ -327,3 +327,96 @@ test_that("navigation: level, old tab redirects, share link and UI", {
   expect_false(grepl("dwell_ui", as.character(global_ui("global")), fixed = TRUE))
   expect_match(as.character(global_ui("global")), "codon_atlas", fixed = TRUE)
 })
+
+test_that("QA 2026-12-14 01/02: Species comparator round-trips through the link and the CSV view URL; header = plotted cohorts", {
+  toy <- ca_toy(); a <- toy$atlas
+  dir <- withr::local_tempdir()
+  codons <- a$code[stop == FALSE, codon]
+  wide <- data.table::rbindlist(lapply(names(codon_atlas_sites()), function(s) {
+    se <- a$se[[s]]; colnames(se) <- paste0("se_", codons)
+    data.table::data.table(Run = rownames(a$beta[[s]]), offset = codon_atlas_sites()[[s]], a$beta[[s]], se)
+  }))
+  fst::write_fst(wide, file.path(dir, "codon_atlas_epa_homo_sapiens.fst"))
+  fst::write_fst(a$libs, file.path(dir, "codon_atlas_libs_homo_sapiens.fst"))
+  # stored cross-species consensus: per organism its own cohort (human 3,920 / 466, yeast 1,841 / 148, mouse 900 / 60)
+  orgs <- data.table::data.table(organism = c("homo_sapiens", "saccharomyces_cerevisiae", "mus_musculus"),
+                                 n_libs = c(3920L, 1841L, 900L), n_studies = c(466L, 148L, 60L))
+  set.seed(2)
+  cons <- data.table::rbindlist(lapply(seq_len(nrow(orgs)), function(i) data.table::CJ(codon = codons, offset = unname(codon_atlas_sites()))[,
+    `:=`(organism = orgs$organism[i], window = "EPA", beta = stats::rnorm(.N, 0, 0.3), n_libs = orgs$n_libs[i], n_studies = orgs$n_studies[i])][,
+    `:=`(q25 = beta - 0.1, q75 = beta + 0.1)]))
+  fst::write_fst(cons, file.path(dir, "codon_atlas_consensus.fst"))
+  withr::local_options(RiboCrypt.codon_atlas = dir, RiboCrypt.dwell_store = NULL)
+  testthat::local_mocked_bindings(rc_collection_dir = function(df) NULL)
+  local_mocked_bindings(organism = function(object) "Homo sapiens", .package = "BiocGenerics")
+  local_mocked_bindings(name = function(x) "all_samples-Homo_sapiens", .package = "ORFik")
+  updates <- character()
+  local_mocked_bindings(updateSelectInput = function(session, inputId, label = NULL, choices = NULL, selected = NULL)
+    if (identical(inputId, "other")) updates <<- c(updates, selected), .package = "shiny")
+  # 1) a fresh session opened from the link: the request is there before the Species selector renders
+  sub <- shiny::reactiveVal(NULL)
+  req <- shiny::reactiveVal(rc_view_request("codon_atlas", tab = "species", settings = list(site = "P", other_species = "saccharomyces_cerevisiae")))
+  shiny::testServer(codon_atlas_server, args = list(subset = sub, collection = shiny::reactive("collection"), request = req), {
+    session$setInputs(site = "P", group = "__all__", elongation_only = FALSE, all_sites = TRUE, by_group = TRUE, view = "species")
+    expect_equal(pending_other(), "saccharomyces_cerevisiae")
+    # the selector is rendered with the link's comparator, or (rendered first, as here) moved to it once it reports
+    html <- as.character(output$species_ui$html)
+    if (!grepl('<option value="saccharomyces_cerevisiae" selected>', html, fixed = TRUE)) {
+      session$setInputs(other = "mus_musculus")
+      expect_equal(utils::tail(updates, 1), "saccharomyces_cerevisiae")
+    }
+    session$setInputs(other = "saccharomyces_cerevisiae")
+    expect_null(pending_other())
+  })
+  # 2) the selector already shows the default (Mus musculus) when the request arrives: it is moved
+  req <- shiny::reactiveVal(NULL)
+  shiny::testServer(codon_atlas_server, args = list(subset = sub, collection = shiny::reactive("collection"), request = req), {
+    session$setInputs(site = "A", group = "__all__", elongation_only = FALSE, all_sites = TRUE, by_group = TRUE, view = "species",
+                      other = "mus_musculus")
+    req(rc_view_request("codon_atlas", tab = "species", settings = list(site = "P", other_species = "saccharomyces_cerevisiae")))
+    session$flushReact()
+    expect_equal(utils::tail(updates, 1), "saccharomyces_cerevisiae")
+    session$setInputs(site = "P", other = "saccharomyces_cerevisiae")
+    expect_null(pending_other())
+    # serializers: Copy link and the CSV "# view" link both come from current_view()
+    url <- app_share_link_url(session$returned$current_view(), collection = "all_samples-Homo_sapiens")
+    expect_match(url, "other_species=saccharomyces_cerevisiae", fixed = TRUE)
+    expect_match(url, "site=P", fixed = TRUE); expect_match(url, "tab=species", fixed = TRUE)
+    back <- app_share_link_parse(url)$request
+    expect_equal(rc_view_request_setting(back, "other_species"), "saccharomyces_cerevisiae")
+    # an organism without a consensus is dropped, the selector stays
+    n_up <- length(updates)
+    req(rc_view_request("codon_atlas", tab = "species", settings = list(other_species = "danio_rerio"))); session$flushReact()
+    expect_null(pending_other()); expect_length(updates, n_up)
+    # other tabs do not carry the comparator
+    session$setInputs(view = "code")
+    expect_null(rc_view_request_setting(session$returned$current_view(), "other_species"))
+    session$setInputs(view = "species")
+    # 02: the export header names the two plotted cohorts, per organism, as in the exported rows
+    tab <- shown_table()
+    expect_setequal(unique(tab$organism), c("homo_sapiens", "saccharomyces_cerevisiae"))
+    ex <- codon_atlas_species_export_counts(cons(), c(org_key(), input$other), site())
+    expect_equal(ex[["homo_sapiens_libraries_in_model"]], "3,920")
+    expect_equal(ex[["homo_sapiens_studies_in_model"]], "466")
+    expect_equal(ex[["saccharomyces_cerevisiae_libraries_in_model"]], "1,841")
+    expect_equal(ex[["saccharomyces_cerevisiae_studies_in_model"]], "148")
+    expect_equal(unique(tab[organism == "homo_sapiens", n_libs]), 3920L)
+    expect_equal(unique(tab[organism == "saccharomyces_cerevisiae", n_studies]), 148L)
+    expect_false("libraries_in_model" %in% names(ex))   # not the page selection's totals (35 toy libraries here)
+    head <- rc_export_csv_header(rc_export_provenance(page = "Codon atlas", collection = "all_samples-Homo_sapiens",
+                                                      sentence = codon_atlas_export_sentence("species", "P"), extra = ex),
+                                 link = url)
+    expect_true(any(grepl("^# homo_sapiens_libraries_in_model: 3,920$", head)))
+    expect_true(any(grepl("^# saccharomyces_cerevisiae_studies_in_model: 148$", head)))
+    expect_true(any(grepl("^# species_compared: homo_sapiens vs saccharomyces_cerevisiae$", head)))
+    expect_true(any(grepl("other_species=saccharomyces_cerevisiae", head, fixed = TRUE)))
+  })
+})
+
+test_that("QA 2026-12-14 02: species export counts without a consensus, or for an organism without rows", {
+  ex <- codon_atlas_species_export_counts(NULL, c("homo_sapiens", "danio_rerio"), "A")
+  expect_equal(ex[["homo_sapiens_libraries_in_model"]], "n/a")
+  expect_equal(ex[["species_compared"]], "homo_sapiens vs danio_rerio")
+  expect_equal(codon_atlas_share_settings("P", "danio_rerio"), list(site = "P", other_species = "danio_rerio"))
+  expect_equal(codon_atlas_share_settings("P", ""), list(site = "P"))
+})

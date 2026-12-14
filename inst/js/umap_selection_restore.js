@@ -30,7 +30,7 @@
   // Same list as rc_link_state_keys() in R/app_link_state.R (a test compares them).
   var URL_KEYS = ["subset", "subset_hash", "run", "runs", "study", "selection", "selections", "explorer_recipe", "libraries", "scope",
     "locus", "locus_set", "motif", "isoform", "region", "tab", "translon",
-    "dstudy", "dcontrast", "dview", "dmeasures", "min_reads", "scale", "site", "top_n", "rl_value", "rl_group", "rl_sort", "preset", "hv",
+    "dstudy", "dcontrast", "dview", "dmeasures", "min_reads", "scale", "site", "other_species", "top_n", "rl_value", "rl_group", "rl_sort", "preset", "hv",
     "qc_mapper", "qc_anchor", "qc_scope", "qc_grade_by", "qc_colour", "qc_hist", "qc_x", "qc_y",
     "gene", "tx", "library", "obs_state"];
   function urlHasSelection(search, hash) {

@@ -28,7 +28,7 @@ test_that("every level round-trips: state -> link -> parse -> state", {
     rc_view_request("qc", tab = "readlengths", settings = set(rl_value = "frame", rl_group = "study", rl_sort = "n")),
     rc_view_request("qc", study = "PRJNA231536"),
     rc_view_request("data", study = "PRJNA231536"),
-    rc_view_request("codon_atlas", s, settings = set(site = "A")),
+    rc_view_request("codon_atlas", s, tab = "species", settings = set(site = "A", other_species = "saccharomyces_cerevisiae")),
     rc_view_request("stop_atlas", s, settings = set(scale = "absolute")),
     rc_view_request("tis_atlas", s),
     rc_view_request("gene_card", s, locus = "ATF4", tab = "best", settings = set(top_n = "25")),

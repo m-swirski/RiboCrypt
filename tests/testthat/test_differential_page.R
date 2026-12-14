@@ -242,3 +242,48 @@ test_that("page server: stored contrast on open, 'not stored' state with the but
     expect_identical(fits, 1L)
   })
 })
+
+test_that("QA 2026-12-14 03: the gene table export follows the table filter (one row, no row, no filter)", {
+  tab <- data.table::data.table(gene = c("SEMA3F", "ATF4", "GCN2"), id = c("ENST1", "ENST2", "ENST3"), disome_log2FC = c(-3.48, 1, 2))
+  all <- differential_table_export(tab)
+  expect_false(all$filtered); expect_equal(nrow(all$data), 3L); expect_equal(all$suffix, "_table_all_3")
+  # DT reports rows_all for every draw: without a search text or column filter the export is the whole table
+  expect_equal(nrow(differential_table_export(tab, 1:3, "", list("", "", ""))$data), 3L)
+  one <- differential_table_export(tab, 1L, "", list("SEMA3F", "", ""))
+  expect_true(one$filtered); expect_equal(one$data$gene, "SEMA3F"); expect_equal(one$suffix, "_table_filtered_1_of_3")
+  none <- differential_table_export(tab, integer(), "nothing matches", list("", "", ""))
+  expect_true(none$filtered); expect_equal(nrow(none$data), 0L); expect_equal(names(none$data), names(tab))
+  expect_equal(none$suffix, "_table_filtered_0_of_3")
+  # stale or bad indices never export a row that is not in the table
+  expect_equal(differential_table_export(tab, c(2L, 9L, NA), "a", NULL)$data$gene, "ATF4")
+  f <- withr::local_tempfile(fileext = ".csv")
+  data.table::fwrite(none$data, f)
+  expect_equal(readLines(f), "gene,id,disome_log2FC")   # header only: an explicit empty export
+  ui <- as.character(differential_ui("de"))
+  expect_match(ui, "Filtered table (csv)", fixed = TRUE)
+  expect_match(ui, "All measures of this contrast (csv)", fixed = TRUE)
+  expect_false(grepl("Download table (csv)", ui, fixed = TRUE))
+})
+
+test_that("QA 2026-12-14 03: page server downloads the filtered rows under a distinct file name", {
+  withr::local_options(list(RiboCrypt.differential_method = NULL, RiboCrypt.product_root = NULL, RiboCrypt.product_cache_mb = runif(1, 100, 200)))
+  fx <- stored_fixture(withr::local_tempdir())
+  skip_if(inherits(try(fx$write(differential_params()), silent = TRUE), "try-error"), "product schema differs from the test fixture")
+  df <- ORFik::ORFik.template.experiment()
+  local_mocked_bindings(rc_collection_dir = function(df) fx$coll)
+  meta <- data.table::data.table(Run = c("r1", "r2"), study = c("s2", "s1"), ScientificName = BiocGenerics::organism(df))
+  shiny::testServer(differential_server, args = list(subset = shiny::reactive(NULL), collection = shiny::reactive(df), metadata = meta), {
+    session$setInputs(source = "study", fdr_mode = "edger4", view = "volcano", study = "s1", contrast = "CONDITION:a_vs_b",
+                      shrunk = TRUE, mx = "rna")
+    tab <- table()
+    skip_if(nrow(tab) < 2L, "fixture table too small")
+    full <- data.table::fread(output$download)
+    expect_equal(nrow(full), nrow(tab))
+    session$setInputs(table_rows_all = 2L, table_search = "", table_search_columns = c(tab$gene[2], rep("", ncol(tab) - 1L)))
+    one <- data.table::fread(output$download)
+    expect_equal(nrow(one), 1L); expect_equal(one$id, tab$id[2])
+    expect_match(table_export()$suffix, "_table_filtered_1_of_")
+    session$setInputs(table_rows_all = integer(), table_search = "zzz")
+    expect_equal(nrow(table_export()$data), 0L)
+  })
+})

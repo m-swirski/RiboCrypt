@@ -227,23 +227,32 @@ differential_meta_genes <- function(long, min_studies = 1L) {
                                   n_studies = integer(), n_contrasts = integer(), sign_share = numeric(),
                                   n_species = integer(), min_lfc = numeric(), max_lfc = numeric())
   if (is.null(long) || !nrow(long)) return(empty)
+  # vectorised (grouped sums only): a per-gene `{}` block takes ~10 s for 20 contrasts x 19k genes
   d <- data.table::data.table(gene = long$gene, study = paste(long$species, long$study), species = long$species,
                               lfc = long$lfc, w = 1 / long$se^2)
   d[!is.finite(w) | w <= 0, w := NA_real_]
-  d[, has_se := !is.na(w)]
-  d[, w_fill := { m <- stats::median(w, na.rm = TRUE); if (is.na(m)) 1 else m }, by = gene]
+  d[, has_se := as.integer(!is.na(w))]
+  fill <- d[, list(w_fill = stats::median(w, na.rm = TRUE)), by = gene]
+  fill[is.na(w_fill), w_fill := 1]
+  d[fill, w_fill := i.w_fill, on = "gene"]
   d[is.na(w), w := w_fill]
-  st <- d[, list(lfc = sum(w * lfc) / sum(w), w = mean(w), n = .N, all_se = all(has_se), species = species[1]),
+  d[, wl := w * lfc]
+  st <- d[, list(swl = sum(wl), sw = sum(w), w = mean(w), n = .N, all_se = min(has_se), species = data.table::first(species)),
           by = list(gene, study)]
-  out <- st[, {
-    m <- sum(w * lfc) / sum(w)
-    list(mean_lfc = m, se = if (all(all_se)) sqrt(1 / sum(w)) else NA_real_, n_studies = .N, n_contrasts = sum(n),
-         sign_share = mean(sign(lfc) == sign(m)), n_species = data.table::uniqueN(species),
-         min_lfc = min(lfc), max_lfc = max(lfc))
-  }, by = gene]
+  st[, lfc := swl / sw]
+  st[, wl := w * lfc]
+  out <- st[, list(swl = sum(wl), sw = sum(w), all_se = min(all_se), n_studies = .N, n_contrasts = sum(n),
+                   min_lfc = min(lfc), max_lfc = max(lfc)), by = gene]
+  out[, mean_lfc := swl / sw]
+  out[, se := ifelse(all_se == 1L, sqrt(1 / sw), NA_real_)]
+  st[out, m := i.mean_lfc, on = "gene"]
+  st[, same := as.numeric(sign(lfc) == sign(m))]
+  share <- st[, list(sign_share = mean(same)), by = gene]
+  nsp <- unique(st[, list(gene, species)])[, list(n_species = .N), by = gene]
+  out[share, sign_share := i.sign_share, on = "gene"]
+  out[nsp, n_species := i.n_species, on = "gene"]
   out[, z := mean_lfc / se]
-  out <- out[n_studies >= min_studies]
-  data.table::setcolorder(out, names(empty))
+  out <- out[n_studies >= min_studies, names(empty), with = FALSE]
   out[order(mean_lfc)]
 }
 
@@ -273,10 +282,12 @@ differential_meta_forest_table <- function(contrasts, forest) {
 #' @param measure_label character(1), x axis measure
 #' @param height plot height in pixels (default: by the number of contrasts)
 #' @param interval "iqr" for the set quartiles, "ci" for the median CI or "gene" for the single-gene CI
+#' @param compact logical, phone layout: short row labels (species, drug, cell; the study is in the hover)
 #' @return plotly
 #' @keywords internal
 differential_meta_plot_forest <- function(tab, set_name = "", measure_label = "Ribo (CDS footprints)",
-                                           height = max(300, 150 + 28 * nrow(tab)), interval = "iqr") {
+                                           height = max(300, 150 + 28 * nrow(tab)), interval = "iqr",
+                                           compact = FALSE) {
   fmt <- function(x) formatC(x, format = "f", digits = 2, flag = "+")
   escape <- htmltools::htmlEscape
   sp <- sub("^Mus musculus$", "Mouse", sub("^Homo sapiens$", "Human", tab$species))
@@ -287,7 +298,11 @@ differential_meta_plot_forest <- function(tab, set_name = "", measure_label = "R
   arm <- ifelse(nchar(arm) > 36, paste0(substr(arm, 1, 33), "..."), arm)
   cell <- if (is.null(tab$cell)) "" else paste0(tab$cell, ", ")
   label <- paste0(sp, " · ", arm, " · ", cell, tab$study, " [n = ", tab$n_cmp, "/", tab$n_ref, "]")
-  y <- make.unique(escape(label))
+  if (compact) {  # phones: the full label would take most of the screen width
+    short <- paste0(sp, " · ", arm, if (is.null(tab$cell)) "" else paste0(" · ", tab$cell))
+    y <- escape(ifelse(nchar(short) > 30, paste0(substr(short, 1, 28), "..."), short))
+    y <- paste0(y, strrep("\u200b", stats::ave(seq_along(y), y, FUN = seq_along) - 1L))  # unique, no visible suffix
+  } else y <- make.unique(escape(label))
   detail <- paste0(escape(label), "<br>", escape(tab$contrast), ifelse(tab$tested, "", " (effect only)"))
   if ("stored" %in% names(tab)) detail <- paste0(detail, "<br>Stored result: ", escape(tab$stored))
   has_set <- nzchar(set_name)
@@ -326,15 +341,17 @@ differential_meta_plot_forest <- function(tab, set_name = "", measure_label = "R
   n <- data.table::uniqueN(paste(tab$species, tab$study))
   title <- sprintf("%d contrast%s, %d stud%s, %d species", nrow(tab), if (nrow(tab) == 1) "" else "s",
                    n, if (n == 1) "y" else "ies", data.table::uniqueN(tab$species))
-  if (has_set) title <- paste0(title, " · ", escape(set_name), if (interval == "iqr") " (median and IQR)" else " (95% CI)")
-  p <- plotly::layout(p, font = differential_font(), margin = list(l = 12, r = 18, t = 50, b = 90),
-    title = list(text = title, x = 0, xanchor = "left", font = list(size = 14)),
-    xaxis = list(title = paste0("log2 fold change, ", measure_label), zeroline = TRUE, rangemode = "tozero",
+  if (has_set && !compact) title <- paste0(title, " · ", escape(set_name), if (interval == "iqr") " (median and IQR)" else " (95% CI)")
+  font <- differential_font()
+  if (compact) font$size <- 10
+  p <- plotly::layout(p, font = font, margin = list(l = 4, r = if (compact) 6 else 18, t = 50, b = 90),
+    title = list(text = title, x = 0, xanchor = "left", font = list(size = if (compact) 11 else 14)),
+    xaxis = list(title = if (compact) paste0("log2 FC, ", sub(" .*$", "", measure_label)) else paste0("log2 fold change, ", measure_label), zeroline = TRUE, rangemode = "tozero",
                  zerolinecolor = "#8f8e88", gridcolor = "#ecebe7"),
     yaxis = list(title = "", type = "category", automargin = TRUE, gridcolor = "#ecebe7", categoryorder = "array",
                  categoryarray = rev(y), tickmode = "array", tickvals = seq_along(y) - 1L, ticktext = rev(y)),
     legend = list(orientation = "h", x = 0, y = -55 / (height - 140)), plot_bgcolor = "#ffffff", paper_bgcolor = "#ffffff")
-  plotly::config(p, displaylogo = FALSE, toImageButtonOptions = list(format = "svg", filename = "RC_across_studies"))
+  plotly::config(p, displaylogo = FALSE, displayModeBar = !compact, toImageButtonOptions = list(format = "svg", filename = "RC_across_studies"))
 }
 
 #' Per-gene plot: mean log2 FC over studies against the share of studies with the same sign
@@ -400,7 +417,6 @@ differential_meta_annotate <- function(catalog, metadata) {
   d <- data.table::copy(catalog)
   preset <- data.table::fread(system.file("differential", "mtor.csv", package = "RiboCrypt"), integer64 = "double")
   i <- match(paste(d$study, d$contrast_id, sep = "|"), paste(preset$study, preset$contrast_id, sep = "|"))
-  i[d$measure != "ribo"] <- NA_integer_
   cells <- differential_meta_cells(metadata, d$study)
   cells[!is.na(i)] <- preset$cell[i[!is.na(i)]]
   d[, `:=`(cell = cells, drug = preset$drug[i], background = preset$background[i],
@@ -440,7 +456,8 @@ differential_meta_ui <- function(id) {
     shiny::uiOutput(ns("status")),
     shiny::div(style = "margin:6px 0;", shiny::downloadButton(ns("csv_contrasts"), "Contrasts (csv)", class = "btn-sm"),
                shiny::downloadButton(ns("csv_genes"), "Genes (csv)", class = "btn-sm")),
-    shiny::div(style = "overflow-x:auto;", shiny::div(style = "min-width:860px;", spin(plotly::plotlyOutput(ns("forest"), height = "auto")))),
+    shiny::tags$style(".rc-meta-forest-inner { min-width: 860px; } @media (max-width: 767px) { .rc-meta-forest-inner { min-width: 0; } }"),
+    shiny::div(style = "overflow-x:auto;", shiny::div(class = "rc-meta-forest-inner", spin(plotly::plotlyOutput(ns("forest"), height = "auto")))),
     shiny::tags$details(shiny::tags$summary("Genes and mean effects over studies"),
       shiny::helpText("Inverse-variance means combine contrasts within studies first. Missing precisions use the gene's median precision ",
                       "or equal weights if none are available. The mean SE is omitted when any precision is missing."),
@@ -517,7 +534,8 @@ differential_meta_server <- function(id, collection_dir, metadata = shiny::react
       m
     })
     long <- shiny::reactive({
-      shiny::validate(shiny::need(nrow(contrasts()) > 0L, "Tick one or more contrasts."))
+      shiny::validate(shiny::need(nrow(contrasts()) > 0L, "Tick one or more contrasts."),
+                      shiny::need(nrow(contrasts()) <= 150L, "Tick at most 150 contrasts (each one is a stored block read)."))
       differential_meta_read(contrasts())
     })
     member <- function(x) differential_meta_in_set(x, request()$set, request()$custom)
@@ -535,7 +553,7 @@ differential_meta_server <- function(id, collection_dir, metadata = shiny::react
       t <- forest()
       miss <- attr(long(), "missing")
       shiny::tags$p(class = "rc-note",
-        "Last update for ", request()$name, ". Grey bars show the other genes' IQR. Counts are [n = comparison/reference]. ",
+        paste0("Last update for ", request()$name, "."), " Grey bars show the other genes' IQR. Counts are [n = comparison/reference]. ",
         switch(request()$interval,
           gene = "Approximate 95% CI from the stored log2 FC and SE. Points without a valid SE have no interval. ",
           ci = "Sign-test 95% CI across genes assumes independent genes and requires at least six. Gene correlations can make the interval too narrow. ",
@@ -554,7 +572,7 @@ differential_meta_server <- function(id, collection_dir, metadata = shiny::react
       shiny::validate(shiny::need(nrow(t) > 0L, "No stored result for the ticked contrasts."),
                       shiny::need(any(t$n_set > 0L), "No matching gene in the selected contrasts."))
       label <- c(ribo = "Ribo (CDS footprints)", rna = "RNA", te = "TE (Ribo / RNA)")[[request()$measure]]
-      differential_meta_plot_forest(t, request()$name, label, interval = request()$interval)
+      differential_meta_plot_forest(t, request()$name, label, interval = request()$interval, compact = isTRUE(is_cellphone))
     })
     output$gene_plot <- rc_render_plotly({
       g <- genes()
@@ -566,7 +584,10 @@ differential_meta_server <- function(id, collection_dir, metadata = shiny::react
     })
     download <- function(what, rows) shiny::downloadHandler(
       filename = function() paste0("ribocrypt_across_studies_", what, "_", format(Sys.Date(), "%Y%m%d"), ".csv"),
-      content = function(file) data.table::fwrite(cbind(rows(), gene_set = request()$name, measure = request()$measure), file))
+      content = function(file) {
+        shiny::req(input$run)
+        data.table::fwrite(cbind(rows(), gene_set = request()$name, measure = request()$measure), file)
+      })
     output$csv_contrasts <- download("contrasts", forest)
     output$csv_genes <- download("genes", genes)
     list(contrasts = contrasts, forest = forest, genes = genes, catalog = catalog, matches = matches)

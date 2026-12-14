@@ -122,6 +122,13 @@ test_that("plots are built from the tables", {
   expect_match(p$x$layout$title$text, "3 contrasts, 3 studies, 2 species", fixed = TRUE)
   expect_match(as.character(p$x$data[[2]]$y[1]), "[n = 2/3]", fixed = TRUE)
   expect_length(plotly::plotly_build(differential_meta_plot_forest(tab, ""))$x$data, 1L)
+  pc <- plotly::plotly_build(differential_meta_plot_forest(tab, "5'TOP", compact = TRUE))  # phone: short labels
+  expect_true(all(nchar(unlist(pc$x$layout$yaxis$ticktext)) <= 31L))
+  expect_false(any(grepl("[n = ", unlist(pc$x$layout$yaxis$ticktext), fixed = TRUE)))
+  expect_match(pc$x$data[[2]]$text[1], "[n = ", fixed = TRUE)                               # details stay in the hover
+  tab2 <- rbind(tab, tab[1][, uid := "dup"])                                                 # same short label twice
+  y2 <- unlist(plotly::plotly_build(differential_meta_plot_forest(tab2, "5'TOP", compact = TRUE))$x$layout$yaxis$ticktext)
+  expect_false(anyDuplicated(y2) > 0); expect_false(any(grepl("\\.1$", y2)))
   g <- differential_meta_genes(long)
   pg <- plotly::plotly_build(differential_meta_plot_genes(g, differential_meta_in_set(g$gene, top_set()), "5'TOP"))
   expect_length(pg$x$data, 2L)
@@ -187,6 +194,9 @@ test_that("preset directions, study cells, absent products and bad offsets are h
   expect_true(mouse$flip)
   expect_equal(mouse$cell, "Neuro2a")
   expect_equal(mouse$drug, "Torin 1")
+  m[, measure := "rna"]                                   # the preset (ids, orientation) holds for every measure
+  rna <- differential_meta_annotate(m, NULL)
+  expect_true(rna$flip); expect_equal(rna$drug, "Torin 1")
   expect_equal(nrow(differential_meta_annotate(rows[0], NULL)), 0L)
   bad <- data.table::copy(rows[1:3])
   bad[, row_to := c(7L, 17L, 0L)]

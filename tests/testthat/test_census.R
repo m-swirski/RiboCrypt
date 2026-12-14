@@ -142,3 +142,16 @@ test_that("census page is pre-rendered once per process and metadata", {
   expect_true(nrow(sp$label_all) > 0L)
   expect_s3_class(sp$labels, "plotly")
 })
+
+test_that("QA 19 census links round trip only local settings", {
+  species <- c("Homo sapiens", "Mus musculus", "A & B")
+  for (sp in species) {
+    url <- census_share_url("https://example.org/app", sp, "CELL_LINE")
+    expect_match(url, "#census$")
+    q <- shiny::parseQueryString(sub("#census$", "", sub("^.*[?]", "", url)))
+    expect_setequal(names(q), c("census_species", "census_by"))
+    expect_identical(census_share_settings(q, species), list(species = sp, by = "CELL_LINE"))
+  }
+  expect_identical(census_share_settings(list(census_species = "bad", census_by = "Run"), species),
+                   list(species = NULL, by = NULL))
+})

@@ -557,6 +557,8 @@ census_ui <- function(id) {
             shiny::tags$label(`for` = ns("by"), class = "rc-card-title", style = "margin:0 0 0 10px;", "Label"),
             shiny::selectInput(ns("by"), NULL, choices = c(Tissue = "TISSUE", `Cell line` = "CELL_LINE", Fraction = "FRACTION"),
                                selectize = FALSE, width = "auto")),
+          clipboard_copy_handler(),
+          shiny::actionButton(ns("copy_species"), "Copy link", icon = shiny::icon("link"), class = "btn-sm"),
           shiny::uiOutput(ns("species_note"), inline = TRUE))),
       shiny::div(class = "rc-grid",
         card("rc-col-7", shiny::textOutput(ns("label_title"), inline = TRUE), spin(plotly::plotlyOutput(ns("labels"), height = "auto")),
@@ -570,6 +572,17 @@ census_ui <- function(id) {
         card("rc-col-12", shiny::textOutput(ns("cross_title"), inline = TRUE), spin(plotly::plotlyOutput(ns("cross"), height = "auto")),
              export = rc_export_ui(ns("export_cross")),
              note = "Cell text: libraries (studies; on phones libraries only, studies on tap). Colour: libraries, log scale. A cell with many libraries from one study is one experiment, not broad evidence."))))
+}
+
+census_share_url <- function(host, species, by) {
+  paste0(host, "/?census_species=", utils::URLencode(species, reserved = TRUE),
+         "&census_by=", utils::URLencode(by, reserved = TRUE), "#census")
+}
+
+census_share_settings <- function(query, species) {
+  valid <- function(x, choices) if (is.character(x) && length(x) == 1L && x %in% choices) x
+  list(species = valid(query[["census_species"]], species),
+       by = valid(query[["census_by"]], c("TISSUE", "CELL_LINE", "FRACTION")))
 }
 
 #' Atlas in numbers server
@@ -622,13 +635,26 @@ census_server <- function(id, metadata, experiments = NULL, collections = charac
       rc_n_label(sum(country$countries$libraries), sum(country$countries$studies)), nrow(country$countries),
       rc_n_label(country$unresolved$libraries, country$unresolved$studies))) |> ck("country_note")
 
+    # The root session keeps the initial query even when lazy navigation rewrites the URL.
+    shared <- census_share_settings(session$userData$rc_url_query, tabs$species$species)
+    if (!is.null(shared$by)) shiny::updateSelectInput(session, "by", selected = shared$by)
+    shiny::observeEvent(input$copy_species, {
+      url <- census_share_url(getHostFromURL(session), shiny::req(input$species), by())
+      session$sendCustomMessage("ribocrypt-copy-url", list(text = url, resultInputId = ns("copy_result")))
+    })
+    shiny::observeEvent(input$copy_result, {
+      ok <- isTRUE(input$copy_result$ok)
+      shiny::showNotification(if (ok) "Atlas link copied" else "Clipboard access blocked",
+                              type = if (ok) "message" else "warning")
+    })
     # species panel
     shiny::observe({
       sp <- tabs$species
       active <- tryCatch(as.character(BiocGenerics::organism(collection())), error = function(e) NULL)
       current <- shiny::isolate(input$species)
-      selected <- if (!is.null(current) && nzchar(current) && current %in% sp$species) current else
+      selected <- if (!is.null(shared$species)) shared$species else if (!is.null(current) && nzchar(current) && current %in% sp$species) current else
         if (!is.null(active) && active %in% sp$species) active else sp$species[1]
+      shared$species <<- NULL
       shiny::updateSelectInput(session, "species", selected = selected,
                                choices = stats::setNames(sp$species, sprintf("%s (%s)", sp$species, fmt(sp$libraries))))
     })

@@ -28,6 +28,8 @@ codon_atlas_css <- function() {
 .ca-chip b{font-weight:650}
 .ca-chip.ca-main{background:#e4eefb;color:#12407a}
 .ca-chip.ca-out{background:#fbece5;color:#7a2a0e}
+.ca-chip.ca-nofit{background:#f1f0ed;color:#5d5c58;border:1px dashed #b9b7b0}
+.ca-chain{align-items:center;margin-bottom:4px}.ca-chain-label{font-size:0.82rem;color:#3b3a37}.ca-arrow{color:#8a8883}
 .ca-controls{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:flex-end;margin-bottom:8px}
 .ca-controls .form-group{margin-bottom:0}
 .ca-controls label.control-label{font-size:0.76rem;color:#5d5c58;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:2px}
@@ -162,19 +164,38 @@ codon_atlas_plot_output <- function(id, height, class = NULL) {
                                                          size = 0.6))
 }
 
-#' Status chips of a selection
+#' Status of a selection: the denominator chain of the species (QA 2026-12-14 17)
+#'
+#' catalog libraries -> with a dwell fit -> used, then why the others drop out: no fit available (not fitted or
+#' unknown), excluded by a QC filter (named) or left out by the elongation toggle.
+#' @param counts codon_atlas_denominator_chain() (codon_atlas_selection_counts() also works: no catalog step)
+#' @param organism character(1), the species of the chain
+#' @param n_groups integer, subset groups
 #' @keywords internal
 codon_atlas_status_ui <- function(counts, organism, n_groups = 1L) {
-  chip <- function(n, text, class = NULL) shiny::span(class = paste("ca-chip", class), shiny::tags$b(format(n, big.mark = ",")), " ", text)
+  fmt <- function(x) format(as.integer(x), big.mark = ",")
   n <- as.list(counts)
-  shiny::div(class = "ca-chips",
-    chip(n$used, sprintf("libraries from %s studies used", format(n$studies, big.mark = ",")), "ca-main"),
-    if (n_groups > 1L) chip(n_groups, "subset groups"),
-    if (!is.na(n$selected) && n$selected > n$fitted) chip(n$selected - n$fitted, "of the subset without a dwell fit"),
-    if (n$register > 0) chip(n$register, "excluded: P-site register flag", "ca-out"),
-    if (n$low_depth > 0) chip(n$low_depth, "excluded: low depth", "ca-out"),
-    if (n$fit > 0) chip(n$fit, "excluded: failed fit", "ca-out"),
-    if (n$not_elongation > 0) chip(n$not_elongation, "left out: not elongating ribosomes"))
+  get <- function(k) if (is.null(n[[k]])) NA_integer_ else n[[k]]
+  chip <- function(x, text, class = NULL) shiny::span(class = paste("ca-chip", class), shiny::tags$b(fmt(x)), " ", text)
+  step <- function(x, text, class = NULL) shiny::span(class = paste("ca-chip ca-step", class), shiny::tags$b(fmt(x)), " ", text)
+  arrow <- shiny::span(class = "ca-arrow", `aria-hidden` = "true", "\u2192")
+  catalog <- get("catalog")
+  qc <- c(`P-site register flag` = n$register, `low depth` = n$low_depth, `failed fit` = n$fit)
+  qc <- qc[qc > 0]
+  shiny::tagList(
+    shiny::div(class = "ca-chips ca-chain", role = "group", `aria-label` = paste("Library counts of", organism),
+      shiny::span(class = "ca-chain-label", shiny::tags$i(organism), ":"),
+      if (!is.na(catalog)) shiny::tagList(step(catalog, if (is.na(n$selected)) "libraries in the collection" else "libraries in the subset"), arrow),
+      step(n$fitted, "with a dwell fit"), arrow,
+      step(n$used, sprintf("used, from %s studies", fmt(n$studies)), "ca-main"),
+      if (n_groups > 1L) chip(n_groups, "subset groups")),
+    shiny::div(class = "ca-chips ca-chain-out",
+      if (isTRUE(get("no_fit") > 0)) chip(get("no_fit"), "no fit available (not fitted or unknown)", "ca-nofit")
+      else if (is.na(get("no_fit")) && !is.na(n$selected) && n$selected > n$fitted) chip(n$selected - n$fitted, "of the subset without a dwell fit", "ca-nofit"),
+      if (length(qc)) shiny::span(class = "ca-chip ca-out", "excluded by QC: ",
+                                  lapply(seq_along(qc), function(i) shiny::tagList(if (i > 1L) ", ", shiny::tags$b(fmt(qc[[i]])), " ", names(qc)[i]))),
+      if (n$not_elongation > 0) chip(n$not_elongation, "left out: not elongating ribosomes"),
+      if (isTRUE(get("outside") > 0)) chip(get("outside"), "fits of libraries outside the collection (not counted above)")))
 }
 
 #' Codon atlas page: server
@@ -226,11 +247,19 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
             "Point options(RiboCrypt.codon_atlas = <directory>) at the codon atlas product or build it into",
             "<collection>/app_products/ (codon_atlas_*.fst).")))
       }
-      n_sub <- if (is.null(subset())) NA_integer_ else length(unique(unlist(subset()$groups)))
       shiny::tagList(
-        codon_atlas_status_ui(codon_atlas_selection_counts(selection(), n_sub), organism(), length(groups())),
+        codon_atlas_status_ui(chain_counts(), organism(), length(groups())),
         if (identical(atlas()$source, "long")) shiny::div(class = "ca-note", "Reading the long coefficient table (no compact product):",
                                                           "depth filter, positions and species views are not available."))
+    })
+    # QA 2026-12-14 17: catalog = the subset's Runs, else the collection's (the CSV header's "libraries" line)
+    catalog_runs <- shiny::reactive({
+      if (!is.null(subset())) return(unique(unlist(subset()$groups)))
+      tryCatch(qc_collection_runs(collection())$Run, error = function(e) NULL)
+    })
+    chain_counts <- shiny::reactive({
+      n_sub <- if (is.null(subset())) NA_integer_ else length(unique(unlist(subset()$groups)))
+      codon_atlas_denominator_chain(selection(), catalog_runs(), n_sub)
     })
     need_runs <- function(runs) shiny::validate(shiny::need(length(runs) > 0, "No usable library in this selection."))
 
@@ -519,11 +548,10 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
       }),
       provenance = shiny::reactive({
         view <- input$view %||% "code"
-        n_sub <- if (is.null(subset())) NA_integer_ else length(unique(unlist(subset()$groups)))
         rc_export_provenance(page = "Codon atlas", collection = collection(), subset = subset(), metadata = meta(),
           sentence = codon_atlas_export_sentence(view, site()),
           extra = if (identical(view, "species")) codon_atlas_species_export_counts(cons(), c(org_key(), input$other), site()) else
-            codon_atlas_export_counts(codon_atlas_selection_counts(selection(), n_sub), isTRUE(input$elongation_only),
+            codon_atlas_export_counts(chain_counts(), isTRUE(input$elongation_only),
                                       group = if (!identical(input$group, "__all__")) input$group),
           normalisation = "log2 relative dwell (0 = mean of the sense codons)", request = current_view())
       }),
@@ -657,7 +685,10 @@ codon_atlas_export_counts <- function(counts, elongation_only = TRUE, group = NU
   ex <- c(`P-site register flag` = counts[["register"]], `failed fit` = counts[["fit"]], `low depth` = counts[["low_depth"]],
           `not elongating` = counts[["not_elongation"]])
   ex <- ex[!is.na(ex) & ex > 0]
-  c(libraries_with_fit = fmt(counts[["fitted"]]),
+  opt <- function(k) if (k %in% names(counts) && !is.na(counts[[k]])) fmt(counts[[k]])
+  # QA 2026-12-14 17: the denominator chain catalog -> with fit -> in model, with "no fit" apart from QC exclusions
+  c(libraries_in_catalog = opt("catalog"), libraries_without_fit = opt("no_fit"),
+    libraries_with_fit = fmt(counts[["fitted"]]),
     libraries_in_model = fmt(counts[["used"]]), studies_in_model = fmt(counts[["studies"]]),
     eligibility = paste0("register test passed, fit converged, >= 1,000 fitted genes",
                          if (isTRUE(elongation_only)) "; elongating ribosomes only (no initiation inhibitors, mito, disome)"),

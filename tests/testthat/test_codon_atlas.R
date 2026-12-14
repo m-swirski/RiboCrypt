@@ -480,3 +480,74 @@ test_that("QA 2026-12-14 16: Species disables the controls it ignores, shows bot
     expect_true(state$group); expect_true(state$elongation_only)
   })
 })
+
+test_that("QA 2026-12-14 17: denominator chain catalog -> with fit -> used, no fit apart from QC exclusions (6,753 -> 4,610 -> 3,920)", {
+  flat <- function(x) gsub("\\s*\n\\s*", " ", paste(as.character(x), collapse = ""))
+  # reported snapshot: 6,753 catalog libraries, 4,610 with a fit, 3,920 used from 466 studies
+  q <- c(rep("ok", 3920 + 240), rep("register", 200), rep("low_depth", 150), rep("fit", 100))
+  sel <- data.table::data.table(Run = sprintf("SRR%05d", seq_along(q)), group = factor("All"),
+                                study = c(sprintf("PRJ%03d", rep_len(seq_len(466), 3920)), rep("PRJ999", 690)), quality = q,
+                                elongation = c(rep(TRUE, 3920), rep(FALSE, 240), rep(TRUE, 450)))
+  sel[, used := quality == "ok" & elongation]
+  catalog <- c(sel$Run, sprintf("ERR%05d", seq_len(6753 - 4610)))
+  n <- codon_atlas_denominator_chain(sel, catalog)
+  expect_equal(unname(n[c("catalog", "fitted", "used", "studies")]), c(6753L, 4610L, 3920L, 466L))
+  expect_equal(n[["no_fit"]], 2143L); expect_equal(n[["outside"]], 0L); expect_equal(n[["excluded_qc"]], 450L)
+  expect_equal(n[["catalog"]] - n[["no_fit"]], n[["fitted"]])
+  expect_equal(n[["fitted"]] - n[["excluded_qc"]] - n[["not_elongation"]], n[["used"]])
+  # the badge shows the chain and keeps "no fit available" apart from the named QC exclusions
+  html <- flat(codon_atlas_status_ui(n, "Homo sapiens"))
+  expect_match(html, "<b>6,753</b> libraries in the collection", fixed = TRUE)
+  expect_match(html, "<b>4,610</b> with a dwell fit", fixed = TRUE)
+  expect_match(html, "<b>3,920</b> used, from 466 studies", fixed = TRUE)
+  expect_match(html, "<b>2,143</b> no fit available (not fitted or unknown)", fixed = TRUE)
+  expect_match(html, "excluded by QC:", fixed = TRUE)
+  expect_match(html, "<b>200</b> P-site register flag", fixed = TRUE)
+  expect_match(html, "<b>240</b> left out: not elongating ribosomes", fixed = TRUE)
+  expect_false(grepl("no fit available[^<]*register", html))
+  # the CSV header carries the same chain; its "libraries" line is the catalog
+  ex <- codon_atlas_export_counts(n, TRUE)
+  expect_equal(unname(ex[c("libraries_in_catalog", "libraries_without_fit", "libraries_with_fit", "libraries_in_model", "studies_in_model")]),
+               c("6,753", "2,143", "4,610", "3,920", "466"))
+  head <- rc_export_csv_header(rc_export_provenance(page = "Codon atlas", collection = "all_samples-Homo_sapiens", n_libraries = 6753L,
+                                                    sentence = codon_atlas_export_sentence("code", "A"), extra = ex))
+  expect_true("# libraries: 6753" %in% head)
+  expect_true("# libraries_without_fit: 2,143" %in% head)
+  # unknown catalog: no catalog step, no "no fit" count; a subset size alone gives the step
+  n0 <- codon_atlas_denominator_chain(sel)
+  expect_true(is.na(n0[["catalog"]])); expect_true(is.na(n0[["no_fit"]]))
+  expect_false("libraries_in_catalog" %in% names(codon_atlas_export_counts(n0, TRUE)))
+  expect_false(grepl("libraries in the", flat(codon_atlas_status_ui(n0, "Homo sapiens")), fixed = TRUE))
+  expect_equal(codon_atlas_denominator_chain(sel, n_subset = 5000L)[["no_fit"]], 390L)
+  # fits of libraries outside the catalog are reported, not counted as catalog libraries
+  n2 <- codon_atlas_denominator_chain(sel, catalog[-(1:10)])
+  expect_equal(n2[["outside"]], 10L)
+  expect_match(flat(codon_atlas_status_ui(n2, "Homo sapiens")), "outside the collection", fixed = TRUE)
+})
+
+test_that("QA 2026-12-14 17: module status shows the chain of the collection and of a subset", {
+  toy <- ca_toy(); a <- toy$atlas
+  a$libs[1, quality := "register"]
+  orgs <- data.table::data.table(organism = "homo_sapiens", n_libs = 35L, n_studies = 6L)
+  dir <- ca_product_dir(a, orgs)
+  withr::local_options(RiboCrypt.codon_atlas = dir, RiboCrypt.dwell_store = NULL)
+  testthat::local_mocked_bindings(rc_collection_dir = function(df) NULL,
+                                  qc_collection_runs = function(df) data.table::data.table(Run = c(a$libs$Run, "SRRX1", "SRRX2")))
+  local_mocked_bindings(organism = function(object) "Homo sapiens", .package = "BiocGenerics")
+  local_mocked_bindings(name = function(x) "all_samples-Homo_sapiens", .package = "ORFik")
+  flat <- function(x) gsub("\\s*\n\\s*", " ", paste(as.character(x), collapse = ""))
+  sub <- shiny::reactiveVal(NULL)
+  shiny::testServer(codon_atlas_server, args = list(subset = sub, collection = shiny::reactive("collection"), request = shiny::reactiveVal(NULL)), {
+    session$setInputs(site = "A", group = "__all__", elongation_only = TRUE, all_sites = TRUE, by_group = TRUE, view = "code")
+    html <- flat(output$status$html)
+    expect_match(html, "<b>38</b> libraries in the collection", fixed = TRUE)
+    expect_match(html, "<b>36</b> with a dwell fit", fixed = TRUE)
+    expect_match(html, "<b>35</b> used, from 6 studies", fixed = TRUE)
+    expect_match(html, "<b>2</b> no fit available", fixed = TRUE)
+    expect_match(html, "<b>1</b> P-site register flag", fixed = TRUE)
+    s <- ca_subset(toy); s$groups$ctrl <- c(s$groups$ctrl, "SRRX1"); sub(s); session$flushReact()
+    html <- flat(output$status$html)
+    expect_match(html, "<b>37</b> libraries in the subset", fixed = TRUE)
+    expect_match(html, "<b>1</b> no fit available", fixed = TRUE)
+  })
+})

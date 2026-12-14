@@ -420,3 +420,63 @@ test_that("QA 2026-12-14 02: species export counts without a consensus, or for a
   expect_equal(codon_atlas_share_settings("P", "danio_rerio"), list(site = "P", other_species = "danio_rerio"))
   expect_equal(codon_atlas_share_settings("P", ""), list(site = "P"))
 })
+
+# product directory with the toy atlas and a three-organism consensus (QA 2026-12-14 16 / 17)
+ca_product_dir <- function(a, orgs) {
+  dir <- withr::local_tempdir(.local_envir = parent.frame())
+  codons <- a$code[stop == FALSE, codon]
+  wide <- data.table::rbindlist(lapply(names(codon_atlas_sites()), function(s) {
+    se <- a$se[[s]]; colnames(se) <- paste0("se_", codons)
+    data.table::data.table(Run = rownames(a$beta[[s]]), offset = codon_atlas_sites()[[s]], a$beta[[s]], se)
+  }))
+  fst::write_fst(wide, file.path(dir, "codon_atlas_epa_homo_sapiens.fst"))
+  fst::write_fst(a$libs, file.path(dir, "codon_atlas_libs_homo_sapiens.fst"))
+  set.seed(2)
+  cons <- data.table::rbindlist(lapply(seq_len(nrow(orgs)), function(i) data.table::CJ(codon = codons, offset = unname(codon_atlas_sites()))[,
+    `:=`(organism = orgs$organism[i], window = "EPA", beta = stats::rnorm(.N, 0, 0.3), n_libs = orgs$n_libs[i], n_studies = orgs$n_studies[i])][,
+    `:=`(q25 = beta - 0.1, q75 = beta + 0.1)]))
+  fst::write_fst(cons, file.path(dir, "codon_atlas_consensus.fst"))
+  dir
+}
+
+test_that("QA 2026-12-14 16: Species disables the controls it ignores, shows both cohorts beside Compare with; other tabs re-enable", {
+  toy <- ca_toy(); a <- toy$atlas
+  orgs <- data.table::data.table(organism = c("homo_sapiens", "saccharomyces_cerevisiae", "mus_musculus"),
+                                 n_libs = c(3920L, 1841L, 900L), n_studies = c(466L, 148L, 60L))
+  dir <- ca_product_dir(a, orgs)
+  withr::local_options(RiboCrypt.codon_atlas = dir, RiboCrypt.dwell_store = NULL)
+  testthat::local_mocked_bindings(rc_collection_dir = function(df) NULL)
+  local_mocked_bindings(organism = function(object) "Homo sapiens", .package = "BiocGenerics")
+  local_mocked_bindings(name = function(x) "all_samples-Homo_sapiens", .package = "ORFik")
+  state <- list()
+  local_mocked_bindings(toggleState = function(id = NULL, condition, ...) state[[id]] <<- isTRUE(condition), .package = "shinyjs")
+  flat <- function(x) gsub("\\s*\n\\s*", "", paste(as.character(x), collapse = ""))
+  expect_equal(codon_atlas_controls_scope("code"), list(disabled = character(), note = ""))
+  expect_setequal(codon_atlas_controls_scope("species")$disabled, c("group", "elongation_only"))
+  shiny::testServer(codon_atlas_server, args = list(subset = shiny::reactiveVal(NULL), collection = shiny::reactive("collection"),
+                                                   request = shiny::reactiveVal(NULL)), {
+    session$setInputs(site = "P", group = "__all__", elongation_only = TRUE, all_sites = TRUE, by_group = TRUE, view = "code")
+    expect_true(state$group); expect_true(state$elongation_only)
+    expect_false(grepl("only the ribosome site applies", flat(output$controls_scope$html), fixed = TRUE))
+    session$setInputs(view = "species", other = "saccharomyces_cerevisiae")
+    expect_false(state$group); expect_false(state$elongation_only)
+    expect_match(as.character(output$controls_scope$html), "only the ribosome site applies", fixed = TRUE)
+    # both plotted cohorts beside Compare with, the same numbers as the CSV header and the exported rows
+    html <- flat(output$species_cohorts$html)
+    expect_match(html, "Homo sapiens</i>:<b>3,920</b>libraries from<b>466</b>studies", fixed = TRUE)
+    expect_match(html, "Saccharomyces cerevisiae</i>:<b>1,841</b>libraries from<b>148</b>studies", fixed = TRUE)
+    ex <- codon_atlas_species_export_counts(cons(), c(org_key(), input$other), site())
+    co <- codon_atlas_species_cohorts(cons(), c(org_key(), input$other), site())
+    expect_equal(co$libraries, unname(ex[c("homo_sapiens_libraries_in_model", "saccharomyces_cerevisiae_libraries_in_model")]))
+    tab <- shown_table()
+    expect_equal(format(unique(tab[organism == "saccharomyces_cerevisiae", n_libs]), big.mark = ","), co$libraries[2])
+    # the elongation toggle does not change the plotted cohorts
+    session$setInputs(elongation_only = FALSE)
+    expect_equal(flat(output$species_cohorts$html), html)
+    session$setInputs(other = "mus_musculus")
+    expect_match(flat(output$species_cohorts$html), "Mus musculus</i>:<b>900</b>libraries from<b>60</b>studies", fixed = TRUE)
+    # back on another tab the controls apply again
+    session$setInputs(view = "synonymous")
+    expect_true(state$group); expect_true(state$elongation_only)
+  })
+})

@@ -118,6 +118,8 @@ codon_atlas_ui <- function(id = "codon_atlas", label = "Codon atlas") {
           shinyWidgets::radioGroupButtons(ns("site"), "Ribosome site", choices = c("A", "P", "E"), selected = "A", size = "sm")),
         shiny::selectInput(ns("group"), "Libraries", choices = c(`All selected libraries` = "__all__"), width = "260px"),
         shiny::checkboxInput(ns("elongation_only"), "Elongating ribosomes only (no initiation inhibitors, mito, disome)", TRUE)),
+      # QA 2026-12-14 16: which of the controls above govern the open tab (the others are disabled there)
+      shiny::uiOutput(ns("controls_scope"), class = "ca-note ca-scope"),
       views,
       shiny::tags$details(class = "ca-foot", shiny::tags$summary("Method and exclusions"),
         shiny::p("Model: for every library, P-site counts per codon position are fitted with a log-linear quasi-Poisson model in which",
@@ -322,7 +324,9 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
                    "the subset is not applied here). Correlations are over the 61 sense codons, so they are descriptive:",
                    "hollow dots are organisms with fewer than three studies."),
         shiny::div(class = "ca-row", shiny::selectInput(ns("other"), "Compare with", choices = ch[order(names(ch))],
-                                                        selected = if (length(default)) default[1] else ct$organism[1], width = "280px")),
+                                                        selected = if (length(default)) default[1] else ct$organism[1], width = "280px"),
+                   # QA 2026-12-14 16: the two plotted cohorts (same numbers as the CSV header)
+                   shiny::uiOutput(ns("species_cohorts"))),
         shiny::div(class = "ca-split",
           codon_atlas_plot_output(ns("species_rank"), max(260, 40 + 20 * nrow(ct))),
           codon_atlas_plot_output(ns("species_scatter"), if (is_phone) 380 else 560)))
@@ -337,6 +341,20 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
       ct <- tryCatch(shiny::isolate(species_cor()), error = function(e) NULL)
       if (!isTRUE(want %in% ct$organism)) return(pending_other(NULL))
       shiny::updateSelectInput(session, "other", selected = want)
+    })
+    output$species_cohorts <- shiny::renderUI({
+      shiny::req(cons(), input$other)
+      codon_atlas_species_cohorts_ui(codon_atlas_species_cohorts(cons(), c(org_key(), input$other), site()))
+    })
+    # QA 2026-12-14 16: controls that do not govern the open tab are disabled there (and enabled again elsewhere)
+    controls_scope <- shiny::reactive(codon_atlas_controls_scope(input$view %||% "code"))
+    shiny::observeEvent(controls_scope(), {
+      off <- controls_scope()$disabled
+      for (id in c("group", "elongation_only")) shinyjs::toggleState(id, condition = !id %in% off)
+    })
+    output$controls_scope <- shiny::renderUI({
+      note <- controls_scope()$note
+      if (nzchar(note)) shiny::tagList(shiny::icon("circle-info"), " ", note)
     })
     output$species_rank <- rc_render_plotly(codon_atlas_species_rank_plot(species_cor(), input$other, is_phone, source = ns("species")))
     species_click <- shiny::reactive(suppressWarnings(plotly::event_data("plotly_click", source = ns("species"))))
@@ -567,6 +585,48 @@ codon_atlas_species_export_counts <- function(cons, organisms, site) {
     eligibility = paste("collection-wide stored consensus per organism: elongating ribosomes only (no initiation inhibitors,",
                         "mito, disome), register test passed, fit converged; median over studies; the subset and the",
                         "page's elongation toggle are not applied"))
+}
+
+#' Plotted cohorts of the Species view per organism (QA 2026-12-14 16)
+#'
+#' Same numbers as the CSV header (codon_atlas_species_export_counts()), shown beside "Compare with".
+#' @inheritParams codon_atlas_species_export_counts
+#' @return data.table(organism, label, libraries, studies) (formatted character counts, "n/a" when missing)
+#' @keywords internal
+codon_atlas_species_cohorts <- function(cons, organisms, site) {
+  ex <- codon_atlas_species_export_counts(cons, organisms, site)
+  organisms <- unique(organisms[!is.na(organisms) & nzchar(organisms)])
+  lab <- sub("^(.)", "\\U\\1", gsub("_", " ", organisms), perl = TRUE)
+  data.table::data.table(organism = organisms, label = lab,
+                         libraries = unname(ex[paste0(organisms, "_libraries_in_model")]),
+                         studies = unname(ex[paste0(organisms, "_studies_in_model")]))
+}
+
+#' @rdname codon_atlas_species_cohorts
+#' @param cohorts codon_atlas_species_cohorts()
+#' @keywords internal
+codon_atlas_species_cohorts_ui <- function(cohorts) {
+  shiny::div(class = "ca-chips ca-cohorts", `aria-label` = "Libraries and studies of the plotted cohorts",
+    shiny::span(class = "ca-note", style = "margin:0", "Plotted cohorts (stored, elongating ribosomes):"),
+    lapply(seq_len(nrow(cohorts)), function(i) shiny::span(class = paste("ca-chip", if (i == 1L) "ca-main"),
+      shiny::tags$i(cohorts$label[i]), ": ", shiny::tags$b(cohorts$libraries[i]), " libraries from ",
+      shiny::tags$b(cohorts$studies[i]), " studies")))
+}
+
+#' Which page controls govern a Codon atlas tab (QA 2026-12-14 16)
+#'
+#' The Species tab plots stored collection-wide consensus values: the Libraries group and the elongation toggle do not
+#' apply there (only the site does), so they are disabled with a note. Positions hides the site selector itself.
+#' @param view character(1), tab value
+#' @return list(disabled = control ids to disable, note = character(1), "" when all controls apply)
+#' @keywords internal
+codon_atlas_controls_scope <- function(view) {
+  if (identical(view, "species")) {
+    return(list(disabled = c("group", "elongation_only"),
+                note = paste("Species: only the ribosome site applies. Libraries and the elongation toggle are disabled here;",
+                             "each organism uses its stored collection-wide cohort of elongating ribosomes (counts beside Compare with).")))
+  }
+  list(disabled = character(), note = "")
 }
 
 #' Export texts of the Codon atlas (QA round 3, 02 / 03 / 06 / 17)

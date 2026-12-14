@@ -225,7 +225,10 @@ rc_home_ui <- function(home_html, all_exp, metadata = NULL) {
               shiny::tags$summary("About the tree and image credits"),
               shiny::p()),
             shiny::helpText("Tree: species tree of the RiboCrypt paper (Fig. 1A; Open Tree of Life, no branch lengths).",
-              "Bar: Ribo-seq libraries on a log scale. Libraries = sequencing runs; studies = BioProjects.")))),
+              "Bar: Ribo-seq libraries on a log scale. Libraries = sequencing runs; studies = BioProjects.",
+              # QA 2026-12-14 #18: the totals' scope, and where the other scope is reconciled
+              "Totals: species with an experiment in this app (browsable).",
+              "Data > Atlas in numbers counts the whole curated sample sheet and lists the difference.")))),
         shiny::column(3, class = "rc-home-side", shiny::div(class = "rc-home-card",
           shiny::h3("Find a species"),
           # named controls (QA round 2, item 16): a visually hidden label bound to the selectize input (for = *-selectized)

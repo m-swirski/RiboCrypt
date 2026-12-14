@@ -302,3 +302,13 @@ test_that("QA 08 precise CSV keeps displayed indices across rounded FDR ties", {
   expect_identical(got$disome_log2FC, w$lfc_disome[1:2])
   expect_match(as.character(differential_ui("d")), "d-download_precise")
 })
+test_that("QA 09 Differential identifiers follow the source and never replace CSV id", {
+  tab <- data.table::data.table(gene = LETTERS[1:3], id = c("t2", "t1", "unknown"))
+  values <- data.table::data.table(tx = c("t1", "t2"), gene_id = c("g1", "g2"))
+  shown <- differential_identifiers(tab, "study", values, TRUE)
+  expect_identical(shown$transcript_id, tab$id)
+  expect_identical(shown$gene_id, c("g2", "g1", NA_character_))
+  expect_identical(differential_identifiers(tab, "groups", values)$id, tab$id)
+  expect_identical(differential_identifiers(tab, "atlas", display = TRUE)$gene_id, tab$id)
+  expect_identical(names(tab), c("gene", "id"))
+})

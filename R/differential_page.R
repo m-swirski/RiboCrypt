@@ -291,6 +291,21 @@ differential_gene_values <- function(df) {
   })
 }
 
+# Study and custom counts are transcript based. The TE atlas already supplies gene IDs.
+# Preserve the legacy id field in CSVs and for row selection.
+differential_identifiers <- function(tab, source, values = NULL, display = FALSE) {
+  out <- data.table::copy(tab)
+  atlas <- identical(source, "atlas")
+  label <- if (atlas) "gene_id" else "transcript_id"
+  if (display) data.table::setnames(out, "id", label)
+  else data.table::set(out, j = label, value = tab$id)
+  if (!atlas) {
+    ids <- values$gene_id[match(tab$id, values$tx)]
+    data.table::set(out, j = "gene_id", value = as.character(ids))
+  }
+  out
+}
+
 #' Value of the shared gene state for a tested transcript
 #'
 #' "ATF4-ENSG00000128272" for a gene with a symbol, the bare gene id without one (the label rule
@@ -842,8 +857,11 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       differential_table(wide(), ms[order(match(sub("\\..*", "", ms), names(differential_measure_labels())))], full_precision)
     }
     table <- shiny::reactive(make_table())
+    identified <- function(tab, display = FALSE) {
+      differential_identifiers(tab, input$source, differential_gene_values(collection()), display)
+    }
     output$table <- rc_render_table({
-      rc_table(table(), selection = "single", filter = "top", page_length = 15L, digits = 2L)
+      rc_table(identified(table(), TRUE), selection = "single", filter = "top", page_length = 15L, digits = 2L)
     })
     shiny::observeEvent(input$table_rows_selected, {
       id <- table()$id[input$table_rows_selected]
@@ -855,19 +873,19 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
     table_export <- shiny::reactive(differential_table_export(table(), input$table_rows_all, input$table_search,
                                                               input$table_search_columns))
     output$download <- shiny::downloadHandler(filename = function() paste0(file_stem(), table_export()$suffix, ".csv"),
-                                              content = function(file) data.table::fwrite(table_export()$data, file))
+                                              content = function(file) data.table::fwrite(identified(table_export()$data), file))
     output$download_precise <- shiny::downloadHandler(
       filename = function() paste0(file_stem(), table_export()$suffix, "_full_precision.csv"),
       content = function(file) {
         exact <- differential_table_export(make_table(TRUE), input$table_rows_all, input$table_search,
                                            input$table_search_columns)
-        differential_write_precise(exact$data, file)
+        differential_write_precise(identified(exact$data), file)
       })
     output$download_all <- shiny::downloadHandler(
       filename = function() paste0(file_stem(), "_all_measures.csv"),
       content = function(file) {
         l <- if (input$source == "study") study()$results(input$contrast, index()$measure) else long()
-        data.table::fwrite(l, file)
+        data.table::fwrite(identified(l), file)
       })
 
     # Samples and model

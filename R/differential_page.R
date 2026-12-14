@@ -276,6 +276,41 @@ differential_qc_view <- function(qc, arms, context = FALSE) {
   qc
 }
 
+#' Opening state of the study source (QA 2026-12-14 14)
+#' @param has_collection logical, a species collection is loaded
+#' @param studies character or NULL (NULL = the study list is still being read)
+#' @return "no_collection", "initializing", "no_studies" or "ready"
+#' @keywords internal
+differential_init_state <- function(has_collection, studies) {
+  if (!isTRUE(has_collection)) return("no_collection")
+  if (is.null(studies)) return("initializing")
+  if (!length(studies)) return("no_studies")
+  "ready"
+}
+
+#' UI of differential_init_state(): what the empty study picker means and the next step
+#' @param state differential_init_state()
+#' @param ns namespace function
+#' @param organism character, species of the collection ("" when none)
+#' @param subset_active logical, a selection restricts the studies
+#' @keywords internal
+differential_init_ui <- function(state, ns, organism = "", subset_active = FALSE) {
+  switch(state,
+    no_collection = rc_empty_state(paste("Initializing: no species collection is loaded yet. Choose a species on Home;",
+                                         "its studies with design contrasts are listed here once the collection has loaded."),
+                                   icon = "hourglass-half", id = ns("init_no_collection"),
+                                   button = shiny::actionButton(ns("choose_species"), "Choose species", class = "btn-primary btn-sm")),
+    initializing = shiny::div(class = "rc-diff-init", role = "status", style = "font-size:12px; color:#6b6a66; margin:4px 0;",
+                              shiny::icon("hourglass-half"), sprintf(" Initializing: reading the studies of %s...", if (nzchar(organism)) organism else "the collection")),
+    no_studies = rc_empty_state(paste0("No study ", if (subset_active) "of the current selection " else "", "is in the ",
+                                       if (nzchar(organism)) paste0(organism, " ") else "", "collection, so there is no study contrast to show. ",
+                                       if (subset_active) "Edit the selection, or compare selection groups (live)." else "Choose another species on Home."),
+                                icon = "scale-unbalanced", id = ns("init_no_studies"),
+                                button = if (subset_active) shiny::actionButton(ns("edit_selection"), "Edit selection", class = "btn-outline-secondary btn-sm") else
+                                  shiny::actionButton(ns("choose_species"), "Choose species", class = "btn-outline-secondary btn-sm")),
+    NULL)
+}
+
 #' Summary line of a contrast: arms, model and tests per measure
 #' @param rows index rows of the contrast (shown measures)
 #' @keywords internal
@@ -526,6 +561,7 @@ differential_ui <- function(id) {
                  shiny::div(class = "rc-diff-export", `data-rc-pending-action` = "", style = "flex:0 0 auto;", rc_export_ui(ns("export"), label = "Download"))),
       # shown only while the server works: a live model can take minutes, the plot area is otherwise blank
       shiny::div(class = "rc-when-busy", rc_loading_note("Reading the stored contrast, or fitting it live after 'Update plot' (seconds to a few minutes).")),
+      shiny::uiOutput(ns("init_state")),
       shiny::uiOutput(ns("stored_state")),
       spin(plotly::plotlyOutput(ns("plot"), height = "620px")),
       shiny::uiOutput(ns("gene_card")),
@@ -658,7 +694,8 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
     catalog <- shiny::reactive({ shiny::req(active()); differential_catalog(cdir(), fdr_method()) })
     study_names <- shiny::reactive({
       m <- data.table::as.data.table(meta())
-      org <- BiocGenerics::organism(collection())
+      df <- collection()  # first: a collection still loading stays a silent req (S4 dispatch would turn it into an error)
+      org <- BiocGenerics::organism(df)
       if ("ScientificName" %in% names(m)) m <- m[ScientificName == org]
       runs <- if (is.null(subset())) NULL else rc_subset_table(subset())$Run
       if (!is.null(runs)) m <- m[Run %in% runs]
@@ -678,6 +715,18 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       shiny::updateSelectizeInput(session, "study", choices = ch, selected = differential_selected_one(sel, ch), server = TRUE)
       pending$study <- NULL
     })
+
+    # QA 2026-12-14 14: an explicit opening state instead of a blank picker under an indefinite 'Loading'
+    output$init_state <- shiny::renderUI({
+      if (!identical(input$source %||% "study", "study")) return(NULL)
+      df <- tryCatch(collection(), error = function(e) NULL)  # req() of a collection still loading
+      studies <- if (is.null(df)) NULL else tryCatch(study_names(), error = function(e) NULL)
+      st <- differential_init_state(!is.null(df), studies)
+      differential_init_ui(st, ns, organism = if (is.null(df)) "" else tryCatch(BiocGenerics::organism(df), error = function(e) ""),
+                           subset_active = !is.null(tryCatch(subset(), error = function(e) NULL)))
+    })
+    shiny::observeEvent(input$choose_species, rc_switch_tab(session$rootScope(), "home"))
+    shiny::observeEvent(input$edit_selection, rc_switch_tab(session$rootScope(), "Observatory"))
 
     # A model is fitted live only for the studies the user pressed "Update plot" on (this session); everything
     # else (opening the tab, the default study, share links, changing the study) reads the stored products.

@@ -86,6 +86,26 @@ differential_default_measures <- function(measures, view) {
          pick(c("te", "ribo", "rna", "disome"), 1L))
 }
 
+#' View to show for a contrast (QA 2026-12-14 06)
+#'
+#' A volcano needs p-values: a contrast without any tested measure (no replicates, effect sizes only) opens as MA,
+#' and a 1D view replaces 2D / 3D when the contrast has too few measures. `restore` returns to the volcano when the
+#' MA was chosen automatically for an untested contrast and the new contrast is tested again.
+#' @param view current view ("volcano", "ma", "2d", "3d")
+#' @param tested logical, any measure of the contrast has p-values
+#' @param n_measures integer, measures of the contrast
+#' @param restore logical, the current MA was chosen automatically (not by the user)
+#' @return character(1), the view to select
+#' @keywords internal
+differential_view_for <- function(view, tested, n_measures, restore = FALSE) {
+  one_d <- if (isTRUE(tested)) "volcano" else "ma"
+  if (n_measures < 2L && view %in% c("2d", "3d")) return(one_d)
+  if (n_measures == 2L && identical(view, "3d")) return("2d")
+  if (!isTRUE(tested) && identical(view, "volcano")) return("ma")
+  if (isTRUE(tested) && isTRUE(restore) && identical(view, "ma")) return("volcano")
+  view
+}
+
 #' Table shown under the plot (and downloaded)
 #' @param full_precision retain original estimates while preserving the displayed row order
 #' @param w wide table from differential_wide()
@@ -674,14 +694,21 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       idx <- study()$index
       idx[idx$contrast_id == input$contrast]
     })
+    auto_ma <- shiny::reactiveVal(FALSE)  # the MA view was chosen because the contrast has no p-values (QA 06)
     shiny::observe({
       m <- index()$measure
       shiny::req(length(m) > 0)
       ch <- stats::setNames(m, differential_measure_labels()[m])
       d2 <- differential_default_measures(m, "2d"); d3 <- differential_default_measures(m, "3d")
-      view <- shiny::isolate(input$view)
-      if (length(m) < 2L && view %in% c("2d", "3d")) shinyWidgets::updateRadioGroupButtons(session, "view", selected = "volcano")
-      if (length(m) == 2L && identical(view, "3d")) shinyWidgets::updateRadioGroupButtons(session, "view", selected = "2d")
+      view <- shiny::isolate(input$view) %||% "2d"
+      # QA 2026-12-14 06: a contrast without p-values never opens as a volcano; the volcano comes back for a tested one
+      tested <- any(index()$tested)
+      to <- differential_view_for(view, tested, length(m), restore = shiny::isolate(auto_ma()))
+      auto_ma(identical(to, "ma") && !tested && (!identical(view, "ma") || shiny::isolate(auto_ma())))
+      if (!identical(to, view)) {
+        shinyWidgets::updateRadioGroupButtons(session, "view", selected = to)
+        view <- to
+      }
       # QA-02: measures of a share link (dmeasures = mx[,my[,mz]]) once, when the contrast has them
       want <- shiny::isolate(pending$measures)
       pending$measures <- NULL
@@ -696,6 +723,7 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
     }) |> shiny::bindEvent(index()$contrast_id[1], index()$study[1], paste(index()$measure, collapse = ","))
     # Sensible x when switching between 1D and 2D / 3D
     shiny::observe({
+      if (!identical(input$view, "ma")) auto_ma(FALSE)  # the user left the automatic MA
       m <- shiny::isolate(index()$measure)
       d <- differential_default_measures(m, if (input$view %in% c("2d", "3d")) input$view else "volcano")
       # keep the measure when it stays valid for a 1D view; 2D / 3D start from their default axes

@@ -207,7 +207,8 @@ differential_plot_1d <- function(w, m, view = c("volcano", "ma"), alpha = 0.05, 
   sig <- is.finite(padj) & padj < alpha & abs(v) >= min_lfc
   classes <- if (!tested) rep("Effect size only", nrow(w)) else ifelse(sig & v > 0, "Up", ifelse(sig & v < 0, "Down", "Not significant"))
   shrunk <- differential_uses_shrunk(w, m, use_shrunk)
-  if (view == "volcano" && !tested) view <- "ma"
+  as_ma <- view == "volcano" && !tested
+  if (as_ma) view <- "ma"
   if (view == "ma" && !any(is.finite(mean))) { x <- rank(v, ties.method = "first"); xt <- list(title = list(text = "Genes ranked by effect")) } else
     if (view == "ma") { x <- mean + 1; xt <- list(title = list(text = "Mean normalised count + 1"), type = "log") }
   if (view == "volcano") {
@@ -233,7 +234,8 @@ differential_plot_1d <- function(w, m, view = c("volcano", "ma"), alpha = 0.05, 
     xr <- range(x[ok])
     shapes <- list(differential_line(xr[1], xr[2], min_lfc, min_lfc), differential_line(xr[1], xr[2], -min_lfc, -min_lfc))
   }
-  sub <- if (!tested) "No replicates in an arm: effect sizes only, no p-values" else
+  sub <- if (!tested) paste0(if (as_ma) "Volcano needs p-values, shown as MA. " else "",
+                             "No replicates in an arm: effect sizes only, no p-values, no significance") else
     sprintf("%s up, %s down at FDR %s%s (BH, of %s tested genes)", format(sum(classes == "Up"), big.mark = ","),
             format(sum(classes == "Down"), big.mark = ","), format(alpha),
             if (min_lfc > 0) sprintf(" and |log2 FC| ≥ %s", format(min_lfc)) else "", format(sum(is.finite(padj)), big.mark = ","))

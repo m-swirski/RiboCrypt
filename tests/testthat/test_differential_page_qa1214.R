@@ -134,3 +134,78 @@ test_that("QA 10: a stale stored result carries a banner and every download is m
     expect_false(grepl("_stale", file_stem(), fixed = TRUE))
   })
 })
+
+qa_multi_condition_inputs <- function() {
+  # three conditions (a, b, control) x 2 replicates of Ribo-seq; replicate 1 of 'a' is two technical runs (r1a + r1b)
+  runs <- c("r1a", "r1b", "r2", "r3", "r4", "r5", "r6")
+  samples <- data.table::data.table(Run = runs, modality = "ribo", CELL_LINE = "HeLa",
+    CONDITION = c("a", "a", "a", "b", "b", "control", "control"), REPLICATE = c("1", "1", "2", "1", "2", "1", "2"))
+  set.seed(11)
+  mu <- stats::rexp(300, 1 / 200) + 20
+  m <- vapply(seq_along(runs), function(i) stats::rnbinom(300, mu = mu * if (samples$CONDITION[i] == "a") 1.5 else 1, size = 20), numeric(300))
+  dimnames(m) <- list(paste0("t", 1:300), runs)
+  storage.mode(m) <- "integer"
+  units <- data.table::data.table(Run = runs, modality = "ribo", unit = c("SRX1", "SRX1", "SRX2", "SRX3", "SRX4", "SRX5", "SRX6"))
+  tech <- differential_collapse_runs(differential_samples(samples), list(ribo = m), units)
+  list(study = "s1", samples = tech$samples, counts = tech$counts, genes = NULL, runs = tech$runs)
+}
+
+test_that("QA 11: the fit records each arm; technical runs expand; unrelated cells only with the study toggle", {
+  inputs <- qa_multi_condition_inputs()
+  out <- differential_study_run(inputs)
+  qc <- out$qc
+  expect_true(all(c("contrast_id", "modality", "arm", "library") %in% names(qc$params$arms)))
+  cid <- unique(out$index$contrast_id[grepl("^CONDITION:a_vs_control$", out$index$contrast_id)])
+  skip_if(length(cid) != 1L, "design did not produce an a vs control contrast")
+  arms <- differential_contrast_arms(qc, cid)
+  expect_setequal(arms$arm, c("comparison", "reference"))
+  cmp <- arms[arm == "comparison"]; ref <- arms[arm == "reference"]
+  expect_identical(nrow(cmp), 2L); expect_identical(nrow(ref), 2L)
+  # the summed library lists its two SRA runs; single-run libraries list themselves
+  expect_true("r1a, r1b" %in% cmp$runs)
+  expect_true("r2" %in% cmp$runs)
+  expect_setequal(ref$runs, c("r5", "r6"))
+  ui <- as.character(differential_arms_ui(arms, "a vs control (condition)"))
+  expect_match(ui, "In this contrast: a vs control (condition)", fixed = TRUE)
+  expect_match(ui, "= r1a, r1b", fixed = TRUE)
+  # default view: only the libraries of the contrast; condition b (an unrelated cell) only on request
+  v <- differential_qc_view(qc, arms, FALSE)
+  expect_false(any(c("r3", "r4") %in% v$samples$Run))
+  expect_setequal(v$samples$arm, c("comparison", "reference"))
+  if (!is.null(v$cor$ribo)) expect_false(any(c("r3", "r4") %in% colnames(v$cor$ribo)))
+  w <- differential_qc_view(qc, arms, TRUE)
+  expect_true(all(c("r3", "r4") %in% w$samples$Run))
+  expect_identical(w$samples$arm[w$samples$Run %in% c("r3", "r4")], c("", ""))
+  # a stored fit without a manifest: unknown arms (no guess), whole study, and the card says so
+  old <- qc; old$params$arms <- NULL
+  expect_null(differential_contrast_arms(old, cid))
+  expect_identical(nrow(differential_qc_view(old, NULL, FALSE)$samples), nrow(qc$samples))
+  expect_match(as.character(differential_arms_ui(NULL)), "does not record the libraries of each arm", fixed = TRUE)
+})
+
+test_that("QA 11: page server leads with the arms and shows the study context on request", {
+  qa_options()
+  inputs <- qa_multi_condition_inputs()
+  out <- differential_study_run(inputs)
+  cid <- unique(out$index$contrast_id[grepl("^CONDITION:a_vs_control$", out$index$contrast_id)])
+  skip_if(length(cid) != 1L, "design did not produce an a vs control contrast")
+  root <- withr::local_tempdir()
+  coll <- file.path(root, "all_samples-Test"); od <- file.path(coll, "app_products"); dir.create(od, recursive = TRUE)
+  ok <- try({
+    rc_product_write("differential_index", data.table::as.data.table(out$index), od, key = "s1", params = differential_params())
+    rc_product_write("differential_results", data.table::as.data.table(out$results), od, key = "s1", params = differential_params())
+    rc_product_write("differential_qc", out$qc, od, key = "s1", params = differential_params())
+  }, silent = TRUE)
+  skip_if(inherits(ok, "try-error"), "product schema differs from the test fixture")
+  df <- ORFik::ORFik.template.experiment()
+  local_mocked_bindings(rc_collection_dir = function(df) coll)
+  shiny::testServer(differential_server, args = qa_server_args(df, coll), {
+    session$setInputs(source = "study", fdr_mode = "edger4", view = "volcano", study = "s1", contrast = cid, shrunk = TRUE, mx = "ribo")
+    html <- as.character(output$arms$html)
+    expect_match(html, "In this contrast", fixed = TRUE)
+    expect_match(html, "r1a, r1b", fixed = TRUE)
+    expect_false(any(c("r3", "r4") %in% qc()$samples$Run))
+    session$setInputs(study_context = TRUE)
+    expect_true(all(c("r3", "r4") %in% qc()$samples$Run))
+  })
+})

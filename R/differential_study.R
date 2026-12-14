@@ -551,10 +551,14 @@ differential_study_compute <- function(samples, counts, genes = NULL, study = ""
     cors[[m]] <- q$cor; pvar[[m]] <- q$var
   }
   for (f in names(fits)) if (!is.null(fits[[f]])) disp[[f]] <- differential_dispersion_summary(fits[[f]])
+  # QA 2026-12-14 11: the libraries of each arm, recorded at fit time (the page lists them; never rebuilt from
+  # today's metadata). Technical runs of a library are in params$technical_runs (differential_study_run()).
+  arm_manifest <- if (nrow(arms)) as.data.frame(unique(arms[, .(contrast_id, modality, arm, library = Run)])) else
+    data.frame(contrast_id = character(), modality = character(), arm = character(), library = character())
   qc <- list(samples = as.data.frame(data.table::rbindlist(qs)), dispersion = disp, cor = cors, pca_var = pvar,
              params = c(differential_params(alpha, max_contrasts, min_count),
                         list(study = study, dropped_contrasts = des$dropped, notes = notes,
-                             versions = differential_versions())))
+                             versions = differential_versions(), arms = arm_manifest, arms_version = 1L)))
   list(index = index, results = results, qc = qc)
 }
 

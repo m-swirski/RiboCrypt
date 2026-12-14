@@ -201,6 +201,81 @@ differential_stamp_stale <- function(tab, stale) {
   out
 }
 
+#' Libraries of the two arms of a study contrast (QA 2026-12-14 11)
+#'
+#' From the arm manifest the fit recorded (qc params `arms`); technical runs summed into a library
+#' (qc params `technical_runs`: Run, modality, library) are expanded. Stored fits built before the
+#' manifest return NULL: the arms are then unknown, never guessed from today's metadata.
+#' @param qc qc product of the study (list with `params`)
+#' @param contrast character(1), contrast_id
+#' @return NULL or data.table(modality, arm ("comparison" / "reference"), library, runs (SRA runs, ", "-separated))
+#' @keywords internal
+differential_contrast_arms <- function(qc, contrast) {
+  a <- qc$params[["arms"]]  # [[ ]]: no partial match of arms_version
+  if (is.null(a) || !NROW(a)) return(NULL)
+  a <- data.table::as.data.table(a)[contrast_id == contrast]
+  if (!nrow(a)) return(NULL)
+  tech <- qc$params[["technical_runs"]]
+  tech <- if (is.null(tech) || !NROW(tech)) data.table::data.table(Run = character(), modality = character(), library = character()) else
+    data.table::as.data.table(tech)
+  runs <- vapply(seq_len(nrow(a)), function(i) {
+    r <- tech$Run[tech$library == a$library[i] & tech$modality == a$modality[i]]
+    paste(if (length(r)) sort(r) else a$library[i], collapse = ", ")
+  }, character(1))
+  out <- data.table::data.table(modality = a$modality, arm = ifelse(a$arm == "cmp", "comparison", "reference"),
+                                library = a$library, runs = runs)
+  out[order(match(modality, names(differential_modalities())), arm != "comparison", library)]
+}
+
+#' "In this contrast" card: exact libraries and runs per arm and modality
+#' @param arms differential_contrast_arms() or NULL
+#' @param label character, contrast label ("a vs b (condition)")
+#' @keywords internal
+differential_arms_ui <- function(arms, label = "") {
+  if (is.null(arms)) return(shiny::div(class = "rc-diff-arms rc-diff-arms-unknown", style = "font-size:12px; color:#a8641a; margin:6px 0;",
+    "This stored fit does not record the libraries of each arm (it was built before arm manifests): the panels show the whole study. ",
+    "'Update plot' on a stale or live study records them."))
+  lab <- differential_modalities()
+  rows <- lapply(unique(arms$modality), function(m) {
+    d <- arms[modality == m]
+    arm_line <- function(a) {
+      x <- d[arm == a]
+      if (!nrow(x)) return(NULL)
+      tech <- x$runs != x$library
+      shiny::tags$div(shiny::tags$b(sprintf("%s (%d librar%s): ", if (a == "comparison") "Comparison" else "Reference", nrow(x), if (nrow(x) == 1L) "y" else "ies")),
+                      paste(ifelse(tech, sprintf("%s = %s", x$library, x$runs), x$library), collapse = "; "))
+    }
+    shiny::tags$div(style = "margin-bottom:4px;", shiny::tags$i(lab[[m]] %||% m), arm_line("comparison"), arm_line("reference"))
+  })
+  shiny::div(class = "rc-diff-arms rc-diff-card",
+             shiny::tags$b(paste0("In this contrast", if (nzchar(label)) paste0(": ", label))),
+             shiny::tags$small(style = "color:#6b6a66; margin-left:6px;", "(technical runs summed into one library are listed after '=')"),
+             rows)
+}
+
+#' The study QC restricted to the libraries of the contrast (default) or the whole study
+#' @param qc qc product
+#' @param arms differential_contrast_arms() or NULL (unknown: whole study)
+#' @param context logical, show the whole study
+#' @return qc with `samples` (column `arm` added: comparison / reference / "" outside the contrast) and `cor` restricted
+#' @keywords internal
+differential_qc_view <- function(qc, arms, context = FALSE) {
+  s <- data.table::as.data.table(qc$samples)
+  key <- function(run, mod) paste(mod, run, sep = "\r")
+  arm_v <- if (is.null(arms)) rep("", nrow(s)) else arms$arm[match(key(s$Run, s$modality), key(arms$library, arms$modality))]
+  arm_v[is.na(arm_v)] <- ""
+  data.table::set(s, j = "arm", value = arm_v)
+  if (!is.null(arms) && !isTRUE(context)) {
+    s <- s[nzchar(arm)]
+    qc$cor <- lapply(stats::setNames(names(qc$cor), names(qc$cor)), function(m) {
+      x <- qc$cor[[m]]; keep <- intersect(colnames(x), s$Run[s$modality == m])
+      if (is.null(x) || length(keep) < 2L) NULL else x[keep, keep, drop = FALSE]
+    })
+  }
+  qc$samples <- as.data.frame(s)
+  qc
+}
+
 #' Summary line of a contrast: arms, model and tests per measure
 #' @param rows index rows of the contrast (shown measures)
 #' @keywords internal
@@ -462,9 +537,11 @@ differential_ui <- function(id) {
                         spin(rc_table_output(ns("table")))),
         shiny::tabPanel("Samples and model", icon = shiny::icon("sliders"),
           shiny::div(style = "display:flex; gap:10px; align-items:flex-start; justify-content:space-between;",
-            shiny::helpText("Sanity checks of the study: the libraries the models used, their normalisation and whether replicates agree."),
+            shiny::helpText("Sanity checks of the contrast: the libraries of its two arms, their normalisation and whether replicates agree."),
             shiny::div(style = "flex:0 0 auto;", rc_export_ui(ns("export_qc"), label = "Download"))),
-          shiny::h5("PCA of the libraries (log2 normalised counts, 500 most variable genes; open circles: not in a model)"),
+          shiny::uiOutput(ns("arms")),
+          shiny::checkboxInput(ns("study_context"), "Show the whole study (libraries outside this contrast)", FALSE),
+          shiny::h5("PCA of the libraries (log2 normalised counts of the study, 500 most variable genes; open circles: not in a model)"),
           spin(plotly::plotlyOutput(ns("pca"), height = "360px")),
           shiny::fluidRow(
             shiny::column(6, shiny::h5("Library sizes used (reads counted in the region)"), spin(plotly::plotlyOutput(ns("libsizes"), height = "320px"))),
@@ -959,7 +1036,15 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       })
 
     # Samples and model
-    qc <- shiny::reactive({ shiny::req(input$source == "study"); study()$qc() })
+    qc_all <- shiny::reactive({ shiny::req(input$source == "study"); study()$qc() })
+    # QA 2026-12-14 11: the panels lead with the exact arms of the contrast; the whole study is a deliberate toggle
+    arms <- shiny::reactive({ shiny::req(input$source == "study", input$contrast); differential_contrast_arms(qc_all(), input$contrast) })
+    qc <- shiny::reactive(differential_qc_view(qc_all(), arms(), isTRUE(input$study_context)))
+    output$arms <- shiny::renderUI({
+      need_study()
+      i <- index()
+      differential_arms_ui(arms(), if (nrow(i)) i$label[1] else "")
+    })
     need_study <- function() shiny::validate(shiny::need(input$source == "study", "Sanity plots are shown for study contrasts."))
     contrast_runs <- shiny::reactive(qc()$samples)
     output$pca <- rc_render_plotly({ need_study(); p <- differential_plot_pca(qc()$samples, qc()$pca_var); shiny::validate(shiny::need(!is.null(p), "Too few libraries for a PCA.")); p })

@@ -14,7 +14,7 @@
 #' @param groups named list of character vectors of Run ids (disjoint), or a
 #' character vector of Run ids (becomes one group named by `label`)
 #' @param organism character, scientific name
-#' @param source one of "metadata", "umap", "cluster", "saved", "upload", "manual", "all"
+#' @param source one of "metadata", "umap", "cluster", "saved", "upload", "manual", "all", "pathway"
 #' @param label character, display name of the subset
 #' @param recipe list describing how the subset was made (filters, split column, ...)
 #' @param modality character, default "RFP"
@@ -27,7 +27,7 @@
 #' @keywords internal
 rc_subset <- function(groups, organism, source = "manual", label = "Subset",
                       recipe = list(), modality = "RFP", colours = NULL) {
-  sources <- c("metadata", "umap", "cluster", "saved", "upload", "manual", "all")
+  sources <- c("metadata", "umap", "cluster", "saved", "upload", "manual", "all", "pathway")
   source <- match.arg(source, sources)
   if (is.character(groups)) groups <- stats::setNames(list(groups), label)
   groups <- lapply(groups, function(x) unique(as.character(x[!is.na(x) & nzchar(x)])))

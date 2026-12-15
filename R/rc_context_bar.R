@@ -49,7 +49,7 @@ rc_context_gene_value <- function(x, gene_index = NULL) {
 #' @noRd
 rc_subset_source_label <- function(source) {
   labels <- c(metadata = "Metadata filter", umap = "UMAP selection", cluster = "Clusters", saved = "Saved subset",
-              upload = "Uploaded list", manual = "Manual selection", all = "All libraries")
+              upload = "Uploaded list", manual = "Manual selection", all = "All libraries", pathway = "Pathway rule")
   if (is.null(source) || !source %in% names(labels)) "Selection" else unname(labels[[source]])
 }
 

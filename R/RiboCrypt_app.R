@@ -211,7 +211,8 @@ RiboCrypt_app <- function(
       navbarMenu("Global / differential", icon = icon("globe"),
         rc_with_share_link(global_ui("global"), "share_global"),
         analysis_tabs$translation,  # old "Differential expression" tab: redirected to global (C, T13)
-        rc_with_share_link(codon_atlas_ui("codon_atlas"), "share_codon_atlas")),
+        rc_with_share_link(codon_atlas_ui("codon_atlas"), "share_codon_atlas"),
+        pathways_ui("pathways")),  # paper Fig. 6 (unpublished: experimental unlock, pathways_data.R)
       rc_with_share_link(predicted_translons_ui("predicted_translons", predicted_translons_experiments(all_exp)),
                          "share_translons"),
       rc_with_share_link(qc_explorer_ui("qc"), "share_qc"),
@@ -386,6 +387,10 @@ RiboCrypt_app <- function(
                                    metadata = metadata, request = v2$request)
           rc_connect_level(v2, ca, session = session, level = "codon_atlas")
         })
+        on_first_tab(input, "pathways", function() {
+          pw <- pathways_server("pathways", subset = v2$subset, collection = level_collection, metadata = metadata, state = v2)
+          rc_connect_level(v2, pw, session = session)
+        })
         on_first_tab(input, "stop_atlas", function() {  # phase 3 F3
           sa <- stop_atlas_server("stop_atlas", subset = v2$subset, collection = level_collection,
                                   metadata = metadata, request = v2$request)
@@ -423,7 +428,7 @@ RiboCrypt_app <- function(
       }
       all_exp_full <- all_exp
       on_first_tab(input, c("MegaBrowser", "Observatory", "metalocus", "global", "ortholog", "qc",
-                            "Predicted Translons", "codon_atlas", "gene_card", "stop_atlas", "tis_atlas"), function() {
+                            "Predicted Translons", "codon_atlas", "gene_card", "stop_atlas", "tis_atlas", "pathways"), function() {
         collection_pages(input, output, session,
                          df = df_meta,
                          all_exp = all_exp_meta,

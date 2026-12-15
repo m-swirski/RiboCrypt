@@ -28,8 +28,10 @@ pathways_enabled <- function(session = shiny::getDefaultReactiveDomain()) {
 #' @keywords internal
 pathways_file <- function(collection_dir, collection_name, file, root = getOption("RiboCrypt.pathways")) {
   if (!is.null(root) && length(root) == 1L && !is.na(root) && length(collection_name) == 1L) {
-    p <- file.path(path.expand(root), collection_name, "app_products", file)
-    if (file.exists(p)) return(p)
+    for (sub in c("collections", "")) {   # builder staging layout: <root>/collections/<collection>/app_products/
+      p <- file.path(path.expand(root), sub, collection_name, "app_products", file)
+      if (file.exists(p)) return(p)
+    }
   }
   rc_collection_product_path(collection_dir, file)
 }
@@ -81,7 +83,14 @@ pathways_module_labels <- function(modules, tab = NULL) {
   lab <- if (!is.null(tab) && all(c("module", "label") %in% names(tab))) tab$label[match(modules, tab$module)] else NULL
   if (is.null(lab)) lab <- rep(NA_character_, length(modules))
   lab[is.na(lab)] <- modules[is.na(lab)]
-  stats::setNames(lab, modules)
+  stats::setNames(pathways_relabel(modules, lab), modules)
+}
+
+#' Display labels of the paper figure (06i relabels the stored module labels)
+#' @keywords internal
+pathways_relabel <- function(module, label) {
+  fig <- c(TOP_nonRP = "5\u2032TOP, non-RP", ER_UPR = "ER stress (UPR)", OXPHOS = "Nuclear OXPHOS")
+  ifelse(module %in% names(fig), fig[module], label)
 }
 
 #' Score types of the library scores
@@ -111,6 +120,7 @@ pathways_species_order <- function(species) {
 #' @keywords internal
 pathways_atlas_grid <- function(atlas) {
   a <- data.table::copy(atlas)
+  a[, label := pathways_relabel(module, label)]
   mods <- unique(a[, .(module, label, group)])
   grp_order <- c("Translation machinery", "Stress response", "Organelle and metabolism", "Proliferation")
   mods[, g := match(group, grp_order)]
@@ -118,9 +128,9 @@ pathways_atlas_grid <- function(atlas) {
   mods[, o := match(module, ref)]
   data.table::setorder(mods, g, o, na.last = TRUE)
   mods[, x := seq_len(.N)]
-  sp <- pathways_species_order(unique(a$sp))
+  sp_order <- pathways_species_order(unique(a$sp))   # not named `sp`: inside a[...] that is the column
   a[, x := mods$x[match(module, mods$module)]]
-  a[, y := match(sp, rev(sp))]
+  a[, y := match(sp, rev(sp_order))]
   a[, prok_rp := module == "RP" & clade %in% c("Bacteria", "Archaea")]
   a[, cov := pmin(data.table::fcoalesce(coverage, 0), 1)]
   a[, hover := sprintf("<b>%s</b> · %s<br>%s%s%s", sp, label, state,
@@ -129,7 +139,7 @@ pathways_atlas_grid <- function(atlas) {
                                                            as.integer(n_genes), round(100 * coverage),
                                                            ifelse(is.na(n_st), "", sprintf("<br>%d studies with >= 6 libraries", as.integer(n_st))))))]
   a[!is.na(absent_reason), hover := paste0(hover, "<br><i>", absent_reason, "</i>")]
-  list(cells = a[], modules = mods[], species = sp)
+  list(cells = a[], modules = mods[], species = sp_order)
 }
 
 #' Fig. 6 module order (columns)
@@ -196,9 +206,9 @@ pathways_atlas_plot <- function(atlas, active = NULL, is_phone = FALSE) {
   ann <- lapply(seq_len(nrow(grp)), function(i) list(x = (grp$x0[i] + grp$x1[i]) / 2, y = 0.1, yref = "y", xref = "x", yanchor = "top",
                                                      text = grp$group[i], showarrow = FALSE, font = list(size = 11, color = "#555555")))
   plotly::layout(p,
-    xaxis = list(tickvals = mods$x, ticktext = mods$label, tickangle = -40, side = "top", range = c(0.4, nrow(mods) + 0.6),
+    xaxis = list(title = "", tickvals = mods$x, ticktext = mods$label, tickangle = -40, side = "top", range = c(0.4, nrow(mods) + 0.6),
                  showgrid = FALSE, zeroline = FALSE, fixedrange = TRUE, tickfont = list(size = if (is_phone) 9 else 11)),
-    yaxis = list(tickvals = seq_along(sp), ticktext = ticks, range = c(-0.6, length(sp) + 1), showgrid = FALSE, zeroline = FALSE,
+    yaxis = list(title = "", tickvals = seq_along(sp), ticktext = ticks, range = c(-0.6, length(sp) + 1), showgrid = FALSE, zeroline = FALSE,
                  fixedrange = TRUE, tickfont = list(size = if (is_phone) 9 else 12)),
     shapes = c(stripes, lines), annotations = ann, hovermode = "closest", dragmode = FALSE,
     margin = list(l = 10, r = 10, t = 10, b = 10), plot_bgcolor = "rgba(0,0,0,0)", paper_bgcolor = "rgba(0,0,0,0)") |>

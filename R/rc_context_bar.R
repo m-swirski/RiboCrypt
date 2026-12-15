@@ -69,6 +69,7 @@ rc_subset_describe <- function(x) {
   }
   if (is.character(r$split) && length(r$split) == 1L && nzchar(r$split)) parts <- c(parts, paste("split by", r$split))
   if (is.character(r$level) && length(r$level) == 1L) parts <- c(parts, paste("lasso on", r$level))
+  if (is.character(r$rule) && length(r$rule) == 1L && nzchar(r$rule)) parts <- c(parts, r$rule)  # Pathways > Select by pathway
   if (is.numeric(r$n_input)) parts <- c(parts, paste(r$n_input, "lines uploaded"))
   paste0(rc_subset_source_label(x$source), if (length(parts)) paste0(": ", paste(parts, collapse = "; ")) else "")
 }

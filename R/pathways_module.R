@@ -12,8 +12,8 @@ pathways_ui <- function(id = "pathways", label = "Pathways") {
     shiny::div(class = "pw-clause",
       if (i > 1L) shiny::checkboxInput(ns(paste0("use", i)), "and", FALSE) else shiny::tags$span(class = "pw-and", "Libraries with"),
       shiny::selectInput(ns(paste0("mod", i)), NULL, choices = NULL, width = "210px"),
-      shiny::selectInput(ns(paste0("type", i)), NULL, choices = pathways_score_types(), width = "200px"),
-      shiny::selectInput(ns(paste0("op", i)), NULL, width = "130px",
+      shiny::selectInput(ns(paste0("type", i)), NULL, choices = pathways_score_types(), width = "250px"),
+      shiny::selectInput(ns(paste0("op", i)), NULL, width = "160px",
                          choices = c(`in the top %` = "top", `in the bottom %` = "bottom", `above` = "above", `below` = "below"),
                          selected = if (i == 2L) "bottom" else "top"),
       shiny::numericInput(ns(paste0("val", i)), NULL, value = if (i == 1L) 10 else 50, width = "90px"))
@@ -208,7 +208,7 @@ pathways_server <- function(id = "pathways", subset = shiny::reactive(NULL), col
       g <- tryCatch(rule_groups(), error = function(e) list())
       if (!length(g)) { shiny::showNotification("No library matches these rules.", type = "warning"); return() }
       subset_out(rc_subset(g, organism(), source = "pathway", label = paste("Pathways:", rule_label()),
-                           recipe = list(level = "pathways", clauses = clauses(), mode = input$mode, scope = input$scope,
+                           recipe = list(rule = rule_label(), clauses = clauses(), mode = input$mode, scope = input$scope,
                                          elongation_only = isTRUE(input$elong))))
       shiny::showNotification(sprintf("Active selection: %s", paste(sprintf("%s (%d)", names(g), lengths(g)), collapse = ", ")), type = "message")
     })

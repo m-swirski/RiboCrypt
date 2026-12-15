@@ -26,7 +26,7 @@ pw_toy_atlas <- function() {
 
 pw_toy_root <- function(env = parent.frame()) {
   root <- withr::local_tempdir(.local_envir = env)
-  d <- file.path(root, "all_samples-Homo_sapiens", "app_products"); dir.create(d, recursive = TRUE)
+  d <- file.path(root, "collections", "all_samples-Homo_sapiens", "app_products"); dir.create(d, recursive = TRUE)
   fst::write_fst(pw_toy_scores(), file.path(d, "pathway_library_scores.fst"))
   fst::write_fst(data.frame(sp = "Homo sapiens", module = c("RP", "ISR"), label = c("Ribosomal proteins", "ISR (ATF4 targets)"),
                             null_mean = 0.01, evaluated = TRUE), file.path(d, "pathway_coupling.fst"))
@@ -100,6 +100,11 @@ test_that("atlas grid: columns in Fig. 6 order, species in tree order, plot buil
   expect_identical(g$modules$module, c("RP", "ISR"))
   expect_identical(g$species[1], "Homo sapiens")
   expect_identical(utils::tail(g$species, 1), "Escherichia coli")
+  # every species has its own row (top = first species); regression: `sp` inside a[...] is the column
+  expect_equal(g$cells[, data.table::uniqueN(y), by = sp]$V1, rep(1L, 3))
+  expect_equal(g$cells[sp == "Homo sapiens", unique(y)], 3L)
+  expect_equal(g$cells[sp == "Escherichia coli", unique(y)], 1L)
+  expect_identical(pathways_relabel(c("ER_UPR", "RP"), c("ER chaperones / UPR", "Ribosomal proteins")), c("ER stress (UPR)", "Ribosomal proteins"))
   p <- plotly::plotly_build(pathways_atlas_plot(a, active = "Homo sapiens"))
   cds <- unlist(lapply(p$x$data, `[[`, "customdata"))
   expect_true("Homo sapiens|ISR" %in% cds)
@@ -144,6 +149,7 @@ test_that("server: locked without unlock; unlocked builds a subset from a rule",
     out <- session$returned$subset_out()
     expect_s3_class(out, "rc_subset")
     expect_identical(out$source, "pathway")
+    expect_match(rc_subset_describe(out), "^Pathway rule: ISR")
     expect_equal(unname(lengths(out$groups[out$order])), c(6L, 18L))
   })
 })

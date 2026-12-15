@@ -15,6 +15,7 @@ qc_request_target <- function(r) {
   run <- one(r$run); study <- one(r$study)
   # QA-12: a link to the Read lengths tab (tab=readlengths) opens that tab
   if (identical(one(r$tab), "readlengths")) return(list(run = run, study = study, tab = "readlengths"))
+  if (identical(one(r$tab), "oligos")) return(list(run = run, study = study, tab = "oligos"))  # Depletion oligos tab
   if (is.null(run) && is.null(study)) return(list(run = NULL, study = NULL, tab = "collection"))
   list(run = run, study = study, tab = if (!is.null(run)) "library" else "study")
 }
@@ -206,7 +207,8 @@ qc_explorer_ui <- function(id, label = "QC") {
     bslib::layout_columns(col_widths = c(4, 4, 4),
       shiny::radioButtons(ns("scope"), "Libraries", c(`All in collection` = "all", `Active subset` = "subset"), inline = TRUE),
       shiny::selectInput(ns("grade_by"), "Grades by", c(Year = "YEAR", Inhibitor = "INHIBITOR", Study = "study",
-                                                         `Cell line` = "CELL_LINE", Tissue = "TISSUE")),
+                                                         `Cell line` = "CELL_LINE", Tissue = "TISSUE",
+                                                         Adapter = "adapter")),
       shiny::selectInput(ns("hist_metric"), "Distribution of", choices = NULL)),
     shiny::uiOutput(ns("collection_tiles")),
     bslib::layout_columns(col_widths = c(6, 6),
@@ -223,7 +225,9 @@ qc_explorer_ui <- function(id, label = "QC") {
     bslib::accordion(open = FALSE, bslib::accordion_panel("How grades are defined", shiny::uiOutput(ns("grade_help")))))
   bslib::nav_panel(label, value = id, icon = shiny::icon("clipboard-check"), qc_explorer_css(),
                    shiny::div(class = "rc-qc", bslib::navset_card_underline(id = ns("tabs"), library_tab, study_tab, collection_tab,
-                     bslib::nav_panel("Read lengths", value = "readlengths", icon = shiny::icon("ruler-horizontal"), readlength_explorer_ui(ns("readlengths"))))))  # phase 3 F3
+                     bslib::nav_panel("Read lengths", value = "readlengths", icon = shiny::icon("ruler-horizontal"), readlength_explorer_ui(ns("readlengths"))),  # phase 3 F3
+                     bslib::nav_panel("Depletion oligos", value = "oligos", icon = shiny::icon("filter"),
+                                      qc_depletion_oligos_ui(ns("oligos"))))))
 }
 
 #' Colour of the "Subset group" scatter colouring: the selection's groups in their order and colours,
@@ -519,6 +523,9 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
       bslib::nav_select("tabs", "library", session = session)
     }, collection = collection, request = request)
 
+    # ---- Depletion oligos (massiveNGSpipe::oligo_candidates_update tables in <collection>/QC/) ----
+    oligo_tables <- qc_depletion_oligos_server("oligos", collection, is_phone)
+
     # ---- Collection ----
     subset_hash <- shiny::reactive(rc_subset_display_key(subset()))  # libraries + group names, order, colours
     scoped <- shiny::reactive({
@@ -543,9 +550,18 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
       if (length(msgs)) shiny::div(class = "alert alert-secondary", lapply(msgs, shiny::p))
     })
     output$collection_tiles <- shiny::renderUI(qc_grade_tiles(scoped()$grade))
-    output$grade_bars <- rc_render_plotly(qc_grade_bar_plot(scoped(), shiny::req(input$grade_by),
+    # "Adapter" groups by the 3' adapter of the depletion-oligo product (grades themselves are unchanged)
+    grade_table <- shiny::reactive({
+      by <- shiny::req(input$grade_by)
+      if (!identical(by, "adapter")) return(scoped())
+      t <- data.table::copy(scoped())
+      t[, adapter := qc_oligo_adapter_of(Run, oligo_tables())]
+      t
+    })
+    output$grade_bars <- rc_render_plotly(qc_grade_bar_plot(grade_table(), shiny::req(input$grade_by),
                                                                 if (is_phone) 12L else 30L)) |>
-      shiny::bindCache(data()$key, subset_hash(), input$scope, input$grade_by, is_phone)
+      shiny::bindCache(data()$key, subset_hash(), input$scope, input$grade_by, is_phone,
+                       if (identical(input$grade_by, "adapter")) oligo_tables()$key)
     output$histogram <- rc_render_plotly({
       m <- shiny::req(input$hist_metric)
       th <- qc_grade_thresholds()

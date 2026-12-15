@@ -79,6 +79,11 @@ test_that("QC explorer server renders library, study and collection views and em
     expect_match(output$grade_bars, "bar")
     expect_match(output$scatter, "scattergl")
     expect_null(session$returned$subset_out())
+    # Grades by Adapter (depletion-oligo product absent here): one "NA" group, grades unchanged
+    grades_before <- data.table::copy(scoped()$grade)
+    session$setInputs(grade_by = "adapter")
+    expect_match(output$grade_bars, '"NA"', fixed = TRUE)
+    expect_identical(scoped()$grade, grades_before)
   })
 })
 

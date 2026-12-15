@@ -383,6 +383,7 @@ rc_level_current_views <- function(input, state) {
       if (identical(input[["qc-tabs"]], "readlengths")) return(rc_view_request("qc", tab = "readlengths",
         settings = readlength_share_settings(input[["qc-readlengths-value"]], input[["qc-readlengths-group_by"]],
                                              input[["qc-readlengths-sort_by"]])))  # QA round 3, 07
+      if (identical(input[["qc-tabs"]], "oligos")) return(rc_view_request("qc", tab = "oligos"))  # Depletion oligos tab
       if (ok(input[["qc-run"]])) rc_view_request("qc", run = input[["qc-run"]], settings = rc_link_capture("qc", input, "library")) else rc_view_request("qc")
     }))
 }

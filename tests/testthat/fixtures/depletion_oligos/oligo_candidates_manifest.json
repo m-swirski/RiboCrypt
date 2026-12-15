@@ -1,0 +1,21 @@
+{
+  "product": "depletion oligo candidates",
+  "function_name": "massiveNGSpipe::oligo_candidates_update",
+  "version": "0.0.4.2",
+  "date_utc": "2026-12-15T15:08:50Z",
+  "collection": "all_samples-Homo_sapiens",
+  "organism": "Homo sapiens",
+  "rrna_fasta": "references/homo_sapiens/rrna_qc/v1/homo_sapiens_rRNA_qc_v1.fa",
+  "rrna_reference_kind": "rrna_qc",
+  "contaminant_index": "references/homo_sapiens/STAR_index/contaminants_genomeDir",
+  "top_n": 5000,
+  "rpf_lengths": [25, 35],
+  "min_share": 0.001,
+  "libraries": 40,
+  "libraries_with_collapsed": 22,
+  "libraries_used_for_shares": 22,
+  "libraries_with_fastp_json": 38,
+  "unique_sequences": 86255,
+  "rrna_peaks": 538,
+  "note": "QC only: shares are lower bounds from the top_n unique sequences per library; no read is removed from any pipeline output."
+}

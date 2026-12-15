@@ -31,7 +31,7 @@ rc_link_schema <- function() {
       qc_mapper = list(input = "qc-lib_mapper", choices = c("all", "unique"), default = "all", type = "radio", tab = "library"),
       qc_anchor = list(input = "qc-lib_anchor", choices = c("TIS", "TTS"), default = "TIS", type = "radio", tab = "library"),
       qc_scope = list(input = "qc-scope", choices = c("all", "subset"), default = "all", type = "radio", tab = "collection"),
-      qc_grade_by = list(input = "qc-grade_by", choices = c("YEAR", "INHIBITOR", "study", "CELL_LINE", "TISSUE"),
+      qc_grade_by = list(input = "qc-grade_by", choices = c("YEAR", "INHIBITOR", "study", "CELL_LINE", "TISSUE", "adapter"),
                          default = "YEAR", type = "select", tab = "collection"),
       qc_colour = list(input = "qc-colour", choices = c("grade", "group", "INHIBITOR"), default = "grade", type = "select",
                        tab = "collection"),

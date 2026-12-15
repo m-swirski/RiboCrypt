@@ -1,0 +1,6 @@
+kind,rank,sequence,width,label,n_libraries,n_studies,median_dimer_pct,median_too_short_pct,median_adapter_trimmed_pct,mean_share_supporting,max_share,frac_libraries
+adapter,1,AGATCGGAAGAG,12,3' adapter (fastp),19,18,0.184903327129662,3.78418011117191,98.6719838807018,,,
+adapter,2,TGGAATTCTCGG,12,3' adapter (fastp),7,7,0.0549031886117538,12.486392524491,98.6264110997062,,,
+adapter,3,CTGTAGGCACCA,12,3' adapter (fastp),2,2,,2.49279598998601,48.2363193203022,,,
+overrepresented_non_rRNA,1,TCGACTGCATAATTTGTGGTAGTGGGG,27,contaminant:ENST00000664186,5,5,,,,0.00311840576008982,0.00693219992742036,0.227272727272727
+overrepresented_non_rRNA,2,TCCCTGGTGGTCTAGTGGTTAGGATTCGG,29,contaminant:ENST00000666785,3,3,,,,0.00702151824401363,0.018679266930435,0.136363636363636

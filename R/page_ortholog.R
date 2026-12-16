@@ -201,6 +201,7 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
     # link audit 2026-12-16 (share gap 4): a comparison link (ov=) asks for this comparison; NULL for gene-only links
     link <- reactiveVal(NULL)
     link_rev <- reactiveVal(0L)  # a new link (the selection observers follow a link once, not its clearing)
+    link_targets_set <- reactiveVal(FALSE)  # the link's comparators were sent to the selector (the plot waits for it)
     link_inputs_ready <- reactiveVal(TRUE)
     observe({
       col <- tryCatch(ORFik::organism(collection()), error = function(e) NULL)
@@ -217,6 +218,7 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       requested_gene(c(r$locus$gene, r$locus$id))
       want <- ortholog_link_decode(r, isolate(min_rfp_default))
       link(want)
+      link_targets_set(FALSE)
       link_rev(isolate(link_rev()) + 1L)
       if (!is.null(want)) {
         link_inputs_ready(FALSE)
@@ -258,6 +260,7 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       # a comparison link names its species (also none): the default-species gate does not apply, its inputs must be in
       req(link_inputs_ready())
       lk <- link()
+      if (!is.null(lk)) req(link_targets_set())
       if (!is.null(lk) && !is.null(lk$ref_tx)) req(identical(input$ref_tx, lk$ref_tx) || !lk$ref_tx %in% names(ref_loci()))
       req(ortholog_plot_ready(wanted$gene, input$gene, input$targets, wanted$first_done || !is.null(lk), default_targets()))
       # "Add all": drawn once the client sent the new selection (not with the previous one)
@@ -287,7 +290,7 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
         others <- setdiff(organisms, ref_res()$organism)
         lk <- isolate(link())
         sel <- if (!is.null(lk)) intersect(lk$targets, others) else ortholog_default_targets(organisms, ref_res()$organism)
-        if (!is.null(lk)) wanted$targets <- sel
+        if (!is.null(lk)) { wanted$targets <- sel; link_targets_set(TRUE) }
         updateSelectizeInput(session, "targets", choices = others, selected = sel)
       }
     })
@@ -328,6 +331,7 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       if (!is.null(lk)) {  # the link's comparators (an empty list stays empty); one not offered here is reported after the plot
         sel <- intersect(lk$targets, p)
         wanted$targets <- sel
+        link_targets_set(TRUE)
       }
       # QA round 2, 01: a cutoff that leaves no species errored here (order(NULL)) and the update was lost, so the
       # count, the choices and the below-cutoff selection stayed; an empty pool now empties choices and selection

@@ -7,7 +7,7 @@
 rc_level_tabs <- function() c(single_locus = "MegaBrowser", meta_loci = "metalocus", global = "global",
                               translons = "Predicted Translons", qc = "qc", data = "Studies",
                               codon_atlas = "codon_atlas", gene_card = "gene_card", select = "Observatory",
-                              stop_atlas = "stop_atlas", tis_atlas = "tis_atlas", census = "census")
+                              stop_atlas = "stop_atlas", tis_atlas = "tis_atlas")
 
 #' Navbar tab opened by the level chooser of Select ("Single locus", "Meta-loci", ...)
 #'

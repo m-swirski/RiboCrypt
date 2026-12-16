@@ -163,7 +163,7 @@ rc_share_preview <- function(r) {
   fmt <- function(n) format(n, big.mark = ",")
   page <- if (identical(r$level, "single_locus")) c(megabrowser = "Heatmap", browser = "Tracks", ortholog = "Orthologs")[[r$target]] else
     c(meta_loci = "Meta-loci", global = "Global", translons = "Translons", qc = "QC", data = "Studies", codon_atlas = "Codon atlas",
-      gene_card = "Gene card", select = "Select", stop_atlas = "Stop codons", tis_atlas = "Start codons", census = "Atlas in numbers")[[r$level]]
+      gene_card = "Gene card", select = "Select", stop_atlas = "Stop codons", tis_atlas = "Start codons")[[r$level]]
   parts <- c(page, r$organism, r$locus$id, if (!is.null(r$locus_set)) paste0(r$locus_set$source, ":", r$locus_set$id %||% ""),
              r$study, r$run, r$translon, r$tab)
   if (!is.null(r$subset)) {
@@ -188,7 +188,6 @@ rc_share_preview <- function(r) {
   }
   if (!is.null(st$tsearch)) parts <- c(parts, sprintf("search \"%s\"", st$tsearch))
   if (!is.null(st$torder)) parts <- c(parts, paste("sorted", st$torder))
-  if (!is.null(st$census_by)) parts <- c(parts, paste("by", tolower(st$census_by)))
   if (!is.null(st$ml_window)) parts <- c(parts, paste("window", st$ml_window))
   parts <- parts[!is.na(parts) & nzchar(parts)]
   paste(parts, collapse = " · ")

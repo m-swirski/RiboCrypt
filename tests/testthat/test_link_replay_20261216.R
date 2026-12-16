@@ -176,21 +176,16 @@ test_that("3 Orthologs: comparison link carries reference / target isoforms and 
 })
 
 # ---------------------------------------------------------------------------------------------- 3 Atlas in numbers, Study
-test_that("3 Atlas in numbers: a facet link names species and label and opens the census tab", {
-  r <- census_share_request("Mus musculus", "FRACTION")
-  url <- app_share_link_url(r, "https://ribocrypt.org", explicit_scope = TRUE)
-  expect_match(url, "level=census", fixed = TRUE); expect_match(url, "organism=Mus%20musculus", fixed = TRUE)
-  expect_match(url, "census_by=FRACTION", fixed = TRUE)
-  back <- app_share_link_parse(url)$request
-  expect_identical(rc_view_request_tab(back), "census")
-  st <- census_link_state(back, c("Homo sapiens", "Mus musculus"))
-  expect_identical(st, list(species = "Mus musculus", by = "FRACTION", missing = character()))
-  # the default label is written explicitly (the link names the facet, not "whatever the page starts with")
-  expect_match(app_share_link_url(census_share_request("Homo sapiens", "TISSUE"), ""), "census_by=TISSUE", fixed = TRUE)
-  # unknown species / label: reported, not silently replaced
-  bad <- census_link_state(rc_view_request("census", organism = "Danio rerio", settings = list(census_by = "COLOUR")), "Homo sapiens")
-  expect_null(bad$species); expect_null(bad$by); expect_setequal(bad$missing, c("species Danio rerio", "label COLOUR"))
-  expect_null(census_link_state(rc_view_request("qc"), "Homo sapiens"))
+test_that("3 Atlas in numbers: the facet link (census_species / census_by) names species and label; unknown values are reported", {
+  url <- census_share_url("https://ribocrypt.org", "Mus musculus", "FRACTION")
+  expect_identical(url, "https://ribocrypt.org/?census_species=Mus%20musculus&census_by=FRACTION#census")
+  q <- shiny::parseQueryString(sub("^[^?]*\\?", "", sub("#.*$", "", url)))
+  expect_identical(census_share_settings(q, c("Homo sapiens", "Mus musculus")), list(species = "Mus musculus", by = "FRACTION"))
+  expect_length(census_share_unmatched(q, c("Homo sapiens", "Mus musculus")), 0L)
+  expect_setequal(census_share_unmatched(list(census_species = "Danio rerio", census_by = "COLOUR"), "Homo sapiens"),
+                  c("species Danio rerio", "label COLOUR"))
+  # a census link carries state: it wins over restored state like every other link
+  expect_true(rc_link_query_has_state(q))
 })
 
 test_that("3 Studies: the study card's Copy study link opens that study (accession + organism)", {
@@ -228,7 +223,6 @@ test_that("4 share preview: what the recipient gets, in one line", {
   e <- ortholog_link_request(list(ref_organism = "Homo sapiens", gene = "ENSG00000100219", ref_tx = "ENST00000216037",
                                   targets = character(0)), 1000)
   expect_match(rc_share_preview(e), "no comparators", fixed = TRUE)
-  expect_match(rc_share_preview(census_share_request("Mus musculus", "FRACTION")), "Atlas in numbers · Mus musculus · by fraction", fixed = TRUE)
   expect_null(rc_share_preview(NULL))
 })
 

@@ -319,7 +319,7 @@ RiboCrypt_app <- function(
       "genomes", all_exp, metadata, all_exp_meta$name), session))
     if (!is.null(metadata)) {
       on_first_tab(input, "census", function() rc_connect_feature(v2, census_server(
-        "census", metadata, all_exp, all_exp_meta$name, collection = v2$collection, request = v2$request), session))
+        "census", metadata, all_exp, all_exp_meta$name, collection = v2$collection), session))
       on_first_tab(input, "tutorial", function() rc_connect_feature(v2, showcase_server(
         "showcase", metadata, all_exp_meta$name, collection = v2$collection), session))
     }

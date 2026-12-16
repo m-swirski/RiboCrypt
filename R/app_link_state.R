@@ -164,8 +164,8 @@ rc_link_state_keys <- function() {
   unique(c("subset", "subset_hash", "run", "runs", "study", "selection", "selections", "explorer_recipe", "libraries", "scope",
            "locus", "locus_set", "motif", "isoform", "region", "tab", "translon",
            rc_view_request_setting_fields(),
-           # classic browser API and Observatory URLs
-           "gene", "tx", "library", "obs_state"))
+           # classic browser API and Observatory URLs; Atlas in numbers facet (census_share_url())
+           "gene", "tx", "library", "obs_state", "census_species", "census_by"))
 }
 
 #' Does a URL carry any selection or setting?

@@ -140,7 +140,7 @@ test_that("Atlas in numbers: the mouse / Fraction facet replays with the same co
   lr_skip()
   g <- lr_get("census_mouse", "generate"); r <- lr_get("census_mouse", "replay")
   lr_clean(g); lr_clean(r)
-  expect_match(g$link, "level=census", fixed = TRUE)
+  expect_match(g$link, "census_species=Mus%20musculus&census_by=FRACTION", fixed = TRUE)
   expect_identical(lr_in(r$state, "census-species"), "Mus musculus")
   expect_identical(lr_in(r$state, "census-by"), "FRACTION")
   expect_identical(r$state$note, g$state$note)

@@ -686,8 +686,7 @@ census_share_settings <- function(query, species) {
 #' @param collection reactive ORFik experiment of the active collection or NULL (default species)
 #' @return list(select_request)
 #' @keywords internal
-census_server <- function(id, metadata, experiments = NULL, collections = character(), collection = shiny::reactive(NULL),
-                          request = shiny::reactive(NULL)) {
+census_server <- function(id, metadata, experiments = NULL, collections = character(), collection = shiny::reactive(NULL)) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
     select_request <- shiny::reactiveVal(NULL)

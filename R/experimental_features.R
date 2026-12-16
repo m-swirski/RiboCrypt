@@ -27,7 +27,8 @@
 #' Registered experimental features (unlocked together by the code).
 #' @noRd
 rc_experimental_features <- function() c("explain", track_ext_feature(), "translation", "showcase_private",
-                                          cov_transform_feature(), "pathways")
+                                          cov_transform_feature(), "pathways",
+                                          "go_enrichment")
 
 #' Experimental unlock code from a file
 #'

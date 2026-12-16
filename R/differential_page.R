@@ -361,6 +361,7 @@ differential_ui <- function(id) {
       shiny::uiOutput(ns("stored_state")),
       spin(plotly::plotlyOutput(ns("plot"), height = "620px")),
       shiny::uiOutput(ns("gene_card")),
+      go_enrichment_ui(ns("go")),
       shiny::tabsetPanel(
         shiny::tabPanel("Genes", icon = shiny::icon("dna"), shiny::div(style = "margin:8px 0;", shiny::tagAppendAttributes(shiny::downloadButton(ns("download"), "Filtered table (csv)", class = "btn-sm",
                                              title = "The rows passing the table's search and column filters (every row when no filter is set)"), `data-rc-pending-action` = ""),
@@ -915,6 +916,20 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       w <- wide()
       symbol <- w$gene[match(id, w$id)]
       list(id = differential_gene_value(id, symbol, gene_values()), label = symbol, tx = id, organism = BiocGenerics::organism(collection()))
+    })
+    # Enrichment panel (custom access, go_enrichment_module.R): stored study contrasts only
+    go <- go_enrichment_server("go", collection = collection,
+                               study = shiny::reactive(if (identical(input$source, "study")) input$study else NULL),
+                               contrast = shiny::reactive(input$contrast),
+                               index = shiny::reactive(if (identical(input$source, "study")) study()$index else NULL),
+                               results = shiny::reactive(if (identical(input$source, "study")) study()$results else NULL),
+                               method = fdr_method)
+    shiny::observeEvent(go$highlight(), {
+      h <- go$highlight()
+      shiny::updateSelectInput(session, "gene_set", selected = "custom")
+      shiny::updateTextInput(session, "gene_list", value = paste(h$genes, collapse = ", "))
+      shiny::showNotification(sprintf("Marked %d genes of '%s' (Plot options > Gene set overlay).", length(h$genes), h$term),
+                              duration = 5, session = session)
     })
     list(view_request = shiny::reactive(view_request()), gene = gene_out)
   })

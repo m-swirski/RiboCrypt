@@ -196,6 +196,23 @@ differential_study_experiments <- function(study, available) {
   cand[cand %in% available]
 }
 
+#' Transcript -> gene table from the txLengths cache
+#'
+#' Fallback for references whose gene_symbol_tx_table.fst has no gene ids: the gene id doubles as the name.
+#' @param ref_dir character, reference folder of the organism
+#' @return data.table(ensembl_tx_name, ensembl_gene_id, external_gene_name); 0 rows without a cache
+#' @keywords internal
+differential_txlengths_tx2gene <- function(ref_dir) {
+  empty <- data.table::data.table(ensembl_tx_name = character(), ensembl_gene_id = character(), external_gene_name = character())
+  tl <- Sys.glob(file.path(ref_dir, "ORFik_optimized", "*txLengths.fst"))
+  if (!length(tl)) return(empty)
+  tl <- tl[order(file.mtime(tl), decreasing = TRUE)][1L]
+  if (!all(c("tx_name", "gene_id") %in% fst::metadata_fst(tl)$columnNames)) return(empty)
+  g <- differential_cached_read(tl, function(p) fst::read_fst(p, columns = c("tx_name", "gene_id"), as.data.table = TRUE))
+  unique(data.table::data.table(ensembl_tx_name = as.character(g$tx_name), ensembl_gene_id = as.character(g$gene_id),
+                                external_gene_name = as.character(g$gene_id)), by = "ensembl_tx_name")
+}
+
 #' One transcript per gene: the canonical isoform when listed, else the highest-count one
 #' @param ids character, transcript ids of the count tables
 #' @param totals numeric, total counts per transcript (all libraries of the study)
@@ -204,9 +221,11 @@ differential_study_experiments <- function(study, available) {
 #' @return data.table(id, gene_id, gene) of the kept transcripts
 #' @keywords internal
 differential_gene_rows <- function(ids, totals, tx2gene, canonical = NULL) {
-  i <- match(ids, tx2gene$ensembl_tx_name)
-  d <- data.table::data.table(id = ids, total = totals, gene_id = tx2gene$ensembl_gene_id[i],
-                              gene = tx2gene$external_gene_name[i])
+  # A gene_symbol_tx_table without these columns (0 x 0 for references without gene ids) maps nothing
+  col <- function(name) if (name %in% names(tx2gene)) as.character(tx2gene[[name]]) else rep(NA_character_, nrow(tx2gene))
+  i <- match(ids, col("ensembl_tx_name"))
+  d <- data.table::data.table(id = ids, total = totals, gene_id = col("ensembl_gene_id")[i],
+                              gene = col("external_gene_name")[i])
   d[is.na(gene_id), gene_id := id]
   d[is.na(gene) | gene == "", gene := gene_id]
   d[, canon := id %in% canonical]
@@ -337,6 +356,7 @@ differential_study_inputs <- function(study, exp_dir = NULL, available = NULL,
   sym_file <- file.path(ref_dir, "gene_symbol_tx_table.fst")
   tx2gene <- if (file.exists(sym_file)) differential_cached_read(sym_file, function(p) fst::read_fst(p, as.data.table = TRUE)) else
     data.table::data.table(ensembl_tx_name = character(), ensembl_gene_id = character(), external_gene_name = character())
+  if (!nrow(tx2gene) || !all(c("ensembl_tx_name", "ensembl_gene_id") %in% names(tx2gene))) tx2gene <- differential_txlengths_tx2gene(ref_dir)
   can_file <- file.path(ref_dir, "canonical_isoforms.txt")
   canonical <- if (file.exists(can_file)) differential_cached_read(can_file, function(p) readLines(p, warn = FALSE))
   genes <- differential_gene_rows(ids, totals, tx2gene, canonical)
@@ -433,7 +453,7 @@ differential_study_compute <- function(samples, counts, genes = NULL, study = ""
   res <- list(); idx <- list(); fits <- list(); sf <- list(); notes <- character()
   put <- function(cid, measure, kind, tab, n_cmp, n_ref, tested, fit = NULL, shrink = "none", stat_scale = NA_real_, note = "") {
     tab <- tab[!is.na(lfc)]
-    res[[length(res) + 1L]] <<- cbind(contrast_id = cid, measure = measure, tab)
+    res[[length(res) + 1L]] <<- cbind(contrast_id = rep(cid, nrow(tab)), measure = rep(measure, nrow(tab)), tab)
     idx[[length(idx) + 1L]] <<- data.table::data.table(
       contrast_id = cid, measure = measure, kind = kind, n_cmp = as.integer(n_cmp), n_ref = as.integer(n_ref),
       tested = tested, n_genes = nrow(tab), n_sig = if (tested) sum(tab$padj < alpha, na.rm = TRUE) else NA_integer_,

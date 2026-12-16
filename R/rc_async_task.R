@@ -206,11 +206,15 @@ rc_async_data_refs <- function(data) {
 #' @param refs named list name -> hash of registered data (looked up in the daemon's store)
 #' @param inline named list of data sent with the task (stored by hash for the next task)
 #' @param hashes named list name -> hash of the inline data
+#' @param gc logical, collect garbage after the task (daemons: the RSS watchdog reads the memory afterwards)
 #' @return list(value or error, pid, rss_gb, seconds) or a "rc_async_need_data" marker
 #' @keywords internal
-rc_async_worker_run <- function(fun, args, refs = list(), inline = list(), hashes = list()) {
+rc_async_worker_run <- function(fun, args, refs = list(), inline = list(), hashes = list(), gc = TRUE) {
   store <- get0(".rc_async_data", envir = globalenv(), inherits = FALSE)
-  if (is.null(store)) { store <- new.env(parent = emptyenv()); assign(".rc_async_data", store, envir = globalenv()) }
+  if (is.null(store)) {
+    store <- new.env(parent = emptyenv())
+    if (length(hashes)) assign(".rc_async_data", store, envir = globalenv())
+  }
   for (nm in names(inline)) {
     if (!is.null(hashes[[nm]])) assign(hashes[[nm]], inline[[nm]], envir = store)
     args[[nm]] <- inline[[nm]]
@@ -228,7 +232,7 @@ rc_async_worker_run <- function(fun, args, refs = list(), inline = list(), hashe
     structure(list(condition = e), class = "rc_async_error")
   })
   seconds <- as.numeric(difftime(Sys.time(), t0, units = "secs"))
-  gc(verbose = FALSE)
+  if (gc) gc(verbose = FALSE)
   list(value = value, pid = Sys.getpid(), rss_gb = rc_async_rss_gb(), seconds = seconds)
 }
 
@@ -482,8 +486,13 @@ rc_async_gate <- function(session, fun, on_done, on_error, describe = function(r
     refs <- if (inline_all) list(refs = list(), inline = data) else rc_async_data_refs(data)
     hashes <- lapply(refs$inline, function(x) NULL)
     for (nm in names(refs$inline)) if (!is.null(.rc_async$data[[nm]])) hashes[[nm]] <- .rc_async$data[[nm]]$hash
-    handle <- tryCatch(.rc_async$backend$submit(fun, request$args, refs$refs, refs$inline, hashes, opts$timeout_s),
-                       error = function(e) list(promise = promises::promise_reject(e), cancel = function() NULL))
+    handle <- if (is.null(.rc_async$backend)) {
+      # the pool stopped after this gate was created (workers did not start): compute here, as without async
+      rc_async_log("local", session, request$key, "pool not available: computed in the app process")
+      res <- rc_async_worker_run(fun, request$args, inline = data, gc = FALSE)
+      list(promise = promises::promise_resolve(res), cancel = function() NULL)
+    } else tryCatch(.rc_async$backend$submit(fun, request$args, refs$refs, refs$inline, hashes, opts$timeout_s),
+                    error = function(e) list(promise = promises::promise_reject(e), cancel = function() NULL))
     task_id <- rc_async_task_add(ip, session$token)
     run <- new.env(parent = emptyenv())  # an environment: the cancelled flag set later is seen by the task's handlers
     run$request <- request; run$handle <- handle; run$task_id <- task_id; run$cancelled <- FALSE; run$t0 <- Sys.time()

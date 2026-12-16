@@ -30,11 +30,11 @@ fake_backend <- function() {
 
 settle <- function(session, n = 5) for (k in seq_len(n)) { later::run_now(0); session$flushReact() }
 
-gate_module <- function(id = "mb", cache_env = new.env()) {
+gate_module <- function(id = "mb", cache_env = new.env(), fun = "f") {
   function(input, output, session) {
     done <- shiny::reactiveVal(list())
     errors <- shiny::reactiveVal(list())
-    gate <- rc_async_gate(session, fun = "f",
+    gate <- rc_async_gate(session, fun = fun,
       on_done = function(request, value) done(c(shiny::isolate(done()), list(list(key = request$key, value = value)))),
       on_error = function(request, e) errors(c(shiny::isolate(errors()), list(list(key = request$key, msg = conditionMessage(e))))),
       cache_get = function(request) cache_env[[request$key]],
@@ -243,4 +243,19 @@ test_that("a failed async table becomes a validation error (no session crash) wi
   v <- megabrowser_min_count_empty_condition(10)
   expect_identical(megabrowser_async_quiet_error(v), v)
   expect_null(megabrowser_async_quiet_error(NULL))
+})
+
+test_that("a gate whose pool stopped computes in the app process", {
+  skip_if_not_installed("promises")
+  with_fake_pool(function(fb) {
+    shiny::testServer(gate_module(fun = "rc_ordinal"), {
+      .rc_async$backend <- NULL   # e.g. the readiness probe failed after the module was built
+      g <- session$userData$gate
+      g$submit(list(key = "A", args = list(k = 4)))
+      settle(session)
+      expect_equal(session$userData$done()[[1]]$value, "4th")
+      expect_equal(length(fb$jobs()), 0L)
+      expect_false(exists(".rc_async_data", envir = globalenv(), inherits = FALSE))
+    })
+  })
 })

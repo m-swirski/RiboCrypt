@@ -220,6 +220,8 @@ rc_row_action_modal <- function(ctx, filtered = 0L) {
     title = ctx$title, easyClose = TRUE, size = "m",
     if (!is.null(ctx$note)) tags$p(class = "text-muted", ctx$note),
     if (length(t$targets)) rc_open_in_ui(identity, t$targets, labels = t$labels),
+    # link audit 2026-12-16 (share gap 6): a direct link to this study (accession + organism) from the dialog itself
+    if (identical(ctx$type, "study")) tags$div(class = "mt-2", app_share_link_ui("rc_row_share", label = "Copy study link")),
     if (filtered > 0L) tags$div(class = "mt-2", shiny::actionButton("rc_rows_as_selection",
       sprintf("Use filtered rows as selection (%s %s of this species)", format(filtered, big.mark = ","),
               if (filtered == 1L) "library" else "libraries"),
@@ -324,6 +326,10 @@ rc_row_actions_server <- function(input, output, session, state, metadata = NULL
     target <- t
     shiny::observeEvent(input[[paste0("open_in_", target)]], jump(target))
   })
+  app_share_link_server("rc_row_share", request = shiny::reactive({
+    c0 <- ctx()
+    if (is.null(c0) || !identical(c0$type, "study")) NULL else study_share_request(c0$study, c0$organism)
+  }))
   shiny::observeEvent(input$rc_rows_as_selection, {
     c0 <- ctx()
     shiny::req(c0)

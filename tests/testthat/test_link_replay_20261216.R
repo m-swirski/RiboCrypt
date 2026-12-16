@@ -231,3 +231,23 @@ test_that("4 share preview: what the recipient gets, in one line", {
   expect_match(rc_share_preview(census_share_request("Mus musculus", "FRACTION")), "Atlas in numbers · Mus musculus · by fraction", fixed = TRUE)
   expect_null(rc_share_preview(NULL))
 })
+
+test_that("3 Studies: the row dialog of a study offers Copy study link (libraries and merged rows do not)", {
+  st <- list(type = "study", id = "PRJNA727298", title = "PRJNA727298 · Homo sapiens · 16 libraries", organism = "Homo sapiens",
+             study = "PRJNA727298", runs = sprintf("SRR%d", 1:16), note = NULL)
+  html <- as.character(rc_row_action_modal(st))
+  expect_match(html, "rc_row_share-copy", fixed = TRUE); expect_match(html, "Copy study link", fixed = TRUE)
+  lib <- utils::modifyList(st, list(type = "library", id = "SRR1", runs = "SRR1"))
+  expect_false(grepl("rc_row_share-copy", as.character(rc_row_action_modal(lib)), fixed = TRUE))
+})
+
+test_that("1a Heatmap read-back: draw-time controls checked on the drawn result, display controls only when set by the link", {
+  page <- megabrowser_link_page_defaults(c(default_kmer = "1", default_view_mode = "tx", collapsed_introns_width = "30"))
+  want <- c(utils::modifyList(megabrowser_link_defaults(page), list(viewMode = TRUE, collapsed_clusters = TRUE)), list(min_count = 100))
+  sp <- megabrowser_link_check_split(want, page)
+  expect_true(all(c("viewMode", "collapsed_introns", "min_count") %in% names(sp$draw)))
+  expect_identical(names(sp$display), "collapsed_clusters")   # rank view defaults etc. are not checked
+  # a display control that arrives after the draw is not a mismatch once it is there
+  expect_length(megabrowser_link_mismatch(sp$display, list(collapsed_clusters = TRUE)), 0L)
+  expect_identical(megabrowser_link_mismatch(sp$display, list(collapsed_clusters = FALSE)), "collapsed_clusters")
+})

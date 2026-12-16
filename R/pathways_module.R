@@ -103,7 +103,7 @@ pathways_server <- function(id = "pathways", subset = shiny::reactive(NULL), col
     output$ready <- shiny::reactive(isTRUE(enabled()) && !is.null(collection()))
     shiny::outputOptions(output, "ready", suspendWhenHidden = FALSE)
     output$status <- shiny::renderUI({
-      if (!isTRUE(enabled())) return(rc_empty_state(paste("Custom access only. Pathways is unpublished work (RiboCrypt paper, Fig. 6);",
+      if (!isTRUE(enabled())) return(rc_empty_state(paste("Pathways is an experimental feature;",
                                                           "unlock it with the collaborator access code on Home."), icon = "lock"))
       if (is.null(collection())) return(rc_empty_state("Choose a species on Home or Select first.", icon = "earth-americas"))
       p <- prod()

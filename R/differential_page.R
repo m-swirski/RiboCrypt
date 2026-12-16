@@ -185,8 +185,8 @@ differential_stale_banner <- function(stale, ns) {
     sprintf("Fitted %s; changed since: %s. ", if (nzchar(stale$built)) stale$built else "on an unknown date",
             if (nzchar(stale$reason)) stale$reason else "unknown"),
     "It is shown as stored (a stale table is not necessarily wrong); every download of it is marked 'stale'. ",
-    shiny::actionButton(ns("fit_live"), "Update plot", class = "btn-outline-secondary btn-sm", style = "margin-left:6px; padding:0 8px; font-size:12px;",
-                        title = "Fit the model of this study live with the current parameters and inputs (seconds to a few minutes)"))
+    shiny::tagAppendAttributes(shiny::actionButton(ns("fit_live"), "Update plot", class = "btn-outline-secondary btn-sm", style = "margin-left:6px; padding:0 8px; font-size:12px;",
+                        title = "Fit the model of this study live with the current parameters and inputs (seconds to a few minutes)"), `data-rc-draw` = ""))
 }
 
 #' Mark an exported table of a stale stored result (first column result_status)
@@ -534,7 +534,7 @@ differential_ui <- function(id) {
               shiny::selectizeInput(ns("atlas_contrast"), "TE atlas contrast (custom access)", choices = NULL, width = "100%")),
             shiny::conditionalPanel("input.source == 'groups'", ns = ns, shiny::fluidRow(
               shiny::column(9, shiny::uiOutput(ns("g_text"))),
-              shiny::column(3, shiny::br(), shiny::actionButton(ns("g_run"), "Update plot", class = "btn-primary btn-sm")))))),
+              shiny::column(3, shiny::br(), shiny::tagAppendAttributes(shiny::actionButton(ns("g_run"), "Update plot", class = "btn-primary btn-sm"), `data-rc-draw` = "")))))),
         shiny::fluidRow(
           shiny::column(3, shinyWidgets::radioGroupButtons(ns("view"), "View", choices = views, selected = "2d", size = "sm")),
           shiny::column(2, shiny::selectInput(ns("mx"), "X / measure", choices = NULL)),
@@ -559,8 +559,10 @@ differential_ui <- function(id) {
       shiny::div(class = "rc-diff-status", style = "display:flex; flex-wrap:wrap; gap:6px 10px; align-items:flex-start; justify-content:space-between;",
                  shiny::div(class = "rc-diff-summary", style = "flex:1 1 280px; min-width:0;", shiny::uiOutput(ns("status"))),
                  shiny::div(class = "rc-diff-export", `data-rc-pending-action` = "", style = "flex:0 0 auto;", rc_export_ui(ns("export"), label = "Download"))),
-      # shown only while the server works: a live model can take minutes, the plot area is otherwise blank
-      shiny::div(class = "rc-when-busy", rc_loading_note("Reading the stored contrast, or fitting it live after 'Update plot' (seconds to a few minutes).")),
+      # shown only while a draw runs ('Update plot', data-rc-draw: a live model can take minutes), not on every busy
+      # moment: the 5 s unlock poll below made the server busy, the note showed and hid and the plot jumped ~1 cm
+      # (Håkon 2026-12-16; same cause as the heatmap wobble, rc_states_css())
+      shiny::div(class = "rc-when-drawing", rc_loading_note("Reading the stored contrast, or fitting it live after 'Update plot' (seconds to a few minutes).")),
       shiny::uiOutput(ns("init_state")),
       shiny::uiOutput(ns("stored_state")),
       spin(plotly::plotlyOutput(ns("plot"), height = "620px")),
@@ -760,7 +762,7 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       shiny::updateSelectizeInput(session, "contrast", choices = character(), selected = character())
       rc_empty_state(paste(s$not_stored, "Nothing is fitted until you ask: 'Update plot' fits the model of this study live",
                            "(seconds to a few minutes), or choose a study that lists its contrasts."),
-                     icon = "scale-unbalanced", button = shiny::actionButton(ns("fit_live"), "Update plot", class = "btn-primary btn-sm"))
+                     icon = "scale-unbalanced", button = shiny::tagAppendAttributes(shiny::actionButton(ns("fit_live"), "Update plot", class = "btn-primary btn-sm"), `data-rc-draw` = ""))
     })
     shiny::observe({
       ch <- differential_contrast_choices(study()$index)
@@ -1171,7 +1173,7 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       symbol <- w$gene[match(id, w$id)]
       list(id = differential_gene_value(id, symbol, gene_values()), label = symbol, tx = id, organism = BiocGenerics::organism(collection()))
     })
-    # Enrichment panel (custom access, go_enrichment_module.R): stored study contrasts only
+    # Enrichment panel (public, go_enrichment_module.R): stored study contrasts only
     go <- go_enrichment_server("go", collection = collection,
                                study = shiny::reactive(if (identical(input$source, "study")) input$study else NULL),
                                contrast = shiny::reactive(input$contrast),

@@ -24,7 +24,7 @@ rc_states_css <- function() {
     # .rc-when-drawing: a note shown while a draw is running, not on every busy moment (a zoom, hover or
     # relayout also makes the server busy for a moment: the note above the heatmap then showed and hid
     # on every zoom and moved the heatmap up and down, Håkon 2026-12-09). A click on a draw button
-    # (id ending in -go or -rc_draw, also programmatic clicks) marks the page as drawing until the
+    # (id ending in -go or -rc_draw, or any button with the attribute data-rc-draw; also programmatic clicks) marks the page as drawing until the
     # server is idle again. With async draws (rc_async_task.R) the server is idle while a task runs: the
     # task status drives html.rc-async-drawing (and rc-drawing) instead.
     tags$script(HTML(rc_drawing_js()))))
@@ -36,7 +36,7 @@ rc_drawing_js <- function() {
   "(function(){ if (window.rcDrawingBound) return; window.rcDrawingBound = true;
     var root = document.documentElement, busySeen = false;
     document.addEventListener('click', function(e){
-      var b = e.target && e.target.closest ? e.target.closest('[id$=\"-go\"],[id$=\"-rc_draw\"]') : null;
+      var b = e.target && e.target.closest ? e.target.closest('[id$=\"-go\"],[id$=\"-rc_draw\"],[data-rc-draw]') : null;
       if (!b) return; busySeen = false; root.classList.add('rc-drawing');
     }, true);
     function bind(){ if (!window.jQuery) return setTimeout(bind, 100);

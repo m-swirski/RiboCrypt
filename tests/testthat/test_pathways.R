@@ -143,7 +143,10 @@ test_that("server: locked without unlock (no data read); unlocked builds a subse
     ud <- session$userData; assign("rc_experimental", list(configured = TRUE, unlocked = unlocked), envir = ud)
     session$flushReact()
     expect_false(isTRUE(enabled()))
-    expect_match(paste(as.character(output$status$html)), "Custom access only")
+    lock <- paste(as.character(output$status$html))
+    expect_match(lock, "Pathways is an experimental feature", fixed = TRUE)
+    expect_match(lock, "unlock it with the collaborator access code on Home", fixed = TRUE)
+    expect_false(grepl("Fig|paper|unpublished", lock))
     expect_error(prod()); expect_error(atlas())                # req() stops: nothing loaded
     expect_identical(reads, 0L)
     # unlock in this session only (feature list as after a correct code)

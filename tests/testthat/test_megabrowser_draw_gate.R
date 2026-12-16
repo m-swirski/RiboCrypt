@@ -103,6 +103,7 @@ test_that("zoom: the heatmap's loading note follows draws, not every busy moment
   expect_false(grepl("rc-when-busy", src, fixed = TRUE))
   js <- rc_drawing_js()
   expect_match(js, "-go", fixed = TRUE)
+  expect_match(js, "[data-rc-draw]", fixed = TRUE)
   expect_match(js, "shiny:idle", fixed = TRUE)
 })
 

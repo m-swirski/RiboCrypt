@@ -1,5 +1,13 @@
 # RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
 
+## Global / differential: GO enrichment public, no plot jump (2026-12-16)
+
+* Differential > Enrichment (GO) is public: it no longer needs the experimental unlock. A species or study without
+  GO products (or with an unreadable one) shows an empty state.
+* The Differential plot no longer jumps down and back every few seconds: the loading note above it now shows only while
+  an 'Update plot' draw runs (`.rc-when-drawing`, buttons marked `data-rc-draw`), not on every busy moment of the server.
+* Pathways lock message: says only that the feature is experimental and how to unlock it.
+
 ## Share links: one link-state mechanism (2026-12-13)
 
 * Precedence: a link that carries any selection or view setting wins as a whole over restored state (the last

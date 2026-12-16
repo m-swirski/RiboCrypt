@@ -38,10 +38,18 @@ go_fake_session_state <- function(session, unlocked) {
   assign("rc_experimental", list(configured = TRUE, unlocked = unlocked), envir = session$userData)
 }
 
-test_that("go_enrichment is an experimental feature with no public override", {
-  expect_true("go_enrichment" %in% rc_experimental_features())
-  withr::local_options(RiboCrypt.go_enrichment_public = TRUE)
-  expect_false(go_enrichment_enabled(NULL))
+test_that("go_enrichment is public (Håkon 2026-12-16): no experimental unlock", {
+  expect_false("go_enrichment" %in% rc_experimental_features())
+  expect_true(go_enrichment_enabled(NULL))
+})
+
+test_that("missing or unreadable products: NULL, never an error", {
+  root <- withr::local_tempdir()
+  expect_null(go_enrichment_load(file.path(root, "all_samples-Nothing_here"), "PRJNONE-nothing_here", root = NULL))
+  d <- file.path(root, "all_samples-Broken_x", "app_products", "go_enrichment"); dir.create(d, recursive = TRUE)
+  writeLines("not an fst file", file.path(d, "PRJBAD-broken_x.go_groups.fst"))
+  expect_error(go_enrichment_load(file.path(root, "all_samples-Broken_x"), "PRJBAD-broken_x", root = NULL))  # the module catches this
+  expect_null(go_enrichment_store_source(NULL, "Nothing here", option = NULL))
 })
 
 test_that("group labels, default group (TE up, Ribo-only: Ribo up) and default heatmap columns", {
@@ -139,28 +147,17 @@ go_mock_collection <- function(name = "all_samples-Homo_sapiens", root, env = pa
   local_mocked_bindings(name = function(x) name, refFolder = function(x) stop("no reference"), .package = "ORFik", .env = env)
 }
 
-test_that("server: locked reads nothing; unlocked reads the products, default group TE up, toggle, table download", {
+test_that("server: public in a locked session (unlock configured, nothing unlocked); default group TE up, toggle, table download", {
   root <- go_toy_root()
   withr::local_options(RiboCrypt.go_enrichment = NULL, RiboCrypt.product_root = NULL, RiboCrypt.go_store = NULL)
   go_mock_collection(root = root)
-  reads <- 0L
-  real_read <- go_enrichment_read
-  local_mocked_bindings(go_enrichment_read = function(path) { reads <<- reads + 1L; real_read(path) },
-                        go_enrichment_store_source = function(...) { reads <<- reads + 1L; NULL })
-  unlocked <- shiny::reactiveVal(character())   # dummy unlock state (never a real code)
+  unlocked <- shiny::reactiveVal(character())   # dummy unlock state (never a real code): nothing unlocked
   long <- data.table::data.table(measure = "te", id = "t1", gene = "RPL3", lfc = 1, padj = 0.01, class = NA_character_)
   shiny::testServer(go_enrichment_server, args = go_server_args(results = shiny::reactive(function(c, m) long)), {
     go_fake_session_state(session, unlocked)
     session$flushReact()
-    expect_false(isTRUE(enabled()))
-    expect_match(paste(as.character(output$status$html)), "Custom access only")
-    expect_false(isTRUE(ready()))
-    expect_error(prod()); expect_error(src()); expect_error(groups())
-    expect_identical(reads, 0L)
-    unlocked(rc_experimental_features())
-    session$flushReact()
     expect_true(enabled())
-    expect_gt(reads, 0L)
+    expect_false(grepl("Custom access", paste(as.character(output$status$html), collapse = ""), fixed = TRUE))
     expect_true(isTRUE(ready()))
     expect_identical(go_enrichment_default_group(groups()), "te|up|ora")
     session$setInputs(group = "te|up|ora", all_terms = FALSE, all_groups = FALSE)
@@ -183,13 +180,31 @@ test_that("server: locked reads nothing; unlocked reads the products, default gr
   })
 })
 
+test_that("server: a species without products (or with an unreadable one) shows an empty state, no error", {
+  root <- withr::local_tempdir()
+  withr::local_options(RiboCrypt.go_enrichment = NULL, RiboCrypt.product_root = NULL, RiboCrypt.go_store = NULL)
+  go_mock_collection(root = root)
+  shiny::testServer(go_enrichment_server, args = go_server_args(), {
+    session$flushReact()
+    expect_null(prod())
+    expect_false(isTRUE(ready()))
+    expect_match(paste(as.character(output$status$html)), "No GO enrichment product for PRJTOY yet", fixed = TRUE)
+  })
+  d <- file.path(root, "all_samples-Homo_sapiens", "app_products", "go_enrichment"); dir.create(d, recursive = TRUE)
+  writeLines("not an fst file", file.path(d, "PRJTOY-homo_sapiens.go_groups.fst"))
+  shiny::testServer(go_enrichment_server, args = go_server_args(), {
+    session$flushReact()
+    expect_null(prod())
+    expect_match(paste(as.character(output$status$html)), "No GO enrichment product", fixed = TRUE)
+  })
+})
+
 test_that("server: links hidden for a local collection", {
   root <- go_toy_root(collection = "local_pipeline_toy")
   withr::local_options(RiboCrypt.go_enrichment = NULL, RiboCrypt.product_root = NULL, RiboCrypt.go_store = NULL)
   go_mock_collection(name = "local_pipeline_toy", root = root)
   long <- data.table::data.table(measure = "te", id = "t1", gene = "RPL3", lfc = 1, padj = 0.01, class = NA_character_)
   shiny::testServer(go_enrichment_server, args = go_server_args(results = shiny::reactive(function(c, m) long)), {
-    go_fake_session_state(session, shiny::reactiveVal(rc_experimental_features()))
     session$setInputs(group = "te|up|ora")
     expect_true(isTRUE(ready()))
     expect_null(output$links$html %||% NULL)

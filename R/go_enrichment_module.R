@@ -3,8 +3,7 @@
 # Views: group selector (axis x direction, sizes in the labels), dot / lollipop plot of one group (representative terms,
 # toggle: all terms), term x group heatmap of the contrast (default: RNA / Ribo / TE up and down + TE ranked; toggle: all
 # groups), table of the stored rows with CSV downloads, g:Profiler / STRING links (public collections only), footer.
-# Gated behind the experimental unlock (feature "go_enrichment"): locked sessions see "Custom access only" and no
-# product is read.
+# Public (no experimental unlock, Håkon 2026-12-16). Missing or unreadable products give an empty state, never an error.
 
 #' Enrichment panel: UI
 #' @param id module id
@@ -55,24 +54,20 @@ go_enrichment_server <- function(id, collection, study, contrast, index = shiny:
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
     is_phone <- rc_session_is_cellphone(session)
-    enabled <- shiny::reactive({
-      st <- session$userData$rc_experimental
-      if (!is.null(st) && shiny::is.reactive(st$unlocked)) st$unlocked()   # re-evaluate on unlock
-      go_enrichment_enabled(session)
-    })
+    enabled <- shiny::reactive(go_enrichment_enabled(session))
     cname <- shiny::reactive({ shiny::req(collection()); ORFik::name(collection()) })
     organism <- shiny::reactive({ shiny::req(collection()); as.character(BiocGenerics::organism(collection())) })
-    # nothing below is read while the session is locked
+    # missing / unreadable products (species without a GO build) -> NULL -> empty state, never an error
     prod <- shiny::reactive({
       shiny::req(enabled(), collection())
       st <- study()
       if (is.null(st) || !length(st) || !nzchar(st)) return(NULL)
-      go_enrichment_load(rc_collection_dir(collection()), st)
+      tryCatch(go_enrichment_load(rc_collection_dir(collection()), st), error = function(e) NULL)
     })
     src <- shiny::reactive({
       shiny::req(enabled(), collection())
       ref <- tryCatch(ORFik::refFolder(collection()), error = function(e) NULL)
-      go_enrichment_store_source(ref, organism())
+      tryCatch(go_enrichment_store_source(ref, organism()), error = function(e) NULL)
     })
     groups <- shiny::reactive({
       p <- prod(); shiny::req(!is.null(p), contrast())
@@ -82,8 +77,6 @@ go_enrichment_server <- function(id, collection, study, contrast, index = shiny:
     output$ready <- ready
     shiny::outputOptions(output, "ready", suspendWhenHidden = FALSE)
     output$status <- shiny::renderUI({
-      if (!isTRUE(enabled())) return(rc_empty_state(paste("Custom access only. GO enrichment of the differential groups is unpublished work;",
-                                                          "unlock it with the collaborator access code on Home."), icon = "lock"))
       st <- study()
       if (is.null(st) || !length(st) || !nzchar(st)) return(shiny::tags$p(class = "rc-go-note", "Enrichment is shown for stored study contrasts (Contrast from: Study design)."))
       if (is.null(prod())) return(shiny::tags$p(class = "rc-go-note", sprintf("No GO enrichment product for %s yet.", sub("-[a-z_]+$", "", st))))

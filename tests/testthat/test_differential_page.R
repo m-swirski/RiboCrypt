@@ -314,3 +314,12 @@ test_that("QA 09 Differential identifiers follow the source and never replace CS
   expect_identical(differential_identifiers(tab, "atlas", display = TRUE)$gene_id, tab$id)
   expect_identical(names(tab), c("gene", "id"))
 })
+test_that("Differential: the loading note follows 'Update plot' draws, not every busy moment (no 1 cm jump every 5 s)", {
+  # the 5 s unlock poll makes the server busy: a .rc-when-busy note above the plot showed and hid and moved the
+  # plot ~30 px (Håkon 2026-12-16); same fix as the heatmap (rc_states_css(), test_megabrowser_draw_gate.R)
+  html <- as.character(differential_ui("global-de"))
+  expect_false(grepl("rc-when-busy", html, fixed = TRUE))
+  expect_match(html, "rc-when-drawing", fixed = TRUE)
+  expect_match(html, "id=\"global-de-g_run\"[^>]*data-rc-draw|data-rc-draw[^>]*id=\"global-de-g_run\"")
+  expect_match(as.character(differential_stale_banner(list(built = "", reason = ""), shiny::NS("de"))), "data-rc-draw", fixed = TRUE)
+})

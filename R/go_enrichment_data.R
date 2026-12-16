@@ -9,18 +9,11 @@
 # options(RiboCrypt.product_root = <root>) after the collection; GO store: options(RiboCrypt.go_store = <dir>) holding
 # <organism folder>/SOURCE.txt (or <organism folder>/go/SOURCE.txt).
 #
-# Unpublished work: the panel is visible, but its products are read and served only in sessions unlocked for the
-# experimental feature "go_enrichment" (experimental_features.R), like Pathways.
+# Public since 2026-12-16 (Håkon): no experimental unlock. A species / study without products shows an empty state.
 
-#' Experimental feature id of the Enrichment panel
+#' Is the Enrichment panel available to this session (public: always TRUE; kept as the single switch)
 #' @keywords internal
-go_enrichment_feature <- function() "go_enrichment"
-
-#' Is the Enrichment panel available to this session (experimental unlock, no public override)
-#' @keywords internal
-go_enrichment_enabled <- function(session = shiny::getDefaultReactiveDomain()) {
-  isTRUE(experimental_feature_enabled(session, go_enrichment_feature()))
-}
+go_enrichment_enabled <- function(session = shiny::getDefaultReactiveDomain()) TRUE
 
 #' Directories searched for the GO products of a collection, in order
 #' @param collection_dir collection directory or NULL

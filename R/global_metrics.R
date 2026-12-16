@@ -253,8 +253,9 @@ global_metric_labels <- function(metrics) {
   known <- c(pause_PP = "Pro-Pro pause (log2 vs flank)", pause_TTS = "Stop-codon pause (log2 vs flank)",
              motif_depth = "Pro-Pro table P-sites (depth)", cds_reads = "CDS P-sites (summed over isoforms)",
              log2_leader_cds = "Leader : CDS (log2)", log2_trailer_cds = "Trailer : CDS (log2)",
-             score_TOP = "5'TOP score (mean log2 CPM - study mean)",
-             score_ISR = "ISR score (mean log2 CPM - study mean)",
+             # massiveNGSpipe library_geneset_scores v2 (2026-12-16): deprecated aliases of the pathway scores, one release
+             score_TOP = "5'TOP score (deprecated: ribosomal proteins vs matched background - study median)",
+             score_ISR = "ISR score (deprecated: ISR targets vs matched background - study median)",
              frame0 = "Frame 0 usage", frame1 = "Frame +1 usage", frame2 = "Frame +2 usage",
              tis_peak = "TIS peak strength", tts_peak = "TTS peak strength", pp_peak = "PP peak strength",
              drop_in = "Drop-in (TIS)", drop_off = "Drop-off (TTS)", cds_vs_15nt = "CDS vs TIS+15 nt",

@@ -55,8 +55,9 @@ pathways_ui <- function(id = "pathways", label = "Pathways") {
                  "mean of 1,000 expression-matched random sets; significant when the empirical P < 0.01. Libraries: elongation",
                  "Ribo-seq, >= 100,000 CDS reads, studies with >= 4 libraries."),
         shiny::p("Scores per library: abs = mean log2(CPM + 1) of the members; rel = abs minus the expression-matched background of",
-                 "the same library (the default; comparable across studies); ctr = rel minus the study median; fig6 = abs centred on",
-                 "the study mean (the paper's score). Study-centred scores of related pathways share one axis (ribosome-related",
+                 "the same library (the default for selections and comparisons; comparable across studies); ctr = rel minus the study",
+                 "median; fig6 = abs centred on the study mean, kept only to reproduce the paper's Fig. 6 (scored only for the",
+                 "figure's libraries; do not use it to select across studies). Study-centred scores of related pathways share one axis (ribosome-related",
                  "pathways move together), so read a high score of one translation pathway as a high score of all of them."))))
 }
 
@@ -102,8 +103,8 @@ pathways_server <- function(id = "pathways", subset = shiny::reactive(NULL), col
     output$ready <- shiny::reactive(isTRUE(enabled()) && !is.null(collection()))
     shiny::outputOptions(output, "ready", suspendWhenHidden = FALSE)
     output$status <- shiny::renderUI({
-      if (!isTRUE(enabled())) return(rc_empty_state(paste("Pathways is unpublished work (RiboCrypt paper, Fig. 6). Unlock it with the",
-                                                          "collaborator access code on Home."), icon = "lock"))
+      if (!isTRUE(enabled())) return(rc_empty_state(paste("Custom access only. Pathways is unpublished work (RiboCrypt paper, Fig. 6);",
+                                                          "unlock it with the collaborator access code on Home."), icon = "lock"))
       if (is.null(collection())) return(rc_empty_state("Choose a species on Home or Select first.", icon = "earth-americas"))
       p <- prod()
       if (is.null(p)) return(rc_empty_state(paste0("No pathway scores for ", organism(), " yet; the Atlas shows the other species."),
@@ -133,14 +134,14 @@ pathways_server <- function(id = "pathways", subset = shiny::reactive(NULL), col
       if (length(cd) && is.character(cd[[1]]) && grepl("|", cd[[1]], fixed = TRUE)) cell(strsplit(cd[[1]], "|", fixed = TRUE)[[1]])
     })
     cell_prod <- shiny::reactive({
-      x <- cell(); shiny::req(x)
+      x <- cell(); shiny::req(enabled(), x)
       name <- paste0("all_samples-", gsub(" ", "_", x[1]))
       d <- if (!is.null(cdir())) file.path(dirname(path.expand(cdir())), name) else NULL
       pathways_load(d, name)
     })
     output$cell <- shiny::renderUI({
       x <- cell()
-      if (is.null(x)) return(NULL)
+      if (is.null(x) || !isTRUE(enabled())) return(NULL)
       a <- atlas(); row <- a[sp == x[1] & module == x[2]]
       lab <- labels()[x[2]] %||% x[2]
       if (is.na(lab)) lab <- row$label[1] %||% x[2]
@@ -148,7 +149,7 @@ pathways_server <- function(id = "pathways", subset = shiny::reactive(NULL), col
       shiny::div(class = "pw-cell",
         shiny::h4(shiny::tags$i(x[1]), " · ", lab, if (nrow(row)) paste0(" (", row$state[1], ")")),
         if (other && !is.null(state)) shiny::actionButton(ns("open_species"), paste("Open", x[1]), icon = shiny::icon("earth-americas"), class = "btn-sm"),
-        if (is.null(cell_prod())) shiny::div(class = "pw-note", "No per-gene products for this species.") else shiny::tagList(
+        if (!isTRUE(enabled())) NULL else if (is.null(cell_prod())) shiny::div(class = "pw-note", "No per-gene products for this species.") else shiny::tagList(
           shiny::div(class = "ca-split",
             shiny::div(shiny::h5("Member genes, ranked by coupling to the rest of the pathway"), rc_table_output(ns("cell_members"))),
             shiny::div(shiny::h5("Coupling per study (studies with >= 6 libraries)"), rc_table_output(ns("cell_studies")))),

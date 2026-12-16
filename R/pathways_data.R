@@ -1,8 +1,9 @@
 # Pathways (Global / differential > Pathways): data layer.
 #
-# Products (massiveNGSpipe collection product "pathway_scores", R/collection_products_pathways.R there; the
-# computation of the RiboCrypt paper Fig. 6):
-#   <collection>/app_products/pathway_library_scores.fst  one row per Run: study, flags, abs_/rel_/ctr_/fig6_<module>
+# Products (massiveNGSpipe collection product "library_geneset_scores" version 2, R/collection_products_pathways.R
+# there; the computation of the RiboCrypt paper Fig. 6):
+#   <collection>/app_products/library_geneset_scores.fst  one row per Run: study, flags, abs_/rel_/ctr_/fig6_<module>
+#                                                         (version 1 files, score_TOP / score_ISR only, are ignored)
 #   <collection>/app_products/pathway_coupling.fst        module coupling of the species
 #   <collection>/app_products/pathway_members.fst         member genes per module
 #   <collection>/app_products/pathway_gene_coupling.fst   per gene: r_<module>
@@ -11,13 +12,13 @@
 # Staged copies: options(RiboCrypt.pathways = <root>) with <root>/<collection>/app_products/ and
 # <root>/pathway_atlas.fst (the staging layout of the builder).
 #
-# The page is unpublished work (paper Fig. 6): shown only in sessions unlocked for the experimental feature
-# "pathways", or everywhere with options(RiboCrypt.pathways_public = TRUE).
+# The page is unpublished work (paper Fig. 6): the tab is visible, but its data are read and served only in
+# sessions unlocked for the experimental feature "pathways" (no public override, until the paper is out).
 
-#' Is the Pathways page available to this session
+#' Is the Pathways page available to this session (experimental unlock "pathways")
 #' @keywords internal
 pathways_enabled <- function(session = shiny::getDefaultReactiveDomain()) {
-  isTRUE(getOption("RiboCrypt.pathways_public")) || isTRUE(experimental_feature_enabled(session, "pathways"))
+  isTRUE(experimental_feature_enabled(session, "pathways"))
 }
 
 #' Path of a pathway product of a collection, or NULL
@@ -66,8 +67,8 @@ pathways_read <- local({
 #' @keywords internal
 pathways_load <- function(collection_dir, collection_name, root = getOption("RiboCrypt.pathways")) {
   f <- function(x) pathways_read(pathways_file(collection_dir, collection_name, x, root))
-  scores <- f("pathway_library_scores.fst")
-  if (is.null(scores) || !nrow(scores)) return(NULL)
+  scores <- f("library_geneset_scores.fst")
+  if (is.null(scores) || !nrow(scores) || !any(startsWith(names(scores), "abs_"))) return(NULL)   # v1 file: no modules
   list(scores = scores, coupling = f("pathway_coupling.fst"), members = f("pathway_members.fst"),
        genes = f("pathway_gene_coupling.fst"), per_study = f("pathway_per_study.fst"),
        pairs = f("pathway_pairs.fst"), filter = f("pathway_filter.fst"))
@@ -96,7 +97,8 @@ pathways_relabel <- function(module, label) {
 #' Score types of the library scores
 #' @keywords internal
 pathways_score_types <- function() {
-  c(`Background-corrected (rel)` = "rel", `Within study (ctr)` = "ctr", `Absolute (abs)` = "abs", `Paper Fig. 6 (fig6)` = "fig6")
+  c(`Background-corrected (rel, default)` = "rel", `Within study (ctr)` = "ctr", `Absolute (abs)` = "abs",
+    `Paper Fig. 6 (fig6, reproduction only)` = "fig6")
 }
 
 #' Species order of the atlas: tips of the home tree (paper Fig. 1A), unknown species last
@@ -247,7 +249,7 @@ pathways_cell_detail <- function(prod, module, n_top = 25L) {
 
 #' Apply pathway rules to library scores
 #'
-#' @param scores pathway_library_scores.fst
+#' @param scores library_geneset_scores.fst (v2)
 #' @param clauses list of list(module, type, op, value): op one of "top", "bottom" (value = percent of the
 #'   libraries in scope, by the score within that scope), "above", "below" (value = score)
 #' @param scope character Run ids the rules are applied to (NULL = every scored library)
@@ -325,7 +327,7 @@ pathways_rule_preview <- function(res, metadata = NULL, columns = c("CONDITION",
 #' For every study holding libraries of both groups: difference of the group medians; summary = median of
 #' the study differences with a bootstrap 90 % interval over studies (>= 3 studies). Without shared studies
 #' the difference of the pooled medians is reported (between = TRUE).
-#' @param scores pathway_library_scores.fst
+#' @param scores library_geneset_scores.fst (v2)
 #' @param groups data.table(Run, group)
 #' @param ref,cmp group names
 #' @param type score type (rel, ctr, abs, fig6)

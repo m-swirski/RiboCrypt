@@ -3,8 +3,8 @@ test_that("library metric labels state unit and normalisation", {
   by_metric <- stats::setNames(names(lab), unname(lab))
   expect_match(by_metric[["cds_reads"]], "P-sites") ; expect_match(by_metric[["cds_reads"]], "isoforms")
   expect_false(grepl("reads", by_metric[["cds_reads"]]))            # not reads, and not a gene-level total
-  expect_match(by_metric[["score_TOP"]], "log2 CPM - study mean")
-  expect_match(by_metric[["score_ISR"]], "log2 CPM - study mean")
+  expect_match(by_metric[["score_TOP"]], "deprecated: ribosomal proteins vs matched background - study median")
+  expect_match(by_metric[["score_ISR"]], "deprecated: ISR targets vs matched background - study median")
   expect_match(by_metric[["pause_PP"]], "log2 vs flank"); expect_match(by_metric[["pause_TTS"]], "log2 vs flank")
   expect_match(by_metric[["motif_depth"]], "depth")
   expect_identical(by_metric[["x_unknown"]], "x_unknown")

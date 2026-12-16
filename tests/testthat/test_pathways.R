@@ -27,7 +27,7 @@ pw_toy_atlas <- function() {
 pw_toy_root <- function(env = parent.frame()) {
   root <- withr::local_tempdir(.local_envir = env)
   d <- file.path(root, "collections", "all_samples-Homo_sapiens", "app_products"); dir.create(d, recursive = TRUE)
-  fst::write_fst(pw_toy_scores(), file.path(d, "pathway_library_scores.fst"))
+  fst::write_fst(pw_toy_scores(), file.path(d, "library_geneset_scores.fst"))
   fst::write_fst(data.frame(sp = "Homo sapiens", module = c("RP", "ISR"), label = c("Ribosomal proteins", "ISR (ATF4 targets)"),
                             null_mean = 0.01, evaluated = TRUE), file.path(d, "pathway_coupling.fst"))
   fst::write_fst(data.frame(sp = "Homo sapiens", module = "ISR", gene = c("g1", "g2"), symbol = c("ATF4", "DDIT3"), hgene = c("g1", "g2"),
@@ -127,23 +127,33 @@ test_that("pathway is a subset source", {
   expect_true("pathways" %in% rc_experimental_features())
 })
 
-test_that("server: locked without unlock; unlocked builds a subset from a rule", {
+test_that("server: locked without unlock (no data read); unlocked builds a subset from a rule", {
   root <- pw_toy_root()
-  coll <- shiny::reactiveVal(NULL)
-  withr::local_options(RiboCrypt.pathways = root, RiboCrypt.pathways_public = FALSE)
+  withr::local_options(RiboCrypt.pathways = root)
   local_mocked_bindings(rc_collection_dir = function(df) NULL)
-  shiny::testServer(pathways_server, args = list(collection = shiny::reactive(NULL)), {
-    session$flushReact()
-    expect_false(isTRUE(enabled()))
-  })
-  withr::local_options(RiboCrypt.pathways_public = TRUE)
   fake <- structure(list(), class = "pw_fake")
   local_mocked_bindings(organism = function(object) "Homo sapiens", .package = "BiocGenerics")
   local_mocked_bindings(name = function(x) "all_samples-Homo_sapiens", .package = "ORFik")
+  reads <- 0L
+  real_read <- pathways_read
+  local_mocked_bindings(pathways_read = function(path) { reads <<- reads + 1L; real_read(path) })
+  # dummy unlock state (never a real code): configured, nothing unlocked
+  unlocked <- shiny::reactiveVal(character())
   shiny::testServer(pathways_server, args = list(collection = shiny::reactive(fake)), {
+    ud <- session$userData; assign("rc_experimental", list(configured = TRUE, unlocked = unlocked), envir = ud)
+    session$flushReact()
+    expect_false(isTRUE(enabled()))
+    expect_match(paste(as.character(output$status$html)), "Custom access only")
+    expect_error(prod()); expect_error(atlas())                # req() stops: nothing loaded
+    expect_identical(reads, 0L)
+    # unlock in this session only (feature list as after a correct code)
+    unlocked(rc_experimental_features())
+    session$flushReact()
+    expect_true(enabled())
     session$setInputs(mod1 = "ISR", type1 = "rel", op1 = "top", val1 = 25, use2 = FALSE, use3 = FALSE,
                       scope = "all", mode = "match_rest", elong = TRUE)
     session$elapse(500)
+    expect_gt(reads, 0L)
     expect_equal(sum(rule()$match), 6L)
     session$setInputs(apply = 1)
     out <- session$returned$subset_out()
@@ -152,4 +162,17 @@ test_that("server: locked without unlock; unlocked builds a subset from a rule",
     expect_match(rc_subset_describe(out), "^Pathway rule: ISR")
     expect_equal(unname(lengths(out$groups[out$order])), c(6L, 18L))
   })
+})
+
+test_that("pathways_enabled has no public override", {
+  withr::local_options(RiboCrypt.pathways_public = TRUE)
+  expect_false(pathways_enabled(NULL))
+})
+
+test_that("a version-1 library_geneset_scores file (score_TOP / score_ISR only) is not a pathway product", {
+  root <- withr::local_tempdir()
+  d <- file.path(root, "all_samples-Homo_sapiens", "app_products"); dir.create(d, recursive = TRUE)
+  fst::write_fst(data.frame(Run = c("a", "b"), score_TOP = 1:2, score_ISR = 2:1), file.path(d, "library_geneset_scores.fst"))
+  expect_null(pathways_load(file.path(root, "all_samples-Homo_sapiens"), "all_samples-Homo_sapiens", root = NULL))
+  expect_identical(pathways_score_types()[[1]], "rel")
 })

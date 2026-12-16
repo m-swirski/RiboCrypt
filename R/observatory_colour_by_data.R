@@ -70,7 +70,8 @@ rc_umap_gene_column <- function(dt, runs) {
 #' @keywords internal
 rc_umap_metric_units <- function() {
   c(frame0 = "% of CDS P-sites", frame1 = "% of CDS P-sites", frame2 = "% of CDS P-sites",
-    score_TOP = "mean log2 CPM of the gene set, study mean subtracted", score_ISR = "mean log2 CPM of the gene set, study mean subtracted",
+    score_TOP = "log2 CPM vs expression-matched background, study median subtracted",
+    score_ISR = "log2 CPM vs expression-matched background, study median subtracted",
     cds_reads = "P-sites", motif_depth = "P-sites", pause_PP = "log2 ratio", pause_TTS = "log2 ratio",
     log2_leader_cds = "log2 ratio of P-site densities", log2_trailer_cds = "log2 ratio of P-site densities",
     leader_pct = "% of mRNA P-sites", cds_pct = "% of mRNA P-sites", trailer_pct = "% of mRNA P-sites",

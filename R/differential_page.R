@@ -361,7 +361,7 @@ differential_ui <- function(id) {
       shiny::uiOutput(ns("stored_state")),
       spin(plotly::plotlyOutput(ns("plot"), height = "620px")),
       shiny::uiOutput(ns("gene_card")),
-      shiny::tabsetPanel(
+      shiny::tabsetPanel(id = ns("results"),
         shiny::tabPanel("Genes", icon = shiny::icon("dna"), shiny::div(style = "margin:8px 0;", shiny::tagAppendAttributes(shiny::downloadButton(ns("download"), "Filtered table (csv)", class = "btn-sm",
                                              title = "The rows passing the table's search and column filters (every row when no filter is set)"), `data-rc-pending-action` = ""),
                                            shiny::tagAppendAttributes(shiny::downloadButton(ns("download_all"), "All measures of this contrast (csv)", class = "btn-sm"),
@@ -381,6 +381,8 @@ differential_ui <- function(id) {
             shiny::column(3, shiny::selectInput(ns("cor_modality"), "Sample correlation of", choices = NULL)),
             shiny::column(9, spin(plotly::plotlyOutput(ns("cor"), height = "420px")))),
           shiny::h5("Libraries"), rc_table_output(ns("samples"))),
+        # the same contrast in every study that has it: stored results only (differential_meta.R)
+        shiny::tabPanel("Across studies", icon = shiny::icon("layer-group"), differential_meta_ui(ns("meta"))),
         shiny::tabPanel("Method", icon = shiny::icon("book"), shiny::div(style = "max-width:900px; font-size:13px; margin-top:8px;", differential_method_text())))))
 }
 
@@ -882,6 +884,8 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       differential_dispersion_note(qc()$dispersion[[disp_model() %||% ""]], differential_index_method(index()))
     })
 
+    differential_meta_server("meta", collection_dir = cdir, metadata = meta, is_cellphone = is_phone,
+      active = shiny::reactive(active() && identical(input$results, "Across studies")))
     # Export menus (R/rc_export.R): figure + plotted table with provenance
     view_now <- shiny::reactive(tryCatch(rc_view_request("global", subset(), study = if (input$source == "study") input$study), error = function(e) NULL))
     sentence <- shiny::reactive({

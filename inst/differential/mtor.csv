@@ -1,0 +1,20 @@
+study,contrast_id,drug,background,cell,flipped
+PRJNA548784-homo_sapiens,TREATMENT:torin_35YW_vs_dmso_35YW@control,Torin 1,,HEK293T,FALSE
+PRJNA256320-homo_sapiens,CONDITION:torin_vs_control,Torin,,MCF10A,FALSE
+PRJNA152347-homo_sapiens,CONDITION:PP242_vs_control,PP242,,PC3,FALSE
+PRJNA1336295-homo_sapiens,CONDITION:torin1_vs_control,Torin 1,,HEK293T,FALSE
+PRJNA287879-homo_sapiens,CONDITION:pp242_2.5_um_vs_control,PP242,,HEK293,FALSE
+PRJNA260909-homo_sapiens,CONDITION:INK128_vs_control@none,INK128,,MDA-MB-231,FALSE
+PRJNA472636-homo_sapiens,"CONDITION:Torin_vs_control@TAM, 4h",Torin,,MCF10A-ER-Src,FALSE
+PRJNA278390-homo_sapiens,CONDITION:torin_vs_control,Torin 1,,U2OS,FALSE
+PRJNA314507-homo_sapiens,TREATMENT:AZD_vs_none@control,AZD8055,,NSC,FALSE
+PRJNA152347-homo_sapiens,CONDITION:rapa_vs_control,Rapamycin,,PC3,FALSE
+PRJNA548784-homo_sapiens,TREATMENT:torin_LP_vs_dmso_LP@DKO LARP1_LARP1B,Torin 1,LARP1/1B DKO,HEK293T,FALSE
+PRJNA381596-homo_sapiens,"CONDITION:torin1_vs_control@none, none",Torin 1,,HEK293T,FALSE
+PRJNA548784-homo_sapiens,TREATMENT:torin_93C_vs_dmso_93C@KO LARP1,Torin 1,LARP1 KO,HEK293T,FALSE
+PRJNA314507-homo_sapiens,TREATMENT:Rapamycin_vs_none@control,Rapamycin,,NSC,FALSE
+PRJNA937159-homo_sapiens,CONDITION:Rapamycin_vs_control,Rapamycin,,PANC1,FALSE
+PRJNA666167-homo_sapiens,TREATMENT:Rapamycin_vs_none@control,Rapamycin,,MDA-MB-231,FALSE
+PRJNA704316-mus_musculus,CONDITION:WT_vehicle_vs_WT_torin1,Torin 1,,Neuro2a,TRUE
+PRJNA532893-mus_musculus,CONDITION:torin1_vs_control,Torin 1,,3T3,FALSE
+PRJNA1453005-mus_musculus,CONDITION:wt_vehicle_vs_wt_rapamycin,Rapamycin,,liver,TRUE

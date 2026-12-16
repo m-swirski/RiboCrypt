@@ -135,8 +135,7 @@ test_that("session end cancels the running task and drops the pending one", {
       g$submit(list(key = "A", args = list()))
       g$submit(list(key = "B", args = list()))
       session$close()
-      # (the mock session warns that the ExtendedTask settles after its session was destroyed)
-      suppressWarnings(settle(session))
+      settle(session)
       expect_equal(fb$jobs()[[1]]$state, "cancelled")
       expect_equal(length(fb$jobs()), 1L)  # B never started
       expect_equal(length(.rc_async$tasks), 0L)
@@ -235,4 +234,13 @@ test_that("worker run: data by reference, missing data marker, errors keep their
   expect_false(e$ok); expect_s3_class(e$error, "rc_min_count_empty")
   expect_equal(rc_async_failure(simpleError("5 | Timed out"))$kind, "timeout")
   expect_equal(rc_async_failure(simpleError("20 | Operation canceled"))$kind, "cancelled")
+})
+
+test_that("a failed async table becomes a validation error (no session crash) with its message", {
+  e <- megabrowser_async_quiet_error(simpleError("This heatmap took too long"))
+  expect_s3_class(e, "shiny.silent.error"); expect_s3_class(e, "rc_async_failed"); expect_s3_class(e, "simpleError")
+  expect_equal(conditionMessage(e), "This heatmap took too long")
+  v <- megabrowser_min_count_empty_condition(10)
+  expect_identical(megabrowser_async_quiet_error(v), v)
+  expect_null(megabrowser_async_quiet_error(NULL))
 })

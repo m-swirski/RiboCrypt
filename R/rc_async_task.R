@@ -446,7 +446,7 @@ rc_async_gate <- function(session, fun, on_done, on_error, describe = function(r
   task <- shiny::ExtendedTask$new(function(run) {
     p <- tryCatch(run$handle$promise, error = function(e) promises::promise_reject(e))
     p <- promises::then(p, onFulfilled = function(res) rc_async_unwrap(res), onRejected = function(e) rc_async_failure(e))
-    promises::then(p, onFulfilled = function(result) {
+    done <- promises::then(p, onFulfilled = function(result) {
       if (isTRUE(result$ok) && inherits(result$value, "rc_async_need_data")) {
         # a replaced daemon without the registered data: send it once with the task
         if (!g$ended && !isTRUE(run$cancelled) && is.null(g$pending)) {
@@ -459,6 +459,12 @@ rc_async_gate <- function(session, fun, on_done, on_error, describe = function(r
       tryCatch(settle(run, result), error = function(e) message("RiboCrypt async: result handler failed: ", conditionMessage(e)))
       finish(run)
       invisible(NULL)
+    })
+    # The ExtendedTask settles only while its session lives: after the session ended its status is a destroyed
+    # reactive ("Unhandled promise error ... session has been destroyed"); the bookkeeping above still runs.
+    promises::promise(function(resolve, reject) {
+      promises::then(done, onFulfilled = function(x) if (!g$ended) resolve(NULL),
+                     onRejected = function(e) if (!g$ended) resolve(NULL))
     })
   })
 

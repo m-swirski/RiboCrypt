@@ -49,6 +49,20 @@ megabrowser_async_estimate_s <- function(libraries, positions) {
   as.integer(round(rc_heatmap_estimate_s(libraries) + 5e-8 * cells))
 }
 
+#' A failed async table as a Shiny validation error (keeps its message and classes)
+#'
+#' table_all() is read by observeEvent(table_all()) (arrival line): an ordinary error there ends the session
+#' ("disconnected" screen). As a validation error the observers ignore it, the arrival line shows its message
+#' (state "failed") and the panels go blank, as for the synchronous validation errors.
+#' @param e condition or NULL
+#' @keywords internal
+megabrowser_async_quiet_error <- function(e) {
+  if (is.null(e) || inherits(e, "shiny.silent.error")) return(e)
+  structure(class = unique(c(setdiff(class(e), c("error", "condition")), "rc_async_failed", "validation", "shiny.silent.error",
+                             "error", "condition")),
+            list(message = conditionMessage(e), call = NULL))
+}
+
 #' Message of a refused (too large) heatmap
 #' @keywords internal
 megabrowser_size_refused_text <- function(positions, libraries, max_libraries) {
@@ -96,7 +110,7 @@ megabrowser_async_table <- function(session, draw, controller, read_runs, drawn_
                             if (is.null(snapshot$runs)) "all" else length(snapshot$runs), snapshot$key)
       message(timer_line)
     }
-    result(list(value = value, error = error, n = counter))
+    result(list(value = value, error = megabrowser_async_quiet_error(error), n = counter))
   }
   gate <- rc_async_gate(session, fun = "compute_collection_table",
     on_done = function(request, value) deliver(request$snapshot, value = value),
@@ -116,7 +130,11 @@ megabrowser_async_table <- function(session, draw, controller, read_runs, drawn_
     cache_set = function(request, value) if (!is.null(cache)) cache$set(request$key, value),
     button = "go", busy_target = "workspace")
 
-  shiny::observeEvent(draw(), {
+  # Clicks within RiboCrypt.async_click_ms (300) are coalesced: only the last one builds a controller (0.2-0.4 s of the
+  # app process per click; a user clicking Update plot repeatedly used to cost that for every click)
+  click_ms <- suppressWarnings(as.numeric(getOption("RiboCrypt.async_click_ms", 300)))
+  draw_req <- if (isTRUE(click_ms > 0)) shiny::debounce(draw, click_ms) else draw
+  shiny::observeEvent(draw_req(), {
     # the controller and the libraries decide the table; the selection / link controls only describe it (a req()
     # in them, e.g. no selection yet, must not stop the draw)
     optional <- function(r, what) tryCatch(r(), shiny.silent.error = function(e) {

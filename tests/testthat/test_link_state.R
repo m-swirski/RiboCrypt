@@ -198,8 +198,11 @@ test_that("Heatmap link: preset + overrides; returning to the preset gives its c
   bad <- rc_view_request("single_locus", NULL, locus = "X", target = "megabrowser", settings = list(preset = "fig6c_v1", hv = "%%%"))
   expect_identical(megabrowser_link_decode(bad)$view$rank_by, "ISR_noATF4")
   # read-back before drawing: draw-time controls and minimum reads
+  # link audit 2026-12-16: the coordinate mode and region controls are draw-time controls too
   expect_identical(megabrowser_link_expected(d1, 50), list(region_type = "leader+cds", kmer = 1L, frame = FALSE,
-                                                           normalization = "max", min_count = 50))
+                                                           normalization = "max", viewMode = FALSE, collapsed_introns = FALSE,
+                                                           collapsed_introns_width = 30, extendLeaders = 0, extendTrailers = 0,
+                                                           other_tx = FALSE, min_count = 50))
 })
 
 test_that("Heatmap -> Meta-loci hands over the plotted libraries with explicit run IDs (daily 02)", {

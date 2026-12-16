@@ -7,19 +7,75 @@
 # Draw-time controls (transcript region, smoothing, frames, normalisation) are taken from the last drawn result, display
 # controls (collapse, ranking view) from the inputs, so count, plot and link describe the same result.
 
+#' Page defaults of the Heatmap controls that come from the app's browser options
+#'
+#' Link audit 2026-12-16 (1a): Genomic view, Collapse introns and its flank change the plotted positions (ATF4 149 vs
+#' 162), so a link carries them; their defaults are the app's options (default_view_mode, collapsed_introns_width,
+#' full_annotation), so a link of a genomic-default app still says "transcript view" explicitly when it differs.
+#' @param browser_options named character (app options) or NULL
+#' @return list(kmer, viewMode, collapsed_introns_width, other_tx)
+#' @keywords internal
+megabrowser_link_page_defaults <- function(browser_options = NULL) {
+  opt <- function(k, d) {
+    v <- if (!is.null(browser_options) && k %in% names(browser_options)) browser_options[[k]] else NULL
+    if (is.null(v) || length(v) != 1L || is.na(v) || !nzchar(as.character(v))) d else v
+  }
+  k <- suppressWarnings(as.integer(opt("default_kmer", 1))); if (is.na(k)) k <- 1L
+  w <- suppressWarnings(as.numeric(opt("collapsed_introns_width", 30))); if (is.na(w)) w <- 30
+  list(kmer = k, viewMode = identical(as.character(opt("default_view_mode", "tx")), "genomic"),
+       collapsed_introns_width = w, other_tx = isTRUE(as.logical(opt("full_annotation", FALSE))))
+}
+
 #' Default values of the Heatmap controls a link carries
-#' @param default_kmer numeric, browser_options["default_kmer"]
+#' @param default_kmer numeric, browser_options["default_kmer"], or a megabrowser_link_page_defaults() list
 #' @keywords internal
 megabrowser_link_defaults <- function(default_kmer = 1) {
-  k <- suppressWarnings(as.integer(default_kmer)); if (length(k) != 1L || is.na(k)) k <- 1L
+  page <- if (is.list(default_kmer)) default_kmer else list(kmer = default_kmer)
+  k <- suppressWarnings(as.integer(page$kmer)); if (length(k) != 1L || is.na(k)) k <- 1L
+  w <- suppressWarnings(as.numeric(page$collapsed_introns_width %||% 30)); if (length(w) != 1L || is.na(w)) w <- 30
   c(list(region_type = "leader+cds", kmer = k, frame = FALSE, normalization = unname(megabrowser_normalizations())[1],
-         relative_reference = FALSE, collapsed_clusters = FALSE, collapsed_translons = FALSE),
+         relative_reference = FALSE, collapsed_clusters = FALSE, collapsed_translons = FALSE,
+         # coordinate mode and region (link audit 2026-12-16, 1a)
+         viewMode = isTRUE(page$viewMode), collapsed_introns = FALSE, collapsed_introns_width = w,
+         extendLeaders = 0, extendTrailers = 0, other_tx = isTRUE(page$other_tx)),
     megabrowser_rank_view_defaults())
 }
 
 #' Controls whose value is read when the plot is drawn (the rest change the display at once)
 #' @keywords internal
-megabrowser_link_draw_keys <- function() c("region_type", "kmer", "frame", "normalization")
+megabrowser_link_draw_keys <- function() c("region_type", "kmer", "frame", "normalization", "viewMode", "collapsed_introns",
+                                           "collapsed_introns_width", "extendLeaders", "extendTrailers", "other_tx")
+
+#' User-facing labels of the Heatmap link controls (mismatch messages)
+#' @keywords internal
+megabrowser_link_labels <- function() {
+  c(region_type = "Transcript region", kmer = "Smoothing window", frame = "Split by reading frame",
+    normalization = "Normalization", relative_reference = "Relative to reference", collapsed_clusters = "Collapse clusters",
+    collapsed_translons = "Collapse translons", viewMode = "Genomic view", collapsed_introns = "Collapse introns",
+    collapsed_introns_width = "Intron flank kept when collapsed", extendLeaders = "Extend 5'", extendTrailers = "Extend 3'",
+    other_tx = "All isoforms", min_count = "Minimum reads per library", rank_by = "Rank by")
+}
+
+#' Controls of a link that the drawn result does not have (read-back of the rendered state)
+#' @param want named list, the state the link asked for (megabrowser_link_decode() settings + view)
+#' @param got named list, the controls of the drawn result (megabrowser_link_values() + drawn controls)
+#' @return character keys that differ (keys missing from `got` count as different)
+#' @keywords internal
+megabrowser_link_mismatch <- function(want, got) {
+  keys <- names(want)
+  keys[!vapply(keys, function(k) !is.null(got[[k]]) && megabrowser_link_same(got[[k]], want[[k]]), logical(1))]
+}
+
+#' Warning text of a Heatmap link whose controls did not all apply (NULL when all did)
+#' @param keys character, megabrowser_link_mismatch()
+#' @keywords internal
+megabrowser_link_mismatch_message <- function(keys) {
+  if (!length(keys)) return(NULL)
+  lab <- megabrowser_link_labels()
+  shown <- ifelse(keys %in% names(lab), lab[keys], keys)
+  paste0("This link's ", paste(shown, collapse = ", "), " did not apply: the Heatmap shows another view than the link's.",
+         " Set the control(s) and press Update plot.")
+}
 
 #' Base values of a link: the preset's controls (min_count is the separate `min_reads=`), or the defaults
 #' @param preset NULL or a megabrowser_share_preset_ids() id
@@ -124,10 +180,10 @@ megabrowser_link_expected <- function(state, min_reads = NULL) {
   out
 }
 
-#' Run `then(ok)` once the inputs hold the expected values (read-back), or after `timeout_s` with ok = FALSE
+#' Run `then(ok, missing)` once the inputs hold the expected values (read-back), or after `timeout_s` with ok = FALSE
 #' @keywords internal
 megabrowser_when_inputs <- function(input, expected, then, timeout_s = 10) {
-  rc_link_confirm(input, expected, function(ok, missing = character()) then(ok), timeout_s = timeout_s)
+  rc_link_confirm(input, expected, function(ok, missing = character()) then(ok, missing), timeout_s = timeout_s)
 }
 
 #' Selection a Heatmap hands to another page: the plotted libraries, not the larger active selection (daily QA

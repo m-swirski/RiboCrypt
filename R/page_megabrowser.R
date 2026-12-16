@@ -240,7 +240,8 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         bindEvent(draw(), ignoreInit = FALSE, ignoreNULL = TRUE)
       # Link state (megabrowser_link_state.R): draw-time controls as they were when the shown result was drawn, and the
       # paper preset that is the base of the link (set by the preset button or by a link, cleared by Fig. 2D)
-      link_kmer <- browser_options[["default_kmer"]] %||% 1
+      # page defaults of the link controls (kmer, Genomic view, intron flank, All isoforms: app options)
+      link_kmer <- megabrowser_link_page_defaults(browser_options)
       drawn_controls <- reactive(c(megabrowser_link_values(input, link_kmer)[megabrowser_link_draw_keys()],
                                    list(min_count = input$min_count))) %>%
         bindEvent(draw(), ignoreInit = FALSE, ignoreNULL = TRUE)
@@ -700,7 +701,14 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
             pending_enrichment(list(value = megabrowser_fig6c_preset()$view$enrichment_metadata, until = Sys.time() + 30))
           min_reads <- megabrowser_request_min_reads(r)
           if (!is.null(min_reads)) updateNumericInput(session, "min_count", value = min_reads)
-          return(megabrowser_when_inputs(input, megabrowser_link_expected(preset, min_reads), function(ok) go_to_locus(locus)))
+          # link audit 2026-12-16: after the draw, the drawn controls are compared with the link's; a control that did
+          # not apply is reported (never shown as a successful restore)
+          want <- c(preset$settings, preset$view)
+          if (!is.null(min_reads)) want$min_count <- min_reads
+          return(megabrowser_when_inputs(input, megabrowser_link_expected(preset, min_reads), function(ok, missing) {
+            link_check(list(want = want))
+            go_to_locus(locus)
+          }))
         }
         # QA-08: the link's minimum reads per library; the numeric input reaches the server debounced,
         # so the plot waits for it
@@ -711,6 +719,18 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
           megabrowser_when_inputs(input, list(min_count = min_reads), function(ok) go_to_locus(locus))
         } else go_to_locus(locus)
       })
+      # Read-back of a link's state against the drawn result (link audit 2026-12-16, rule 2): armed by a link request,
+      # checked once at the next draw
+      link_check <- reactiveVal(NULL)
+      observeEvent(drawn_controls(), {
+        chk <- link_check()
+        req(chk)
+        link_check(NULL)
+        drawn <- drawn_controls()
+        got <- utils::modifyList(megabrowser_link_values(input, link_kmer), drawn)
+        msg <- megabrowser_link_mismatch_message(megabrowser_link_mismatch(chk$want, got))
+        if (!is.null(msg)) showNotification(msg, type = "warning", duration = 15)
+      }, ignoreInit = TRUE)
       # Select a gene / isoform (list(gene, tx)) and plot it: used by incoming requests and the Fig. 6C preset.
       # draw = FALSE selects it only (Tracks -> Heatmap mode switch): the user presses Update plot.
       go_to_locus <- function(locus, draw = TRUE) {

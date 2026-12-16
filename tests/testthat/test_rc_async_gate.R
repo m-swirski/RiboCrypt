@@ -190,16 +190,32 @@ test_that("queue position and notification text", {
   expect_match(html, "about 8 s"); expect_match(html, "animation-delay:-3s")
 })
 
-test_that("sync fallback: async off unless the option is set and a pool exists", {
+test_that("async default: on when the option is unset; FALSE or a missing mirai give the synchronous path", {
   rc_async_pool_stop()
-  old <- options(RiboCrypt.async_heatmap = FALSE); on.exit(options(old))
-  expect_false(rc_async_enabled())
+  old <- options(RiboCrypt.async_heatmap = NULL, RiboCrypt.async_workers = NULL); on.exit(options(old))
+  expect_true(rc_async_options()$enabled)       # unset = on (Håkon 2026-12-16)
+  expect_identical(rc_async_options()$workers, 2L)
+  expect_false(rc_async_enabled())               # no pool started yet: synchronous
+  # pool packages missing: no pool start, plain button, synchronous path, silently
+  local_mocked_bindings(rc_async_installed = function() FALSE)
   expect_null(rc_async_app_onstart(data.frame()))
+  expect_false(grepl("bslib-task-button", as.character(megabrowser_draw_button("x-go"))))
+  expect_false(rc_async_enabled())
+  # an explicit FALSE turns it off whatever is installed
+  local_mocked_bindings(rc_async_installed = function() TRUE)
+  options(RiboCrypt.async_heatmap = FALSE)
+  expect_false(rc_async_options()$enabled)
+  expect_null(rc_async_app_onstart(data.frame()))
+  expect_false(rc_async_enabled())
+  expect_false(grepl("bslib-task-button", as.character(megabrowser_draw_button("x-go"))))
+  # default / TRUE with the packages: the onStart hook starts the pool, the button is a task button
+  options(RiboCrypt.async_heatmap = NULL)
+  expect_true(is.function(rc_async_app_onstart(data.frame())))
   options(RiboCrypt.async_heatmap = TRUE)
+  expect_true(is.function(rc_async_app_onstart(data.frame())))
   expect_false(rc_async_enabled())  # no pool started
   expect_s3_class(megabrowser_draw_button("x-go"), "shiny.tag.list")
-  options(RiboCrypt.async_heatmap = FALSE)
-  expect_false(grepl("bslib-task-button", as.character(megabrowser_draw_button("x-go"))))
+  expect_match(as.character(megabrowser_draw_button("x-go")), "bslib-task-button", fixed = TRUE)
 })
 
 test_that("size guard raises the k-mer of large heatmaps and refuses huge reads", {

@@ -1,7 +1,7 @@
 # MegaBrowser heatmap table in the async worker pool (rc_async_task.R; plan 2026-12-16 phase 1)
 #
 # The synchronous chain is controller -> read_runs -> table_all (compute_collection_table_shiny()). With
-# options(RiboCrypt.async_heatmap = TRUE) the draw-time values (controller, libraries, selection, link controls)
+# options(RiboCrypt.async_heatmap) on (default TRUE) the draw-time values (controller, libraries, selection, link controls)
 # are captured at the click and sent as one request; the module keeps showing the previous heatmap (dimmed) until
 # the result of the LATEST request arrives, and only then do controller(), read_runs(), drawn_subset(),
 # drawn_controls() and table_all() move on together (so every downstream cache key matches the shown table).

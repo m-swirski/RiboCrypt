@@ -7,6 +7,9 @@
 * The Differential plot no longer jumps down and back every few seconds: the loading note above it now shows only while
   an 'Update plot' draw runs (`.rc-when-drawing`, buttons marked `data-rc-draw`), not on every busy moment of the server.
 * Pathways lock message: says only that the feature is experimental and how to unlock it.
+* Async heatmaps are the default: `RiboCrypt.async_heatmap` is TRUE when unset (2 workers, `RiboCrypt.async_workers`)
+  whenever mirai, nanonext and promises are installed and the workers start; otherwise the synchronous path, silently.
+  `options(RiboCrypt.async_heatmap = FALSE)` still turns it off.
 
 ## Share links: one link-state mechanism (2026-12-13)
 

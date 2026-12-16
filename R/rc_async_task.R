@@ -19,8 +19,8 @@
 # - UI: one bottom-right notification per gate (text, estimate bar, queue position, Cancel), the draw button
 #   shows its busy label while a task runs (and stays clickable: a new click replaces the request), and the
 #   page gets the class rc-async-drawing (dims the old result, shows .rc-when-drawing notes).
-# Switch: options(RiboCrypt.async_heatmap = TRUE). FALSE (default), mirai missing or a pool that failed to
-# start = the synchronous path, unchanged.
+# Switch: options(RiboCrypt.async_heatmap), default TRUE (Håkon 2026-12-16; unset = on, 2 workers). FALSE, mirai /
+# nanonext / promises not installed or a pool that failed to start = the synchronous path, unchanged.
 #
 # Phase 2 (Meta-loci, QC/Global, Differential, Tracks heatmap): create a gate with the worker function name
 # (a function of the RiboCrypt namespace taking plain arguments), a describe() function for the notification and
@@ -42,7 +42,7 @@ rc_async_options <- function() {
     v <- suppressWarnings(as.numeric(getOption(name, default)))
     if (length(v) != 1L || is.na(v)) default else v
   }
-  list(enabled = isTRUE(getOption("RiboCrypt.async_heatmap", FALSE)),
+  list(enabled = isTRUE(getOption("RiboCrypt.async_heatmap", TRUE)),
        workers = max(1L, as.integer(num("RiboCrypt.async_workers", 2))),
        queue_cap = max(0L, as.integer(num("RiboCrypt.async_queue_cap", 6))),
        ip_cap = max(1L, as.integer(num("RiboCrypt.async_ip_cap", 2))),
@@ -53,7 +53,14 @@ rc_async_options <- function() {
        max_read_cells = num("RiboCrypt.async_max_read_cells", 1e9))
 }
 
-#' Is the async path on (option set, mirai installed, pool started)?
+#' Are the packages of the worker pool installed (mirai, nanonext, promises)?
+#' @return logical(1)
+#' @keywords internal
+rc_async_installed <- function() {
+  all(vapply(c("mirai", "nanonext", "promises"), requireNamespace, logical(1), quietly = TRUE))
+}
+
+#' Is the async path on (option not FALSE, mirai installed, pool started)?
 #'
 #' A gate created while the pool is still starting uses it as soon as it is ready; a failed or missing pool
 #' falls back to the synchronous path.
@@ -139,6 +146,9 @@ rc_async_pool_stop <- function() {
 #' @keywords internal
 rc_async_app_onstart <- function(metadata = NULL) {
   if (!isTRUE(rc_async_options()$enabled)) return(NULL)
+  # default on: without the pool packages the app stays on the synchronous path silently (an explicit
+  # options(RiboCrypt.async_heatmap = TRUE) still logs why, in rc_async_pool_start())
+  if (is.null(getOption("RiboCrypt.async_heatmap")) && !rc_async_installed()) return(NULL)
   function() {
     rc_async_pool_start()
     if (!is.null(metadata) && rc_async_enabled()) rc_async_register_data("metadata", metadata)

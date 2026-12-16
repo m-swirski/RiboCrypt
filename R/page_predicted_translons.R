@@ -309,7 +309,7 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
               lp$stage <- "table"; lp$sent <- NULL
               return()
             }
-            if (is.null(lp$sent) || Sys.time() - lp$sent > 3) { send_sidebar(want); lp$sent <- Sys.time() }
+            if (is.null(lp$sent) || difftime(Sys.time(), lp$sent, units = "secs") > 5) { send_sidebar(want); lp$sent <- Sys.time() }
             return()
           }
           cols <- tryCatch(table_columns(), error = function(e) NULL)
@@ -326,11 +326,13 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
             if (length(want$missing)) showNotification(translon_link_mismatch_message(paste("column", want$missing)), type = "warning", duration = 15)
             return()
           }
-          if (is.null(lp$sent) || Sys.time() - lp$sent > 4) {
-            DT::updateSearch(DT::dataTableProxy("translon_table"), keywords = list(global = want$global, columns = want$columns))
+          # one request: the order is set without a draw, the search update draws once (a server-side draw of 42k rows
+          # can take seconds; a new draw aborts the previous one, so it is re-sent only after 25 s)
+          if (is.null(lp$sent) || difftime(Sys.time(), lp$sent, units = "secs") > 25) {
             if (length(want$order)) shinyjs::runjs(sprintf(
-              "(function(){var t=$('#%s table.dataTable').DataTable(); if (t) t.order(%s).draw();})();", ns("translon_table"),
+              "(function(){var t=$('#%s table.dataTable').DataTable(); if (t) t.order(%s);})();", ns("translon_table"),
               jsonlite::toJSON(want$order, auto_unbox = TRUE)))
+            DT::updateSearch(DT::dataTableProxy("translon_table"), keywords = list(global = want$global, columns = want$columns))
             lp$sent <- Sys.time()
           }
         })

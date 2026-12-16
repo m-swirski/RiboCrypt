@@ -726,11 +726,20 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         chk <- link_check()
         req(chk)
         link_check(NULL)
-        drawn <- drawn_controls()
-        got <- utils::modifyList(megabrowser_link_values(input, link_kmer), drawn)
-        msg <- megabrowser_link_mismatch_message(megabrowser_link_mismatch(chk$want, got))
-        if (!is.null(msg)) showNotification(msg, type = "warning", duration = 15)
-      }, ignoreInit = TRUE)
+        parts <- megabrowser_link_check_split(chk$want, link_kmer)
+        bad <- megabrowser_link_mismatch(parts$draw, drawn_controls())
+        # display controls act on the shown result as they arrive: checked for up to 20 s
+        until <- Sys.time() + 20
+        obs <- NULL
+        obs <- observe({
+          invalidateLater(500)
+          miss <- megabrowser_link_mismatch(parts$display, megabrowser_link_values(input, link_kmer))
+          if (length(miss) && Sys.time() < until) return()
+          obs$destroy()
+          msg <- megabrowser_link_mismatch_message(c(bad, miss))
+          if (!is.null(msg)) showNotification(msg, type = "warning", duration = 15)
+        })
+      })  # not ignoreInit: a link's draw is often the first draw of the session
       # Select a gene / isoform (list(gene, tx)) and plot it: used by incoming requests and the Fig. 6C preset.
       # draw = FALSE selects it only (Tracks -> Heatmap mode switch): the user presses Update plot.
       go_to_locus <- function(locus, draw = TRUE) {

@@ -217,3 +217,20 @@ rc_handoff_plotted_subset <- function(subset, plotted, all_runs, organism) {
                       format(n_plot, big.mark = ","), format(n_sel, big.mark = ","),
                       if (is.null(subset)) "the collection" else "the active selection"))
 }
+
+#' Split a link's Heatmap state into what the drawn result must have and what the display controls must reach
+#'
+#' Draw-time controls (and the minimum reads) are compared with the drawn result at once; display controls (collapse,
+#' ranking view, ...) are applied to the shown result as they arrive, so they are checked over a short time, and only
+#' those the link sets away from the page defaults (a control at its default has nothing to restore).
+#' @param want named list, the link's state (settings + view, min_count)
+#' @param default_kmer numeric or megabrowser_link_page_defaults() list
+#' @return list(draw = named list, display = named list)
+#' @keywords internal
+megabrowser_link_check_split <- function(want, default_kmer = 1) {
+  d <- megabrowser_link_defaults(default_kmer)
+  draw_keys <- c(megabrowser_link_draw_keys(), "min_count")
+  display <- want[setdiff(names(want), draw_keys)]
+  display <- display[vapply(names(display), function(k) is.null(d[[k]]) || !megabrowser_link_same(display[[k]], d[[k]]), logical(1))]
+  list(draw = want[intersect(names(want), draw_keys)], display = display)
+}

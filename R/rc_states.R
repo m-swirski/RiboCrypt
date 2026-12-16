@@ -16,6 +16,7 @@ rc_states_css <- function() {
      .rc-note .fa, .rc-note svg { margin-right:6px; }
      .rc-when-busy { display:none; } html.shiny-busy .rc-when-busy { display:block; }
      .rc-when-drawing { display:none; } html.shiny-busy.rc-drawing .rc-when-drawing { display:block; }
+     html.rc-async-drawing .rc-when-drawing { display:block; }
      .rc-error { background:#fdf3f2; border-color:#f0c9c5; }
      .rc-error .rc-empty-icon { color:#b3402f; }
      .rc-error details { font-size:.85rem; color:var(--rc-muted,#74888a); margin-top:6px; }
@@ -24,7 +25,8 @@ rc_states_css <- function() {
     # relayout also makes the server busy for a moment: the note above the heatmap then showed and hid
     # on every zoom and moved the heatmap up and down, Håkon 2026-12-09). A click on a draw button
     # (id ending in -go or -rc_draw, also programmatic clicks) marks the page as drawing until the
-    # server is idle again.
+    # server is idle again. With async draws (rc_async_task.R) the server is idle while a task runs: the
+    # task status drives html.rc-async-drawing (and rc-drawing) instead.
     tags$script(HTML(rc_drawing_js()))))
 }
 
@@ -39,7 +41,7 @@ rc_drawing_js <- function() {
     }, true);
     function bind(){ if (!window.jQuery) return setTimeout(bind, 100);
       jQuery(document).on('shiny:busy', function(){ if (root.classList.contains('rc-drawing')) busySeen = true; });
-      jQuery(document).on('shiny:idle', function(){ if (busySeen) { busySeen = false; root.classList.remove('rc-drawing'); } }); }
+      jQuery(document).on('shiny:idle', function(){ if (busySeen && !root.classList.contains('rc-async-drawing')) { busySeen = false; root.classList.remove('rc-drawing'); } }); }
     bind(); })();"
 }
 

@@ -468,7 +468,8 @@ RiboCrypt_app <- function(
   rc_init_step(item = "page", defer = TRUE, expr = rc_page_prerender(page$app))
   # Process-wide pre-renders (prerender_pages.R): each logs one line; the level / item options decide which run
   rc_app_prerender(all_exp, all_exp_meta, metadata, browser_options)
-  app <- shinyApp(ui, server, options = options)
+  # Async heatmaps (rc_async_task.R): the worker pool starts with the app and stops with it (option off: NULL)
+  app <- shinyApp(ui, server, options = options, onStart = rc_async_app_onstart(metadata))
   attr(app, "ribocrypt_ui") <- ui
   # The UI is a static tag list (Home included: its selectize inputs get their choices from the server),
   # so the rendered page is cached: rendering takes ~1.4 s of the single R process per page load.

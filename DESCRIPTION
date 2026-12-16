@@ -70,6 +70,7 @@ Suggests:
   glmGamPoi,
   ashr,
   future,
+  mirai,
   promises,
   SummarizedExperiment,
   DBI,

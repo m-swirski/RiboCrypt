@@ -75,7 +75,7 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
           tags$div(class = "rc-settings-section", helper_button_redirect_call()))),
       div(class = "rc-tool rc-tool-select", gene_input_select(ns, FALSE, browser_options)),
       div(class = "rc-tool rc-tool-select", tx_input_select(ns, FALSE, all_isoforms, browser_options["default_isoform_meta"])),
-      div(class = "rc-tool", plot_button(ns("go"))),
+      div(class = "rc-tool", megabrowser_draw_button(ns("go"))),
       div(class = "rc-tool rc-tool-switches",
         rc_pretty_switch(ns("viewMode"), "Genomic view", value = viewMode, status = "success", fill = TRUE),
         rc_pretty_switch(ns("other_tx"), "All isoforms", value = full_annotation, status = "success", fill = TRUE),
@@ -256,11 +256,24 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       # 14 columns instead of all ~5,400 and skips k-means over the whole collection); NULL = all.
       read_runs <- reactive(megabrowser_read_runs(live_subset(), tryCatch(runIDs(df()), error = function(e) NULL))) %>%
         bindEvent(draw(), ignoreInit = FALSE, ignoreNULL = TRUE)
+      if (rc_async_enabled()) {
+        # Async table (megabrowser_async.R): computed in the worker pool, "latest click wins"; the draw-time values
+        # below move on together with the table, so the previous heatmap stays (dimmed) until the new one arrives
+        mb_async <- megabrowser_async_table(session, draw, controller, read_runs, drawn_subset, drawn_controls, metadata,
+                                            gene_label = function() rc_context_gene_label(input$gene) %||% "")
+        controller <- mb_async$controller
+        read_runs <- mb_async$read_runs
+        read_runs_key <- mb_async$read_runs_key
+        drawn_subset <- mb_async$drawn_subset
+        drawn_controls <- mb_async$drawn_controls
+        table_all <- mb_async$table_all
+      } else {
       read_runs_key <- reactive(if (is.null(read_runs())) "all" else rc_product_runs_digest(read_runs()))
       # Table
       table_all <- reactive(compute_collection_table_shiny(controller, metadata = metadata, runs = read_runs())) %>%
         bindCache(controller()$table_hash, read_runs_key()) %>%
         bindEvent(controller()$table_hash, read_runs_key(), ignoreInit = FALSE, ignoreNULL = TRUE)
+      }
       # phase 3 T2 (rc_defaults.R): draw on arrival when cheap, else ask; state / loading / dropped lines
       rc_megabrowser_arrival_server(input, output, session, df, live_subset, request, table_all, function() table(),
                                     drawn_subset = drawn_subset)

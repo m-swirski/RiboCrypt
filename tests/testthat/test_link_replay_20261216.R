@@ -144,3 +144,59 @@ test_that("1c Translons: sidebar filters that differ from the defaults travel; d
                                                      search = "", structures = FALSE, simplified = FALSE), spec), 0L)
 })
 
+# ---------------------------------------------------------------------------------------------- 3 Orthologs
+test_that("3 Orthologs: comparison link carries reference / target isoforms and the comparator list, also empty", {
+  drawn <- list(ref_organism = "Homo sapiens", gene = "ENSG00000100219", ref_tx = "ENST00000216037",
+                targets = c("Mus musculus", "Rattus norvegicus"),
+                tx = c(`Mus musculus` = "ENSMUST00000063084", `Rattus norvegicus` = "ENSRNOT00000013010"),
+                modalities = c("RFP", "RNA"), flank = 30L, retain = 0L, frames = TRUE, known_motifs = TRUE, motifs = "",
+                min_rfp = 1000, only_orthologs = TRUE)
+  r <- ortholog_link_request(drawn, min_rfp_default = 1000)
+  expect_identical(r$isoform, "ENST00000216037"); expect_identical(r$organism, "Homo sapiens")
+  back <- reparse(r)
+  w <- ortholog_link_decode(back, min_rfp_default = 1000)
+  expect_identical(w$targets, c("Mus musculus", "Rattus norvegicus"))
+  expect_identical(w$tx, as.list(drawn$tx))
+  expect_identical(w$modalities, c("RFP", "RNA")); expect_identical(w$flank, 30L); expect_true(w$frames)
+  # explicitly empty comparator list: the link says "none", it does not fall back to the default species
+  empty <- utils::modifyList(drawn, list(targets = character(0), tx = character(0)))
+  e <- reparse(ortholog_link_request(empty, 1000))
+  expect_match(app_share_link_url(e, "https://x", explicit_scope = TRUE), "ov=", fixed = TRUE)
+  we <- ortholog_link_decode(e, 1000)
+  expect_identical(we$targets, character(0))
+  expect_false(is.null(we$targets))
+  # an old gene-only link has no comparison state (the page uses its defaults, as before)
+  expect_null(ortholog_link_decode(rc_view_request("single_locus", locus = "ENSG00000100219", target = "ortholog"), 1000))
+  # mismatch: a comparator that was not drawn is reported by name
+  got <- utils::modifyList(drawn, list(targets = "Mus musculus", tx = c(`Mus musculus` = "ENSMUST00000063084")))
+  mm <- ortholog_link_mismatch(w, got)
+  expect_match(mm, "Rattus norvegicus", fixed = TRUE)
+  expect_null(ortholog_link_mismatch(w, drawn))
+  expect_null(ortholog_link_mismatch(we, empty))
+})
+
+# ---------------------------------------------------------------------------------------------- 3 Atlas in numbers, Study
+test_that("3 Atlas in numbers: a facet link names species and label and opens the census tab", {
+  r <- census_share_request("Mus musculus", "FRACTION")
+  url <- app_share_link_url(r, "https://ribocrypt.org", explicit_scope = TRUE)
+  expect_match(url, "level=census", fixed = TRUE); expect_match(url, "organism=Mus%20musculus", fixed = TRUE)
+  expect_match(url, "census_by=FRACTION", fixed = TRUE)
+  back <- app_share_link_parse(url)$request
+  expect_identical(rc_view_request_tab(back), "census")
+  st <- census_link_state(back, c("Homo sapiens", "Mus musculus"))
+  expect_identical(st, list(species = "Mus musculus", by = "FRACTION", missing = character()))
+  # the default label is written explicitly (the link names the facet, not "whatever the page starts with")
+  expect_match(app_share_link_url(census_share_request("Homo sapiens", "TISSUE"), ""), "census_by=TISSUE", fixed = TRUE)
+  # unknown species / label: reported, not silently replaced
+  bad <- census_link_state(rc_view_request("census", organism = "Danio rerio", settings = list(census_by = "COLOUR")), "Homo sapiens")
+  expect_null(bad$species); expect_null(bad$by); expect_setequal(bad$missing, c("species Danio rerio", "label COLOUR"))
+  expect_null(census_link_state(rc_view_request("qc"), "Homo sapiens"))
+})
+
+test_that("3 Studies: the study card's Copy study link opens that study (accession + organism)", {
+  r <- study_share_request("PRJNA727298", "Homo sapiens")
+  back <- app_share_link_parse(app_share_link_url(r, "https://ribocrypt.org", explicit_scope = TRUE))$request
+  expect_identical(back$level, "data"); expect_identical(back$study, "PRJNA727298"); expect_identical(back$organism, "Homo sapiens")
+  expect_identical(rc_view_request_tab(back), "Studies")
+  expect_null(study_share_request(NULL, "Homo sapiens"))
+})

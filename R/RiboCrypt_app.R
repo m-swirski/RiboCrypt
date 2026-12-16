@@ -204,7 +204,8 @@ RiboCrypt_app <- function(
           "browser_allsamp", all_exp_meta, browser_options, metadata,
           names_init_meta
         ), "share_single_locus"), "locus"),
-        ortholog_ui("ortholog")),
+        # link audit 2026-12-16: "Copy comparison link" (reference, isoforms, comparators incl. none, tracks, settings)
+        rc_with_share_link(ortholog_ui("ortholog"), "share_ortholog", label = "Copy comparison link")),
       # phase 4: one Meta-loci page with three views (coverage meta-loci, stop codons, start codons). The legacy
       # single-experiment Motif metaplot page is removed (old links open Meta-loci, rc_legacy_tab_redirects()).
       !!!rc_metaloci_tabs(),
@@ -315,7 +316,7 @@ RiboCrypt_app <- function(
       "genomes", all_exp, metadata, all_exp_meta$name), session))
     if (!is.null(metadata)) {
       on_first_tab(input, "census", function() rc_connect_feature(v2, census_server(
-        "census", metadata, all_exp, all_exp_meta$name, collection = v2$collection), session))
+        "census", metadata, all_exp, all_exp_meta$name, collection = v2$collection, request = v2$request), session))
       on_first_tab(input, "tutorial", function() rc_connect_feature(v2, showcase_server(
         "showcase", metadata, all_exp_meta$name, collection = v2$collection), session))
     }
@@ -402,9 +403,10 @@ RiboCrypt_app <- function(
           rc_connect_level(v2, ta, session = session, level = "tis_atlas")
         })
         on_first_tab(input, "ortholog", function() {
-          ortholog_server("ortholog", subset = v2$subset, collection = level_collection,
-                          metadata = metadata, browser_options = browser_options,
-                          all_exp = all_exp_full, exps_dir = exps_dir, request = v2$request)
+          og <- ortholog_server("ortholog", subset = v2$subset, collection = level_collection,
+                                metadata = metadata, browser_options = browser_options,
+                                all_exp = all_exp_full, exps_dir = exps_dir, request = v2$request)
+          rc_connect_level(v2, og, session = session, level = "ortholog")
         })
         on_first_tab(input, "gene_card", function() {  # phase 3 F1
           gc <- gene_card_server("gene_card", subset = v2$subset, collection = level_collection,

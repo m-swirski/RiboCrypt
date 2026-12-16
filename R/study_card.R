@@ -297,6 +297,8 @@ study_card_server <- function(id, study, metadata, experiments = NULL, collectio
           shiny::div(class = "rc-actions",
             lapply(names(d$links), function(n) shiny::tags$a(class = "rc-chip", href = d$links[[n]], target = "_blank", rel = "noopener",
                                                              n, shiny::icon("arrow-up-right-from-square"))),
+            # link audit 2026-12-16: a direct link to this study (accession + organism), top right like every Copy link
+            app_share_link_ui(ns("share"), label = "Copy study link"),
             rc_export_ui(ns("export"), figure = FALSE))),
         shiny::div(class = "rc-actions", style = "margin-top:8px;",
           shiny::tags$span(class = "rc-chip", shiny::tags$b(format(d$n, big.mark = ",")), if (d$n == 1L) "Ribo-seq library" else "libraries in the sample sheet"),
@@ -369,6 +371,10 @@ study_card_server <- function(id, study, metadata, experiments = NULL, collectio
       view_request(structure(c(unclass(rc_view_request("qc", run = input$run, organism = d$organism)), list(n = stats::runif(1))),
                              class = "rc_view_request"))
     })
+    app_share_link_server("share", request = shiny::reactive({
+      d <- data()
+      if (is.null(d)) NULL else study_share_request(d$id, d$organism)
+    }))
     rc_export_server("export", plot_id = NULL,
       data = shiny::reactive({
         d <- shiny::req(data())
@@ -443,4 +449,15 @@ rc_apply_heatmap_request <- function(state, r, session = shiny::getDefaultReacti
     return(to_select("This study has too many libraries for a link to the Heatmap of another species."))
   navigate(app_share_link_url(request, collection = r$collection))
   invisible("link")
+}
+
+#' "Copy study link" request of a study card (link audit 2026-12-16, share gap 6): Data > Studies with that study's
+#' card, keyed to the accession and the organism
+#' @param study character(1) accession / experiment name
+#' @param organism character(1) or NULL
+#' @keywords internal
+study_share_request <- function(study, organism = NULL) {
+  ok <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
+  if (!ok(study)) return(NULL)
+  rc_view_request("data", study = study, organism = if (ok(organism)) organism)
 }

@@ -198,9 +198,15 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
     index <- if (!blocked) tryCatch(ortholog_species_index_read(), error = function(e) NULL)
     is_cellphone <- rc_session_is_cellphone(session)
 
+    # link audit 2026-12-16 (share gap 4): a comparison link (ov=) asks for this comparison; NULL for gene-only links
+    link <- reactiveVal(NULL)
+    link_rev <- reactiveVal(0L)  # a new link (the selection observers follow a link once, not its clearing)
+    link_inputs_ready <- reactiveVal(TRUE)
     observe({
       col <- tryCatch(ORFik::organism(collection()), error = function(e) NULL)
       default <- if (length(col) && col %in% organisms) col else intersect(c("Homo sapiens", organisms), organisms)[1]
+      want <- isolate(link())
+      if (!is.null(want$ref_organism) && want$ref_organism %in% organisms) default <- want$ref_organism
       updateSelectizeInput(session, "ref_organism", choices = organisms, selected = default)
     })
     # App v2: a request for this view (translon card -> Ortholog) selects its gene
@@ -209,6 +215,28 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       r <- request()
       req(is_rc_view_request(r), identical(r$target, "ortholog"), !is.null(r$locus))
       requested_gene(c(r$locus$gene, r$locus$id))
+      want <- ortholog_link_decode(r, isolate(min_rfp_default))
+      link(want)
+      link_rev(isolate(link_rev()) + 1L)
+      if (!is.null(want)) {
+        link_inputs_ready(FALSE)
+        if (!is.null(want$ref_organism) && want$ref_organism %in% organisms)
+          updateSelectizeInput(session, "ref_organism", choices = organisms, selected = want$ref_organism)
+        updateCheckboxGroupInput(session, "modalities", selected = want$modalities)
+        updateNumericInput(session, "flank", value = want$flank)
+        updateNumericInput(session, "retain_introns", value = want$retain)
+        updateCheckboxInput(session, "frames", value = want$frames)
+        updateCheckboxInput(session, "known_motifs", value = want$known_motifs)
+        updateTextAreaInput(session, "motifs", value = want$motifs)
+        updateNumericInput(session, "min_rfp", value = want$min_rfp)
+        updateCheckboxInput(session, "only_orthologs", value = want$only_orthologs)
+        expected <- list(flank = want$flank, retain_introns = want$retain, frames = want$frames, known_motifs = want$known_motifs,
+                         min_rfp = want$min_rfp, only_orthologs = want$only_orthologs)
+        rc_link_confirm(input, expected, function(ok, missing = character()) {
+          link_inputs_ready(TRUE)
+          if (!ok) showNotification(paste("This link's", paste(missing, collapse = ", "), "did not apply."), type = "warning", duration = 15)
+        })
+      }
       g <- tryCatch(unique(isolate(ref_res())$genes[, .(gene_id, symbol)]), error = function(e) NULL)
       hit <- if (is.null(g)) NA_character_ else ortholog_request_gene(requested_gene(), g)
       if (!is.na(hit)) updateSelectizeInput(session, "gene", selected = hit,
@@ -221,12 +249,17 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
     # Plot when ready (speed budget, app v2 phase 3): a Plot press or a request that arrives before the
     # selectors are filled used to be dropped (the page stayed empty until Plot was pressed again).
     wanted <- reactiveValues(plot = FALSE, gene = NULL, targets = NULL, first_done = FALSE)
+    min_rfp_default <- getOption("RiboCrypt.ortholog_min_rfp", 1000)
     plot_trigger <- reactiveVal(0L)
     observeEvent(input$go, wanted$plot <- TRUE)
     observe({
       req(wanted$plot)
       locus <- ref_locus()                               # gene and isoform selected and consistent
-      req(ortholog_plot_ready(wanted$gene, input$gene, input$targets, wanted$first_done, default_targets()))
+      # a comparison link names its species (also none): the default-species gate does not apply, its inputs must be in
+      req(link_inputs_ready())
+      lk <- link()
+      if (!is.null(lk) && !is.null(lk$ref_tx)) req(identical(input$ref_tx, lk$ref_tx) || !lk$ref_tx %in% names(ref_loci()))
+      req(ortholog_plot_ready(wanted$gene, input$gene, input$targets, wanted$first_done || !is.null(lk), default_targets()))
       # "Add all": drawn once the client sent the new selection (not with the previous one)
       req(is.null(wanted$targets) || setequal(input$targets, wanted$targets))
       chosen_targets()
@@ -252,8 +285,10 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       updateSelectizeInput(session, "gene", choices = choices, selected = default, server = TRUE)
       if (is.null(index)) {
         others <- setdiff(organisms, ref_res()$organism)
-        updateSelectizeInput(session, "targets", choices = others,
-                             selected = ortholog_default_targets(organisms, ref_res()$organism))
+        lk <- isolate(link())
+        sel <- if (!is.null(lk)) intersect(lk$targets, others) else ortholog_default_targets(organisms, ref_res()$organism)
+        if (!is.null(lk)) wanted$targets <- sel
+        updateSelectizeInput(session, "targets", choices = others, selected = sel)
       }
     })
 
@@ -278,7 +313,7 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       ortholog_default_targets(pool(), ref_res()$organism, avail())
     })
     all_mode <- reactiveVal(FALSE)
-    observeEvent(list(pool(), avail()), {
+    observeEvent(list(pool(), avail(), link_rev()), {
       req(!is.null(index))
       p <- pool()
       a <- avail()
@@ -289,6 +324,11 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       cur <- isolate(input$targets)
       sel <- if (isolate(all_mode())) p else intersect(cur, p)
       if (!length(sel)) sel <- default_targets()
+      lk <- isolate(link())
+      if (!is.null(lk)) {  # the link's comparators (an empty list stays empty); one not offered here is reported after the plot
+        sel <- intersect(lk$targets, p)
+        wanted$targets <- sel
+      }
       # QA round 2, 01: a cutoff that leaves no species errored here (order(NULL)) and the update was lost, so the
       # count, the choices and the below-cutoff selection stayed; an empty pool now empties choices and selection
       choices <- if (length(labels)) labels[order(names(labels))] else character(0)
@@ -332,8 +372,9 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
       loci <- ref_loci()
       labels <- vapply(loci, function(l) sprintf("%s (%d aa%s)", l$tx_id, nchar(l$protein),
                                                  if (l$primary) ", primary" else ""), character(1))
+      want <- isolate(link())$ref_tx
       updateSelectInput(session, "ref_tx", choices = stats::setNames(names(loci), labels),
-                        selected = ortholog_default_isoform(loci))
+                        selected = if (!is.null(want) && want %in% names(loci)) want else ortholog_default_isoform(loci))
     })
     ref_locus <- reactive({
       req(input$ref_tx %in% names(ref_loci()))
@@ -373,8 +414,9 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
         cd <- cand[[o]]
         if (!nrow(cd)) return(helpText(o, ": no ortholog candidate found"))
         labels <- sprintf("%s %s (%d aa, score %.0f, %s)", cd$symbol, cd$tx_id, cd$aa, cd$score, cd$source)
+        want <- isolate(link())$tx[[o]]
         selectInput(session$ns(paste0("cand_", make.names(o))), paste(o, "ortholog / isoform"),
-                    choices = stats::setNames(cd$tx_id, labels), selected = cd$tx_id[1])
+                    choices = stats::setNames(cd$tx_id, labels), selected = if (isTRUE(want %in% cd$tx_id)) want else cd$tx_id[1])
       })
       # many species (e.g. after "Add all"): the isoform choices fold away
       tags$details(class = "rc-ortholog-isoforms", open = if (length(cand) <= 3L) NA else NULL,
@@ -386,7 +428,8 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
         cd <- cand[[o]]
         if (!nrow(cd)) return(NA_character_)
         x <- input[[paste0("cand_", make.names(o))]]
-        if (!is.null(x) && x %in% cd$tx_id) x else cd$tx_id[1]
+        want <- isolate(link())$tx[[o]]
+        if (!is.null(x) && x %in% cd$tx_id) x else if (isTRUE(want %in% cd$tx_id)) want else cd$tx_id[1]
       }, character(1))
       tx[!is.na(tx)]
     })
@@ -458,7 +501,23 @@ ortholog_server <- function(id, subset = reactive(NULL), collection = reactive(N
         if (ortholog_reference_only(d)) writeLines(paste("#", ortholog_reference_only_text()), file)
         data.table::fwrite(d$tracks, file, append = ortholog_reference_only(d), col.names = TRUE)
       })
-    list(subset_out = reactive(NULL))
+    # link audit 2026-12-16 (share gap 4): the drawn comparison is the share link (Copy comparison link); a link's
+    # comparison is checked against what was drawn and a difference is reported
+    drawn <- reactive(list(ref_organism = input$ref_organism, gene = input$gene, ref_tx = input$ref_tx,
+                           targets = as.character(input$targets %||% character(0)), tx = chosen_targets(),
+                           modalities = input$modalities, flank = flank(), retain = retain(), frames = isTRUE(input$frames),
+                           known_motifs = !isFALSE(input$known_motifs), motifs = input$motifs %||% "",
+                           min_rfp = input$min_rfp, only_orthologs = !isFALSE(input$only_orthologs))) %>%
+      bindEvent(plot_trigger(), ignoreInit = TRUE)
+    observeEvent(drawn(), {
+      want <- link()
+      req(want)
+      link(NULL)
+      msg <- ortholog_link_mismatch(want, drawn())
+      if (!is.null(msg)) showNotification(msg, type = "warning", duration = 15)
+    })
+    current_view <- reactive(ortholog_link_request(drawn(), min_rfp_default))
+    list(subset_out = reactive(NULL), current_view = current_view)
   })
 }
 

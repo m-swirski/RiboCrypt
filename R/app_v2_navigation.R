@@ -7,7 +7,7 @@
 rc_level_tabs <- function() c(single_locus = "MegaBrowser", meta_loci = "metalocus", global = "global",
                               translons = "Predicted Translons", qc = "qc", data = "Studies",
                               codon_atlas = "codon_atlas", gene_card = "gene_card", select = "Observatory",
-                              stop_atlas = "stop_atlas", tis_atlas = "tis_atlas")
+                              stop_atlas = "stop_atlas", tis_atlas = "tis_atlas", census = "census")
 
 #' Navbar tab opened by the level chooser of Select ("Single locus", "Meta-loci", ...)
 #'
@@ -287,11 +287,11 @@ rc_app_cache_setup <- function(mb = getOption("RiboCrypt.app_cache_mb", 1024)) {
 #' @param id share link module id
 #' @return the tab with the button in its first row
 #' @keywords internal
-rc_with_share_link <- function(tab, id) {
+rc_with_share_link <- function(tab, id, label = "Copy link") {
   # phase 3 T8: "?" of the page next to "Copy link" (popover with the tutorial section; rc_onboarding.R)
   help <- rc_help_sections()[id]
   btn <- shiny::div(class = "rc-share-row", style = "display:flex; justify-content:flex-end; align-items:center; margin:4px 0;",
-                    app_share_link_ui(id), if (!is.na(help)) rc_help_button(unname(help)))
+                    app_share_link_ui(id, label = label), if (!is.na(help)) rc_help_button(unname(help)))
   tab$children <- c(list(btn), tab$children)
   tab
 }
@@ -384,6 +384,8 @@ rc_level_current_views <- function(input, state) {
       if (ok(tx)) rc_view_request("single_locus", sub, locus = tx, target = "browser")
     }),
     translons = shiny::reactive(state$views$translons %||% rc_view_request("translons")),
+    # link audit 2026-12-16: the drawn Ortholog comparison (NULL before the first plot: "Nothing to share yet")
+    ortholog = shiny::reactive(state$views$ortholog),
     codon_atlas = shiny::reactive(state$views$codon_atlas %||% rc_view_request("codon_atlas", state$subset())),
     # the modules' current views (QA-13: with the stop codon pause scale) once the page was opened
     stop_atlas = shiny::reactive(state$views$stop_atlas %||% rc_view_request("stop_atlas", state$subset())),

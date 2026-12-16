@@ -20,13 +20,16 @@ test_that("every level round-trips: state -> link -> parse -> state", {
     rc_view_request("single_locus", s, locus = "ATF4", isoform = "ENST00000674920", region = "10-200", target = "browser"),
     rc_view_request("single_locus", NULL, locus = "ATF4", target = "ortholog"),
     rc_view_request("meta_loci", s, locus_set = list(source = "codon", id = "CCA,CCG", anchor = "stop"), tab = "Merged per group"),
-    # link audit 2026-12-16: Meta-loci window / view settings, Translons table state
+    # link audit 2026-12-16: Meta-loci window / view settings, Translons table state, Ortholog comparison, census facet
     rc_view_request("meta_loci", s, locus_set = list(source = "stored", id = "TIS"), tab = "Groups side by side",
                     settings = set(ml_window = "-90,120", ml_norm = "z", ml_colour = "value", ml_min = "100", ml_order = "depth",
                                    ml_max = "200", ml_within = "TRUE", ml_a = "Thaps", ml_b = "DMSO")),
     rc_view_request("translons", organism = "Homo sapiens", settings = set(tsearch = "ATF4", tcols = rc_url_pack('{"v":1,"s":{"gene":"ATF"}}'),
                                                                            torder = "length:desc", tside = rc_url_pack('{"v":1,"s":{"class":["uORF"]}}'),
                                                                            tsimple = "TRUE")),
+    rc_view_request("single_locus", NULL, locus = "ENSG00000100219", isoform = "ENST00000216037", organism = "Homo sapiens",
+                    target = "ortholog", settings = set(ov = rc_url_pack('{"v":1,"s":{"targets":[]}}'))),
+    rc_view_request("census", organism = "Mus musculus", settings = set(census_by = "FRACTION")),
     rc_view_request("global", s, tab = "Differential", settings = set(dstudy = "PRJNA1", dcontrast = "a vs b", dview = "2d", dmeasures = "lfc,te")),
     rc_view_request("translons", translon = "T1", organism = "Homo sapiens"),
     rc_view_request("qc", run = "SRR1049093", settings = set(qc_mapper = "unique", qc_anchor = "TTS")),

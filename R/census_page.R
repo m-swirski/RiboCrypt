@@ -638,13 +638,14 @@ census_ui <- function(id) {
             shiny::tags$label(`for` = ns("by"), class = "rc-card-title", style = "margin:0 0 0 10px;", "Label"),
             shiny::selectInput(ns("by"), NULL, choices = c(Tissue = "TISSUE", `Cell line` = "CELL_LINE", Fraction = "FRACTION"),
                                selectize = FALSE, width = "auto")),
-          clipboard_copy_handler(),
-          shiny::actionButton(ns("copy_species"), "Copy link", icon = shiny::icon("link"), class = "btn-sm"),
+          # link audit 2026-12-16: the facet link (species + label) in the shared Copy link module
+          app_share_link_ui(ns("share"), label = "Copy link"),
           shiny::uiOutput(ns("species_note"), inline = TRUE))),
       shiny::div(class = "rc-grid",
         card("rc-col-7", shiny::textOutput(ns("label_title"), inline = TRUE), spin(plotly::plotlyOutput(ns("labels"), height = "auto")),
              # QA round 2, item 19: each per-species chart names its own export (or says it has none)
-             export = rc_export_ui(ns("export_labels"), label = "Download label counts"), note = shiny::textOutput(ns("label_note"), inline = TRUE)),
+             export = rc_export_ui(ns("export_labels"), label = "Download label counts"),
+             note = shiny::textOutput(ns("label_note"), inline = TRUE)),
         shiny::div(class = "rc-col-5", style = "display:flex;flex-direction:column;gap:16px;min-width:0;",
           card("", "Translation inhibitor", spin(plotly::plotlyOutput(ns("inhibitor"), height = "auto")),
                export = rc_export_ui(ns("export_inhibitor"), label = "Download inhibitor counts"),
@@ -658,6 +659,17 @@ census_ui <- function(id) {
 census_share_url <- function(host, species, by) {
   paste0(host, "/?census_species=", utils::URLencode(species, reserved = TRUE),
          "&census_by=", utils::URLencode(by, reserved = TRUE), "#census")
+}
+
+#' Values of a census link (census_species / census_by) that the page does not offer (link audit 2026-12-16)
+#' @param query named list, the start query
+#' @param species character, species of the census
+#' @return character labels, empty when all values are offered or the link has none
+#' @keywords internal
+census_share_unmatched <- function(query, species) {
+  sp <- query[["census_species"]]; by <- query[["census_by"]]
+  c(if (is.character(sp) && length(sp) == 1L && nzchar(sp) && !sp %in% species) paste("species", sp),
+    if (is.character(by) && length(by) == 1L && nzchar(by) && !by %in% c("TISSUE", "CELL_LINE", "FRACTION")) paste("label", by))
 }
 
 census_share_settings <- function(query, species) {
@@ -674,7 +686,8 @@ census_share_settings <- function(query, species) {
 #' @param collection reactive ORFik experiment of the active collection or NULL (default species)
 #' @return list(select_request)
 #' @keywords internal
-census_server <- function(id, metadata, experiments = NULL, collections = character(), collection = shiny::reactive(NULL)) {
+census_server <- function(id, metadata, experiments = NULL, collections = character(), collection = shiny::reactive(NULL),
+                          request = shiny::reactive(NULL)) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
     select_request <- shiny::reactiveVal(NULL)
@@ -753,15 +766,15 @@ census_server <- function(id, metadata, experiments = NULL, collections = charac
     # The root session keeps the initial query even when lazy navigation rewrites the URL.
     shared <- census_share_settings(session$userData$rc_url_query, tabs$species$species)
     if (!is.null(shared$by)) shiny::updateSelectInput(session, "by", selected = shared$by)
-    shiny::observeEvent(input$copy_species, {
-      url <- census_share_url(getHostFromURL(session), shiny::req(input$species), by())
-      session$sendCustomMessage("ribocrypt-copy-url", list(text = url, resultInputId = ns("copy_result")))
-    })
-    shiny::observeEvent(input$copy_result, {
-      ok <- isTRUE(input$copy_result$ok)
-      shiny::showNotification(if (ok) "Atlas link copied" else "Clipboard access blocked",
-                              type = if (ok) "message" else "warning")
-    })
+    # link audit 2026-12-16: a link value that is not offered is reported, never shown as the link's facet
+    bad <- census_share_unmatched(session$userData$rc_url_query, tabs$species$species)
+    if (length(bad)) shiny::showNotification(paste0("This link's ", paste(bad, collapse = ", "),
+      " is not available here: the page shows another facet than the link's."), type = "warning", duration = 15)
+    # the facet link (census_share_url()) through the shared Copy link module: visible, selectable link field
+    app_share_link_server("share", url = shiny::reactive({
+      sp <- input$species
+      if (is.character(sp) && length(sp) == 1L && nzchar(sp)) census_share_url(getHostFromURL(session), sp, by())
+    }))
     # species panel
     shiny::observe({
       sp <- tabs$species

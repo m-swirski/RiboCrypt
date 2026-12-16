@@ -176,3 +176,10 @@ test_that("a version-1 library_geneset_scores file (score_TOP / score_ISR only) 
   expect_null(pathways_load(file.path(root, "all_samples-Homo_sapiens"), "all_samples-Homo_sapiens", root = NULL))
   expect_identical(pathways_score_types()[[1]], "rel")
 })
+
+test_that("pathways_module_labels is a named vector when no modules are loaded", {
+  l <- RiboCrypt:::pathways_module_labels(NULL)
+  expect_identical(length(l), 0L)
+  expect_false(is.null(names(l)))
+  expect_silent(stats::setNames(names(l), unname(l)))
+})

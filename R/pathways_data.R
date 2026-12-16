@@ -81,6 +81,8 @@ pathways_score_modules <- function(scores) sub("^abs_", "", grep("^abs_", names(
 #' Module labels (module -> label), from the atlas or coupling table, else the ids
 #' @keywords internal
 pathways_module_labels <- function(modules, tab = NULL) {
+  modules <- as.character(modules)
+  if (!length(modules)) return(stats::setNames(character(0), character(0)))
   lab <- if (!is.null(tab) && all(c("module", "label") %in% names(tab))) tab$label[match(modules, tab$module)] else NULL
   if (is.null(lab)) lab <- rep(NA_character_, length(modules))
   lab[is.na(lab)] <- modules[is.na(lab)]

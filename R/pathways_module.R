@@ -166,7 +166,8 @@ pathways_server <- function(id = "pathways", subset = shiny::reactive(NULL), col
 
     # ---- Select by pathway ----
     shiny::observeEvent(labels(), {
-      l <- labels(); ch <- stats::setNames(names(l), unname(l))
+      l <- labels(); shiny::req(length(l), !is.null(names(l)))
+      ch <- stats::setNames(names(l), unname(l))
       def <- c("ISR", "RP", "HeatShock")
       for (i in 1:3) shiny::updateSelectInput(session, paste0("mod", i), choices = ch,
                                               selected = if (def[i] %in% names(l)) def[i] else names(l)[1])

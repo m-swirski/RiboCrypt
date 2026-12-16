@@ -23,6 +23,6 @@ codon_atlas_synonymous_plot(
 plotly object
 }
 \description{
-Thin line = 5 to 95 % of studies, thick line = middle half, dot = median. Several groups are dodged.
+Thin line = 5 to 95 \% of studies, thick line = middle half, dot = median. Several groups are dodged.
 }
 \keyword{internal}

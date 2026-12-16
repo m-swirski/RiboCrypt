@@ -12,6 +12,6 @@ named character, label -> backend
 \description{
 Standard: the default backend (edgeR v4 quasi-likelihood). Conservative: limma-voom, which held
 the nominal FDR in every simulated and real-split scenario of de_method_20261202 (incl. Ribo
-dispersion 4x RNA, where edgeR QL reached 9.4%) at 15-50% less power.
+dispersion 4x RNA, where edgeR QL reached 9.4\%) at 15-50\% less power.
 }
 \keyword{internal}

@@ -9,7 +9,8 @@ differential_meta_plot_forest(
   set_name = "",
   measure_label = "Ribo (CDS footprints)",
   height = max(300, 150 + 28 * nrow(tab)),
-  interval = "iqr"
+  interval = "iqr",
+  compact = FALSE
 )
 }
 \arguments{
@@ -22,6 +23,8 @@ differential_meta_plot_forest(
 \item{height}{plot height in pixels (default: by the number of contrasts)}
 
 \item{interval}{"iqr" for the set quartiles, "ci" for the median CI or "gene" for the single-gene CI}
+
+\item{compact}{logical, phone layout: short row labels (species, drug, cell; the study is in the hover)}
 }
 \value{
 plotly

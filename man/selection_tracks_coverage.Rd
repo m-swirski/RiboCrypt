@@ -8,7 +8,9 @@ selection_tracks_coverage(
   routes,
   locus,
   collection_path,
-  merged_paths = selection_tracks_merged_path
+  merged_paths = selection_tracks_merged_path,
+  unique = FALSE,
+  cov_transform = list(active = FALSE)
 )
 }
 \arguments{
@@ -18,8 +20,11 @@ selection_tracks_coverage(
 
 \item{collection_path}{coverage index path of the collection (collection_path_from_exp())}
 
-\item{merged_paths}{function(experiment, library) -> track path(s) of a merged library (default:
-get_track_paths() of the experiment, all mappers)}
+\item{merged_paths}{function(experiment, library, unique) -> track path(s) of a merged library (default:
+get_track_paths() of the experiment: bigwig / covRle of all or of unique mappers)}
+
+\item{unique}{logical, unique mappers for merged groups (the masters have unique tracks). The collection
+fst holds all mappers only: fst groups stay all mappers (selection_tracks_status() says so per group).}
 }
 \value{
 numeric matrix positions x groups (column names = group labels); attribute "fst_missing":

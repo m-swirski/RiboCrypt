@@ -25,7 +25,7 @@ stop_atlas_values(
 }
 \value{
 list of matrices [Run x set]: pause (log2), pause_rel (log2, relative to all stops of the library),
- leak (%), trailer (% of CDS density, any frame), genes (per set), and `depth` (raw flank P-sites per library)
+ leak (\%), trailer (\% of CDS density, any frame), genes (per set), and `depth` (raw flank P-sites per library)
 }
 \description{
 Every gene with at least 40 P-sites in its CDS flank is scaled to 1 P-site per flank codon before summing, so a

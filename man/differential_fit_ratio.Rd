@@ -24,7 +24,7 @@ the biological cell)}
 \item{num_sf, den_sf}{named numeric, size factors estimated inside each assay}
 }
 \value{
-fit as differential_fit(), cells named "num\r<cell>" / "den\r<cell>"
+fit as differential_fit(), cells named "num\\r<cell>" / "den\\r<cell>"
 }
 \description{
 Pooled numerator / denominator model of a ratio measure (TE and friends)

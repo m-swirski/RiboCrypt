@@ -12,7 +12,7 @@ site_atlas_summary(m, study)
 \item{study}{character per row}
 }
 \value{
-data.table(class, value, q25, q75, lo, hi (5 and 95 %), n_studies, n_libs); attribute "study" = matrix
+data.table(class, value, q25, q75, lo, hi (5 and 95 \%), n_studies, n_libs); attribute "study" = matrix
  [study x class] of study medians
 }
 \description{

@@ -10,7 +10,9 @@ rc_export_server(
   data = shiny::reactive(NULL),
   provenance = shiny::reactive(rc_export_provenance(page = "RiboCrypt")),
   filename = shiny::reactive("ribocrypt"),
-  scope = NULL
+  scope = NULL,
+  available = NULL,
+  runs = NULL
 )
 }
 \arguments{
@@ -25,6 +27,12 @@ rc_export_server(
 \item{filename}{reactive character, file name without extension}
 
 \item{scope}{CSS selector searched for a graph when `plot_id` gives none}
+
+\item{available}{NULL or reactive logical: FALSE disables the menu (no result in the shown view)}
+
+\item{runs}{NULL or reactive data.frame(Run, group): the libraries the view plots. The Run list export
+writes it (QA 2026-12-13, 06: a page without an active selection exported no Run at all); NULL = the
+active selection's table}
 }
 \value{
 list(methods = reactive character): the last methods text shown

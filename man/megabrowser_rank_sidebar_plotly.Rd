@@ -30,6 +30,6 @@ plotly (source "mb_sidebar")
 \description{
 Strips sharing the row axis of the heatmap (stretched when the heatmap is): the rank score (area),
 optionally one categorical metadata column (a tick per library with a value, colour = level) and
-the running median with interquartile band of a per-library ratio (window: 2% of the libraries).
+the running median with interquartile band of a per-library ratio (window: 2\% of the libraries).
 }
 \keyword{internal}

@@ -2,11 +2,13 @@
 % Please edit documentation in R/observatory_presets.R
 \name{rc_select_restore_url_keys}
 \alias{rc_select_restore_url_keys}
-\title{URL parameters that carry a selection (the same list is in inst/js/umap_selection_restore.js; a test compares them)}
+\title{URL parameters that keep the stored selection from being restored: any selection or view setting (Håkon
+2026-12-13, rc_link_state_keys(); the same list is in inst/js/umap_selection_restore.js; a test compares them)}
 \usage{
 rc_select_restore_url_keys()
 }
 \description{
-URL parameters that carry a selection (the same list is in inst/js/umap_selection_restore.js; a test compares them)
+URL parameters that keep the stored selection from being restored: any selection or view setting (Håkon
+2026-12-13, rc_link_state_keys(); the same list is in inst/js/umap_selection_restore.js; a test compares them)
 }
 \keyword{internal}

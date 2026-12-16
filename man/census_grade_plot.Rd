@@ -2,7 +2,7 @@
 % Please edit documentation in R/census_page.R
 \name{census_grade_plot}
 \alias{census_grade_plot}
-\title{QC grade share per year (100 % stacked columns)}
+\title{QC grade share per year (100 \% stacked columns)}
 \usage{
 census_grade_plot(tab)
 }
@@ -10,6 +10,6 @@ census_grade_plot(tab)
 \item{tab}{data.table(year, grade, n)}
 }
 \description{
-QC grade share per year (100 % stacked columns)
+QC grade share per year (100 \% stacked columns)
 }
 \keyword{internal}

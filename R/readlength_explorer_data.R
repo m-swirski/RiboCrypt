@@ -6,7 +6,7 @@
 # Three matrices [library x read length]: share of the library's P-sites (%), frame-0 share of the length, and
 # the P-site offset used (nt from the 5' end, positive).
 
-#' Read lengths shown: lengths holding at least `min_share` % of the P-sites in at least 0.5 % of the libraries
+#' Read lengths shown: lengths holding at least `min_share` \% of the P-sites in at least 0.5 \% of the libraries
 #' (at least one library)
 #' @keywords internal
 readlength_explorer_lengths <- function(len, min_share = 1, min_lib_share = 0.005) {
@@ -141,7 +141,7 @@ readlength_explorer_bin <- function(mats, ord, max_rows = 600L) {
 #' Per study the median over its libraries; over studies the median and quartiles. `libs_frame0_best` = share of
 #' the libraries using the length in which frame 0 is the best frame; `offset_agree` = share of those libraries
 #' with the most common offset. Verdict: "trusted" (study-median frame-0 share >= `good` and frame 0 best in at
-#' least 80 % of the libraries), "weak" (frame-0 share < `weak` or frame 0 best in under half), else "mixed";
+#' least 80 \% of the libraries), "weak" (frame-0 share < `weak` or frame 0 best in under half), else "mixed";
 #' lengths used by fewer than `min_libs` libraries are "rare".
 #' @param mats readlength_explorer_matrices() (rows = the libraries to summarise)
 #' @param study character per row

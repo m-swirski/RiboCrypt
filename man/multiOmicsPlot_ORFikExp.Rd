@@ -89,7 +89,9 @@ Alternative: a length 1 or same length as list length of "reads" argument.}
 \item{frames_type}{character, default "lines". Alternative:\cr
 - columns \cr
 - stacks \cr
-- area}
+- area
+- lines_alpha (one coloured line per frame over a translucent fill in the frame colour;
+  fill opacity from option "RiboCrypt.lines_alpha", default 0.18, length 1 or 3 = per frame)}
 
 \item{colors}{character, default NULL (automatic colouring). If "withFrames" argument
 is TRUE, colors are set to to c("red", "green", "blue") for the 3 frames.

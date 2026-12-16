@@ -4,7 +4,13 @@
 \alias{selection_tracks_status}
 \title{One-line description of the routing (status line under the toolbar)}
 \usage{
-selection_tracks_status(routes, label = NULL, available = NULL)
+selection_tracks_status(
+  routes,
+  label = NULL,
+  available = NULL,
+  threshold = 0.05,
+  mappers = "all"
+)
 }
 \arguments{
 \item{routes}{table from selection_tracks_routes() or NULL}
@@ -14,8 +20,18 @@ selection_tracks_status(routes, label = NULL, available = NULL)
 \item{available}{NULL (unknown: nothing added) or character, Run columns of the collection fst
 (selection_tracks_fst_columns_cached()); with it, the runs of fst groups the fst lacks are counted
 ("; 162 of 5,386 selected runs not in the collection coverage, left out")}
+
+\item{threshold}{share of missing selected runs above which a group gets a warning (default 5 \%)}
+
+\item{mappers}{selection_tracks_mapper_mode(): with "unique" / "dual" every group says which mappers it shows
+(merged groups: unique; fst groups: all mappers, the collection fst has no unique-mapper table); with fst
+groups the line starts with a warning that those groups show all mappers only}
 }
 \description{
-One-line description of the routing (status line under the toolbar)
+Names the source of every group ("precomputed merged track" or "summed from N libraries") with its
+used / selected runs: selected = libraries of the group as made in Select, used = runs that are drawn
+(after the disjoint assignment and, for fst groups, held by the collection fst). A group that draws
+less than `1 - threshold` of its selected runs is marked with a warning sign and the reasons. Groups
+emptied by the disjoint assignment are named as not drawn.
 }
 \keyword{internal}

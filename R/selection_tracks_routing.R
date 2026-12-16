@@ -282,7 +282,7 @@ selection_tracks_hash <- function(routes) {
 #' @param available NULL (unknown: nothing added) or character, Run columns of the collection fst
 #'  (selection_tracks_fst_columns_cached()); with it, the runs of fst groups the fst lacks are counted
 #'  ("; 162 of 5,386 selected runs not in the collection coverage, left out")
-#' @param threshold share of missing selected runs above which a group gets a warning (default 5 %)
+#' @param threshold share of missing selected runs above which a group gets a warning (default 5 \%)
 #' @param mappers selection_tracks_mapper_mode(): with "unique" / "dual" every group says which mappers it shows
 #'  (merged groups: unique; fst groups: all mappers, the collection fst has no unique-mapper table); with fst
 #'  groups the line starts with a warning that those groups show all mappers only

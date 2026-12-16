@@ -2,11 +2,19 @@
 % Please edit documentation in R/codon_atlas_module.R
 \name{codon_atlas_status_ui}
 \alias{codon_atlas_status_ui}
-\title{Status chips of a selection}
+\title{Status of a selection: the denominator chain of the species (QA 2026-12-14 17)}
 \usage{
 codon_atlas_status_ui(counts, organism, n_groups = 1L)
 }
+\arguments{
+\item{counts}{codon_atlas_denominator_chain() (codon_atlas_selection_counts() also works: no catalog step)}
+
+\item{organism}{character(1), the species of the chain}
+
+\item{n_groups}{integer, subset groups}
+}
 \description{
-Status chips of a selection
+catalog libraries -> with a dwell fit -> used, then why the others drop out: no fit available (not fitted or
+unknown), excluded by a QC filter (named) or left out by the elongation toggle.
 }
 \keyword{internal}

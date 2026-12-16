@@ -14,7 +14,7 @@ qc_frame_length_plot(
 \arguments{
 \item{lib}{data.table(read_length, psites, frame0, frame1, frame2, offset) of one library and mapper}
 
-\item{study_band, collection_band}{qc_peer_band() of the frame-0 share (%) per lib$read_length}
+\item{study_band, collection_band}{qc_peer_band() of the frame-0 share (\%) per lib$read_length}
 
 \item{flags}{NULL or data.table(read_length, flag) (codon register calls)}
 }

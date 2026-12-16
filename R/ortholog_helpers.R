@@ -393,7 +393,7 @@ ortholog_table_key <- function(x = ortholog_table_source()) {
 #' (~2 s), else reads and prepares the source table (ortholog_read_table(), ~7-10 s for the human table).
 #' Kept in its own store ("ortholog_table"), so the at most 400 per-gene entries of the "ortholog" store
 #' (loci, coverage, candidates) cannot evict it. The index on (gene_a, organism_a) that every lookup
-#' (`organism_a == x & gene_a %in% ids`: gene card, Translon card conservation, Orthologs candidates) would
+#' (`organism_a == x & gene_a \%in\% ids`: gene card, Translon card conservation, Orthologs candidates) would
 #' build on first use (~2 s for 4.9 M rows) is part of the load (stored in the product), so the first
 #' visitor does not pay it. The index does not change the result of any subset.
 #' @param x ortholog_table_source() value

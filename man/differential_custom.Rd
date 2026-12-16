@@ -25,7 +25,7 @@ The active backend (differential_method()) on raw counts, design ~ group, or ~ s
 the groups span several studies (`within_study`: only studies holding both groups are used, and
 the study is a blocking term). Without `within_study` every library of the two groups is used;
 the study is still a blocking term when the design allows it, and when it does not (groups and
-studies are confounded, e.g. no study holds both groups) the model is ~ group and the result
-says so in `note` and `confounded`.
+studies are confounded) the model is ~ group and the result says so in `note` and `confounded`. When no
+study holds both groups (fully confounded) no model is fitted: effect sizes only, `tested` FALSE (QA 2026-12-14 13).
 }
 \keyword{internal}

@@ -4,7 +4,7 @@
 \alias{observatory_presets_ui}
 \title{Preset chips and the "restored" notice (above the Selection panel), static}
 \usage{
-observatory_presets_ui(ns)
+observatory_presets_ui(ns, part = c("all", "notice", "templates", "default"))
 }
 \arguments{
 \item{ns}{namespace function of the selector module}

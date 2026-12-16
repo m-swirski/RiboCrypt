@@ -12,13 +12,16 @@ megabrowser_rank_server(
   controller,
   gene_name_list,
   id,
-  go_to_locus
+  go_to_locus,
+  selection = function() NULL
 )
 }
 \arguments{
 \item{metadata_plus}{reactive, metadata with the collection's product columns}
 
 \item{go_to_locus}{function(list(gene, tx)): select the isoform and plot}
+
+\item{selection}{function returning the active rc_subset or NULL (the preset keeps it; QA7-F6-B)}
 }
 \description{
 Server side of the rank view controls: rank choices, sidebar side / width and the Fig. 6C preset

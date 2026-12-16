@@ -13,7 +13,11 @@ rc_app_prerender(all_exp, all_exp_meta, metadata, browser_options)
 invisible(NULL)
 }
 \description{
-"start" items run now (before the app listens), "deferred" items when the event loop starts (later::later),
-in this order: Atlas in numbers, Translons atlas, QC library page, ortholog table, then the extras of level "all".
+"start" items run now (before the app listens), "deferred" items after "Listening", one per event-loop
+turn (rc_init_defer(): a waiting request is served between two items), shortest first so more pages are
+warm sooner (seconds measured on the human collection, 2026-12-08): Translons atlas (0.4), its extra
+figures ("all", 0.6), QC library page (1-3), QC collection tabs ("all", 1.3), ortholog table (1-3
+precomputed, 7-10 live), Atlas in numbers (3-4), Translons table (5-8), gene card (10-14; reuses the
+ortholog table). The Translons table and the gene card ran before "Listening" until 2026-12-08.
 }
 \keyword{internal}

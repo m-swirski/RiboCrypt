@@ -5,7 +5,7 @@
 \alias{rc_export_read_csv}
 \title{Write a table with the provenance header; rc_export_read_csv() reads it back}
 \usage{
-rc_export_write_csv(data, file, prov, link = NA_character_)
+rc_export_write_csv(data, file, prov, link = NA_character_, extra = NULL)
 
 rc_export_read_csv(file)
 }

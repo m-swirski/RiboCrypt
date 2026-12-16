@@ -15,6 +15,6 @@ frame0_from, frame0_to, note)
 }
 \description{
 Log entries look like "all:liver_r1@28:-14->-15(37.2->49.0);unique:...": mapper, library label,
-read length, old -> new offset, frame-0 share (%) before -> after.
+read length, old -> new offset, frame-0 share (\%) before -> after.
 }
 \keyword{internal}

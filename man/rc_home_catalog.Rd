@@ -4,7 +4,12 @@
 \alias{rc_home_catalog}
 \title{Species catalog of the home page}
 \usage{
-rc_home_catalog(all_exp, metadata, collections = all_exp$name)
+rc_home_catalog(
+  all_exp,
+  metadata,
+  collections = all_exp$name,
+  species_info = rc_species_info(all_exp)
+)
 }
 \arguments{
 \item{all_exp}{data.table of experiments (columns name, organism)}
@@ -12,12 +17,18 @@ rc_home_catalog(all_exp, metadata, collections = all_exp$name)
 \item{metadata}{data.table of sample metadata (ScientificName, Run, BioProject / study_accession) or NULL}
 
 \item{collections}{character, experiment names usable as Select collections}
+
+\item{species_info}{rc_species_info() table or NULL (no species info: old names and clades)}
 }
 \value{
-data.frame name, clade, libraries, studies, collection, experiment
+data.frame name, clade, libraries, studies, collection, experiment, then the species info
+ columns display, binomial, common_name, taxid, kingdom, lineage, strain, assembly, annotation,
+ genetic_code, mito_genetic_code (NA without species info)
 }
 \description{
 One row per species of the experiment catalog: clade, libraries and studies in the session metadata
-(studies = distinct BioProject, else study_accession) and the click target.
+(studies = distinct BioProject, else study_accession) and the click target. Species with a
+species_info.csv get its display name, binomial, common name, taxid, lineage, strain, assembly,
+annotation and genetic codes (shown on hover); the clade is its `group`, else inst/home/species_clades.csv.
 }
 \keyword{internal}

@@ -14,12 +14,12 @@ shiny tag or NULL
 }
 \description{
 What the evidence supports (phase3/leadC/DE_METHOD.md sections 3.1, 3.2 and "C2 follow-up";
-simulation with known truth at nominal FDR 5% and label-permutation nulls on real studies):
+simulation with known truth at nominal FDR 5\% and label-permutation nulls on real studies):
  - quasi-likelihood / moderated backends (edger4, edger, limma, glmgampoi): the FDR is held with
-   2-4 replicates per group (measured 3-6%), so the caution is about POWER: with 2-3 replicates
-   the test finds a minority of the true changes (simulation: 16-26% of the main effects, 4-12%
+   2-4 replicates per group (measured 3-6\%), so the caution is about POWER: with 2-3 replicates
+   the test finds a minority of the true changes (simulation: 16-26\% of the main effects, 4-12\%
    of the TE interactions), i.e. a short list is not evidence that little changed.
- - DESeq2 Wald (deseq2, deseq2_gp): the FDR is not held below 4 replicates (8-10% for one assay,
-   14-23% for the TE interaction): significant genes are candidates.
+ - DESeq2 Wald (deseq2, deseq2_gp): the FDR is not held below 4 replicates (8-10\% for one assay,
+   14-23\% for the TE interaction): significant genes are candidates.
 }
 \keyword{internal}

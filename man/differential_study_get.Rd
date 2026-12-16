@@ -11,7 +11,8 @@ differential_study_get(
   available = NULL,
   metadata_sources = getOption("RiboCrypt.differential_metadata"),
   progress = NULL,
-  method = differential_method()
+  method = differential_method(),
+  live = TRUE
 )
 }
 \arguments{
@@ -25,12 +26,17 @@ differential_study_get(
 
 \item{method}{backend whose products are read or computed (default: the active one); the page's
 "conservative" FDR mode passes "limma"}
+
+\item{live}{logical, allow the live fit (default TRUE); FALSE = stored products only}
 }
 \value{
 list(index, qc(), results(contrast_id, measures)) with provenance in attribute "rc_product" of index
 }
 \description{
-The index is read first; results are read per contrast x measure block. When the products are
-missing or stale the whole study is computed live once (session cache) under the size guard.
+The index is read first; results are read per contrast x measure block. With `live = TRUE`, when the
+products are missing or stale the whole study is computed live once (session cache) under the size guard.
+With `live = FALSE` nothing is ever fitted: the stored products are read, also when they are stale (built
+with other parameters or inputs; the provenance says so), and a study without stored products raises a
+condition of class "rc_differential_not_stored" (the Differential page then offers "Update plot").
 }
 \keyword{internal}

@@ -203,7 +203,7 @@ codon_atlas_value_axis <- function(title, range = NULL) {
 
 #' Synonymous codons: per codon the study-balanced median with the spread over studies, by amino acid
 #'
-#' Thin line = 5 to 95 % of studies, thick line = middle half, dot = median. Several groups are dodged.
+#' Thin line = 5 to 95 \% of studies, thick line = middle half, dot = median. Several groups are dodged.
 #' @param summaries named list (group -> codon_atlas_summary()) for one site
 #' @param site site name (title)
 #' @param is_phone logical: horizontal layout
@@ -411,7 +411,7 @@ codon_atlas_position_plot <- function(z, code = codon_atlas_code(), is_phone = F
   codon_atlas_finish(p, is_phone, "RC_codon_atlas_positions", margin = list(l = 78, r = 12, t = 16, b = 52))
 }
 
-#' One library against the collection: grey = middle 90 % and middle half of the reference libraries,
+#' One library against the collection: grey = middle 90 \% and middle half of the reference libraries,
 #' blue = this library with +- 1.96 SE (gene-clustered)
 #' @param lib codon_atlas_library() result
 #' @param run Run id (hover)

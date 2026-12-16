@@ -64,7 +64,7 @@ qc_matrix_band <- function(m, columns) {
 
 #' Frame usage per read length of one library (stacked frame shares), with peer frame-0 medians
 #' @param lib data.table(read_length, psites, frame0, frame1, frame2, offset) of one library and mapper
-#' @param study_band,collection_band qc_peer_band() of the frame-0 share (%) per lib$read_length
+#' @param study_band,collection_band qc_peer_band() of the frame-0 share (\%) per lib$read_length
 #' @param flags NULL or data.table(read_length, flag) (codon register calls)
 #' @return plotly object
 #' @keywords internal
@@ -107,7 +107,7 @@ qc_frame_length_plot <- function(lib, study_band = NULL, collection_band = NULL,
 }
 
 #' P-site share per read length of a library against its study and collection, raw lengths in grey
-#' @param lib_share named numeric (names = read lengths), % of the library's P-sites
+#' @param lib_share named numeric (names = read lengths), \% of the library's P-sites
 #' @param study_band,collection_band qc_peer_band() per read length of `lengths`
 #' @param lengths integer, read lengths on the x axis (bands are aligned to them)
 #' @param raw NULL or data.table(read_length, percent): all reads before the length filter
@@ -133,7 +133,7 @@ qc_length_share_plot <- function(lib_share, lengths, study_band = NULL, collecti
 }
 
 #' Metaprofile of one library around start or stop codons (columns by frame) with peer bands
-#' @param lib numeric, % of window P-sites per position (names = positions)
+#' @param lib numeric, \% of window P-sites per position (names = positions)
 #' @param study_band,collection_band qc_peer_band() aligned to the positions
 #' @param anchor "TIS" or "TTS"
 #' @return plotly object
@@ -159,7 +159,7 @@ qc_profile_plot <- function(lib, study_band = NULL, collection_band = NULL, anch
 #' Table for qc_compare_plot(): a library's values with study and collection bands
 #' @param lib one-row data.table (library), @param study,collection data.tables of peers
 #' @param columns named character (labels -> columns)
-#' @param scale numeric multiplier (e.g. 100 for fractions shown in %)
+#' @param scale numeric multiplier (e.g. 100 for fractions shown in \%)
 #' @keywords internal
 qc_compare_table <- function(lib, study, collection, columns, scale = 1) {
   columns <- columns[columns %in% names(lib)]
@@ -174,7 +174,7 @@ qc_compare_table <- function(lib, study, collection, columns, scale = 1) {
   }))
 }
 
-#' Dot plot of a library's values against its study and collection (median + 10-90 % bars)
+#' Dot plot of a library's values against its study and collection (median + 10-90 \% bars)
 #' @param tab qc_compare_table()
 #' @param xtitle character
 #' @return plotly object

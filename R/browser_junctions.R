@@ -185,8 +185,8 @@ junction_support <- function(x, source) {
   as.numeric(if (identical(source, "collection")) x$n_libraries else x$unique_reads)
 }
 
-#' Filter junctions by preset (DESIGN.md table), strand and the 1% relative floor for novel ones.
-#' @param n_runs libraries behind the table (collection library rule: max(5, 0.5%))
+#' Filter junctions by preset (DESIGN.md table), strand and the 1\% relative floor for novel ones.
+#' @param n_runs libraries behind the table (collection library rule: max(5, 0.5\%))
 #' @return list(x = kept rows, hidden = number dropped)
 #' @noRd
 junction_filter <- function(x, preset = c("default", "strict", "all"), source = "study", strand = "+",

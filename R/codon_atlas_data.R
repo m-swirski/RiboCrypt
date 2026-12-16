@@ -305,7 +305,7 @@ codon_atlas_study_medians <- function(m, study) {
 #' @param atlas atlas list
 #' @param runs character, libraries to summarise (already filtered to the used ones)
 #' @param site "A", "P" or "E"
-#' @return data.table(codon, label, aa, aa1, value, q25, q75, lo, hi (5 and 95 %), n_studies, n_libs), log2;
+#' @return data.table(codon, label, aa, aa1, value, q25, q75, lo, hi (5 and 95 \%), n_studies, n_libs), log2;
 #'  attribute "study" = matrix [study x codon] of study medians (log2)
 #' @keywords internal
 codon_atlas_summary <- function(atlas, runs, site = "A") {

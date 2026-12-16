@@ -7,7 +7,7 @@
 qc_profile_plot(lib, study_band = NULL, collection_band = NULL, anchor = "TIS")
 }
 \arguments{
-\item{lib}{numeric, % of window P-sites per position (names = positions)}
+\item{lib}{numeric, \% of window P-sites per position (names = positions)}
 
 \item{study_band, collection_band}{qc_peer_band() aligned to the positions}
 

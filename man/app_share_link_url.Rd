@@ -8,7 +8,8 @@ app_share_link_url(
   request,
   base = "",
   collection = NULL,
-  max_subset_chars = 4000L
+  max_subset_chars = 4000L,
+  explicit_scope = FALSE
 )
 }
 \arguments{
@@ -19,6 +20,10 @@ app_share_link_url(
 \item{collection}{character, name of the active collection (e.g. "all_samples-Homo_sapiens") or NULL}
 
 \item{max_subset_chars}{integer, larger packed subsets travel as their hash only}
+
+\item{explicit_scope}{logical, TRUE for result permalinks (Copy link, CSV "# view", methods): a view
+without a subset gets `scope=all`, so opening it never applies the recipient's saved selection
+(QA round 3, 01). Address-bar URLs keep FALSE: an ordinary entry may resume the last selection.}
 }
 \value{
 character URL

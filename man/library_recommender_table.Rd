@@ -17,7 +17,7 @@ library_recommender_table(
 \arguments{
 \item{libs}{gene_card_libraries() (Run, cds, cpm, study, group, inhibitor, grade), grade D included}
 
-\item{metrics}{data.frame(Run, frame0 (%), unique_pct, read_length_mode) or NULL (library_metrics product)}
+\item{metrics}{data.frame(Run, frame0 (\%), unique_pct, read_length_mode) or NULL (library_metrics product)}
 
 \item{min_grade}{"A", "B", "C", "D" (keep this grade and better) or "any" (also ungraded libraries)}
 

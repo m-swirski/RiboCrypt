@@ -12,7 +12,7 @@ qc_collection_matrices(data, mapper_type = "all")
 \item{mapper_type}{"all" or "unique"}
 }
 \value{
-list(frame0, share): libraries x read lengths matrices in % (frame-0 share of the length's
+list(frame0, share): libraries x read lengths matrices in \% (frame-0 share of the length's
 P-sites; share of the library's P-sites)
 }
 \description{

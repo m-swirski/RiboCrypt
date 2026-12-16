@@ -372,7 +372,7 @@ census_country_bar <- function(tab, top = 12L, compact = FALSE) {
                 margin = list(l = 8, r = 8, t = 4, b = 36), bargap = 0.38)
 }
 
-#' QC grade share per year (100 % stacked columns)
+#' QC grade share per year (100 \% stacked columns)
 #' @param tab data.table(year, grade, n)
 #' @keywords internal
 census_grade_plot <- function(tab) {

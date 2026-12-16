@@ -13,6 +13,8 @@ translon_atlas_tables(ref_root)
 data.table(species_dir, organism, path, mtime)
 }
 \description{
-Species reference directories with a translon table
+Symlinked alias directories (e.g. `cryptococcus_neoformans_var._grubii -> cryptococcus_neoformans`)
+reach the same table: one row per real table, named by the directory that is not a symlink
+(else the name of the link target, else the first name in sort order).
 }
 \keyword{internal}

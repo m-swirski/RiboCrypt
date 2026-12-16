@@ -4,7 +4,7 @@
 \alias{rc_with_share_link}
 \title{Add a "Copy link" button (app_share_link_ui) at the top of a level's tab}
 \usage{
-rc_with_share_link(tab, id)
+rc_with_share_link(tab, id, label = "Copy link")
 }
 \arguments{
 \item{tab}{tabPanel / nav_panel of a level}

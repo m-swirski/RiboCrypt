@@ -2,8 +2,8 @@
 % Please edit documentation in R/rc_defaults.R
 \name{rc_megabrowser_arrival_server}
 \alias{rc_megabrowser_arrival_server}
-\title{Heatmap (MegaBrowser) arrival: draw automatically when cheap, else ask; state line, loading and
-dropped-library notes above the plot}
+\title{Heatmap (MegaBrowser) arrival: never draws by itself (press Update plot); state line, loading,
+dropped-library and "settings changed" notes above the plot}
 \usage{
 rc_megabrowser_arrival_server(
   input,
@@ -14,7 +14,8 @@ rc_megabrowser_arrival_server(
   request,
   table_all,
   table,
-  tab = "MegaBrowser"
+  tab = "MegaBrowser",
+  drawn_subset = subset
 )
 }
 \arguments{
@@ -31,9 +32,12 @@ rc_megabrowser_arrival_server(
 \item{table}{reactive megabrowser table shown (restricted to the selection)}
 
 \item{tab}{navbar tab value of the page}
+
+\item{drawn_subset}{reactive rc_subset or NULL: the selection of the drawn heatmap (bound to the draw);
+the state line of a drawn heatmap describes it, and a different live `subset` shows "press Update plot"}
 }
 \description{
-Called once inside browser_allsamp_server(). It never computes anything itself: it presses the
-module's own "go" (same cached path as a user click) and reads the finished table.
+Called once inside browser_allsamp_server(). It never computes anything itself: its buttons (lower the minimum
+count) press the module's own "go" (same cached path as a user click) and it reads the finished table.
 }
 \keyword{internal}

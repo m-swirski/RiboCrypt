@@ -9,7 +9,8 @@ selection_tracks_routes(
   collection,
   candidates = NULL,
   collection_runs = NULL,
-  access_context = rc_access_context()
+  access_context = rc_access_context(),
+  universe = NULL
 )
 }
 \arguments{
@@ -22,11 +23,17 @@ selection_tracks_routes(
 \item{collection_runs}{character, runs of the collection (default: collection$Run)}
 
 \item{access_context}{rc_access_context(): non-NULL (authenticated session) routes every group to the fst}
+
+\item{universe}{NULL or character, the selectable runs (selection_tracks_universe()); NULL = all
+collection runs. A group holding all of them routes to the all_merged library.}
 }
 \value{
 data.table, one row per non-empty group in display order: group, label, runs (list), n_runs,
- route ("merged" | "fst"), experiment, library (merged source; NA for fst), collection (fst source;
- NA for merged), colour. Attribute "subset_hash" (NULL subset: "none").
+ n_selected (runs of the group as made in Select, before the disjoint assignment), route ("merged" |
+ "fst"), experiment, library (merged source; NA for fst), collection (fst source; NA for merged),
+ merged_extra (merged groups of the all_merged track: collection runs it holds that the group lacks),
+ colour. Attributes "subset_hash" (NULL subset: "none") and "emptied" (named character: groups of the
+ subset recipe that the disjoint assignment emptied, with the reason).
 }
 \description{
 Route every selection group to a merged library or to the collection fst

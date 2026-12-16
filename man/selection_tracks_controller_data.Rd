@@ -11,7 +11,8 @@ selection_tracks_controller_data(
   collection,
   selected_tx,
   tx,
-  kmer
+  kmer,
+  cov_transform = list(active = FALSE)
 )
 }
 \arguments{
@@ -30,7 +31,8 @@ selection_tracks_controller_data(
 \item{kmer}{smoothing window}
 }
 \value{
-list(dff, reads, profiles, library_selections, routes, fst_missing)
+list(dff, reads, profiles, library_selections, routes, fst_missing, reads_all (dual mode: all-mapper
+ merged paths per group, NULL for fst groups; else NULL), mapper_mode)
 }
 \description{
 Tracks controller data for a selection (positions x groups -> one profile per group)

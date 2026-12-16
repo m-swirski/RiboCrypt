@@ -2,7 +2,7 @@
 % Please edit documentation in R/codon_atlas_plots.R
 \name{codon_atlas_library_plot}
 \alias{codon_atlas_library_plot}
-\title{One library against the collection: grey = middle 90 % and middle half of the reference libraries,
+\title{One library against the collection: grey = middle 90 \% and middle half of the reference libraries,
 blue = this library with +- 1.96 SE (gene-clustered)}
 \usage{
 codon_atlas_library_plot(
@@ -22,7 +22,7 @@ codon_atlas_library_plot(
 plotly object
 }
 \description{
-One library against the collection: grey = middle 90 % and middle half of the reference libraries,
+One library against the collection: grey = middle 90 \% and middle half of the reference libraries,
 blue = this library with +- 1.96 SE (gene-clustered)
 }
 \keyword{internal}

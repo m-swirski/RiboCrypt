@@ -10,7 +10,7 @@ rc_product_register(
   scope = c("collection", "study"),
   version = 1L,
   schema = NULL,
-  format = c("fst", "rds"),
+  format = c("fst", "rds", "qs2"),
   private = FALSE,
   description = ""
 )
@@ -18,7 +18,7 @@ rc_product_register(
 \arguments{
 \item{id}{character, product id (the massiveNGSpipe registry id when the product is built there)}
 
-\item{file}{character, output file relative to the product directory; `%s` is replaced by the
+\item{file}{character, output file relative to the product directory; `\%s` is replaced by the
 key for products with one file per key (study, anchor)}
 
 \item{scope}{"collection" (`<collection>/app_products/`) or "study" (`<study>/QC_STATS/`)}
@@ -28,7 +28,7 @@ key for products with one file per key (study, anchor)}
 \item{schema}{named character, column -> class ("character", "integer", "numeric" (integer or
 double), "logical", "factor", "any"); for rds lists: element -> class. NULL = not checked.}
 
-\item{format}{"fst" (data.table) or "rds"}
+\item{format}{"fst" (data.table), "rds" or "qs2" (any R object, faster to read than a compressed rds)}
 
 \item{private}{logical, the product holds restricted data: `rc_product_get()` refuses to read
 or compute it unless `allow_private = TRUE` (set from `experimental_feature_enabled()`)}

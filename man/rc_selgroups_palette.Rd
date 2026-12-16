@@ -2,11 +2,11 @@
 % Please edit documentation in R/selection_groups.R
 \name{rc_selgroups_palette}
 \alias{rc_selgroups_palette}
-\title{Colours given to new groups, in order (validated categorical order; repeated after eight groups)}
+\title{Colours given to new groups, in order (the eight validated Select colours, then four more; repeated after twelve)}
 \usage{
 rc_selgroups_palette()
 }
 \description{
-Colours given to new groups, in order (validated categorical order; repeated after eight groups)
+Colours given to new groups, in order (the eight validated Select colours, then four more; repeated after twelve)
 }
 \keyword{internal}

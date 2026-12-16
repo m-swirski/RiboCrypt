@@ -615,7 +615,7 @@ rc_async_failure <- function(e) {
 
 #' Bottom-right notification of a running / queued task
 #' @param text character, what is computed ("Drawing heatmap: ATF4, 4,380 libraries")
-#' @param estimate_s numeric, rough duration (the bar fills over it, to 95 %)
+#' @param estimate_s numeric, rough duration (the bar fills over it, to 95 \%)
 #' @param elapsed_s numeric, seconds already running (the bar resumes there)
 #' @param position integer, 0 = running, k = k-th in line
 #' @param cancel_id character, input id of the Cancel link

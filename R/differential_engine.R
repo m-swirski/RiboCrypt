@@ -259,7 +259,7 @@ differential_effect_only <- function(counts, cmp, ref, size_factors, min_count =
 #' @param num_group,den_group character, cell of every library (labels shared by the assays:
 #'  the biological cell)
 #' @param num_sf,den_sf named numeric, size factors estimated inside each assay
-#' @return fit as differential_fit(), cells named "num\r<cell>" / "den\r<cell>"
+#' @return fit as differential_fit(), cells named "num\\r<cell>" / "den\\r<cell>"
 #' @keywords internal
 differential_fit_ratio <- function(num, den, num_group, den_group, num_sf, den_sf, fit_type = "local",
                                    min_count = 10L) {

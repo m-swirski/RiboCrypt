@@ -2,7 +2,7 @@
 % Please edit documentation in R/stop_atlas_plots.R
 \name{site_atlas_dot_plot}
 \alias{site_atlas_dot_plot}
-\title{Dot-and-range plot of classes: median over studies, quartiles (thick) and 5-95 % (thin), groups side by side}
+\title{Dot-and-range plot of classes: median over studies, quartiles (thick) and 5-95 \% (thin), groups side by side}
 \usage{
 site_atlas_dot_plot(
   summaries,
@@ -34,6 +34,6 @@ together, separated by a gap, e.g. the stop codon)}
 plotly object
 }
 \description{
-Dot-and-range plot of classes: median over studies, quartiles (thick) and 5-95 % (thin), groups side by side
+Dot-and-range plot of classes: median over studies, quartiles (thick) and 5-95 \% (thin), groups side by side
 }
 \keyword{internal}

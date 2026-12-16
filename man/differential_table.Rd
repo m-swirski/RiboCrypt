@@ -4,12 +4,14 @@
 \alias{differential_table}
 \title{Table shown under the plot (and downloaded)}
 \usage{
-differential_table(w, measures)
+differential_table(w, measures, full_precision = FALSE)
 }
 \arguments{
 \item{w}{wide table from differential_wide()}
 
 \item{measures}{character}
+
+\item{full_precision}{retain original estimates while preserving the displayed row order}
 }
 \description{
 Table shown under the plot (and downloaded)

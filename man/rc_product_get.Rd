@@ -16,7 +16,8 @@ rc_product_get(
   cache = TRUE,
   cache_key = NULL,
   allow_private = FALSE,
-  on_fallback = NULL
+  on_fallback = NULL,
+  accept_stale = FALSE
 )
 }
 \arguments{
@@ -44,6 +45,9 @@ cut to the same rows, the session cache keeps the whole table)}
 \item{allow_private}{logical, required TRUE for products registered as private}
 
 \item{on_fallback}{function(status) called before a live computation (progress, notification)}
+
+\item{accept_stale}{logical, also read a stale file of the current product version (rc_product_stored());
+the provenance keeps status "stale" and its reason}
 }
 \value{
 the value, with attribute "rc_product": list(id, key, source = "precomputed" |

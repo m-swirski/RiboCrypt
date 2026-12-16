@@ -2,9 +2,19 @@
 % Please edit documentation in R/observatory_selector_page.R
 \name{observatory_selection_hint}
 \alias{observatory_selection_hint}
+\alias{observatory_selection_hint_basic}
 \title{Name, description and source of a group made from the highlighted libraries}
 \usage{
-observatory_selection_hint(event, plot_selection, filters, state)
+observatory_selection_hint(
+  event,
+  plot_selection,
+  filters,
+  state,
+  runs = NULL,
+  metadata = NULL
+)
+
+observatory_selection_hint_basic(event, plot_selection, filters, state)
 }
 \arguments{
 \item{event}{input$<umap>_selection (list(idx, source, label, column)) or NULL}
@@ -14,11 +24,17 @@ observatory_selection_hint(event, plot_selection, filters, state)
 \item{filters}{list(global, columns) of the table}
 
 \item{state}{selection-group state (numbers the lassos)}
+
+\item{runs}{character, Runs of the current selection (for the smart name)}
+
+\item{metadata}{data.frame of the collection's libraries (for the smart name)}
 }
 \value{
-list(name, description, source)
+list(name, description, source). The name is the smart name of the selection
+(rc_selection_smart_name: study, "<study>-sub", "HEK293-sub", ...) when one can be made, except for
+legend clicks (named by the clicked category); otherwise the names above.
 }
 \description{
-Legend click: the category ("kidney", "Tissue = kidney"); lasso / box: "Lasso <k>"; table filter: its terms.
+Legend click: the category ("kidney", "Tissue = kidney"); lasso: "Lasso <k>"; box: "Box <k>"; table filter: its terms.
 }
 \keyword{internal}

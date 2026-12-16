@@ -16,7 +16,8 @@ rc_export_provenance(
   n_libraries = NULL,
   n_studies = NULL,
   restricted = FALSE,
-  r_call = NULL
+  r_call = NULL,
+  extra = NULL
 )
 }
 \arguments{

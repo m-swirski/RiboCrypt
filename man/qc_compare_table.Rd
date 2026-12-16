@@ -11,7 +11,7 @@ qc_compare_table(lib, study, collection, columns, scale = 1)
 
 \item{columns}{named character (labels -> columns)}
 
-\item{scale}{numeric multiplier (e.g. 100 for fractions shown in %)}
+\item{scale}{numeric multiplier (e.g. 100 for fractions shown in \%)}
 }
 \description{
 Table for qc_compare_plot(): a library's values with study and collection bands

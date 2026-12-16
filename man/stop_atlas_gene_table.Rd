@@ -28,9 +28,9 @@ data.table(gene, tx_name, gene_id, stop, n4, rt_codons, next_stop_codon, studies
 From the gene x study table of the product (pooled quality-filtered elongation libraries of each study).
 Per study and gene: n = P-sites in the readthrough window, in-frame share = frame-0 P-sites / n, leakage =
 in-frame excess of the window / (window codons / 40 x gene CDS-flank P-sites x CDS frame excess of the study).
-Studies with too little periodicity (CDS frame excess below 0.1) are not used. A study is "tested" for a gene when the expected in-frame excess at 100 % readthrough is at least `min_expected`
+Studies with too little periodicity (CDS frame excess below 0.1) are not used. A study is "tested" for a gene when the expected in-frame excess at 100 \% readthrough is at least `min_expected`
 P-sites; it "supports" readthrough when it is tested, has at least `min_reads` P-sites in the window, an
-in-frame share of at least `min_inframe` (one third = no periodicity) and leakage of at least `min_leak` %.
+in-frame share of at least `min_inframe` (one third = no periodicity) and leakage of at least `min_leak` \%.
 Candidates: supported by at least `min_studies` studies and by at least `min_share` of the tested studies.
 }
 \keyword{internal}

@@ -27,7 +27,7 @@ rc_home_server(
 }
 \value{
 reactive: NULL or list(species, collection, experiment, n); n counts selections so a repeated
- click on the same species still fires. Use `collection` for the Select level, else `experiment` in the Browser.
+ click on the same species still fires. rc_home_click_target() turns it into the page to open.
 }
 \description{
 Sends the species catalog to the atlas tree and resolves clicks (input$home_select_species, from the

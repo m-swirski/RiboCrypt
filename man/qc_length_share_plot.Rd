@@ -13,7 +13,7 @@ qc_length_share_plot(
 )
 }
 \arguments{
-\item{lib_share}{named numeric (names = read lengths), % of the library's P-sites}
+\item{lib_share}{named numeric (names = read lengths), \% of the library's P-sites}
 
 \item{lengths}{integer, read lengths on the x axis (bands are aligned to them)}
 

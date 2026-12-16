@@ -27,7 +27,8 @@ gene_name_list), or NULL}
 }
 \value{
 list(view_request = reactive(rc_view_request or NULL), suggestions = reactive(last
- suggestion items), miss = reactive(last miss, NULL after a hit))
+ suggestion items), miss = reactive(last miss, NULL after a hit), pending = reactive(query waiting for
+ the gene index or NULL), last_reply = reactive(last message sent to the client))
 }
 \description{
 Search box server

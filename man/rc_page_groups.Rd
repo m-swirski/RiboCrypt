@@ -7,8 +7,9 @@
 rc_page_groups()
 }
 \value{
-named list (group id) of list(label, switch_label, views = named character (view label -> tab
- value; the first is the navbar entry), help = named character (tab value -> one line))
+named list (group id) of list(label, entry (label of the navbar entry when it differs from the page
+ label), switch_label, views = named character (view label -> tab value; the first is the navbar entry),
+ help = named character (tab value -> one line))
 }
 \description{
 Pages shown as views of one page

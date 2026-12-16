@@ -27,7 +27,7 @@ data.table(read_length, n_libs, n_studies, share, share_q25, share_q75, frame0, 
 Per study the median over its libraries; over studies the median and quartiles. `libs_frame0_best` = share of
 the libraries using the length in which frame 0 is the best frame; `offset_agree` = share of those libraries
 with the most common offset. Verdict: "trusted" (study-median frame-0 share >= `good` and frame 0 best in at
-least 80 % of the libraries), "weak" (frame-0 share < `weak` or frame 0 best in under half), else "mixed";
+least 80 \% of the libraries), "weak" (frame-0 share < `weak` or frame 0 best in under half), else "mixed";
 lengths used by fewer than `min_libs` libraries are "rare".
 }
 \keyword{internal}

@@ -9,7 +9,9 @@ readlength_explorer_server(
   data,
   subset = shiny::reactive(NULL),
   on_run = function(run) NULL,
-  max_rows = NULL
+  max_rows = NULL,
+  collection = shiny::reactive(NULL),
+  request = shiny::reactive(NULL)
 )
 }
 \arguments{
@@ -22,6 +24,8 @@ readlength_explorer_server(
 \item{on_run}{function(run): called when a library row is clicked (the QC section opens its library card)}
 
 \item{max_rows}{heatmap rows before binning (NULL: 600 desktop, 300 phone)}
+
+\item{collection}{reactive, ORFik experiment / collection name or NULL (provenance of the CSV)}
 }
 \value{
 list(trust = reactive data.table, clicked = reactive Run)

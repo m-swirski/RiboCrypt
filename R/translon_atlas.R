@@ -175,7 +175,7 @@ translon_atlas_order <- function(organisms, clades = NULL) {
 #' Species-level atlas table (one row per species)
 #' @param summary output of translon_atlas_summary
 #' @return data.table(organism, species_dir, clade, translons, genes, median_length (codons),
-#' atg_share (% of translons with a known start codon), class columns n_<class>)
+#' atg_share (\% of translons with a known start codon), class columns n_<class>)
 #' @keywords internal
 translon_atlas_species <- function(summary) {
   if (!nrow(summary)) return(data.table::data.table())
@@ -200,7 +200,7 @@ translon_atlas_species <- function(summary) {
 
 #' Atlas figure: stacked class bars per species (tree order), median length and ATG share panels
 #' @param species output of translon_atlas_species
-#' @param mode "count" (translons, log axis) or "share" (% of the species' translons)
+#' @param mode "count" (translons, log axis) or "share" (\% of the species' translons)
 #' @param is_cellphone logical (narrower panels, smaller font)
 #' @param source plotly source id (click -> species)
 #' @keywords internal

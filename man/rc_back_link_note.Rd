@@ -4,7 +4,12 @@
 \alias{rc_back_link_note}
 \title{Remember where a jump came from (called by rc_apply_view_request() before the tab switch)}
 \usage{
-rc_back_link_note(state, r, session = shiny::getDefaultReactiveDomain())
+rc_back_link_note(
+  state,
+  r,
+  session = shiny::getDefaultReactiveDomain(),
+  switched_from = NULL
+)
 }
 \arguments{
 \item{state}{rc_app_v2_state()}

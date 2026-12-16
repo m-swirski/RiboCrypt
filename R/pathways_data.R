@@ -327,7 +327,7 @@ pathways_rule_preview <- function(res, metadata = NULL, columns = c("CONDITION",
 #' Per-module difference between two groups, study as the unit
 #'
 #' For every study holding libraries of both groups: difference of the group medians; summary = median of
-#' the study differences with a bootstrap 90 % interval over studies (>= 3 studies). Without shared studies
+#' the study differences with a bootstrap 90 \% interval over studies (>= 3 studies). Without shared studies
 #' the difference of the pooled medians is reported (between = TRUE).
 #' @param scores library_geneset_scores.fst (v2)
 #' @param groups data.table(Run, group)

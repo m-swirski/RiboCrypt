@@ -2,7 +2,7 @@
 % Please edit documentation in R/rc_subset_report.R
 \name{rc_subset_composition_ui}
 \alias{rc_subset_composition_ui}
-\title{Composition bars (HTML): one 100 % stacked bar per group and field, legend per field}
+\title{Composition bars (HTML): one 100 \% stacked bar per group and field, legend per field}
 \usage{
 rc_subset_composition_ui(comp)
 }
@@ -10,6 +10,6 @@ rc_subset_composition_ui(comp)
 \item{comp}{rc_subset_composition()}
 }
 \description{
-Composition bars (HTML): one 100 % stacked bar per group and field, legend per field
+Composition bars (HTML): one 100 \% stacked bar per group and field, legend per field
 }
 \keyword{internal}

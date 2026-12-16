@@ -11,7 +11,7 @@ library_recommender_grades <- function() c("A", "B", "C", "D")
 #' Rank the libraries of a collection for one gene
 #'
 #' @param libs gene_card_libraries() (Run, cds, cpm, study, group, inhibitor, grade), grade D included
-#' @param metrics data.frame(Run, frame0 (%), unique_pct, read_length_mode) or NULL (library_metrics product)
+#' @param metrics data.frame(Run, frame0 (\%), unique_pct, read_length_mode) or NULL (library_metrics product)
 #' @param min_grade "A", "B", "C", "D" (keep this grade and better) or "any" (also ungraded libraries)
 #' @param inhibitor NULL / "any" or inhibitor labels to keep
 #' @param per_study maximum libraries per study in the ranked list (0 / NA = no cap)

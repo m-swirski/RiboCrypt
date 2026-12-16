@@ -11,7 +11,7 @@ translon_atlas_species(summary)
 }
 \value{
 data.table(organism, species_dir, clade, translons, genes, median_length (codons),
-atg_share (% of translons with a known start codon), class columns n_<class>)
+atg_share (\% of translons with a known start codon), class columns n_<class>)
 }
 \description{
 Species-level atlas table (one row per species)

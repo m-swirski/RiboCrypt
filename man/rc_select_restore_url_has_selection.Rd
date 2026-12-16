@@ -2,7 +2,7 @@
 % Please edit documentation in R/observatory_presets.R
 \name{rc_select_restore_url_has_selection}
 \alias{rc_select_restore_url_has_selection}
-\title{Does the URL carry a selection? (share links, Observatory URLs, explorer recipes)}
+\title{Does the URL carry a selection or a view setting? (share links, Observatory URLs, explorer recipes)}
 \usage{
 rc_select_restore_url_has_selection(query = list(), hash = "")
 }
@@ -10,6 +10,6 @@ rc_select_restore_url_has_selection(query = list(), hash = "")
 \item{query}{named list (parsed query string); `hash` character(1) URL hash}
 }
 \description{
-Does the URL carry a selection? (share links, Observatory URLs, explorer recipes)
+Does the URL carry a selection or a view setting? (share links, Observatory URLs, explorer recipes)
 }
 \keyword{internal}

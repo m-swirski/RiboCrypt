@@ -2,11 +2,14 @@
 % Please edit documentation in R/selection_tracks_routing.R
 \name{selection_tracks_merged_path}
 \alias{selection_tracks_merged_path}
-\title{Track path of a merged library (all mappers, bigwig / covRle fast path as in Tracks)}
+\title{Track path of a merged library (bigwig / covRle fast path as in Tracks; all or unique mappers)}
 \usage{
-selection_tracks_merged_path(experiment, library)
+selection_tracks_merged_path(experiment, library, unique = FALSE)
+}
+\arguments{
+\item{unique}{logical, unique-mapper tracks (<exp>/unique_mappers/bigwig, as Tracks without a selection)}
 }
 \description{
-Track path of a merged library (all mappers, bigwig / covRle fast path as in Tracks)
+Track path of a merged library (bigwig / covRle fast path as in Tracks; all or unique mappers)
 }
 \keyword{internal}

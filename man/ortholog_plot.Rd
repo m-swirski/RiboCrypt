@@ -4,7 +4,7 @@
 \alias{ortholog_plot}
 \title{Plotly figure of the ortholog view}
 \usage{
-ortholog_plot(data, frames = FALSE, is_cellphone = FALSE)
+ortholog_plot(data, frames = FALSE, is_cellphone = FALSE, motifs = NULL)
 }
 \arguments{
 \item{data}{ortholog_view_data()}
@@ -12,6 +12,8 @@ ortholog_plot(data, frames = FALSE, is_cellphone = FALSE)
 \item{frames}{logical, add frame-coloured stacked RFP bars per species}
 
 \item{is_cellphone}{logical, smaller figure on phones (all traces are SVG, no WebGL)}
+
+\item{motifs}{ortholog_motifs_resolve() table or NULL: a motif row (boxes, e.g. the XBP1u arrest peptide) on top}
 }
 \value{
 plotly figure; its height (px) is in fig$height

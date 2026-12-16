@@ -16,7 +16,8 @@ browser_selection_server(
 )
 }
 \arguments{
-\item{selection}{NULL (no app v2 state: Tracks as before) or list(subset, collection, request) of reactives}
+\item{selection}{NULL (no app v2 state: Tracks as before) or list(subset, collection, request, shown (optional
+reactiveVal that receives the subset drawn)) of reactives}
 }
 \value{
 list(active = reactive(NULL | list(routes, collection, label)), subset = reactive(rc_subset Tracks

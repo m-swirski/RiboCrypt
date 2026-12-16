@@ -49,7 +49,7 @@ rc_product_content_table <- function(path, cols) {
   data.table::fread(path, select = sel, colClasses = "character", showProgress = FALSE)
 }
 
-#' Fingerprint of the rows `key_col %in% keys` over `cols` of a table (already read)
+#' Fingerprint of the rows `key_col \%in\% keys` over `cols` of a table (already read)
 #' @keywords internal
 rc_product_content_digest_of <- function(tab, key_col, keys, cols) {
   if (!key_col %in% names(tab)) return("no key column")

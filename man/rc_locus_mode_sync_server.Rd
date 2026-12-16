@@ -15,7 +15,8 @@ rc_locus_mode_sync_server(input, session, v2, browser_genes)
 }
 \description{
 When the user switches mode (Tracks <-> Heatmap), the new mode shows the gene and isoform of the mode
-left. Heatmap: a view request (the MegaBrowser's own pending-locus mechanism and arrival cost guard).
+left. Heatmap: a select-only view request (attribute draw = FALSE: gene / isoform set, no draw until
+Update plot).
 Tracks: the track browser's gene / isoform selects are set (locus_follower()) and "Update plot" is
 pressed once the isoform has settled. A gene that the open experiment of Tracks does not annotate is
 reported, not guessed.

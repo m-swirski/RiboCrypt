@@ -2,16 +2,19 @@
 % Please edit documentation in R/selection_panel.R
 \name{rc_selection_panel_ui}
 \alias{rc_selection_panel_ui}
-\title{Selection panel UI}
+\title{Selection panel UI ("Advanced" of the Select page): the sources that make groups, as tabs}
 \usage{
-rc_selection_panel_ui(id, groups_ui)
+rc_selection_panel_ui(id, groups_ui, templates = NULL, map = NULL)
 }
 \arguments{
 \item{id}{module id of rc_subset_builder_server()}
 
-\item{groups_ui}{UI of the selection groups (rc_selgroups_ui())}
+\item{groups_ui}{UI of the selection groups (rc_selgroups_ui()); NULL when rc_selection_groups_card() is placed
+elsewhere on the page (Select: next to the map)}
+
+\item{templates, map}{UI of the "Templates" and "Map" tabs (NULL = no such tab)}
 }
 \description{
-Selection panel UI
+Selection panel UI ("Advanced" of the Select page): the sources that make groups, as tabs
 }
 \keyword{internal}

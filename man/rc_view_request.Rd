@@ -17,7 +17,8 @@ rc_view_request(
   isoform = NULL,
   region = NULL,
   tab = NULL,
-  from = NULL
+  from = NULL,
+  settings = NULL
 )
 }
 \arguments{
@@ -41,6 +42,9 @@ Data -> Studies (study), Translons -> card (translon id, organism)}
 \item{isoform, region, tab, from}{NULL or one string (rc_view_request_view_fields()): transcript of the
 locus' gene; "start-end" highlight in transcript coordinates; sub-tab of the target page; level the
 user came from (one of rc_view_levels(), shown as a back-link)}
+
+\item{settings}{NULL or named list / character of page settings (names in
+rc_view_request_setting_fields(); empty values are dropped)}
 }
 \value{
 object of class "rc_view_request"

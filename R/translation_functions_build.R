@@ -205,7 +205,7 @@ tfb_bh_matrix <- function(p) {
 }
 
 #' Tier calibration from predictions made with older labels (P5)
-#' @param temporal rows of TE top-1% predictions with later_annotation_addition, coherence_pass, RNA_percentile
+#' @param temporal rows of TE top-1\% predictions with later_annotation_addition, coherence_pass, RNA_percentile
 #' @param per_term per-term table with n_candidates, n_later_additions, RNA_top1_count, RNA_top1_later_hits
 #' @noRd
 tfb_tier_calibration <- function(temporal, per_term, rna_max = 0.5) {

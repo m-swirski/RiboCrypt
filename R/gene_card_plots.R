@@ -54,7 +54,7 @@ rc_strip_rows <- function(stats, selection = NULL, max_rows = 30L, only_boxes = 
 #' @param row_colours NULL or named character group -> colour (default: one colour)
 #' @param zero_line draw a reference line at 0 (ratios)
 #' @param is_cellphone shorter labels, no mode bar
-#' @param source plotly event source (click on a dot: customdata = "<kind>\t<group>\t<study>")
+#' @param source plotly event source (click on a dot: customdata = "<kind>\\t<group>\\t<study>")
 #' @return plotly htmlwidget
 #' @keywords internal
 rc_study_strip_plot <- function(studies, rows, selection = NULL, scale = "log", x_title = "", value_label = "value",

@@ -4,7 +4,7 @@
 \alias{rc_selgroups_default_name}
 \title{Default name of a group made from a selection: the one study / cell line / tissue it covers}
 \usage{
-rc_selgroups_default_name(runs, metadata)
+rc_selgroups_default_name(runs, metadata, taken = character())
 }
 \description{
 Default name of a group made from a selection: the one study / cell line / tissue it covers

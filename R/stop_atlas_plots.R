@@ -65,7 +65,7 @@ site_atlas_grid_plot <- function(summary, layout, title = "", diverging = TRUE, 
   codon_atlas_finish(p, is_phone, filename, margin = list(l = 62, r = 8, t = 54, b = 10))
 }
 
-#' Dot-and-range plot of classes: median over studies, quartiles (thick) and 5-95 % (thin), groups side by side
+#' Dot-and-range plot of classes: median over studies, quartiles (thick) and 5-95 \% (thin), groups side by side
 #'
 #' @param summaries named list (group -> site_atlas_summary() table)
 #' @param classes data.table(class, label, block): display order, tick label and block (classes of one block sit

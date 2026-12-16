@@ -147,7 +147,7 @@ qc_register_lengths <- function(path = qc_option_file("RiboCrypt.qc_register_len
 #' Parse the manual reshift log: one row per changed library x read length
 #'
 #' Log entries look like "all:liver_r1@28:-14->-15(37.2->49.0);unique:...": mapper, library label,
-#' read length, old -> new offset, frame-0 share (%) before -> after.
+#' read length, old -> new offset, frame-0 share (\%) before -> after.
 #' @param log data.table(timestamp, exp, offsets, note)
 #' @return data.table(timestamp, study, mapper, library, read_length, offset_from, offset_to,
 #' frame0_from, frame0_to, note)
@@ -387,7 +387,7 @@ qc_collection_runs <- function(df) {
                          study_dir = dirname(as.character(df$filepath)))
 }
 
-#' Peer band of numeric values: median and the 10 / 90 % quantiles (per column of a matrix)
+#' Peer band of numeric values: median and the 10 / 90 \% quantiles (per column of a matrix)
 #' @param x numeric vector or matrix (libraries in rows)
 #' @return data.table(median, lo, hi, n) (one row per column for a matrix)
 #' @keywords internal
@@ -531,7 +531,7 @@ qc_runs_data_build <- function(data, run_ids) {
 #' Collection matrices per read length (frame-0 share and P-site share), cached per collection data
 #' @param data qc_collection_data()
 #' @param mapper_type "all" or "unique"
-#' @return list(frame0, share): libraries x read lengths matrices in % (frame-0 share of the length's
+#' @return list(frame0, share): libraries x read lengths matrices in \% (frame-0 share of the length's
 #' P-sites; share of the library's P-sites)
 #' @keywords internal
 qc_collection_matrices <- function(data, mapper_type = "all") {

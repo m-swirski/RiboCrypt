@@ -26,7 +26,7 @@
 #' Register a precomputed product
 #'
 #' @param id character, product id (the massiveNGSpipe registry id when the product is built there)
-#' @param file character, output file relative to the product directory; `%s` is replaced by the
+#' @param file character, output file relative to the product directory; `\%s` is replaced by the
 #'  key for products with one file per key (study, anchor)
 #' @param scope "collection" (`<collection>/app_products/`) or "study" (`<study>/QC_STATS/`)
 #' @param version integer, bumped when the content or its meaning changes (older files are stale)

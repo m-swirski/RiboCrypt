@@ -15,7 +15,8 @@ libmatrix_heatmap_plot(
   showscale = TRUE,
   reversescale = FALSE,
   row_label = "Libraries",
-  source = "libmatrix_heatmap"
+  source = "libmatrix_heatmap",
+  plot_px = 600
 )
 }
 \arguments{
@@ -34,6 +35,8 @@ libmatrix_heatmap_plot(
 \item{row_label}{character, what a row is ("Libraries", "Loci")}
 
 \item{source}{plotly event source id (row clicks)}
+
+\item{plot_px}{approximate pixel height of the heatmap area (spacing of group labels)}
 }
 \value{
 plotly object; display row -> library rows mapping in attribute "row_bins"

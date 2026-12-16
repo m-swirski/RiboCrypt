@@ -12,6 +12,8 @@ rc_table_output(id, ...)
 \item{...}{passed to DT::DTOutput}
 }
 \description{
-Table output that scrolls horizontally inside its own box (no page overflow on phones)
+The class goes on the output element itself, not on a wrapper div: shinycssloaders::withSpinner()
+finds its spinner and 400px placeholder as siblings of the output, so a wrapper left them
+visible above every spinner-wrapped table.
 }
 \keyword{internal}

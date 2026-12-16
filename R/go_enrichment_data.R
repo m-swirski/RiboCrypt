@@ -171,7 +171,7 @@ go_enrichment_key <- function(axis, group, analysis) paste(axis, group, analysis
 #' Groups of one contrast with selector labels, in column order
 #' @param groups go_groups table of the study
 #' @param contrast contrast_id
-#' @param index differential index of the study (optional; n_genes per measure gives "% annotated")
+#' @param index differential index of the study (optional; n_genes per measure gives "\% annotated")
 #' @return data.table(key, axis, group, analysis, column, label, kind, tested, n_group, n_universe, n_tested, n_sig_terms)
 #' @keywords internal
 go_enrichment_groups <- function(groups, contrast, index = NULL) {
@@ -351,7 +351,7 @@ go_enrichment_group_genes <- function(long, axis, group, alpha = 0.05) {
   character()
 }
 
-#' Footer text: annotation sources and versions, % annotated, test and correction unit
+#' Footer text: annotation sources and versions, \% annotated, test and correction unit
 #' @param src go_enrichment_store_source() or NULL
 #' @param row one row of go_enrichment_groups() (selected group) or NULL
 #' @keywords internal

@@ -4,7 +4,11 @@
 \alias{rc_arrival_text}
 \title{Arrival notice of a jump}
 \usage{
-rc_arrival_text(r, origin)
+rc_arrival_text(r, origin, switched_from = NULL)
+}
+\arguments{
+\item{switched_from}{character(1) or NULL: organism of the collection that was open when the request
+names another organism (the collection is still loading: say so instead of "Opened", QA 2026-12-12 #03)}
 }
 \description{
 Arrival notice of a jump

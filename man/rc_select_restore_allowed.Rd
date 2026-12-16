@@ -9,7 +9,9 @@ rc_select_restore_allowed(
   url_selection = FALSE,
   first = TRUE,
   sent_organism = NULL,
-  organism = NULL
+  organism = NULL,
+  collection = NULL,
+  url_collection = NULL
 )
 }
 \arguments{
@@ -20,6 +22,10 @@ rc_select_restore_allowed(
 \item{first}{logical, this is the first collection opened in the session}
 
 \item{sent_organism}{organism of the selection a page sent to Select (NULL = none)}
+
+\item{organism, collection}{organism and collection being opened}
+
+\item{url_collection}{collection named by the start URL (`collection=`), or NULL}
 }
 \description{
 Never over groups that exist, never when the selection came with the URL (first collection of the session) and

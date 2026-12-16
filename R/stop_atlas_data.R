@@ -100,7 +100,7 @@ site_atlas_pool <- function(m, sets) {
 #' Libraries of one study share protocol and biology, so the study is the independent unit.
 #' @param m numeric matrix [library x class]
 #' @param study character per row
-#' @return data.table(class, value, q25, q75, lo, hi (5 and 95 %), n_studies, n_libs); attribute "study" = matrix
+#' @return data.table(class, value, q25, q75, lo, hi (5 and 95 \%), n_studies, n_libs); attribute "study" = matrix
 #'  [study x class] of study medians
 #' @keywords internal
 site_atlas_summary <- function(m, study) {
@@ -261,7 +261,7 @@ stop_atlas_estimator_text <- function() {
 #' @param min_expected minimal expected in-frame excess (raw P-sites) of the readthrough windows at CDS density
 #' @param pause_positions nt positions of the pause (P-site on the last sense codon)
 #' @return list of matrices [Run x set]: pause (log2), pause_rel (log2, relative to all stops of the library),
-#'  leak (%), trailer (% of CDS density, any frame), genes (per set), and `depth` (raw flank P-sites per library)
+#'  leak (\%), trailer (\% of CDS density, any frame), genes (per set), and `depth` (raw flank P-sites per library)
 #' @keywords internal
 stop_atlas_values <- function(atlas, sets = stop_atlas_sets(atlas$classes$class), min_genes = 30, min_expected = 50,
                               pause_positions = -3:-1) {
@@ -384,9 +384,9 @@ stop_atlas_profile <- function(atlas, sel, sets, min_genes = 50) {
 #' From the gene x study table of the product (pooled quality-filtered elongation libraries of each study).
 #' Per study and gene: n = P-sites in the readthrough window, in-frame share = frame-0 P-sites / n, leakage =
 #' in-frame excess of the window / (window codons / 40 x gene CDS-flank P-sites x CDS frame excess of the study).
-#' Studies with too little periodicity (CDS frame excess below 0.1) are not used. A study is "tested" for a gene when the expected in-frame excess at 100 % readthrough is at least `min_expected`
+#' Studies with too little periodicity (CDS frame excess below 0.1) are not used. A study is "tested" for a gene when the expected in-frame excess at 100 \% readthrough is at least `min_expected`
 #' P-sites; it "supports" readthrough when it is tested, has at least `min_reads` P-sites in the window, an
-#' in-frame share of at least `min_inframe` (one third = no periodicity) and leakage of at least `min_leak` %.
+#' in-frame share of at least `min_inframe` (one third = no periodicity) and leakage of at least `min_leak` \%.
 #' Candidates: supported by at least `min_studies` studies and by at least `min_share` of the tested studies.
 #' @param atlas stop atlas (source "product")
 #' @param min_expected,min_reads,min_inframe,min_leak,min_studies,min_share thresholds (see above)

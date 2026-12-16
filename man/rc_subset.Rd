@@ -20,7 +20,7 @@ character vector of Run ids (becomes one group named by `label`)}
 
 \item{organism}{character, scientific name}
 
-\item{source}{one of "metadata", "umap", "cluster", "saved", "upload", "manual", "all"}
+\item{source}{one of "metadata", "umap", "cluster", "saved", "upload", "manual", "all", "pathway"}
 
 \item{label}{character, display name of the subset}
 

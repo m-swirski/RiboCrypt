@@ -2,11 +2,18 @@
 % Please edit documentation in R/ortholog_helpers.R
 \name{ortholog_default_isoform}
 \alias{ortholog_default_isoform}
-\title{Default reference isoform: primary isoform, else the longest CDS}
+\title{Default reference isoform}
 \usage{
-ortholog_default_isoform(loci)
+ortholog_default_isoform(loci, known = ortholog_known_motifs())
+}
+\arguments{
+\item{loci}{named list of loci (ortholog_gene_loci())}
+
+\item{known}{ortholog_known_motifs() table, NULL or empty for no motif preference}
 }
 \description{
-Default reference isoform: primary isoform, else the longest CDS
+When the gene has a built-in motif (inst/motifs/known_motifs.csv, e.g. the XBP1u arrest peptide) and some
+isoforms carry it, the choice is restricted to those isoforms (Håkon 2026-12-11: XBP1 opens on XBP1u
+ENST00000216037 so the arrest-peptide box shows on first open). Then: primary isoform, else the longest CDS.
 }
 \keyword{internal}

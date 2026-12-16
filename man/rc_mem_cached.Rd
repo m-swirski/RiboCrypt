@@ -4,7 +4,7 @@
 \alias{rc_mem_cached}
 \title{Value of the shared memory cache, computed and stored when missing}
 \usage{
-rc_mem_cached(store, key, compute, max_n = NULL)
+rc_mem_cached(store, key, compute, max_n = NULL, bytes = NULL)
 }
 \arguments{
 \item{store}{character(1), cache name (e.g. "qc")}
@@ -14,6 +14,9 @@ rc_mem_cached(store, key, compute, max_n = NULL)
 \item{compute}{function() returning the value}
 
 \item{max_n}{integer or NULL, most entries kept in this store (oldest of the store dropped first)}
+
+\item{bytes}{NULL (object.size), a number, or function(value) returning the size (NULL/NA = object.size):
+object.size() of a table with millions of strings takes ~1 s}
 }
 \value{
 the value

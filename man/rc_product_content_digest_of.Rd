@@ -2,11 +2,11 @@
 % Please edit documentation in R/precompute_content.R
 \name{rc_product_content_digest_of}
 \alias{rc_product_content_digest_of}
-\title{Fingerprint of the rows `key_col %in% keys` over `cols` of a table (already read)}
+\title{Fingerprint of the rows `key_col \%in\% keys` over `cols` of a table (already read)}
 \usage{
 rc_product_content_digest_of(tab, key_col, keys, cols)
 }
 \description{
-Fingerprint of the rows `key_col %in% keys` over `cols` of a table (already read)
+Fingerprint of the rows `key_col \%in\% keys` over `cols` of a table (already read)
 }
 \keyword{internal}

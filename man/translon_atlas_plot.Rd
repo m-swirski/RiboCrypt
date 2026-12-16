@@ -14,7 +14,7 @@ translon_atlas_plot(
 \arguments{
 \item{species}{output of translon_atlas_species}
 
-\item{mode}{"count" (translons, log axis) or "share" (% of the species' translons)}
+\item{mode}{"count" (translons, log axis) or "share" (\% of the species' translons)}
 
 \item{is_cellphone}{logical (narrower panels, smaller font)}
 

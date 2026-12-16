@@ -14,7 +14,7 @@ codon_atlas_summary(atlas, runs, site = "A")
 \item{site}{"A", "P" or "E"}
 }
 \value{
-data.table(codon, label, aa, aa1, value, q25, q75, lo, hi (5 and 95 %), n_studies, n_libs), log2;
+data.table(codon, label, aa, aa1, value, q25, q75, lo, hi (5 and 95 \%), n_studies, n_libs), log2;
  attribute "study" = matrix [study x codon] of study medians (log2)
 }
 \description{

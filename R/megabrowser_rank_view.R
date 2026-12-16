@@ -424,7 +424,7 @@ megabrowser_run_quantiles <- function(v, k, probs = c(0.25, 0.5, 0.75)) {
 #' @param clip numeric, largest fold change shown (both directions)
 #' @param window integer(2) display nt of the view window or NULL
 #' @return table (bins x libraries, same columns and row attributes) with attributes ratio, x_values,
-#' anchor_fc = list(ref, floor, clip, label) and anchor_profiles (mean profile of the top 5% rows and
+#' anchor_fc = list(ref, floor, clip, label) and anchor_profiles (mean profile of the top 5\% rows and
 #' of the reference rows: data.table(position, group, value, in_window), over the whole region)
 #' @keywords internal
 megabrowser_anchor_fold_change <- function(table, counts, anchor = NULL, reference = c(0, 1), bin = 1L,
@@ -777,7 +777,7 @@ megabrowser_rank_stats <- function(score, ratio, study, min_n = 6L) {
 #'
 #' Strips sharing the row axis of the heatmap (stretched when the heatmap is): the rank score (area),
 #' optionally one categorical metadata column (a tick per library with a value, colour = level) and
-#' the running median with interquartile band of a per-library ratio (window: 2% of the libraries).
+#' the running median with interquartile band of a per-library ratio (window: 2\% of the libraries).
 #' @param meta sidebar rows (Run, grouping = score, index: 1 = top row)
 #' @param table display table of the heatmap (row axis)
 #' @param strip named vector (Run) of a categorical column or NULL; `strip_label` its header

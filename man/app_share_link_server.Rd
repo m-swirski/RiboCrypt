@@ -8,7 +8,8 @@ app_share_link_server(
   id,
   request = shiny::reactive(NULL),
   collection = shiny::reactive(NULL),
-  url = NULL
+  url = NULL,
+  note = NULL
 )
 }
 \arguments{
@@ -20,6 +21,9 @@ app_share_link_server(
 
 \item{url}{NULL, or a reactive returning the finished link (pages whose state is not an
 rc_view_request, e.g. the classic track browser: "?dff=&gene=&tx=&library=&go=TRUE#browser")}
+
+\item{note}{NULL, or a reactive returning a message shown with every copy (e.g. which parts of
+the view the link does not carry); NULL / "" shows nothing}
 }
 \value{
 reactive with the last copied URL (NULL before the first click)

@@ -365,7 +365,7 @@ rc_subset_level_colours <- function(field, levels) {
   out
 }
 
-#' Composition bars (HTML): one 100 % stacked bar per group and field, legend per field
+#' Composition bars (HTML): one 100 \% stacked bar per group and field, legend per field
 #' @param comp rc_subset_composition()
 #' @keywords internal
 rc_subset_composition_ui <- function(comp) {

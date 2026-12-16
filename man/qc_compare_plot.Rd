@@ -2,7 +2,7 @@
 % Please edit documentation in R/qc_plots.R
 \name{qc_compare_plot}
 \alias{qc_compare_plot}
-\title{Dot plot of a library's values against its study and collection (median + 10-90 % bars)}
+\title{Dot plot of a library's values against its study and collection (median + 10-90 \% bars)}
 \usage{
 qc_compare_plot(tab, xtitle = "\%")
 }
@@ -15,6 +15,6 @@ qc_compare_plot(tab, xtitle = "\%")
 plotly object
 }
 \description{
-Dot plot of a library's values against its study and collection (median + 10-90 % bars)
+Dot plot of a library's values against its study and collection (median + 10-90 \% bars)
 }
 \keyword{internal}

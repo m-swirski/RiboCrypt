@@ -2,7 +2,7 @@
 % Please edit documentation in R/qc_products.R
 \name{qc_peer_band}
 \alias{qc_peer_band}
-\title{Peer band of numeric values: median and the 10 / 90 % quantiles (per column of a matrix)}
+\title{Peer band of numeric values: median and the 10 / 90 \% quantiles (per column of a matrix)}
 \usage{
 qc_peer_band(x)
 }
@@ -13,6 +13,6 @@ qc_peer_band(x)
 data.table(median, lo, hi, n) (one row per column for a matrix)
 }
 \description{
-Peer band of numeric values: median and the 10 / 90 % quantiles (per column of a matrix)
+Peer band of numeric values: median and the 10 / 90 \% quantiles (per column of a matrix)
 }
 \keyword{internal}

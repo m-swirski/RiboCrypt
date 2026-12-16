@@ -39,7 +39,7 @@ rc_study_strip_payload(
 
 \item{is_cellphone}{shorter labels, no mode bar}
 
-\item{source}{plotly event source (click on a dot: customdata = "<kind>\t<group>\t<study>")}
+\item{source}{plotly event source (click on a dot: customdata = "<kind>\\t<group>\\t<study>")}
 }
 \value{
 rc_plotly_payload() value

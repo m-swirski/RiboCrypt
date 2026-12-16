@@ -178,9 +178,12 @@ differential_fit <- function(counts, group, batch = NULL, size_factors = NULL, f
 
 differential_result_table <- function(ids, mean = NA_real_, lfc = NA_real_, se = NA_real_, shrunk = NA_real_,
                                       stat = NA_real_, pvalue = NA_real_, padj = NA_real_) {
-  data.table::data.table(id = ids, mean = as.numeric(mean), lfc = as.numeric(lfc), se = as.numeric(se),
-                         shrunk = as.numeric(shrunk), stat = as.numeric(stat), pvalue = as.numeric(pvalue),
-                         padj = as.numeric(padj))
+  # ids may be NULL (rownames of a 0-row matrix): keep the id column and recycle the scalars to 0 rows
+  ids <- as.character(ids)
+  n <- length(ids)
+  v <- function(x) rep_len(as.numeric(x), n)
+  data.table::data.table(id = ids, mean = v(mean), lfc = v(lfc), se = v(se), shrunk = v(shrunk), stat = v(stat),
+                         pvalue = v(pvalue), padj = v(padj))
 }
 
 #' Test of a weighted sum of cell coefficients

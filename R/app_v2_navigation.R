@@ -308,6 +308,18 @@ rc_metalocus_input_locus_set <- function(source, motif = NULL, class = NULL, cod
   s
 }
 
+#' Share-link settings of the Meta-loci page (link audit 2026-12-16, 1b)
+#'
+#' The schema settings (rc_link_capture("meta_loci")); group A / B only while they are a comparison (two groups chosen),
+#' the maximum loci only for on-demand locus sets (stored tables read every locus).
+#' @param input app input (or named list)
+#' @keywords internal
+rc_metalocus_share_settings <- function(input) {
+  out <- rc_link_capture("meta_loci", input)
+  if (identical(input[["metalocus-source"]], "stored")) out$ml_max <- NULL
+  out
+}
+
 #' Share-link settings of the Differential tab (study contrasts only; group contrasts are the subset)
 #'
 #' @param source,study,contrast,view,mx,my,mz input values of differential_server()
@@ -349,8 +361,10 @@ rc_level_current_views <- function(input, state) {
                                         input[["metalocus-anchor"]])
       # QA-18: the open chart (Merged per group, ...) is the tab= of the link (default Libraries left out)
       tab <- input[["metalocus-tabs"]]
+      # link audit 2026-12-16 (1b): window, normalisation, colour, minimum, order, groups A / B travel too
       if (!is.null(s)) rc_view_request("meta_loci", state$subset(), locus_set = s,
-                                       tab = if (ok(tab) && !identical(tab, "Libraries")) tab)
+                                       tab = if (ok(tab) && !identical(tab, "Libraries")) tab,
+                                       settings = rc_metalocus_share_settings(input))
     }),
     # QA-02: the Differential tab's study, contrast, plot and measures travel with the link
     global = shiny::reactive({

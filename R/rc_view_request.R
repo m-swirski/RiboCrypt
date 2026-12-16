@@ -29,7 +29,10 @@ rc_view_request_view_fields <- function() c("isoform", "region", "tab", "from")
 #' Heatmap paper preset id (preset, e.g. fig6c_v1; QA7-F6-A) and Heatmap view overrides (hv, packed; 2026-12-13).
 #' The settings of rc_link_schema() (app_link_state.R) are added at the end.
 rc_view_request_setting_fields <- function() c("dstudy", "dcontrast", "dview", "dmeasures", "min_reads", "scale", "site", "other_species", "top_n",
-                                               "rl_value", "rl_group", "rl_sort", "preset", "hv", rc_link_schema_keys())
+                                               "rl_value", "rl_group", "rl_sort", "preset", "hv",
+                                               # link audit 2026-12-16: Translons table (translon_link_state.R)
+                                               "tsearch", "tcols", "torder", "tside", "tsimple",
+                                               rc_link_schema_keys())
 
 #' Setting of a request (rc_view_request_setting_fields()), NULL when the request has none
 #' @param r rc_view_request or NULL

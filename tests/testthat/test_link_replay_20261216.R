@@ -67,3 +67,80 @@ test_that("1a Heatmap: the link reports controls that did not apply (visible mis
   expect_match(msg, "Genomic view", fixed = TRUE); expect_match(msg, "Collapse introns", fixed = TRUE)
 })
 
+# ---------------------------------------------------------------------------------------------- 1b Meta-loci
+ml_inputs <- function(...) utils::modifyList(list(`metalocus-source` = "stored", `metalocus-motif` = "TIS",
+  `metalocus-tabs` = "Libraries", `metalocus-window` = c(-60, 90), `metalocus-normalise` = "share",
+  `metalocus-heatmap_mode` = "frame", `metalocus-min_psites` = 500, `metalocus-order_by` = "anchor",
+  `metalocus-max_loci` = 500, `metalocus-within_study` = FALSE), list(...))
+ml_view <- function(inputs) shiny::isolate(rc_level_current_views(inputs, list(subset = function() s, views = NULL))$meta_loci())
+
+test_that("1b Meta-loci (audit repro): Groups side by side, window and view settings travel with the link", {
+  v <- ml_view(ml_inputs(`metalocus-tabs` = "Groups side by side", `metalocus-window` = c(-90, 120),
+                         `metalocus-normalise` = "z", `metalocus-min_psites` = 100, `metalocus-within_study` = TRUE,
+                         `metalocus-group_a` = "Thaps", `metalocus-group_b` = "DMSO"))
+  back <- reparse(v)
+  expect_identical(back$tab, "Groups side by side")
+  expect_identical(back$settings$ml_window, "-90,120")
+  expect_identical(back$settings$ml_norm, "z")
+  expect_identical(back$settings$ml_min, "100")
+  expect_identical(back$settings$ml_within, "TRUE")
+  expect_identical(back$settings$ml_a, "Thaps"); expect_identical(back$settings$ml_b, "DMSO")
+  # applied to the page inputs (the window as the slider's two numbers)
+  a <- rc_link_settings_to_apply("meta_loci", back)$values
+  expect_equal(a[["metalocus-window"]], c(-90, 120))
+  expect_identical(a[["metalocus-normalise"]], "z")
+  expect_identical(a[["metalocus-within_study"]], TRUE)
+  expect_equal(a[["metalocus-min_psites"]], 100)
+  # defaults stay out of the link, the link wins as a whole: defaults = TRUE resets the rest
+  d <- ml_view(ml_inputs())
+  expect_length(d$settings, 0L)
+  expect_identical(rc_link_settings_to_apply("meta_loci", d, defaults = TRUE)$values[["metalocus-normalise"]], "share")
+  # a broken window is dropped and reported, never applied
+  bad <- rc_view_request("meta_loci", s, locus_set = list(source = "stored", id = "TIS"), settings = list(ml_window = "a,b"))
+  expect_identical(rc_link_settings_to_apply("meta_loci", bad)$dropped, "ml_window")
+})
+
+# ---------------------------------------------------------------------------------------------- 1c Translons table
+test_that("1c Translons (audit repro): table search, column filters and sort travel with the link", {
+  q <- list(level = "translons", organism = "Homo sapiens", tsearch = "ATF4", collection = "all_samples-Homo_sapiens")
+  r <- rc_view_request_from_query(q)
+  expect_identical(r$settings$tsearch, "ATF4")
+  cols <- c("link", "ID", "gene", "length", "score")
+  st <- translon_table_share_settings(search = "ATF4", search_columns = c("", "", "ATF", "10 ... 50", ""),
+                                      order = list(list(3L, "desc")), columns = cols)
+  expect_identical(st$tsearch, "ATF4")
+  expect_identical(st$torder, "length:desc")
+  back <- reparse(rc_view_request("translons", organism = "Homo sapiens", settings = st))
+  dt <- translon_table_link_state(back, cols)
+  expect_identical(dt$global, "ATF4")
+  expect_identical(dt$columns, c("", "", "ATF", "10 ... 50", ""))
+  expect_identical(dt$order, list(list(3L, "desc")))
+  # the default view (no search, filters, sort) carries nothing
+  expect_length(translon_table_share_settings("", rep("", 5), NULL, cols), 0L)
+  # a column the table no longer has is reported, not silently dropped
+  dt2 <- translon_table_link_state(back, c("link", "ID", "gene", "score"))
+  expect_identical(dt2$missing, "length")
+  # several sort columns
+  st3 <- translon_table_share_settings("", NULL, list(list(2L, "asc"), list(4L, "desc")), cols)
+  expect_identical(translon_table_link_state(reparse(rc_view_request("translons", organism = "Homo sapiens", settings = st3)), cols)$order,
+                   list(list(2L, "asc"), list(4L, "desc")))
+})
+
+test_that("1c Translons: sidebar filters that differ from the defaults travel; defaults do not", {
+  spec <- list(classes = c("uORF", "CDS"), start_classes = c("ATG", "near-cognate"), length = c(30, 300),
+               scores = c(score = "Score"), biotypes = c("protein_coding", "lncRNA"))
+  inp <- list(class = "uORF", start_class = c("ATG", "near-cognate"), length = c(10, 100), score_column = "score",
+              score_min = NA, biotype = NULL, search = "ATF4", structures = FALSE, simplified = TRUE)
+  st <- translon_sidebar_share_settings(inp, spec)
+  side <- jsonlite::fromJSON(rc_url_unpack(st$tside), simplifyVector = TRUE)$s
+  expect_identical(side$class, "uORF"); expect_identical(side$search, "ATF4")
+  expect_null(side$start_class); expect_null(side$length)  # defaults
+  expect_identical(st$tsimple, "TRUE")
+  back <- translon_sidebar_link_state(reparse(rc_view_request("translons", organism = "Homo sapiens", settings = st)), spec)
+  expect_identical(back$class, "uORF"); expect_identical(back$search, "ATF4")
+  expect_identical(back$start_class, c("ATG", "near-cognate"))  # the link wins as a whole: defaults for the rest
+  expect_true(back$simplified)
+  expect_length(translon_sidebar_share_settings(list(class = spec$classes, start_class = spec$start_classes, length = c(10, 100),
+                                                     search = "", structures = FALSE, simplified = FALSE), spec), 0L)
+})
+

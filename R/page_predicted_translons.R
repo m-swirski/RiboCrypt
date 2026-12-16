@@ -227,11 +227,13 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
         selected(tab()[rc_row == as.integer(e$customdata)])
       })
 
-      output$translon_table <- rc_render_table({
+      # table widget with links: once per table, filter set and app URL for all sessions (translon_table_widget())
+      table_widget <- reactive({
         req(plot_triggered())
-        # table widget with links: once per table, filter set and app URL for all sessions (translon_table_widget())
         translon_table_widget(filtered(), plot_key(), getHostFromURL(session), session)
-      }, server = TRUE)
+      })
+      table_columns <- reactive(colnames(table_widget()$x$data))
+      output$translon_table <- rc_render_table(table_widget(), server = TRUE)
       # rendered in the flush that loads the species / switches to Table, not one browser round trip later
       # (it only renders after a species is loaded, and every load shows the Table tab)
       outputOptions(output, "translon_table", suspendWhenHidden = FALSE)
@@ -262,6 +264,76 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
         if (!identical(loaded, exp)) load_species(exp)
         pending_translon(r$translon)
         bslib::nav_select("view", "table")
+        # link audit 2026-12-16 (1c): the link's sidebar filters, then its table search / column filters / sort
+        if (any(c("tsearch", "tcols", "torder", "tside", "tsimple") %in% names(r$settings))) {
+          link_progress$stage <- "side"; link_progress$sent <- NULL; link_progress$until <- Sys.time() + 60
+          link_pending(list(r = r, exp = exp))
+        } else link_pending(NULL)
+      })
+      link_pending <- reactiveVal(NULL)
+      link_progress <- new.env()
+      sidebar_inputs <- function() list(class = input$class, start_class = input$start_class, length = input$length,
+        score_column = input$score_column, score_min = input$score_min, biotype = input$biotype, method = input$method,
+        localisation = input$localisation, ti = input$ti, structures = input$structures, search = input$search,
+        simplified = input$simplified)
+      send_sidebar <- function(w) {
+        updateCheckboxGroupInput(session, "class", selected = w$class)
+        updateCheckboxGroupInput(session, "start_class", selected = w$start_class)
+        if (!is.null(w$length)) updateSliderInput(session, "length", value = w$length)
+        if (!is.null(w$score_column)) updateSelectInput(session, "score_column", selected = w$score_column)
+        updateNumericInput(session, "score_min", value = w$score_min %||% NA)
+        for (k in c("biotype", "method", "localisation", "ti")) updateSelectizeInput(session, k, selected = w[[k]] %||% character(0))
+        updateCheckboxInput(session, "structures", value = isTRUE(w$structures))
+        updateTextInput(session, "search", value = w$search %||% "")
+        updateCheckboxInput(session, "simplified", value = isTRUE(w$simplified))
+      }
+      # applied in stages, each read back before the next (a table drawn by new sidebar filters resets its search);
+      # whatever did not apply within a minute is reported, never shown as the link's view
+      observe({
+        p <- link_pending()
+        req(p)
+        invalidateLater(500)
+        isolate({
+          lp <- link_progress
+          if (Sys.time() > lp$until) {
+            link_pending(NULL)
+            return(showNotification(translon_link_mismatch_message(if (identical(lp$stage, "side")) "filters" else "table search / sort"),
+                                    type = "warning", duration = 15))
+          }
+          loaded <- tryCatch(name(md()$df), error = function(e) NULL)
+          sp <- tryCatch(spec(), error = function(e) NULL)
+          if (!identical(loaded, p$exp) || is.null(sp)) return()
+          if (identical(lp$stage, "side")) {
+            want <- translon_sidebar_link_state(p$r, sp)
+            if (is.null(want) || identical(translon_sidebar_share_settings(sidebar_inputs(), sp), translon_sidebar_share_settings(want, sp))) {
+              lp$stage <- "table"; lp$sent <- NULL
+              return()
+            }
+            if (is.null(lp$sent) || Sys.time() - lp$sent > 3) { send_sidebar(want); lp$sent <- Sys.time() }
+            return()
+          }
+          cols <- tryCatch(table_columns(), error = function(e) NULL)
+          if (is.null(cols) || is.null(input$translon_table_rows_all) || !identical(filters_set(), filters_now())) return()
+          want <- translon_table_link_state(p$r, cols)
+          if (is.null(want)) return(link_pending(NULL))
+          got <- translon_table_share_settings(input$translon_table_search, input$translon_table_search_columns,
+                                              input$translon_table_order, cols)
+          asked <- translon_table_share_settings(want$global, want$columns, want$order, cols)
+          ok <- identical(got$tsearch, asked$tsearch) && identical(got$tcols, asked$tcols) &&
+            (is.null(asked$torder) || identical(got$torder, asked$torder))
+          if (ok) {
+            link_pending(NULL)
+            if (length(want$missing)) showNotification(translon_link_mismatch_message(paste("column", want$missing)), type = "warning", duration = 15)
+            return()
+          }
+          if (is.null(lp$sent) || Sys.time() - lp$sent > 4) {
+            DT::updateSearch(DT::dataTableProxy("translon_table"), keywords = list(global = want$global, columns = want$columns))
+            if (length(want$order)) shinyjs::runjs(sprintf(
+              "(function(){var t=$('#%s table.dataTable').DataTable(); if (t) t.order(%s).draw();})();", ns("translon_table"),
+              jsonlite::toJSON(want$order, auto_unbox = TRUE)))
+            lp$sent <- Sys.time()
+          }
+        })
       })
       observe({
         id <- req(pending_translon())
@@ -430,7 +502,12 @@ predicted_translons_server <- function(id, all_exp, browser_options, subset = re
       current_view <- reactive({
         org <- tryCatch(organism(), error = function(e) NULL)
         if (is.null(org)) return(rc_view_request("translons"))
-        rc_view_request("translons", organism = org, translon = translon_share_id(selected()))
+        # link audit 2026-12-16 (1c): the shown rows (sidebar filters, table search / column filters / sort)
+        cols <- tryCatch(table_columns(), error = function(e) NULL)
+        settings <- c(tryCatch(translon_sidebar_share_settings(sidebar_inputs(), spec()), error = function(e) list()),
+                      if (!is.null(cols)) translon_table_share_settings(input$translon_table_search, input$translon_table_search_columns,
+                                                                        input$translon_table_order, cols))
+        rc_view_request("translons", organism = org, translon = translon_share_id(selected()), settings = settings)
       })
       list(subset_out = usage$subset_out, view_request = reactive(view_request()), current_view = current_view)
     }

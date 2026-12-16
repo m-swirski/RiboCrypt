@@ -345,7 +345,10 @@ render_translon_datatable <- function(data, session, add_links = TRUE, selection
       className = "dt-id"
     ))),
     # JS callback: fire event when clicking on ID cells
-    callback = DT::JS(translon_simplified_callback(names(data), ns), translon_pending_tracker_js(), sprintf("
+    callback = DT::JS(translon_simplified_callback(names(data), ns), translon_pending_tracker_js(),
+      # link audit 2026-12-16 (1c): the sort order reaches the server (Copy link carries it)
+      sprintf("table.on('order.dt', function() { Shiny.setInputValue('%s', table.order().map(function(o) { return [o[0], o[1]]; })); });",
+              ns("translon_table_order")), sprintf("
       var tbl = table.table().node();
       $(tbl).on('click.dt', 'td.dt-id', function() {
         var info    = table.cell(this).index();         // {row, column}

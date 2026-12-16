@@ -38,8 +38,28 @@ rc_link_schema <- function() {
       # choices are the collection's metrics: applied by the page when they are listed (deferred)
       qc_hist = list(input = "qc-hist_metric", choices = NULL, default = "frame0_top", type = "deferred", tab = "collection"),
       qc_x = list(input = "qc-x", choices = NULL, default = "psites_unique", type = "deferred", tab = "collection"),
-      qc_y = list(input = "qc-y", choices = NULL, default = "frame0_top", type = "deferred", tab = "collection"))
+      qc_y = list(input = "qc-y", choices = NULL, default = "frame0_top", type = "deferred", tab = "collection")),
+    # link audit 2026-12-16 (1b): Meta-loci window and view settings (the sub-tab is `tab=`); group A / B are applied by
+    # the page once the groups are listed (deferred)
+    meta_loci = list(
+      ml_window = list(input = "metalocus-window", choices = NULL, default = "-60,90", type = "range"),
+      ml_norm = list(input = "metalocus-normalise", choices = c("share", "z", "raw"), default = "share", type = "radio"),
+      ml_colour = list(input = "metalocus-heatmap_mode", choices = c("frame", "value"), default = "frame", type = "radio"),
+      ml_min = list(input = "metalocus-min_psites", choices = NULL, default = "500", type = "numeric"),
+      ml_order = list(input = "metalocus-order_by", choices = c("anchor", "depth"), default = "anchor", type = "radio"),
+      ml_max = list(input = "metalocus-max_loci", choices = NULL, default = "500", type = "numeric"),
+      ml_within = list(input = "metalocus-within_study", choices = c("TRUE", "FALSE"), default = "FALSE", type = "checkbox"),
+      ml_a = list(input = "metalocus-group_a", choices = NULL, default = NULL, type = "deferred"),
+      ml_b = list(input = "metalocus-group_b", choices = NULL, default = NULL, type = "deferred"))
   )
+}
+
+#' Text of a range input value (two numbers) as a link value ("-60,90"), NULL when it is not one
+#' @keywords internal
+rc_link_range_text <- function(v) {
+  if (is.character(v) && length(v) == 1L) v <- suppressWarnings(as.numeric(strsplit(v, ",", fixed = TRUE)[[1]]))
+  if (!is.numeric(v) || length(v) != 2L || anyNA(v)) return(NULL)
+  paste(format(v, scientific = FALSE, trim = TRUE, drop0trailing = TRUE), collapse = ",")
 }
 
 #' Query keys of all schema settings
@@ -49,6 +69,7 @@ rc_link_schema_keys <- function() unique(unlist(lapply(rc_link_schema(), names),
 #' Is a value allowed for a schema entry
 #' @keywords internal
 rc_link_value_ok <- function(entry, v) {
+  if (identical(entry$type, "range")) return(!is.null(rc_link_range_text(v)))
   if (is.logical(v)) v <- if (isTRUE(v)) "TRUE" else "FALSE"
   if (!(length(v) == 1L && !is.na(v) && nzchar(as.character(v)))) return(FALSE)
   v <- as.character(v)
@@ -72,9 +93,11 @@ rc_link_capture <- function(level, values, tab = NULL) {
     e <- schema[[k]]
     v <- tryCatch(values[[e$input]], error = function(err) NULL)
     if (!rc_link_value_ok(e, v)) next
+    if (identical(e$type, "range")) v <- rc_link_range_text(v)
     if (is.logical(v)) v <- if (isTRUE(v)) "TRUE" else "FALSE"
+    if (identical(e$type, "numeric")) v <- format(as.numeric(v), scientific = FALSE, trim = TRUE, drop0trailing = TRUE)
     v <- as.character(v)
-    if (identical(v, as.character(e$default))) next
+    if (!is.null(e$default) && identical(v, as.character(e$default))) next
     out[[k]] <- v
   }
   out
@@ -97,7 +120,8 @@ rc_link_settings_to_apply <- function(level, r, defaults = FALSE) {
     if (is.null(v) && isTRUE(defaults)) v <- e$default
     if (is.null(v)) next
     values[[e$input]] <- if (identical(e$type, "checkbox")) isTRUE(as.logical(v)) else
-      if (identical(e$type, "numeric")) as.numeric(v) else as.character(v)
+      if (identical(e$type, "numeric")) as.numeric(v) else
+      if (identical(e$type, "range")) as.numeric(strsplit(rc_link_range_text(v), ",", fixed = TRUE)[[1]]) else as.character(v)
   }
   list(values = values, dropped = dropped)
 }
@@ -122,6 +146,7 @@ rc_link_apply <- function(session, level, r, prefix = "") {
       radio = shiny::updateRadioButtons(session, local_id, selected = v),
       select = shiny::updateSelectInput(session, local_id, selected = v),
       checkbox = shiny::updateCheckboxInput(session, local_id, value = v),
+      range = shiny::updateSliderInput(session, local_id, value = v),
       numeric = shiny::updateNumericInput(session, local_id, value = v)), error = function(e) NULL)
   }
   if (length(a$dropped)) tryCatch(shiny::showNotification(paste("The link's", paste(a$dropped, collapse = ", "),
@@ -192,7 +217,7 @@ rc_link_confirm <- function(input, expected, on_done, timeout_s = 20) {
   obs <- shiny::observe({
     same <- vapply(names(expected), function(id) {
       v <- input[[id]]
-      length(v) == 1L && identical(as.character(v), as.character(expected[[id]]))
+      length(v) == length(expected[[id]]) && length(v) >= 1L && identical(as.character(v), as.character(expected[[id]]))
     }, logical(1))
     if (all(same)) { obs$destroy(); return(on_done(TRUE, character())) }
     if (Sys.time() > until) { obs$destroy(); return(on_done(FALSE, names(expected)[!same])) }

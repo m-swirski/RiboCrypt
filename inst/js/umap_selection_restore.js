@@ -31,7 +31,9 @@
   var URL_KEYS = ["subset", "subset_hash", "run", "runs", "study", "selection", "selections", "explorer_recipe", "libraries", "scope",
     "locus", "locus_set", "motif", "isoform", "region", "tab", "translon",
     "dstudy", "dcontrast", "dview", "dmeasures", "min_reads", "scale", "site", "other_species", "top_n", "rl_value", "rl_group", "rl_sort", "preset", "hv",
+    "tsearch", "tcols", "torder", "tside", "tsimple",
     "qc_mapper", "qc_anchor", "qc_scope", "qc_grade_by", "qc_colour", "qc_hist", "qc_x", "qc_y",
+    "ml_window", "ml_norm", "ml_colour", "ml_min", "ml_order", "ml_max", "ml_within", "ml_a", "ml_b",
     "gene", "tx", "library", "obs_state"];
   function urlHasSelection(search, hash) {
     var names = [];

@@ -143,7 +143,23 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
       if (!is.null(s$anchor)) updateRadioButtons(session, "anchor", selected = s$anchor)
       focus_locus(r$locus$id)
       pending_set(s)  # phase 3 T2: an on-demand locus set of a request is aggregated on arrival
+      # link audit 2026-12-16 (1b): the link's window and view settings (the link wins as a whole: settings it does not
+      # carry get their defaults), the sub-tab, and group A / B once the groups are listed; then read back. A handoff that
+      # names no view (Heatmap -> Meta-loci of this set) keeps the page's settings.
+      if (is.null(r$tab) && !any(names(r$settings) %in% names(rc_link_schema()$meta_loci))) return()
+      a <- rc_link_settings_to_apply("meta_loci", r, defaults = TRUE)
+      if (identical(s$source, "stored")) a$values[["metalocus-max_loci"]] <- NULL  # only on-demand sets read a sample
+      rc_link_apply(session, "meta_loci", rc_metalocus_request_with_defaults(r), prefix = "metalocus-")
+      updateTabsetPanel(session, "tabs", selected = r$tab %||% "Libraries")
+      pending_groups(list(a = r$settings$ml_a, b = r$settings$ml_b))
+      expected <- a$values[!names(a$values) %in% c("metalocus-group_a", "metalocus-group_b")]
+      names(expected) <- sub("^metalocus-", "", names(expected))
+      expected$tabs <- r$tab %||% "Libraries"
+      rc_link_confirm(input, expected, function(ok, missing = character()) {
+        if (!ok) showNotification(metalocus_link_mismatch_message(missing), type = "warning", duration = 15)
+      })
     })
+    pending_groups <- reactiveVal(NULL)
     pending_set <- reactiveVal(NULL)
     rc_metalocus_arrival_server(input, session, pending_set)
 
@@ -246,8 +262,17 @@ metalocus_server <- function(id, subset, collection, metadata = NULL, browser_op
 
     observeEvent(result(), {
       g <- levels(droplevels(result()$groups$group))
-      updateSelectInput(session, "group_a", choices = g, selected = if (isTRUE(input$group_a %in% g)) input$group_a else g[min(2L, length(g))])
-      updateSelectInput(session, "group_b", choices = g, selected = if (isTRUE(input$group_b %in% g)) input$group_b else g[1])
+      # a link's group A / B (link audit 2026-12-16, 1b): applied when its groups are listed, else reported
+      want <- pending_groups()
+      if (!is.null(want)) {
+        pending_groups(NULL)
+        bad <- c(if (!is.null(want$a) && !want$a %in% g) "Group A", if (!is.null(want$b) && !want$b %in% g) "Group B")
+        if (length(bad)) showNotification(metalocus_link_mismatch_message(bad), type = "warning", duration = 15)
+      }
+      sel_a <- if (!is.null(want$a) && want$a %in% g) want$a else if (isTRUE(input$group_a %in% g)) input$group_a else g[min(2L, length(g))]
+      sel_b <- if (!is.null(want$b) && want$b %in% g) want$b else if (isTRUE(input$group_b %in% g)) input$group_b else g[1]
+      updateSelectInput(session, "group_a", choices = g, selected = sel_a)
+      updateSelectInput(session, "group_b", choices = g, selected = sel_b)
       updateSelectInput(session, "loci_group", choices = c("All groups" = "", g), selected = input$loci_group)
     })
 
@@ -481,4 +506,22 @@ metalocus_comparison_table <- function(profile, difference = NULL, a = NULL, b =
                               frame = as.integer(difference$position) %% 3L, value = as.numeric(difference$difference),
                               libraries = NA_integer_)
   rbind(out, d, fill = TRUE)[]
+}
+
+#' A Meta-loci request whose settings are completed with the schema defaults (the link wins as a whole)
+#' @keywords internal
+rc_metalocus_request_with_defaults <- function(r) {
+  schema <- rc_link_schema()$meta_loci
+  for (k in names(schema)) if (is.null(r$settings[[k]]) && !is.null(schema[[k]]$default)) r$settings[[k]] <- schema[[k]]$default
+  r
+}
+
+#' Warning of a Meta-loci link whose settings did not all apply
+#' @param missing character, input ids (without the module prefix) or labels
+#' @keywords internal
+metalocus_link_mismatch_message <- function(missing) {
+  lab <- c(tabs = "view tab", window = "window", normalise = "normalisation", heatmap_mode = "heatmap colour",
+           min_psites = "P-site minimum", order_by = "library order", max_loci = "maximum loci", within_study = "within study")
+  shown <- ifelse(missing %in% names(lab), lab[missing], missing)
+  paste0("This link's ", paste(shown, collapse = ", "), " did not apply: the Meta-loci view differs from the link's.")
 }

@@ -251,16 +251,26 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
     group_names <- shiny::reactive(levels(droplevels(values()$group)))
     split_columns <- shiny::reactive(intersect(c("INHIBITOR", "TISSUE", "CELL_LINE", "FRACTION", "CONDITION", "BioProject"), names(meta())))
     # Fewer than two groups: a card with an in-place split (workflow spec T13) instead of empty selects.
+    # QA 2026-12-14 12: the prompt is shown only for the live selection-groups contrast; with a study contrast the
+    # same setup stays one click away (collapsed) instead of a callout above a usable result
     output$groups_ui <- shiny::renderUI({
       g <- group_names()
-      if (length(g) < 2L) return(shiny::div(class = "rc-card rc-empty rc-global-groups", role = "status",
-        shiny::div(class = "rc-empty-icon", `aria-hidden` = "true", shiny::icon("object-group")),
-        shiny::div(
-          shiny::tags$p(class = "rc-empty-text", shiny::tags$b("Comparisons need two groups."),
-                        " Split the selection here, or use a study contrast below (they work without groups)."),
-          shiny::div(class = "rc-actions",
-            shiny::selectInput(ns("split_by"), "Split the selection by", choices = c(`Choose a column` = "", split_columns()), width = "220px"),
-            shiny::actionButton(ns("edit_selection"), "Edit selection", icon = shiny::icon("filter"), class = "btn-outline-secondary btn-sm")))))
+      if (length(g) < 2L) {
+        setup <- shiny::div(class = "rc-actions",
+          shiny::selectInput(ns("split_by"), "Split the selection by", choices = c(`Choose a column` = "", split_columns()), width = "220px"),
+          shiny::actionButton(ns("edit_selection"), "Edit selection", icon = shiny::icon("filter"), class = "btn-outline-secondary btn-sm"))
+        if (!identical(input[["de-source"]], "groups"))
+          return(shiny::tags$details(class = "rc-global-groups rc-global-groups-ondemand", style = "margin:4px 0 8px; font-size:13px;",
+            shiny::tags$summary(shiny::icon("object-group"), " Compare two groups of the selection (set up groups)"),
+            shiny::div(class = "rc-note", "Study contrasts work without groups; a group comparison needs the selection split in two or more groups."),
+            setup))
+        return(shiny::div(class = "rc-card rc-empty rc-global-groups", role = "status",
+          shiny::div(class = "rc-empty-icon", `aria-hidden` = "true", shiny::icon("object-group")),
+          shiny::div(
+            shiny::tags$p(class = "rc-empty-text", shiny::tags$b("Comparisons need two groups."),
+                          " Split the selection here, or use a study contrast below (they work without groups)."),
+            setup)))
+      }
       shiny::fluidRow(
         shiny::column(3, shiny::selectInput(ns("ref"), "Reference group", choices = g, selected = g[1])),
         shiny::column(3, shiny::selectInput(ns("cmp"), "Comparison group", choices = g[-1], selected = g[2])),

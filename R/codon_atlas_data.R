@@ -260,6 +260,32 @@ codon_atlas_selection_counts <- function(sel, n_subset = NA_integer_) {
     not_elongation = sum(sel$quality == "ok" & !sel$used), studies = data.table::uniqueN(sel$study[sel$used]))
 }
 
+#' Denominator chain of a selection: catalog -> with a dwell fit -> used (QA 2026-12-14 17)
+#'
+#' Extends codon_atlas_selection_counts() with the catalog step: the libraries of the subset, else of the collection
+#' (the same Run list as the "libraries" line of the CSV header). Catalog libraries without a row in the atlas are
+#' "no fit available" (not fitted or unknown), distinct from libraries with a fit that a QC filter excluded (register,
+#' failed fit, low depth) and from usable libraries left out by the elongation toggle.
+#' @param sel codon_atlas_selection()
+#' @param catalog_runs character, Runs of the subset or the collection; NULL when unknown
+#' @param n_subset integer, used as the catalog size when `catalog_runs` is NULL
+#' @return named integer: codon_atlas_selection_counts() plus catalog, no_fit (catalog libraries without a fit),
+#'   outside (fits of libraries not in the catalog), excluded_qc (register + fit + low_depth); NA when unknown
+#' @keywords internal
+codon_atlas_denominator_chain <- function(sel, catalog_runs = NULL, n_subset = NA_integer_) {
+  n <- codon_atlas_selection_counts(sel, n_subset)
+  qc <- unname(n[["register"]] + n[["fit"]] + n[["low_depth"]])
+  if (length(catalog_runs)) {
+    cat_runs <- unique(as.character(catalog_runs))
+    chain <- c(catalog = length(cat_runs), no_fit = sum(!cat_runs %in% sel$Run), outside = sum(!sel$Run %in% cat_runs))
+  } else {
+    cat_n <- as.integer(n_subset)
+    no_fit <- if (is.na(cat_n) || cat_n < nrow(sel)) NA_integer_ else cat_n - nrow(sel)
+    chain <- c(catalog = cat_n, no_fit = no_fit, outside = NA_integer_)
+  }
+  c(n, chain, excluded_qc = qc)
+}
+
 #' Per-study medians of a library matrix
 #' @param m numeric matrix [library x codon]
 #' @param study character per row

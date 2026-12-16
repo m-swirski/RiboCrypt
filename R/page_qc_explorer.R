@@ -199,7 +199,9 @@ qc_explorer_ui <- function(id, label = "QC") {
     bslib::layout_columns(col_widths = c(6, 6),
       card("Frame-0 share per read length", spin(plotly::plotlyOutput(ns("study_frame_strip"), height = "420px"))),
       card("P-site share per read length", spin(plotly::plotlyOutput(ns("study_length_strip"), height = "420px")))),
-    card("Libraries (click a row to open it)", spin(rc_table_output(ns("study_table"))),
+    card("Libraries (click a row to open it)",
+         shiny::downloadButton(ns("study_csv"), "All study libraries (CSV)", class = "btn-sm"),
+         spin(rc_table_output(ns("study_table"))),
          help = "Sorted by grade, worst first. Reasons list every unmet grade-A criterion.")))
   collection_tab <- bslib::nav_panel(
     "Collection", value = "collection", icon = shiny::icon("layer-group"),
@@ -492,6 +494,12 @@ qc_explorer_server <- function(id, subset, collection, metadata = NULL, browser_
       m <- strip_rows(m[, order(as.integer(colnames(m))), drop = FALSE])
       qc_heat_strip_plot(m, "% P-sites", NULL, strip_labels(rownames(m)))
     }) |> shiny::bindCache(data()$key, study_id(), is_phone)
+    output$study_csv <- shiny::downloadHandler(
+      filename = function() paste0("RC_QC_", gsub("[^A-Za-z0-9._-]", "_", study_id()), "_libraries.csv"),
+      content = function(file) {
+        rows <- qc_study_export(sdata()$table, study_id(), qc_reshift_log())
+        data.table::fwrite(rows, file)
+      })
     study_table <- shiny::reactive({
       t <- sdata()$table[order(match(as.character(grade), c("D", "C", "B", "A", "not graded")), frame0_top)]
       cols <- intersect(c("Run", "grade", "frame0_top", "top_length", "psites_unique", "tis_peak_strength",
@@ -629,4 +637,22 @@ qc_run_open_buttons <- function(runs, input_id) {
   ifelse(is.na(runs), NA_character_,
          sprintf('<button type="button" class="btn btn-link btn-sm p-0 rc-run-open" data-run="%s" aria-label="Open library %s" onclick="%s">%s</button>',
                  esc, esc, js, esc))
+}
+
+# Manual shifts are keyed by study and library label, which need not be a Run.
+# Keep the entire study log explicitly scoped, including changes beyond the UI preview.
+qc_study_export <- function(tab, study_id, log, thresholds = qc_grade_thresholds()) {
+  cols <- intersect(c("Run", "BioProject", "study", "LIBRARYTYPE", "grade", "reasons",
+                      "frame0_top", "best_frame_top", "top_length", "top_offset",
+                      "psites_unique", "psites_all", "tis_peak_strength", "register_bad",
+                      "register_lengths", "Uniquely mapped reads %", "rRNA_Pct", "INHIBITOR", "CELL_LINE"), names(tab))
+  out <- data.table::copy(tab[, ..cols])
+  limits <- unlist(thresholds[c("A", "B", "D")])
+  for (nm in names(limits)) data.table::set(out, j = paste0("threshold_", nm), value = limits[[nm]])
+  changes <- log[log$study == study_id]
+  detail <- if (!nrow(changes)) NA_character_ else with(changes, paste(
+    sprintf("%s %s %s @%d nt %+d -> %+d", timestamp, mapper, library, read_length, offset_from, offset_to),
+    collapse = "; "))
+  out[, study_manual_offset_log := detail]
+  out
 }

@@ -28,6 +28,8 @@ codon_atlas_css <- function() {
 .ca-chip b{font-weight:650}
 .ca-chip.ca-main{background:#e4eefb;color:#12407a}
 .ca-chip.ca-out{background:#fbece5;color:#7a2a0e}
+.ca-chip.ca-nofit{background:#f1f0ed;color:#5d5c58;border:1px dashed #b9b7b0}
+.ca-chain{align-items:center;margin-bottom:4px}.ca-chain-label{font-size:0.82rem;color:#3b3a37}.ca-arrow{color:#8a8883}
 .ca-controls{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:flex-end;margin-bottom:8px}
 .ca-controls .form-group{margin-bottom:0}
 .ca-controls label.control-label{font-size:0.76rem;color:#5d5c58;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:2px}
@@ -118,6 +120,8 @@ codon_atlas_ui <- function(id = "codon_atlas", label = "Codon atlas") {
           shinyWidgets::radioGroupButtons(ns("site"), "Ribosome site", choices = c("A", "P", "E"), selected = "A", size = "sm")),
         shiny::selectInput(ns("group"), "Libraries", choices = c(`All selected libraries` = "__all__"), width = "260px"),
         shiny::checkboxInput(ns("elongation_only"), "Elongating ribosomes only (no initiation inhibitors, mito, disome)", TRUE)),
+      # QA 2026-12-14 16: which of the controls above govern the open tab (the others are disabled there)
+      shiny::uiOutput(ns("controls_scope"), class = "ca-note ca-scope"),
       views,
       shiny::tags$details(class = "ca-foot", shiny::tags$summary("Method and exclusions"),
         shiny::p("Model: for every library, P-site counts per codon position are fitted with a log-linear quasi-Poisson model in which",
@@ -160,19 +164,38 @@ codon_atlas_plot_output <- function(id, height, class = NULL) {
                                                          size = 0.6))
 }
 
-#' Status chips of a selection
+#' Status of a selection: the denominator chain of the species (QA 2026-12-14 17)
+#'
+#' catalog libraries -> with a dwell fit -> used, then why the others drop out: no fit available (not fitted or
+#' unknown), excluded by a QC filter (named) or left out by the elongation toggle.
+#' @param counts codon_atlas_denominator_chain() (codon_atlas_selection_counts() also works: no catalog step)
+#' @param organism character(1), the species of the chain
+#' @param n_groups integer, subset groups
 #' @keywords internal
 codon_atlas_status_ui <- function(counts, organism, n_groups = 1L) {
-  chip <- function(n, text, class = NULL) shiny::span(class = paste("ca-chip", class), shiny::tags$b(format(n, big.mark = ",")), " ", text)
+  fmt <- function(x) format(as.integer(x), big.mark = ",")
   n <- as.list(counts)
-  shiny::div(class = "ca-chips",
-    chip(n$used, sprintf("libraries from %s studies used", format(n$studies, big.mark = ",")), "ca-main"),
-    if (n_groups > 1L) chip(n_groups, "subset groups"),
-    if (!is.na(n$selected) && n$selected > n$fitted) chip(n$selected - n$fitted, "of the subset without a dwell fit"),
-    if (n$register > 0) chip(n$register, "excluded: P-site register flag", "ca-out"),
-    if (n$low_depth > 0) chip(n$low_depth, "excluded: low depth", "ca-out"),
-    if (n$fit > 0) chip(n$fit, "excluded: failed fit", "ca-out"),
-    if (n$not_elongation > 0) chip(n$not_elongation, "left out: not elongating ribosomes"))
+  get <- function(k) if (is.null(n[[k]])) NA_integer_ else n[[k]]
+  chip <- function(x, text, class = NULL) shiny::span(class = paste("ca-chip", class), shiny::tags$b(fmt(x)), " ", text)
+  step <- function(x, text, class = NULL) shiny::span(class = paste("ca-chip ca-step", class), shiny::tags$b(fmt(x)), " ", text)
+  arrow <- shiny::span(class = "ca-arrow", `aria-hidden` = "true", "\u2192")
+  catalog <- get("catalog")
+  qc <- c(`P-site register flag` = n$register, `low depth` = n$low_depth, `failed fit` = n$fit)
+  qc <- qc[qc > 0]
+  shiny::tagList(
+    shiny::div(class = "ca-chips ca-chain", role = "group", `aria-label` = paste("Library counts of", organism),
+      shiny::span(class = "ca-chain-label", shiny::tags$i(organism), ":"),
+      if (!is.na(catalog)) shiny::tagList(step(catalog, if (is.na(n$selected)) "libraries in the collection" else "libraries in the subset"), arrow),
+      step(n$fitted, "with a dwell fit"), arrow,
+      step(n$used, sprintf("used, from %s studies", fmt(n$studies)), "ca-main"),
+      if (n_groups > 1L) chip(n_groups, "subset groups")),
+    shiny::div(class = "ca-chips ca-chain-out",
+      if (isTRUE(get("no_fit") > 0)) chip(get("no_fit"), "no fit available (not fitted or unknown)", "ca-nofit")
+      else if (is.na(get("no_fit")) && !is.na(n$selected) && n$selected > n$fitted) chip(n$selected - n$fitted, "of the subset without a dwell fit", "ca-nofit"),
+      if (length(qc)) shiny::span(class = "ca-chip ca-out", "excluded by QC: ",
+                                  lapply(seq_along(qc), function(i) shiny::tagList(if (i > 1L) ", ", shiny::tags$b(fmt(qc[[i]])), " ", names(qc)[i]))),
+      if (n$not_elongation > 0) chip(n$not_elongation, "left out: not elongating ribosomes"),
+      if (isTRUE(get("outside") > 0)) chip(get("outside"), "fits of libraries outside the collection (not counted above)")))
 }
 
 #' Codon atlas page: server
@@ -224,11 +247,19 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
             "Point options(RiboCrypt.codon_atlas = <directory>) at the codon atlas product or build it into",
             "<collection>/app_products/ (codon_atlas_*.fst).")))
       }
-      n_sub <- if (is.null(subset())) NA_integer_ else length(unique(unlist(subset()$groups)))
       shiny::tagList(
-        codon_atlas_status_ui(codon_atlas_selection_counts(selection(), n_sub), organism(), length(groups())),
+        codon_atlas_status_ui(chain_counts(), organism(), length(groups())),
         if (identical(atlas()$source, "long")) shiny::div(class = "ca-note", "Reading the long coefficient table (no compact product):",
                                                           "depth filter, positions and species views are not available."))
+    })
+    # QA 2026-12-14 17: catalog = the subset's Runs, else the collection's (the CSV header's "libraries" line)
+    catalog_runs <- shiny::reactive({
+      if (!is.null(subset())) return(unique(unlist(subset()$groups)))
+      tryCatch(qc_collection_runs(collection())$Run, error = function(e) NULL)
+    })
+    chain_counts <- shiny::reactive({
+      n_sub <- if (is.null(subset())) NA_integer_ else length(unique(unlist(subset()$groups)))
+      codon_atlas_denominator_chain(selection(), catalog_runs(), n_sub)
     })
     need_runs <- function(runs) shiny::validate(shiny::need(length(runs) > 0, "No usable library in this selection."))
 
@@ -322,7 +353,9 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
                    "the subset is not applied here). Correlations are over the 61 sense codons, so they are descriptive:",
                    "hollow dots are organisms with fewer than three studies."),
         shiny::div(class = "ca-row", shiny::selectInput(ns("other"), "Compare with", choices = ch[order(names(ch))],
-                                                        selected = if (length(default)) default[1] else ct$organism[1], width = "280px")),
+                                                        selected = if (length(default)) default[1] else ct$organism[1], width = "280px"),
+                   # QA 2026-12-14 16: the two plotted cohorts (same numbers as the CSV header)
+                   shiny::uiOutput(ns("species_cohorts"))),
         shiny::div(class = "ca-split",
           codon_atlas_plot_output(ns("species_rank"), max(260, 40 + 20 * nrow(ct))),
           codon_atlas_plot_output(ns("species_scatter"), if (is_phone) 380 else 560)))
@@ -337,6 +370,20 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
       ct <- tryCatch(shiny::isolate(species_cor()), error = function(e) NULL)
       if (!isTRUE(want %in% ct$organism)) return(pending_other(NULL))
       shiny::updateSelectInput(session, "other", selected = want)
+    })
+    output$species_cohorts <- shiny::renderUI({
+      shiny::req(cons(), input$other)
+      codon_atlas_species_cohorts_ui(codon_atlas_species_cohorts(cons(), c(org_key(), input$other), site()))
+    })
+    # QA 2026-12-14 16: controls that do not govern the open tab are disabled there (and enabled again elsewhere)
+    controls_scope <- shiny::reactive(codon_atlas_controls_scope(input$view %||% "code"))
+    shiny::observeEvent(controls_scope(), {
+      off <- controls_scope()$disabled
+      for (id in c("group", "elongation_only")) shinyjs::toggleState(id, condition = !id %in% off)
+    })
+    output$controls_scope <- shiny::renderUI({
+      note <- controls_scope()$note
+      if (nzchar(note)) shiny::tagList(shiny::icon("circle-info"), " ", note)
     })
     output$species_rank <- rc_render_plotly(codon_atlas_species_rank_plot(species_cor(), input$other, is_phone, source = ns("species")))
     species_click <- shiny::reactive(suppressWarnings(plotly::event_data("plotly_click", source = ns("species"))))
@@ -501,11 +548,10 @@ codon_atlas_server <- function(id = "codon_atlas", subset = shiny::reactive(NULL
       }),
       provenance = shiny::reactive({
         view <- input$view %||% "code"
-        n_sub <- if (is.null(subset())) NA_integer_ else length(unique(unlist(subset()$groups)))
         rc_export_provenance(page = "Codon atlas", collection = collection(), subset = subset(), metadata = meta(),
           sentence = codon_atlas_export_sentence(view, site()),
           extra = if (identical(view, "species")) codon_atlas_species_export_counts(cons(), c(org_key(), input$other), site()) else
-            codon_atlas_export_counts(codon_atlas_selection_counts(selection(), n_sub), isTRUE(input$elongation_only),
+            codon_atlas_export_counts(chain_counts(), isTRUE(input$elongation_only),
                                       group = if (!identical(input$group, "__all__")) input$group),
           normalisation = "log2 relative dwell (0 = mean of the sense codons)", request = current_view())
       }),
@@ -569,6 +615,48 @@ codon_atlas_species_export_counts <- function(cons, organisms, site) {
                         "page's elongation toggle are not applied"))
 }
 
+#' Plotted cohorts of the Species view per organism (QA 2026-12-14 16)
+#'
+#' Same numbers as the CSV header (codon_atlas_species_export_counts()), shown beside "Compare with".
+#' @inheritParams codon_atlas_species_export_counts
+#' @return data.table(organism, label, libraries, studies) (formatted character counts, "n/a" when missing)
+#' @keywords internal
+codon_atlas_species_cohorts <- function(cons, organisms, site) {
+  ex <- codon_atlas_species_export_counts(cons, organisms, site)
+  organisms <- unique(organisms[!is.na(organisms) & nzchar(organisms)])
+  lab <- sub("^(.)", "\\U\\1", gsub("_", " ", organisms), perl = TRUE)
+  data.table::data.table(organism = organisms, label = lab,
+                         libraries = unname(ex[paste0(organisms, "_libraries_in_model")]),
+                         studies = unname(ex[paste0(organisms, "_studies_in_model")]))
+}
+
+#' @rdname codon_atlas_species_cohorts
+#' @param cohorts codon_atlas_species_cohorts()
+#' @keywords internal
+codon_atlas_species_cohorts_ui <- function(cohorts) {
+  shiny::div(class = "ca-chips ca-cohorts", `aria-label` = "Libraries and studies of the plotted cohorts",
+    shiny::span(class = "ca-note", style = "margin:0", "Plotted cohorts (stored, elongating ribosomes):"),
+    lapply(seq_len(nrow(cohorts)), function(i) shiny::span(class = paste("ca-chip", if (i == 1L) "ca-main"),
+      shiny::tags$i(cohorts$label[i]), ": ", shiny::tags$b(cohorts$libraries[i]), " libraries from ",
+      shiny::tags$b(cohorts$studies[i]), " studies")))
+}
+
+#' Which page controls govern a Codon atlas tab (QA 2026-12-14 16)
+#'
+#' The Species tab plots stored collection-wide consensus values: the Libraries group and the elongation toggle do not
+#' apply there (only the site does), so they are disabled with a note. Positions hides the site selector itself.
+#' @param view character(1), tab value
+#' @return list(disabled = control ids to disable, note = character(1), "" when all controls apply)
+#' @keywords internal
+codon_atlas_controls_scope <- function(view) {
+  if (identical(view, "species")) {
+    return(list(disabled = c("group", "elongation_only"),
+                note = paste("Species: only the ribosome site applies. Libraries and the elongation toggle are disabled here;",
+                             "each organism uses its stored collection-wide cohort of elongating ribosomes (counts beside Compare with).")))
+  }
+  list(disabled = character(), note = "")
+}
+
 #' Export texts of the Codon atlas (QA round 3, 02 / 03 / 06 / 17)
 #'
 #' Positions is one joint model per library over codon positions -10 to +5 relative to the A site, so its
@@ -597,7 +685,10 @@ codon_atlas_export_counts <- function(counts, elongation_only = TRUE, group = NU
   ex <- c(`P-site register flag` = counts[["register"]], `failed fit` = counts[["fit"]], `low depth` = counts[["low_depth"]],
           `not elongating` = counts[["not_elongation"]])
   ex <- ex[!is.na(ex) & ex > 0]
-  c(libraries_with_fit = fmt(counts[["fitted"]]),
+  opt <- function(k) if (k %in% names(counts) && !is.na(counts[[k]])) fmt(counts[[k]])
+  # QA 2026-12-14 17: the denominator chain catalog -> with fit -> in model, with "no fit" apart from QC exclusions
+  c(libraries_in_catalog = opt("catalog"), libraries_without_fit = opt("no_fit"),
+    libraries_with_fit = fmt(counts[["fitted"]]),
     libraries_in_model = fmt(counts[["used"]]), studies_in_model = fmt(counts[["studies"]]),
     eligibility = paste0("register test passed, fit converged, >= 1,000 fitted genes",
                          if (isTRUE(elongation_only)) "; elongating ribosomes only (no initiation inhibitors, mito, disome)"),

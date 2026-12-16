@@ -86,22 +86,56 @@ differential_default_measures <- function(measures, view) {
          pick(c("te", "ribo", "rna", "disome"), 1L))
 }
 
+#' View to show for a contrast (QA 2026-12-14 06)
+#'
+#' A volcano needs p-values: a contrast without any tested measure (no replicates, effect sizes only) opens as MA,
+#' and a 1D view replaces 2D / 3D when the contrast has too few measures. `restore` returns to the volcano when the
+#' MA was chosen automatically for an untested contrast and the new contrast is tested again.
+#' @param view current view ("volcano", "ma", "2d", "3d")
+#' @param tested logical, any measure of the contrast has p-values
+#' @param n_measures integer, measures of the contrast
+#' @param restore logical, the current MA was chosen automatically (not by the user)
+#' @return character(1), the view to select
+#' @keywords internal
+differential_view_for <- function(view, tested, n_measures, restore = FALSE) {
+  one_d <- if (isTRUE(tested)) "volcano" else "ma"
+  if (n_measures < 2L && view %in% c("2d", "3d")) return(one_d)
+  if (n_measures == 2L && identical(view, "3d")) return("2d")
+  if (!isTRUE(tested) && identical(view, "volcano")) return("ma")
+  if (isTRUE(tested) && isTRUE(restore) && identical(view, "ma")) return("volcano")
+  view
+}
+
 #' Table shown under the plot (and downloaded)
+#' @param full_precision retain original estimates while preserving the displayed row order
 #' @param w wide table from differential_wide()
 #' @param measures character
 #' @keywords internal
-differential_table <- function(w, measures) {
+differential_table <- function(w, measures, full_precision = FALSE) {
   out <- data.table::data.table(gene = w$gene, id = w$id)
   for (m in measures) {
     for (col in c("lfc", "se", "shrunk", "pvalue", "padj", "mean")) {
       v <- w[[paste0(col, "_", m)]]
       if (!is.null(v) && any(is.finite(v))) data.table::set(out, j = paste0(m, "_", c(lfc = "log2FC", se = "SE", shrunk = "log2FC_shrunk", pvalue = "p", padj = "FDR", mean = "mean")[[col]]),
-                                                             value = signif(v, 3))
+                                                             value = if (full_precision) v else signif(v, 3))
     }
   }
   if ("class" %in% names(w) && any(!is.na(w$class))) out[, regulation := w$class]
   fdr <- grep("_FDR$", names(out), value = TRUE)
-  if (length(fdr)) out[order(do.call(pmin, c(out[, fdr, with = FALSE], na.rm = TRUE)), na.last = TRUE)] else out
+  if (!length(fdr)) return(out)
+  # DT's row indices refer to the compact table, even when rounded FDRs tie.
+  ranks <- lapply(out[, fdr, with = FALSE], signif, digits = 3)
+  out[order(do.call(pmin, c(ranks, na.rm = TRUE)), na.last = TRUE)]
+}
+
+differential_write_precise <- function(tab, file) {
+  # fwrite normally emits at most 15 significant digits. Preserve double round trips.
+  out <- data.table::copy(tab)
+  for (col in names(out)[vapply(out, is.double, logical(1))]) {
+    x <- out[[col]]
+    data.table::set(out, j = col, value = ifelse(is.na(x), NA_character_, sprintf("%.17g", x)))
+  }
+  data.table::fwrite(out, file)
 }
 
 #' Rows of the Differential gene table to export: those passing the table's filters (QA 2026-12-14 03)
@@ -123,6 +157,158 @@ differential_table_export <- function(tab, rows_all = NULL, search = NULL, searc
   n <- length(rows); n_total <- nrow(tab)
   list(data = tab[rows], filtered = filtered, n = n, n_total = n_total,
        suffix = if (filtered) sprintf("_table_filtered_%d_of_%d", n, n_total) else sprintf("_table_all_%d", n_total))
+}
+
+#' Stale state of a stored study result (QA 2026-12-14 10)
+#' @param index index of differential_study_get() (carries the product provenance) or NULL
+#' @return NULL when the result is current (or not a stored study table), else list(built (day), reason, text)
+#' @keywords internal
+differential_stale_info <- function(index) {
+  info <- if (is.null(index)) NULL else rc_product_info(index)
+  if (is.null(info) || !identical(info$source, "precomputed") || !identical(info$status, "stale")) return(NULL)
+  day <- substr(as.character(info$built_at %||% ""), 1L, 10L)
+  if (is.na(day)) day <- ""
+  reason <- as.character(info$reason %||% "")
+  list(built = day, reason = reason,
+       text = paste0("stale: stored", if (nzchar(day)) paste0(" ", day), ", not current", if (nzchar(reason)) paste0(" (", reason, ")")))
+}
+
+#' Banner above a stale stored result: build date, what changed, Update plot
+#' @param stale differential_stale_info()
+#' @param ns namespace function
+#' @keywords internal
+differential_stale_banner <- function(stale, ns) {
+  if (is.null(stale)) return(NULL)
+  shiny::div(class = "rc-diff-stale", role = "status",
+    style = "border:1px solid #e0b46a; background:#fdf6e9; color:#7a4a0e; border-radius:8px; padding:8px 12px; margin:6px 0; font-size:13px;",
+    shiny::icon("clock-rotate-left"), shiny::tags$b(" Stored result, not current. "),
+    sprintf("Fitted %s; changed since: %s. ", if (nzchar(stale$built)) stale$built else "on an unknown date",
+            if (nzchar(stale$reason)) stale$reason else "unknown"),
+    "It is shown as stored (a stale table is not necessarily wrong); every download of it is marked 'stale'. ",
+    shiny::actionButton(ns("fit_live"), "Update plot", class = "btn-outline-secondary btn-sm", style = "margin-left:6px; padding:0 8px; font-size:12px;",
+                        title = "Fit the model of this study live with the current parameters and inputs (seconds to a few minutes)"))
+}
+
+#' Mark an exported table of a stale stored result (first column result_status)
+#' @param tab data.table
+#' @param stale differential_stale_info() or NULL (table returned unchanged)
+#' @keywords internal
+differential_stamp_stale <- function(tab, stale) {
+  if (is.null(stale)) return(tab)
+  out <- data.table::copy(data.table::as.data.table(tab))
+  data.table::set(out, j = "result_status", value = rep(stale$text, nrow(out)))
+  data.table::setcolorder(out, c("result_status", setdiff(names(out), "result_status")))
+  out
+}
+
+#' Libraries of the two arms of a study contrast (QA 2026-12-14 11)
+#'
+#' From the arm manifest the fit recorded (qc params `arms`); technical runs summed into a library
+#' (qc params `technical_runs`: Run, modality, library) are expanded. Stored fits built before the
+#' manifest return NULL: the arms are then unknown, never guessed from today's metadata.
+#' @param qc qc product of the study (list with `params`)
+#' @param contrast character(1), contrast_id
+#' @return NULL or data.table(modality, arm ("comparison" / "reference"), library, runs (SRA runs, ", "-separated))
+#' @keywords internal
+differential_contrast_arms <- function(qc, contrast) {
+  a <- qc$params[["arms"]]  # [[ ]]: no partial match of arms_version
+  if (is.null(a) || !NROW(a)) return(NULL)
+  a <- data.table::as.data.table(a)[contrast_id == contrast]
+  if (!nrow(a)) return(NULL)
+  tech <- qc$params[["technical_runs"]]
+  tech <- if (is.null(tech) || !NROW(tech)) data.table::data.table(Run = character(), modality = character(), library = character()) else
+    data.table::as.data.table(tech)
+  runs <- vapply(seq_len(nrow(a)), function(i) {
+    r <- tech$Run[tech$library == a$library[i] & tech$modality == a$modality[i]]
+    paste(if (length(r)) sort(r) else a$library[i], collapse = ", ")
+  }, character(1))
+  out <- data.table::data.table(modality = a$modality, arm = ifelse(a$arm == "cmp", "comparison", "reference"),
+                                library = a$library, runs = runs)
+  out[order(match(modality, names(differential_modalities())), arm != "comparison", library)]
+}
+
+#' "In this contrast" card: exact libraries and runs per arm and modality
+#' @param arms differential_contrast_arms() or NULL
+#' @param label character, contrast label ("a vs b (condition)")
+#' @keywords internal
+differential_arms_ui <- function(arms, label = "") {
+  if (is.null(arms)) return(shiny::div(class = "rc-diff-arms rc-diff-arms-unknown", style = "font-size:12px; color:#a8641a; margin:6px 0;",
+    "This stored fit does not record the libraries of each arm (it was built before arm manifests): the panels show the whole study. ",
+    "'Update plot' on a stale or live study records them."))
+  lab <- differential_modalities()
+  rows <- lapply(unique(arms$modality), function(m) {
+    d <- arms[modality == m]
+    arm_line <- function(a) {
+      x <- d[arm == a]
+      if (!nrow(x)) return(NULL)
+      tech <- x$runs != x$library
+      shiny::tags$div(shiny::tags$b(sprintf("%s (%d librar%s): ", if (a == "comparison") "Comparison" else "Reference", nrow(x), if (nrow(x) == 1L) "y" else "ies")),
+                      paste(ifelse(tech, sprintf("%s = %s", x$library, x$runs), x$library), collapse = "; "))
+    }
+    shiny::tags$div(style = "margin-bottom:4px;", shiny::tags$i(lab[[m]] %||% m), arm_line("comparison"), arm_line("reference"))
+  })
+  shiny::div(class = "rc-diff-arms rc-diff-card",
+             shiny::tags$b(paste0("In this contrast", if (nzchar(label)) paste0(": ", label))),
+             shiny::tags$small(style = "color:#6b6a66; margin-left:6px;", "(technical runs summed into one library are listed after '=')"),
+             rows)
+}
+
+#' The study QC restricted to the libraries of the contrast (default) or the whole study
+#' @param qc qc product
+#' @param arms differential_contrast_arms() or NULL (unknown: whole study)
+#' @param context logical, show the whole study
+#' @return qc with `samples` (column `arm` added: comparison / reference / "" outside the contrast) and `cor` restricted
+#' @keywords internal
+differential_qc_view <- function(qc, arms, context = FALSE) {
+  s <- data.table::as.data.table(qc$samples)
+  key <- function(run, mod) paste(mod, run, sep = "\r")
+  arm_v <- if (is.null(arms)) rep("", nrow(s)) else arms$arm[match(key(s$Run, s$modality), key(arms$library, arms$modality))]
+  arm_v[is.na(arm_v)] <- ""
+  data.table::set(s, j = "arm", value = arm_v)
+  if (!is.null(arms) && !isTRUE(context)) {
+    s <- s[nzchar(arm)]
+    qc$cor <- lapply(stats::setNames(names(qc$cor), names(qc$cor)), function(m) {
+      x <- qc$cor[[m]]; keep <- intersect(colnames(x), s$Run[s$modality == m])
+      if (is.null(x) || length(keep) < 2L) NULL else x[keep, keep, drop = FALSE]
+    })
+  }
+  qc$samples <- as.data.frame(s)
+  qc
+}
+
+#' Opening state of the study source (QA 2026-12-14 14)
+#' @param has_collection logical, a species collection is loaded
+#' @param studies character or NULL (NULL = the study list is still being read)
+#' @return "no_collection", "initializing", "no_studies" or "ready"
+#' @keywords internal
+differential_init_state <- function(has_collection, studies) {
+  if (!isTRUE(has_collection)) return("no_collection")
+  if (is.null(studies)) return("initializing")
+  if (!length(studies)) return("no_studies")
+  "ready"
+}
+
+#' UI of differential_init_state(): what the empty study picker means and the next step
+#' @param state differential_init_state()
+#' @param ns namespace function
+#' @param organism character, species of the collection ("" when none)
+#' @param subset_active logical, a selection restricts the studies
+#' @keywords internal
+differential_init_ui <- function(state, ns, organism = "", subset_active = FALSE) {
+  switch(state,
+    no_collection = rc_empty_state(paste("Initializing: no species collection is loaded yet. Choose a species on Home;",
+                                         "its studies with design contrasts are listed here once the collection has loaded."),
+                                   icon = "hourglass-half", id = ns("init_no_collection"),
+                                   button = shiny::actionButton(ns("choose_species"), "Choose species", class = "btn-primary btn-sm")),
+    initializing = shiny::div(class = "rc-diff-init", role = "status", style = "font-size:12px; color:#6b6a66; margin:4px 0;",
+                              shiny::icon("hourglass-half"), sprintf(" Initializing: reading the studies of %s...", if (nzchar(organism)) organism else "the collection")),
+    no_studies = rc_empty_state(paste0("No study ", if (subset_active) "of the current selection " else "", "is in the ",
+                                       if (nzchar(organism)) paste0(organism, " ") else "", "collection, so there is no study contrast to show. ",
+                                       if (subset_active) "Edit the selection, or compare selection groups (live)." else "Choose another species on Home."),
+                                icon = "scale-unbalanced", id = ns("init_no_studies"),
+                                button = if (subset_active) shiny::actionButton(ns("edit_selection"), "Edit selection", class = "btn-outline-secondary btn-sm") else
+                                  shiny::actionButton(ns("choose_species"), "Choose species", class = "btn-outline-secondary btn-sm")),
+    NULL)
 }
 
 #' Summary line of a contrast: arms, model and tests per measure
@@ -225,16 +411,17 @@ differential_pair_state <- function(tab, ref, cmp, within = TRUE, across = FALSE
 differential_pair_state_ui <- function(st, ns) {
   if (is.null(st)) return(NULL)
   small <- function(...) shiny::tags$div(class = paste0("rc-diff-pair rc-diff-pair-", st$mode), style = "font-size:12px; line-height:1.45; margin-bottom:6px;", ...)
-  caveat <- "Group and study (laboratory, protocol, batch) are then confounded, and libraries of one study are not independent replicates: p-values are too small by an unknown factor. Good for ranking candidates, not for claiming regulation."
+  caveat <- "Group and study (laboratory, protocol, batch) are then fully confounded, and libraries of one study are not independent replicates: the page returns effect sizes only (no p-values, FDR or significance). Good for ranking candidates, not for claiming regulation."
   if (st$mode == "within") return(small(sprintf("Model ~ study + group on %d libraries of the %d stud%s holding both groups (the study is a blocking term).",
                                                 st$n_within, st$n_shared, if (st$n_shared == 1L) "y" else "ies")))
   if (st$mode == "blocked") return(small(style = "font-size:12px; line-height:1.45; margin-bottom:6px; color:#a8641a;",
     shiny::tags$b("No study holds both groups, "), sprintf("so the within-study model has no libraries (%d libraries of %d stud%s vs %d of %d). ",
                                                            st$n_cmp, st$n_studies_cmp, if (st$n_studies_cmp == 1L) "y" else "ies", st$n_ref, st$n_studies_ref),
-    "You can compare the groups across studies with the model ~ group. ", caveat, shiny::tags$br(),
-    shiny::actionButton(ns("g_across"), "Compare across studies (~ group)", class = "btn-outline-secondary btn-sm", style = "margin-top:4px;")))
+    "You can rank the genes of the two groups across studies. ", caveat, shiny::tags$br(),
+    shiny::actionButton(ns("g_across"), "Compare across studies (effect sizes only)", class = "btn-outline-secondary btn-sm", style = "margin-top:4px;")))
   small(style = "font-size:12px; line-height:1.45; margin-bottom:6px; color:#a8641a;",
-        sprintf("Across-study model on all %d libraries (%d vs %d); the study is a blocking term only where the design allows it. ", st$n_cmp + st$n_ref, st$n_cmp, st$n_ref),
+        sprintf("Across-study %s on all %d libraries (%d vs %d)%s. ", if (st$n_shared == 0L) "comparison" else "model", st$n_cmp + st$n_ref, st$n_cmp, st$n_ref,
+          if (st$n_shared == 0L) "" else "; the study is a blocking term only where the design allows it"),
         if (st$n_shared == 0L) caveat else "Libraries of studies holding one group only are included: differences between those studies add to the group difference.",
         if (isTRUE(st$forced)) shiny::actionLink(ns("g_within_again"), " Back to the within-study model"))
 }
@@ -242,7 +429,8 @@ differential_pair_state_ui <- function(st, ns) {
 #' Note of a custom contrast (index column `note`)
 #' @keywords internal
 differential_custom_note <- function(res, st) {
-  across <- if (identical(st$mode, "across") && isTRUE(res$confounded)) "across studies, ~ group: group and study confounded, p-values not reliable" else
+  across <- if (identical(st$mode, "across") && isTRUE(res$confounded) && !isTRUE(res$tested)) "across studies: group and study fully confounded, effect sizes only (no p-values)" else
+    if (identical(st$mode, "across") && isTRUE(res$confounded)) "across studies, ~ group: group and study confounded, p-values not reliable" else
     if (identical(st$mode, "across")) "across studies (libraries of studies holding one group included)" else ""
   paste(c(across[nzchar(across)], res$note[nzchar(res$note) & !isTRUE(res$confounded)]), collapse = "; ")
 }
@@ -275,6 +463,21 @@ differential_gene_values <- function(df) {
                                   symbol = if ("external_gene_name" %in% names(sym)) sym$external_gene_name else NA_character_)
     out
   })
+}
+
+# Study and custom counts are transcript based. The TE atlas already supplies gene IDs.
+# Preserve the legacy id field in CSVs and for row selection.
+differential_identifiers <- function(tab, source, values = NULL, display = FALSE) {
+  out <- data.table::copy(tab)
+  atlas <- identical(source, "atlas")
+  label <- if (atlas) "gene_id" else "transcript_id"
+  if (display) data.table::setnames(out, "id", label)
+  else data.table::set(out, j = label, value = tab$id)
+  if (!atlas) {
+    ids <- values$gene_id[match(tab$id, values$tx)]
+    data.table::set(out, j = "gene_id", value = as.character(ids))
+  }
+  out
 }
 
 #' Value of the shared gene state for a tested transcript
@@ -358,20 +561,25 @@ differential_ui <- function(id) {
                  shiny::div(class = "rc-diff-export", `data-rc-pending-action` = "", style = "flex:0 0 auto;", rc_export_ui(ns("export"), label = "Download"))),
       # shown only while the server works: a live model can take minutes, the plot area is otherwise blank
       shiny::div(class = "rc-when-busy", rc_loading_note("Reading the stored contrast, or fitting it live after 'Update plot' (seconds to a few minutes).")),
+      shiny::uiOutput(ns("init_state")),
       shiny::uiOutput(ns("stored_state")),
       spin(plotly::plotlyOutput(ns("plot"), height = "620px")),
       shiny::uiOutput(ns("gene_card")),
       shiny::tabsetPanel(id = ns("results"),
         shiny::tabPanel("Genes", icon = shiny::icon("dna"), shiny::div(style = "margin:8px 0;", shiny::tagAppendAttributes(shiny::downloadButton(ns("download"), "Filtered table (csv)", class = "btn-sm",
-                                             title = "The rows passing the table's search and column filters (every row when no filter is set)"), `data-rc-pending-action` = ""),
+                                             title = "Three significant digits. The rows passing the table's search and column filters (every row when no filter is set)"), `data-rc-pending-action` = ""),
+                                           shiny::tagAppendAttributes(shiny::downloadButton(ns("download_precise"), "Filtered table, full precision (csv)", class = "btn-sm"),
+                                                                      `data-rc-pending-action` = ""),
                                            shiny::tagAppendAttributes(shiny::downloadButton(ns("download_all"), "All measures of this contrast (csv)", class = "btn-sm"),
                                                                       `data-rc-pending-action` = "")),
                         spin(rc_table_output(ns("table")))),
         shiny::tabPanel("Samples and model", icon = shiny::icon("sliders"),
           shiny::div(style = "display:flex; gap:10px; align-items:flex-start; justify-content:space-between;",
-            shiny::helpText("Sanity checks of the study: the libraries the models used, their normalisation and whether replicates agree."),
+            shiny::helpText("Sanity checks of the contrast: the libraries of its two arms, their normalisation and whether replicates agree."),
             shiny::div(style = "flex:0 0 auto;", rc_export_ui(ns("export_qc"), label = "Download"))),
-          shiny::h5("PCA of the libraries (log2 normalised counts, 500 most variable genes; open circles: not in a model)"),
+          shiny::uiOutput(ns("arms")),
+          shiny::checkboxInput(ns("study_context"), "Show the whole study (libraries outside this contrast)", FALSE),
+          shiny::h5("PCA of the libraries (log2 normalised counts of the study, 500 most variable genes; open circles: not in a model)"),
           spin(plotly::plotlyOutput(ns("pca"), height = "360px")),
           shiny::fluidRow(
             shiny::column(6, shiny::h5("Library sizes used (reads counted in the region)"), spin(plotly::plotlyOutput(ns("libsizes"), height = "320px"))),
@@ -435,8 +643,8 @@ differential_method_text <- function(method = differential_method()) {
       "(numerator comparison - numerator reference) - (denominator comparison - denominator reference), by the same ", info$test, ". It needs replicates of both assays in both groups.")),
     why,
     p(b("Selection groups (live). "), "Ribo-seq CDS counts of the collection for two groups of the selection, same model. Inside the studies that hold both groups the study is a blocking term (~ study + group). ",
-      "When no study holds both groups, the across-study model ~ group is offered: group and study (laboratory, protocol, batch) are then confounded and libraries of one study are not independent replicates, ",
-      "so its p-values are too small by an unknown factor: use it to rank genes, not to claim regulation."),
+      "When no study holds both groups, an across-study comparison is offered: group and study (laboratory, protocol, batch) are then fully confounded and libraries of one study are not independent replicates, ",
+      "so no test is made: effect sizes only, to rank genes, not to claim regulation. With at least one shared study the across-study model keeps the study as a blocking term where the design allows it."),
     p(b("Regulation classes "), "(which of the RNA, Ribo and TE tests are significant at FDR 5%, and in which direction; the classes of ORFik::DTEG.analysis): ",
       shiny::tags$i("Translation"), " (TE and Ribo), ", shiny::tags$i("Forwarded"), " (RNA and Ribo, TE unchanged), ", shiny::tags$i("Intensified"),
       " (all three, TE with RNA), ", shiny::tags$i("Buffered"), " (TE against RNA, or TE and RNA without a Ribo change), ",
@@ -488,7 +696,8 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
     catalog <- shiny::reactive({ shiny::req(active()); differential_catalog(cdir(), fdr_method()) })
     study_names <- shiny::reactive({
       m <- data.table::as.data.table(meta())
-      org <- BiocGenerics::organism(collection())
+      df <- collection()  # first: a collection still loading stays a silent req (S4 dispatch would turn it into an error)
+      org <- BiocGenerics::organism(df)
       if ("ScientificName" %in% names(m)) m <- m[ScientificName == org]
       runs <- if (is.null(subset())) NULL else rc_subset_table(subset())$Run
       if (!is.null(runs)) m <- m[Run %in% runs]
@@ -508,6 +717,18 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       shiny::updateSelectizeInput(session, "study", choices = ch, selected = differential_selected_one(sel, ch), server = TRUE)
       pending$study <- NULL
     })
+
+    # QA 2026-12-14 14: an explicit opening state instead of a blank picker under an indefinite 'Loading'
+    output$init_state <- shiny::renderUI({
+      if (!identical(input$source %||% "study", "study")) return(NULL)
+      df <- tryCatch(collection(), error = function(e) NULL)  # req() of a collection still loading
+      studies <- if (is.null(df)) NULL else tryCatch(study_names(), error = function(e) NULL)
+      st <- differential_init_state(!is.null(df), studies)
+      differential_init_ui(st, ns, organism = if (is.null(df)) "" else tryCatch(BiocGenerics::organism(df), error = function(e) ""),
+                           subset_active = !is.null(tryCatch(subset(), error = function(e) NULL)))
+    })
+    shiny::observeEvent(input$choose_species, rc_switch_tab(session$rootScope(), "home"))
+    shiny::observeEvent(input$edit_selection, rc_switch_tab(session$rootScope(), "Observatory"))
 
     # A model is fitted live only for the studies the user pressed "Update plot" on (this session); everything
     # else (opening the tab, the default study, share links, changing the study) reads the stored products.
@@ -533,7 +754,8 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
     output$stored_state <- shiny::renderUI({
       if (!identical(input$source, "study") || !shiny::isTruthy(input$study)) return(NULL)
       s <- study_state()
-      if (is.null(s$not_stored)) return(NULL)
+      # QA 2026-12-14 10: a stale stored result keeps a banner with build date, changed inputs and 'Update plot'
+      if (is.null(s$not_stored)) return(if (!is.null(s$value)) differential_stale_banner(differential_stale_info(s$value$index), ns))
       shiny::updateSelectizeInput(session, "contrast", choices = character(), selected = character())
       rc_empty_state(paste(s$not_stored, "Nothing is fitted until you ask: 'Update plot' fits the model of this study live",
                            "(seconds to a few minutes), or choose a study that lists its contrasts."),
@@ -645,14 +867,21 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       idx <- study()$index
       idx[idx$contrast_id == input$contrast]
     })
+    auto_ma <- shiny::reactiveVal(FALSE)  # the MA view was chosen because the contrast has no p-values (QA 06)
     shiny::observe({
       m <- index()$measure
       shiny::req(length(m) > 0)
       ch <- stats::setNames(m, differential_measure_labels()[m])
       d2 <- differential_default_measures(m, "2d"); d3 <- differential_default_measures(m, "3d")
-      view <- shiny::isolate(input$view)
-      if (length(m) < 2L && view %in% c("2d", "3d")) shinyWidgets::updateRadioGroupButtons(session, "view", selected = "volcano")
-      if (length(m) == 2L && identical(view, "3d")) shinyWidgets::updateRadioGroupButtons(session, "view", selected = "2d")
+      view <- shiny::isolate(input$view) %||% "2d"
+      # QA 2026-12-14 06: a contrast without p-values never opens as a volcano; the volcano comes back for a tested one
+      tested <- any(index()$tested)
+      to <- differential_view_for(view, tested, length(m), restore = shiny::isolate(auto_ma()))
+      auto_ma(identical(to, "ma") && !tested && (!identical(view, "ma") || shiny::isolate(auto_ma())))
+      if (!identical(to, view)) {
+        shinyWidgets::updateRadioGroupButtons(session, "view", selected = to)
+        view <- to
+      }
       # QA-02: measures of a share link (dmeasures = mx[,my[,mz]]) once, when the contrast has them
       want <- shiny::isolate(pending$measures)
       pending$measures <- NULL
@@ -667,6 +896,7 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
     }) |> shiny::bindEvent(index()$contrast_id[1], index()$study[1], paste(index()$measure, collapse = ","))
     # Sensible x when switching between 1D and 2D / 3D
     shiny::observe({
+      if (!identical(input$view, "ma")) auto_ma(FALSE)  # the user left the automatic MA
       m <- shiny::isolate(index()$measure)
       d <- differential_default_measures(m, if (input$view %in% c("2d", "3d")) input$view else "volcano")
       # keep the measure when it stays valid for a 1D view; 2D / 3D start from their default axes
@@ -785,13 +1015,11 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
         rc_product_badge(list(id = "te_atlas_contrasts", source = "live", status = "private", reason = paste0("TE atlas release ", basename(normalizePath(te_atlas_dir)), " (private, not a stable product)"),
                               built_at = NA, path = NA, seconds = NA_real_)) else
         rc_product_badge(study()$index, prefix = paste0(differential_method_info(differential_index_method(i))$short, " · "))
-      # a stored table that is not current is shown as it is; the fit with today's parameters is one explicit click away
-      refit <- if (input$source == "study" && identical(rc_product_info(study()$index)$status, "stale") &&
-                   identical(rc_product_info(study()$index)$source, "precomputed"))
-        shiny::actionButton(ns("fit_live"), "Update plot", class = "btn-outline-secondary btn-sm", style = "margin-left:8px; padding:0 8px; font-size:12px;",
-                            title = "Fit the model of this study live with the current parameters and inputs (seconds to a few minutes)")
-      shiny::tagList(badge, refit, shiny::tags$span(style = "margin-left:10px;"), differential_summary_tags(rows),
+      # a stored table that is not current is shown as it is; the banner above the plot (output$stored_state) carries
+      # its build date, the changed inputs and the 'Update plot' button
+      shiny::tagList(badge, shiny::tags$span(style = "margin-left:10px;"), differential_summary_tags(rows),
                      if (input$source == "groups" && isTRUE(custom()$confounded)) shiny::tags$div(class = "rc-diff-confounded", style = "color:#a8641a; font-size:12px;",
+                       if (!isTRUE(custom()$tested)) "Across-study comparison: no study holds both groups, so group and study are fully confounded and libraries of one study are not independent replicates. Effect sizes only: no p-values, FDR or significance; use the ranking, do not claim regulation from this plot." else
                        "Across-study comparison: group and study are confounded and libraries of one study are not independent replicates. P-values and FDR are too small by an unknown factor: use the ranking, do not claim regulation from this plot."))
     })
 
@@ -823,33 +1051,54 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
     shiny::observeEvent(input$open_mega, jump("megabrowser"))
     shiny::observeEvent(input$clear_labels, clicked(character()))
 
-    table <- shiny::reactive({
+    make_table <- function(full_precision = FALSE) {
       ms <- sub("^lfc_", "", grep("^lfc_", names(wide()), value = TRUE))
-      differential_table(wide(), ms[order(match(sub("\\..*", "", ms), names(differential_measure_labels())))])
-    })
+      differential_table(wide(), ms[order(match(sub("\\..*", "", ms), names(differential_measure_labels())))], full_precision)
+    }
+    table <- shiny::reactive(make_table())
+    identified <- function(tab, display = FALSE) {
+      differential_identifiers(tab, input$source, differential_gene_values(collection()), display)
+    }
     output$table <- rc_render_table({
-      rc_table(table(), selection = "single", filter = "top", page_length = 15L, digits = 2L)
+      rc_table(identified(table(), TRUE), selection = "single", filter = "top", page_length = 15L, digits = 2L)
     })
     shiny::observeEvent(input$table_rows_selected, {
       id <- table()$id[input$table_rows_selected]
       if (length(id) == 1L && !id %in% clicked()) clicked(c(clicked(), id))
     })
-    file_stem <- shiny::reactive(gsub("[^A-Za-z0-9._-]+", "_", paste0("RC_differential_", if (input$source == "study") paste0(input$study, "_", input$contrast) else "subset_groups")))
+    stale <- shiny::reactive(if (identical(input$source, "study")) differential_stale_info(study()$index))
+    file_stem <- shiny::reactive(gsub("[^A-Za-z0-9._-]+", "_", paste0("RC_differential_", if (input$source == "study") paste0(input$study, "_", input$contrast) else "subset_groups",
+                                                                      if (!is.null(stale())) "_stale")))
     # QA 2026-12-14 03: the table export follows the table's search box and column filters (rows_all of DT); the
     # file name says which (filtered n of N, or all N); "All measures of this contrast" stays the full export
     table_export <- shiny::reactive(differential_table_export(table(), input$table_rows_all, input$table_search,
                                                               input$table_search_columns))
     output$download <- shiny::downloadHandler(filename = function() paste0(file_stem(), table_export()$suffix, ".csv"),
-                                              content = function(file) data.table::fwrite(table_export()$data, file))
+                                              content = function(file) data.table::fwrite(differential_stamp_stale(identified(table_export()$data), stale()), file))
+    output$download_precise <- shiny::downloadHandler(
+      filename = function() paste0(file_stem(), table_export()$suffix, "_full_precision.csv"),
+      content = function(file) {
+        exact <- differential_table_export(make_table(TRUE), input$table_rows_all, input$table_search,
+                                           input$table_search_columns)
+        differential_write_precise(differential_stamp_stale(identified(exact$data), stale()), file)
+      })
     output$download_all <- shiny::downloadHandler(
       filename = function() paste0(file_stem(), "_all_measures.csv"),
       content = function(file) {
         l <- if (input$source == "study") study()$results(input$contrast, index()$measure) else long()
-        data.table::fwrite(l, file)
+        data.table::fwrite(differential_stamp_stale(identified(l), stale()), file)
       })
 
     # Samples and model
-    qc <- shiny::reactive({ shiny::req(input$source == "study"); study()$qc() })
+    qc_all <- shiny::reactive({ shiny::req(input$source == "study"); study()$qc() })
+    # QA 2026-12-14 11: the panels lead with the exact arms of the contrast; the whole study is a deliberate toggle
+    arms <- shiny::reactive({ shiny::req(input$source == "study", input$contrast); differential_contrast_arms(qc_all(), input$contrast) })
+    qc <- shiny::reactive(differential_qc_view(qc_all(), arms(), isTRUE(input$study_context)))
+    output$arms <- shiny::renderUI({
+      need_study()
+      i <- index()
+      differential_arms_ui(arms(), if (nrow(i)) i$label[1] else "")
+    })
     need_study <- function() shiny::validate(shiny::need(input$source == "study", "Sanity plots are shown for study contrasts."))
     contrast_runs <- shiny::reactive(qc()$samples)
     output$pca <- rc_render_plotly({ need_study(); p <- differential_plot_pca(qc()$samples, qc()$pca_var); shiny::validate(shiny::need(!is.null(p), "Too few libraries for a PCA.")); p })
@@ -894,9 +1143,10 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       paste0("Differential expression, ", title(), ": ", paste(lab[shown()], collapse = ", "), " as log2 fold change (comparison / reference", if (isTRUE(input$shrunk) && tested) ", ashr-shrunken for display" else "",
              "). Raw counts, size factors by median of ratios per assay; ",
              if (tested) paste0(differential_method_info(m)$model, ", ", differential_method_info(m)$test, ", ", differential_method_info(m)$fdr, "; design ", i$design[1], ".") else "no replicates: effect sizes only, no p-values.",
-             if (input$source == "groups" && isTRUE(custom()$confounded)) " Across-study comparison: group and study are confounded; p-values are not reliable." else "")
+             if (input$source == "groups" && isTRUE(custom()$confounded)) (if (!isTRUE(custom()$tested)) " Across-study comparison: group and study fully confounded; effect sizes only." else " Across-study comparison: group and study are confounded; p-values are not reliable.") else "",
+             if (!is.null(stale())) paste0(" Result status: ", stale()$text, ".") else "")
     })
-    rc_export_server("export", plot_id = ns("plot"), data = shiny::reactive(table()),
+    rc_export_server("export", plot_id = ns("plot"), data = shiny::reactive(differential_stamp_stale(table(), stale())),
                      provenance = shiny::reactive(rc_export_provenance(page = "Differential", sentence = sentence(), collection = collection(),
                        subset = if (input$source == "groups") subset() else NULL, metadata = meta(), request = view_now(),
                        normalisation = "median-of-ratios size factors per assay",

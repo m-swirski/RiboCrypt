@@ -520,6 +520,86 @@ census_prerender <- function(metadata, experiments = NULL, collections = charact
   invisible(as.numeric(Sys.time() - t0, units = "secs"))
 }
 
+#' Distinct runs, species and studies of a metadata scope (QA 2026-12-14 #18)
+#'
+#' The sets behind the totals of a page: runs = distinct Run, species = rc_home_host(ScientificName),
+#' studies = distinct BioProject (else study_accession); NA and empty values are not members.
+#' @param metadata sample metadata or NULL
+#' @param species character or NULL: keep only the rows of these (home page) species
+#' @return list(runs, species, studies): sorted character vectors
+#' @keywords internal
+census_scope_sets <- function(metadata, species = NULL) {
+  empty <- list(runs = character(), species = character(), studies = character())
+  if (is.null(metadata) || !nrow(metadata)) return(empty)
+  sp <- if ("ScientificName" %in% names(metadata)) rc_home_host(metadata$ScientificName) else rep(NA_character_, nrow(metadata))
+  study_col <- rc_study_column(metadata)
+  st <- if (is.null(study_col)) rep(NA_character_, nrow(metadata)) else as.character(metadata[[study_col]])
+  run <- if ("Run" %in% names(metadata)) as.character(metadata$Run) else rep(NA_character_, nrow(metadata))
+  keep <- if (is.null(species)) rep(TRUE, nrow(metadata)) else sp %in% species
+  clean <- function(x) sort(unique(x[!is.na(x) & nzchar(x)]))
+  list(runs = clean(run[keep]), species = clean(sp[keep]), studies = clean(st[keep]))
+}
+
+#' Compare two scopes by set difference (no nesting assumed)
+#'
+#' @param a,b census_scope_sets() lists
+#' @param names character(2), scope names
+#' @return data.table(what, <a>, <b>, both, only_<a>, only_<b>): counts per runs / species / studies.
+#'  The attribute "ids" holds data.table(what, scope, id) of the members in only one scope.
+#' @keywords internal
+census_scope_diff <- function(a, b, names = c("a", "b")) {
+  what <- c(runs = "libraries (runs)", species = "species", studies = "studies")
+  rows <- lapply(names(what), function(k) {
+    x <- unique(a[[k]]); y <- unique(b[[k]])
+    list(what = what[[k]], n_a = length(x), n_b = length(y), both = length(intersect(x, y)),
+         only_a = setdiff(x, y), only_b = setdiff(y, x))
+  })
+  out <- data.table::data.table(what = vapply(rows, `[[`, "", "what"),
+                                n_a = vapply(rows, `[[`, 0L, "n_a"), n_b = vapply(rows, `[[`, 0L, "n_b"),
+                                both = vapply(rows, `[[`, 0L, "both"),
+                                only_a = vapply(rows, function(r) length(r$only_a), 0L),
+                                only_b = vapply(rows, function(r) length(r$only_b), 0L))
+  data.table::setnames(out, c("n_a", "n_b", "only_a", "only_b"),
+                       c(names[1], names[2], paste0("only_", names[1]), paste0("only_", names[2])))
+  ids <- data.table::rbindlist(lapply(rows, function(r) data.table::data.table(
+    what = r$what, scope = c(rep(paste("only", names[1]), length(r$only_a)), rep(paste("only", names[2]), length(r$only_b))),
+    id = c(r$only_a, r$only_b))))
+  data.table::setattr(out, "ids", ids)
+  out
+}
+
+#' Home tree scope vs Atlas in numbers scope (QA 2026-12-14 #18)
+#'
+#' Home tree totals count the sample-sheet libraries of species that have an experiment in this app
+#' (rc_home_catalog(): the tree is drawn from the experiment catalog); Atlas in numbers counts the whole
+#' curated sample sheet. Both scopes and their set differences, once per process.
+#' @param metadata sample metadata
+#' @param experiments experiment catalog (columns name, organism) or NULL
+#' @return list(home, atlas (census_scope_sets()), diff (census_scope_diff(), names "home", "atlas"))
+#' @keywords internal
+census_scope_reconcile <- function(metadata, experiments = NULL) {
+  census_memo(paste0("scope_", census_key(metadata, experiments)), {
+    home_species <- if (!is.null(experiments) && "organism" %in% names(experiments))
+      unique(rc_home_host(experiments$organism)) else character()
+    home <- census_scope_sets(metadata, species = home_species)
+    atlas <- census_scope_sets(metadata)
+    list(home = home, atlas = atlas, diff = census_scope_diff(home, atlas, c("home", "atlas")))
+  })
+}
+
+#' Text of the scope reconciliation (one sentence per measure with differences)
+#' @param diff census_scope_diff(..., names = c("home", "atlas"))
+#' @return character
+#' @keywords internal
+census_scope_text <- function(diff) {
+  fmt <- function(x) format(x, big.mark = ",", trim = TRUE)
+  if (!nrow(diff) || all(diff$only_home == 0L & diff$only_atlas == 0L))
+    return("Both scopes hold the same runs, species and studies.")
+  vapply(seq_len(nrow(diff)), function(i) sprintf("%s: Home %s, Atlas %s; %s in both, %s only on Home, %s only here.",
+    diff$what[i], fmt(diff$home[i]), fmt(diff$atlas[i]), fmt(diff$both[i]), fmt(diff$only_home[i]), fmt(diff$only_atlas[i])),
+    character(1))
+}
+
 # ---- module --------------------------------------------------------------------------------------
 
 #' Atlas in numbers UI (Data menu)
@@ -538,6 +618,7 @@ census_ui <- function(id) {
       shiny::p(class = "rc-page-sub", "What is in the atlas. Every count is given as libraries and studies: the study is the unit of ",
                "replication. Click a species, bar or cell to open those libraries in Select."),
       shiny::uiOutput(ns("tiles")),
+      shiny::uiOutput(ns("scope")),
       shiny::div(class = "rc-grid",
         card("rc-col-6", "Growth: Ribo-seq libraries per publication year", spin(plotly::plotlyOutput(ns("growth"), height = "340px")),
              export = rc_export_ui(ns("export_growth")), note = "Stacked by clade (colours as on the Home tree). Year = publication year of the study."),
@@ -557,6 +638,8 @@ census_ui <- function(id) {
             shiny::tags$label(`for` = ns("by"), class = "rc-card-title", style = "margin:0 0 0 10px;", "Label"),
             shiny::selectInput(ns("by"), NULL, choices = c(Tissue = "TISSUE", `Cell line` = "CELL_LINE", Fraction = "FRACTION"),
                                selectize = FALSE, width = "auto")),
+          clipboard_copy_handler(),
+          shiny::actionButton(ns("copy_species"), "Copy link", icon = shiny::icon("link"), class = "btn-sm"),
           shiny::uiOutput(ns("species_note"), inline = TRUE))),
       shiny::div(class = "rc-grid",
         card("rc-col-7", shiny::textOutput(ns("label_title"), inline = TRUE), spin(plotly::plotlyOutput(ns("labels"), height = "auto")),
@@ -570,6 +653,17 @@ census_ui <- function(id) {
         card("rc-col-12", shiny::textOutput(ns("cross_title"), inline = TRUE), spin(plotly::plotlyOutput(ns("cross"), height = "auto")),
              export = rc_export_ui(ns("export_cross")),
              note = "Cell text: libraries (studies; on phones libraries only, studies on tap). Colour: libraries, log scale. A cell with many libraries from one study is one experiment, not broad evidence."))))
+}
+
+census_share_url <- function(host, species, by) {
+  paste0(host, "/?census_species=", utils::URLencode(species, reserved = TRUE),
+         "&census_by=", utils::URLencode(by, reserved = TRUE), "#census")
+}
+
+census_share_settings <- function(query, species) {
+  valid <- function(x, choices) if (is.character(x) && length(x) == 1L && x %in% choices) x
+  list(species = valid(query[["census_species"]], species),
+       by = valid(query[["census_by"]], c("TISSUE", "CELL_LINE", "FRACTION")))
 }
 
 #' Atlas in numbers server
@@ -604,6 +698,40 @@ census_server <- function(id, metadata, experiments = NULL, collections = charac
         lapply(seq_len(nrow(mod)), function(i) tile(fmt(mod$libraries[i]), paste(mod$modality[i], "libraries"),
           sprintf("%s study experiments in the app (counted from the experiment catalog)", fmt(mod$studies[i])))))
     }) |> ck("tiles")
+    # QA 2026-12-14 #18: name the scope of the totals and reconcile them with the Home tree by set differences
+    output$scope <- shiny::renderUI({
+      rec <- census_scope_reconcile(metadata, experiments)
+      d <- rec$diff; ids <- attr(d, "ids")
+      h <- d[match(c("libraries (runs)", "species", "studies"), d$what)]
+      show_ids <- function(sc) {
+        x <- ids[ids$scope == sc]
+        if (!nrow(x)) return(NULL)
+        lapply(unique(x$what), function(w) {
+          v <- x$id[x$what == w]
+          shiny::tags$li(shiny::tags$b(sprintf("%s %s: ", sc, w)), paste(utils::head(v, 50), collapse = ", "),
+            if (length(v) > 50) sprintf(" \u2026 (+%s; full list in the download)", fmt(length(v) - 50)))
+        })
+      }
+      shiny::div(class = "rc-card-note rc-census-scope", style = "margin:4px 0 12px;",
+        shiny::tags$b("Scope: curated sample sheet"), " (every public library with curated metadata, whether or not its species has an experiment in this app). ",
+        "The Home tree counts only species with an experiment in this app: ",
+        sprintf("%s libraries \u00b7 %s species \u00b7 %s studies.", fmt(h$home[1]), fmt(h$home[2]), fmt(h$home[3])),
+        shiny::tags$details(class = "rc-census-scope-diff",
+          shiny::tags$summary("Why do the Home and Atlas totals differ?"),
+          shiny::tags$ul(lapply(census_scope_text(d), shiny::tags$li)),
+          shiny::tags$ul(show_ids("only atlas"), show_ids("only home")),
+          shiny::downloadLink(ns("scope_download"), "Download the runs, species and studies in only one scope (CSV)")))
+    }) |> ck("scope")
+    output$scope_download <- shiny::downloadHandler(
+      filename = function() "ribocrypt_atlas_scope_differences.csv",
+      content = function(file) {
+        rec <- census_scope_reconcile(metadata, experiments)
+        con <- file(file, "w"); on.exit(close(con))
+        writeLines(paste("#", c("Home tree scope: sample-sheet rows of species with an experiment in this app",
+                                "Atlas in numbers scope: the whole curated sample sheet",
+                                "Set differences (no nesting assumed); studies = BioProject, else study_accession")), con)
+        utils::write.csv(attr(rec$diff, "ids"), con, row.names = FALSE)
+      })
     output$growth <- rc_render_plotly(pre$growth) |> ck("growth")
     output$species_map <- rc_render_plotly(pre$species_map) |> ck("species_map")
 
@@ -622,13 +750,26 @@ census_server <- function(id, metadata, experiments = NULL, collections = charac
       rc_n_label(sum(country$countries$libraries), sum(country$countries$studies)), nrow(country$countries),
       rc_n_label(country$unresolved$libraries, country$unresolved$studies))) |> ck("country_note")
 
+    # The root session keeps the initial query even when lazy navigation rewrites the URL.
+    shared <- census_share_settings(session$userData$rc_url_query, tabs$species$species)
+    if (!is.null(shared$by)) shiny::updateSelectInput(session, "by", selected = shared$by)
+    shiny::observeEvent(input$copy_species, {
+      url <- census_share_url(getHostFromURL(session), shiny::req(input$species), by())
+      session$sendCustomMessage("ribocrypt-copy-url", list(text = url, resultInputId = ns("copy_result")))
+    })
+    shiny::observeEvent(input$copy_result, {
+      ok <- isTRUE(input$copy_result$ok)
+      shiny::showNotification(if (ok) "Atlas link copied" else "Clipboard access blocked",
+                              type = if (ok) "message" else "warning")
+    })
     # species panel
     shiny::observe({
       sp <- tabs$species
       active <- tryCatch(as.character(BiocGenerics::organism(collection())), error = function(e) NULL)
       current <- shiny::isolate(input$species)
-      selected <- if (!is.null(current) && nzchar(current) && current %in% sp$species) current else
+      selected <- if (!is.null(shared$species)) shared$species else if (!is.null(current) && nzchar(current) && current %in% sp$species) current else
         if (!is.null(active) && active %in% sp$species) active else sp$species[1]
+      shared$species <<- NULL
       shiny::updateSelectInput(session, "species", selected = selected,
                                choices = stats::setNames(sp$species, sprintf("%s (%s)", sp$species, fmt(sp$libraries))))
     })

@@ -97,3 +97,29 @@ test_that("a selection with no library in the collection is a validation message
     expect_error(values(), "No library of the subset is in this collection", class = "shiny.silent.error")
   })
 })
+
+test_that("QA 12: the two-group prompt shows only for the live groups source; the setup stays on demand", {
+  fx <- global_fixture()
+  shiny::testServer(global_server, args = list(subset = shiny::reactive(NULL), collection = shiny::reactive(fx$coll),
+                                               metadata = fx$meta), {
+    session$setInputs(`de-source` = "study")              # a ready study contrast: no prompt
+    html <- as.character(output$groups_ui$html)
+    expect_false(grepl("Comparisons need two groups", html, fixed = TRUE))
+    expect_match(html, "<details", fixed = TRUE)            # the group setup, collapsed
+    expect_match(html, "set up groups", fixed = TRUE)
+    expect_match(html, 'id="proxy1-split_by"|split_by')
+    session$setInputs(`de-source` = "groups")             # live groups without a split: the setup card
+    html <- as.character(output$groups_ui$html)
+    expect_match(html, "Comparisons need two groups", fixed = TRUE)
+    expect_false(grepl("<details", html, fixed = TRUE))
+    session$setInputs(split_by = "INHIBITOR")
+    expect_setequal(rc_subset_group_names(subset_out()), c("chx", "none"))
+  })
+  s <- shiny::reactiveVal(two_groups(fx))
+  shiny::testServer(global_server, args = list(subset = s, collection = shiny::reactive(fx$coll), metadata = fx$meta), {
+    session$setInputs(`de-source` = "groups")             # split groups: the reference / comparison selects
+    html <- as.character(output$groups_ui$html)
+    expect_false(grepl("Comparisons need two groups", html, fixed = TRUE))
+    expect_match(html, "Reference group", fixed = TRUE)
+  })
+})

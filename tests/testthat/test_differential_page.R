@@ -85,7 +85,7 @@ test_that("selection groups that share no study: explained, across-study model o
   ui <- as.character(differential_pair_state_ui(st, shiny::NS("x")))
   expect_match(ui, "No study holds both groups", fixed = TRUE)
   expect_match(ui, 'id="x-g_across"', fixed = TRUE)
-  expect_match(ui, "Compare across studies (~ group)", fixed = TRUE)
+  expect_match(ui, "Compare across studies (effect sizes only)", fixed = TRUE)
   expect_match(ui, "confounded", fixed = TRUE)
   expect_match(ui, "not independent replicates", fixed = TRUE)
   ac <- differential_pair_state(tab, "a", "b", within = TRUE, across = TRUE)
@@ -97,8 +97,10 @@ test_that("selection groups that share no study: explained, across-study model o
   expect_identical(c(w$mode, w$n_shared, w$n_within), c("within", "2", "8"))
   expect_false(grepl("g_across", as.character(differential_pair_state_ui(w, shiny::NS("x"))), fixed = TRUE))
   expect_identical(differential_pair_state(tab2, "a", "b", within = FALSE)$mode, "across")
-  expect_identical(differential_custom_note(list(confounded = TRUE, note = "study could not be used"), ac),
+  expect_identical(differential_custom_note(list(confounded = TRUE, tested = TRUE, note = "study could not be used"), ac),
                    "across studies, ~ group: group and study confounded, p-values not reliable")
+  expect_identical(differential_custom_note(list(confounded = TRUE, tested = FALSE, note = "group and study fully confounded: effect sizes only"), ac),
+                   "across studies: group and study fully confounded, effect sizes only (no p-values)")
 })
 
 test_that("a clicked gene is written in the gene-box value format of the context bar", {
@@ -221,7 +223,7 @@ test_that("page server: stored contrast on open, 'not stored' state with the but
     # a study with a stored (here: stale) product is shown without a fit
     session$setInputs(source = "study", fdr_mode = "edger4", view = "2d", study = "s1", contrast = "CONDITION:a_vs_b")
     expect_identical(rc_product_info(study()$index)$status, "stale")
-    expect_null(output$stored_state$html)
+    expect_match(as.character(output$stored_state$html), "Stored result, not current", fixed = TRUE)  # QA 10 banner
     expect_identical(fits, 0L)
     # a study without one: empty state with the button, still no fit
     session$setInputs(study = "s2")
@@ -286,4 +288,29 @@ test_that("QA 2026-12-14 03: page server downloads the filtered rows under a dis
     session$setInputs(table_rows_all = integer(), table_search = "zzz")
     expect_equal(nrow(table_export()$data), 0L)
   })
+})
+
+test_that("QA 08 precise CSV keeps displayed indices across rounded FDR ties", {
+  w <- data.table::data.table(id = letters[1:3], gene = LETTERS[1:3],
+    lfc_disome = c(-3.47726795671707, pi, NA_real_), padj_disome = c(.02104, .02101, .001))
+  compact <- differential_table(w, "disome")
+  exact <- differential_table(w, "disome", TRUE)
+  expect_identical(exact$id, compact$id)
+  expect_equal(compact$disome_log2FC[2], -3.48)
+  f <- withr::local_tempfile()
+  differential_write_precise(differential_table_export(exact, 2:3, "a")$data, f)
+  got <- read.csv(f)
+  expect_identical(got$id, c("a", "b"))
+  expect_identical(got$disome_log2FC, w$lfc_disome[1:2])
+  expect_match(as.character(differential_ui("d")), "d-download_precise")
+})
+test_that("QA 09 Differential identifiers follow the source and never replace CSV id", {
+  tab <- data.table::data.table(gene = LETTERS[1:3], id = c("t2", "t1", "unknown"))
+  values <- data.table::data.table(tx = c("t1", "t2"), gene_id = c("g1", "g2"))
+  shown <- differential_identifiers(tab, "study", values, TRUE)
+  expect_identical(shown$transcript_id, tab$id)
+  expect_identical(shown$gene_id, c("g2", "g1", NA_character_))
+  expect_identical(differential_identifiers(tab, "groups", values)$id, tab$id)
+  expect_identical(differential_identifiers(tab, "atlas", display = TRUE)$gene_id, tab$id)
+  expect_identical(names(tab), c("gene", "id"))
 })

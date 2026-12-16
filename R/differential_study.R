@@ -551,10 +551,14 @@ differential_study_compute <- function(samples, counts, genes = NULL, study = ""
     cors[[m]] <- q$cor; pvar[[m]] <- q$var
   }
   for (f in names(fits)) if (!is.null(fits[[f]])) disp[[f]] <- differential_dispersion_summary(fits[[f]])
+  # QA 2026-12-14 11: the libraries of each arm, recorded at fit time (the page lists them; never rebuilt from
+  # today's metadata). Technical runs of a library are in params$technical_runs (differential_study_run()).
+  arm_manifest <- if (nrow(arms)) as.data.frame(unique(arms[, .(contrast_id, modality, arm, library = Run)])) else
+    data.frame(contrast_id = character(), modality = character(), arm = character(), library = character())
   qc <- list(samples = as.data.frame(data.table::rbindlist(qs)), dispersion = disp, cor = cors, pca_var = pvar,
              params = c(differential_params(alpha, max_contrasts, min_count),
                         list(study = study, dropped_contrasts = des$dropped, notes = notes,
-                             versions = differential_versions())))
+                             versions = differential_versions(), arms = arm_manifest, arms_version = 1L)))
   list(index = index, results = results, qc = qc)
 }
 
@@ -698,8 +702,8 @@ differential_catalog <- function(collection_dir, method = differential_method())
 #' the groups span several studies (`within_study`: only studies holding both groups are used, and
 #' the study is a blocking term). Without `within_study` every library of the two groups is used;
 #' the study is still a blocking term when the design allows it, and when it does not (groups and
-#' studies are confounded, e.g. no study holds both groups) the model is ~ group and the result
-#' says so in `note` and `confounded`.
+#' studies are confounded) the model is ~ group and the result says so in `note` and `confounded`. When no
+#' study holds both groups (fully confounded) no model is fitted: effect sizes only, `tested` FALSE (QA 2026-12-14 13).
 #' @param counts integer matrix genes x Runs
 #' @param tab data.table(Run, group, study)
 #' @param ref,cmp character, group names
@@ -718,7 +722,17 @@ differential_custom <- function(counts, tab, ref, cmp, within_study = TRUE, alph
     return(list(table = differential_effect_only(cm, x[group == cmp, Run], x[group == ref, Run], sf), n_cmp = n_cmp, n_ref = n_ref,
                 design = "none (no replicates: effect sizes only, no p-values)", tested = FALSE, note = "no replicates"))
   }
-  batch <- if (data.table::uniqueN(x$study) > 1L) x$study
+  # QA 2026-12-14 13: no study holds both groups -> group and study are fully confounded; the libraries of a study
+  # are not independent replicates, so no test is offered: effect sizes (a descriptive ranking) only
+  n_studies <- data.table::uniqueN(x$study)
+  shared <- intersect(x$study[x$group == cmp], x$study[x$group == ref])
+  if (n_studies > 1L && !length(shared)) {
+    return(list(table = differential_effect_only(cm, x[group == cmp, Run], x[group == ref, Run], sf), n_cmp = n_cmp, n_ref = n_ref,
+                design = "none (no study holds both groups: group and study fully confounded; effect sizes only, no p-values)",
+                tested = FALSE, note = "group and study fully confounded: effect sizes only", stat_scale = NA_real_,
+                confounded = TRUE, n_studies = n_studies, method = "none"))
+  }
+  batch <- if (n_studies > 1L) x$study
   fit <- differential_fit(cm, x$group, batch, sf)
   if (is.null(fit)) stop("The model is not estimable for these groups")
   confounded <- !is.null(batch) && !fit$batch

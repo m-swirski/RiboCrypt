@@ -74,6 +74,9 @@ test_that("QC explorer server renders library, study and collection views and em
     expect_equal(rc_subset_runs(r$subset), f$rfp[1])
     session$setInputs(study = "ST1-x")
     expect_match(output$study_frame_strip, "heatmap")
+    csv <- data.table::fread(output$study_csv, integer64 = "double")
+    expect_setequal(csv$Run, sdata()$table$Run)
+    expect_true(all(csv$threshold_A.psites == qc_grade_thresholds()$A$psites))
     session$setInputs(scope = "all", grade_by = "YEAR", hist_metric = "frame0_top", x = "psites_unique",
                       y = "frame0_top", colour = "grade")
     expect_match(output$grade_bars, "bar")
@@ -101,4 +104,18 @@ test_that("qc_prerender_outputs needs the app cache and the option", {
     expect_false(qc_prerender_outputs(NULL, "SRR1"))
     shiny::shinyOptions(cache = NULL)
   })
+})
+
+test_that("QA 20 export retains all libraries and only the selected study's complete log", {
+  tab <- data.table::data.table(Run = letters[1:3], study = "A", grade = c("A", "D", "not graded"),
+                                psites_unique = c(1e6, 12, NA_real_), register_bad = c(FALSE, TRUE, NA))
+  log <- qc_parse_reshift_log(data.table::data.table(timestamp = "2026-12-01", exp = c("A", "B"),
+    offsets = c(paste(sprintf("all:WT@%d:-12->-13", 20:32), collapse = ";"), "all:other@28:-11->-12"), note = ""))
+  out <- qc_study_export(tab, "A", log)
+  expect_identical(out$Run, tab$Run)
+  expect_identical(out$psites_unique, tab$psites_unique)
+  expect_equal(out$threshold_D.psites, rep(qc_grade_thresholds()$D$psites, 3))
+  expect_match(out$study_manual_offset_log[1], "WT @32 nt -12 -> -13")
+  expect_false(any(grepl("other", out$study_manual_offset_log)))
+  expect_false("study_manual_offset_log" %in% names(tab))
 })

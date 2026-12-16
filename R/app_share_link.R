@@ -94,6 +94,7 @@ app_share_link_server <- function(id, request = shiny::reactive(NULL), collectio
                                   url = NULL, note = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     last <- shiny::reactiveVal(NULL)
+    preview <- shiny::reactiveVal(NULL)
     # QA round 3, 05: the visible link belongs to the view it was copied from; a new view (tab, run, site) removes it
     # at once, so a stale link of the previous view is never shown next to the current one
     copied_for <- NULL
@@ -117,6 +118,12 @@ app_share_link_server <- function(id, request = shiny::reactive(NULL), collectio
       if (!is.null(col) && !is.character(col)) col <- name(col)
       url <- app_share_link_url(r, base = getHostFromURL(session), collection = col, explicit_scope = TRUE)
       copied_for <<- r
+      preview(tryCatch(rc_share_preview(r), error = function(e) NULL))
+      # link audit 2026-12-16 (P1): a selection too large for the link travels as its hash only, which no fresh visitor
+      # can resolve: say so at copy time
+      if (grepl("[?&]subset_hash=", url)) shiny::showNotification(paste(
+        "This selection is too large for a link: the link carries only its fingerprint, and a recipient opens all",
+        "libraries instead. Share the selection's library list (Select > export) with the link."), type = "warning", duration = 12)
       }
       last(url)
       msg <- if (!is.null(note)) tryCatch(note(), error = function(e) NULL)
@@ -128,15 +135,61 @@ app_share_link_server <- function(id, request = shiny::reactive(NULL), collectio
     })
     shiny::observeEvent(input$copy_result, {
       ok <- isTRUE(input$copy_result$ok)
-      shiny::showNotification(if (ok) "Link copied" else "Copy blocked by the browser: select the link next to the button",
+      p <- shiny::isolate(preview())
+      shiny::showNotification(if (ok) paste0("Link copied", if (length(p) && nzchar(p)) paste0(": ", p)) else
+                                "Copy blocked by the browser: select the link next to the button",
                               type = if (ok) "message" else "warning", duration = 3)
     })
     # The link stays visible (selectable) for browsers that block the clipboard (phones, http).
     output$link <- shiny::renderUI({
       shiny::req(last())
-      tags$input(type = "text", readonly = NA, value = last(), class = "form-control form-control-sm d-inline-block ms-1",
+      tags$input(type = "text", readonly = NA, value = last(), title = shiny::isolate(preview()) %||% "",
+                 class = "form-control form-control-sm d-inline-block ms-1",
                  style = "width:16em; font-size:11px;", onclick = "this.select();", `aria-label` = "Share link")
     })
     last
   })
+}
+
+#' Short preview of what a share link reopens (link audit 2026-12-16, item 4)
+#'
+#' E.g. "Heatmap · ENST00000674920 · 16 libraries · 2 groups · genomic, introns collapsed". Shown with "Link copied"
+#' and as the tooltip of the link field, so the copier sees what the recipient gets.
+#' @param r rc_view_request
+#' @return character(1) or NULL
+#' @keywords internal
+rc_share_preview <- function(r) {
+  if (!is_rc_view_request(r)) return(NULL)
+  fmt <- function(n) format(n, big.mark = ",")
+  page <- if (identical(r$level, "single_locus")) c(megabrowser = "Heatmap", browser = "Tracks", ortholog = "Orthologs")[[r$target]] else
+    c(meta_loci = "Meta-loci", global = "Global", translons = "Translons", qc = "QC", data = "Studies", codon_atlas = "Codon atlas",
+      gene_card = "Gene card", select = "Select", stop_atlas = "Stop codons", tis_atlas = "Start codons", census = "Atlas in numbers")[[r$level]]
+  parts <- c(page, r$organism, r$locus$id, if (!is.null(r$locus_set)) paste0(r$locus_set$source, ":", r$locus_set$id %||% ""),
+             r$study, r$run, r$translon, r$tab)
+  if (!is.null(r$subset)) {
+    g <- rc_subset_group_names(r$subset)
+    parts <- c(parts, paste(fmt(length(unique(rc_subset_runs(r$subset)))), "libraries"),
+               paste(length(g), if (length(g) == 1L) "group" else "groups"))
+  } else if (!is.null(attr(r, "subset_unresolved"))) parts <- c(parts, "selection not restorable")
+  st <- r$settings
+  if (identical(r$target, "megabrowser")) {
+    d <- tryCatch(megabrowser_link_decode(r), error = function(e) NULL)
+    if (!is.null(d)) {
+      s <- d$settings
+      parts <- c(parts, paste(c(if (isTRUE(s$viewMode)) "genomic" else "transcript",
+                                if (isTRUE(s$collapsed_introns)) "introns collapsed",
+                                if (isTRUE(s$collapsed_clusters)) "clusters collapsed"), collapse = ", "))
+    }
+    if (!is.null(st$preset)) parts <- c(parts, paste("preset", st$preset))
+  }
+  if (identical(r$target, "ortholog")) {
+    w <- tryCatch(ortholog_link_decode(r), error = function(e) NULL)
+    if (!is.null(w)) parts <- c(parts, if (length(w$targets)) paste("vs", paste(w$targets, collapse = ", ")) else "no comparators")
+  }
+  if (!is.null(st$tsearch)) parts <- c(parts, sprintf("search \"%s\"", st$tsearch))
+  if (!is.null(st$torder)) parts <- c(parts, paste("sorted", st$torder))
+  if (!is.null(st$census_by)) parts <- c(parts, paste("by", tolower(st$census_by)))
+  if (!is.null(st$ml_window)) parts <- c(parts, paste("window", st$ml_window))
+  parts <- parts[!is.na(parts) & nzchar(parts)]
+  paste(parts, collapse = " · ")
 }

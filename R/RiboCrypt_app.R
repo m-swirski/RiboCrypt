@@ -280,8 +280,11 @@ RiboCrypt_app <- function(
       shiny::observe({
         # share links name their collection: open it in Select (and the megabrowser) first
         if (!is.null(url_collection)) v2$collection_request(list(name = url_collection, n = 1L))
-        if (!is.null(url_request)) rc_apply_view_request(v2, url_request, session)
-        else if (!is.null(url_fallback)) {
+        if (!is.null(url_request)) {
+          rc_apply_view_request(v2, url_request, session)
+          notice <- rc_view_request_subset_notice(url_request)  # hash-only selection: say so, never a silent fallback
+          if (!is.null(notice)) shiny::showNotification(notice, type = "warning", duration = NULL)
+        } else if (!is.null(url_fallback)) {
           rc_switch_tab(session, url_fallback$tab)
           if (!is.null(url_fallback$subtab))
             tryCatch(shiny::updateTabsetPanel(session, url_fallback$subtab$id, selected = url_fallback$subtab$selected), error = function(e) NULL)

@@ -200,3 +200,34 @@ test_that("3 Studies: the study card's Copy study link opens that study (accessi
   expect_identical(rc_view_request_tab(back), "Studies")
   expect_null(study_share_request(NULL, "Homo sapiens"))
 })
+
+# ---------------------------------------------------------------------------------------------- P1 hash-only subsets
+test_that("P1: a hash-only subset that cannot be resolved is marked and announced, never a silent all-libraries view", {
+  runs <- sprintf("SRR%07d", seq_len(3000))
+  big <- rc_subset(list(A = runs[1:1500], B = runs[1501:3000]), "Homo sapiens", label = "large")
+  r <- rc_view_request("single_locus", big, locus = "ENST00000674920", target = "megabrowser")
+  url <- app_share_link_url(r, "https://ribocrypt.org", collection = "all_samples-Homo_sapiens", explicit_scope = TRUE)
+  expect_match(url, "subset_hash=", fixed = TRUE)
+  expect_false(grepl("scope=all", url, fixed = TRUE))
+  back <- rc_view_request_from_url(shiny::parseQueryString(sub("^[^?]*\\?", "", url)))
+  expect_null(back$subset)
+  expect_identical(attr(back, "subset_unresolved"), big$hash)
+  expect_match(rc_view_request_subset_notice(back), "could not be restored", fixed = TRUE)
+  # a packed subset is not marked
+  small <- rc_view_request_from_url(shiny::parseQueryString(sub("^[^?]*\\?", "", app_share_link_url(
+    rc_view_request("single_locus", s, locus = "X", target = "megabrowser"), "", explicit_scope = TRUE))))
+  expect_null(rc_view_request_subset_notice(small))
+})
+
+test_that("4 share preview: what the recipient gets, in one line", {
+  page <- megabrowser_link_page_defaults(c(default_kmer = "1", default_view_mode = "tx", collapsed_introns_width = "30"))
+  v <- utils::modifyList(megabrowser_link_defaults(page), list(viewMode = TRUE, collapsed_introns = TRUE))
+  r <- rc_view_request("single_locus", s, locus = "ENST00000674920", target = "megabrowser",
+                       settings = list(hv = megabrowser_link_encode(v, NULL, page)$hv))
+  expect_identical(rc_share_preview(r), "Heatmap · ENST00000674920 · 4 libraries · 2 groups · genomic, introns collapsed")
+  e <- ortholog_link_request(list(ref_organism = "Homo sapiens", gene = "ENSG00000100219", ref_tx = "ENST00000216037",
+                                  targets = character(0)), 1000)
+  expect_match(rc_share_preview(e), "no comparators", fixed = TRUE)
+  expect_match(rc_share_preview(census_share_request("Mus musculus", "FRACTION")), "Atlas in numbers · Mus musculus · by fraction", fixed = TRUE)
+  expect_null(rc_share_preview(NULL))
+})

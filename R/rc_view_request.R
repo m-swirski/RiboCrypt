@@ -208,7 +208,11 @@ rc_view_request_from_query <- function(query, known_runs = NULL, subsets = list(
     subset <- if (!is.null(get("subset"))) {
       rc_subset_from_json(rc_url_unpack(get("subset")), known_runs)
     } else if (!is.null(get("subset_hash"))) subsets[[get("subset_hash")]] else NULL
-    if (is.null(get("level")) && !is.null(get("motif"))) {
+    # link audit 2026-12-16 (P1): a hash-only subset that this app cannot resolve is marked, so the page says the link's
+    # selection was not restored instead of silently showing all libraries
+    unresolved <- if (is.null(subset) && !is.null(get("subset_hash")) && is.null(get("subset"))) get("subset_hash")
+    mark <- function(r) { if (!is.null(r) && !is.null(unresolved)) attr(r, "subset_unresolved") <- unresolved; r }
+    mark(if (is.null(get("level")) && !is.null(get("motif"))) {
       rc_view_request("meta_loci", subset, locus_set = list(source = "stored", id = get("motif")))
     } else if (is.null(get("level"))) {
       NULL
@@ -241,11 +245,22 @@ rc_view_request_from_query <- function(query, known_runs = NULL, subsets = list(
                       tab = tab, from = get("from"),
                       settings = Filter(Negate(is.null), stats::setNames(lapply(rc_view_request_setting_fields(), get),
                                                                          rc_view_request_setting_fields())))
-    }
+    })
   }, error = function(e) {
     warning("Ignoring invalid view request in URL: ", conditionMessage(e), call. = FALSE)
     NULL
   })
+}
+
+#' Notice of a link whose library selection could not be restored (hash-only subset, link audit 2026-12-16 P1)
+#' @param r rc_view_request or NULL
+#' @return character(1) or NULL
+#' @keywords internal
+rc_view_request_subset_notice <- function(r) {
+  h <- attr(r, "subset_unresolved")
+  if (is.null(h)) return(NULL)
+  paste("This link's library selection was too large to travel in the link and is not stored on this server, so it",
+        "could not be restored: the page shows all libraries of the collection, not the link's selection.")
 }
 
 #' @export

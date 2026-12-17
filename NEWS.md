@@ -8,6 +8,18 @@
   downstream; pure CSS, transform only, static under prefers-reduced-motion). `options(RiboCrypt.loader = "dots")`
   restores the old shinycssloaders spinner.
 
+## Extra browser track: merged experiments (2026-12-17)
+
+* Fix: with a merged experiment (all_merged-*, libraries without run ids) the extra track stayed off, so ticking it
+  and pressing Update plot on the start view (e.g. ATF4 on all_merged-Homo_sapiens) drew nothing. The browser now
+  tells the provider which merged libraries it shows (`track(..., merged = list(<merged folder> = <runs>))`, used only
+  when the provider's track() takes `merged` or `...`): merged experiments in Tracks, the observatory group holding all
+  libraries ("All merged") and selection groups routed to a merged library, mirroring how the browser itself draws
+  the precomputed merged track. Providers can then read their own precomputed merged data instead of summing libraries.
+  Selection groups now pass their own runs (before: every run of the collection).
+* The controller cache key includes the provider identity (option value + data version) when the track is on in an
+  unlocked session (`track_ext_cache_key()`); locked sessions still never resolve the provider.
+
 ## Extra browser track: default provider location (2026-12-17)
 
 * When `RiboCrypt.track_provider` is unset, a provider file at `<data root>/private_tracks/provider.R` (data root =

@@ -21,6 +21,13 @@
 #              with genomic intervals `start`, `end` (1-based, inclusive), numeric
 #              `value` and optional character `series` (one line / colour per series).
 #              `display` is the display region as GRanges in display order (one strand).
+#              A track function with an argument `merged` (or `...`) is also given the merged
+#              libraries of the view: a named list, names = merged track id (the folder of the
+#              merged library, e.g. "all_merged-Homo_sapiens"), values = the runs it holds when
+#              known (character(0) for a merged experiment opened in Tracks). As the browser uses
+#              the precomputed merged track for "all libraries", a provider can serve such a view
+#              from its own precomputed data instead of summing libraries. `runs` then holds only
+#              the runs outside these merged libraries.
 #
 # Speed: provider results are kept in a small process-wide cache (track_ext_cached_track), so a
 # view that only changes display settings never calls the provider again. Providers whose data are
@@ -136,20 +143,100 @@ track_ext_supports <- function(provider, organism) {
   isTRUE(tryCatch(provider$supports(organism), error = function(e) FALSE))
 }
 
+#' Does the provider's track() take merged libraries (argument `merged` or `...`)?
+#' @keywords internal
+#' @noRd
+track_ext_takes_merged <- function(provider) {
+  f <- tryCatch(names(formals(provider$track)), error = function(e) NULL)
+  any(c("merged", "...") %in% f)
+}
+
+#' Runs and merged libraries shown in the browser view (input of track_ext_controller()).
+#'
+#' Mirrors how the browser itself uses precomputed merged tracks:
+#'  - selection groups (`routes`, selection_tracks_routes()): a group routed to a merged library is that merged
+#'    library (with the group's runs), other groups add their runs;
+#'  - observatory groups: the group holding every library ("All merged",
+#'    rename_all_merged_library_selections()) is the organism's merged track all_merged-<organism>;
+#'  - otherwise the experiment's libraries: libraries without a run id (merged tracks) are named by their folder.
+#' @param dff ORFik experiment of the view
+#' @param groups named list of Run ids (observatory groups) or NULL
+#' @param routes selection routes table or NULL
+#' @param merged_path function(experiment, library) -> file path of a merged library (selection routes)
+#' @return list(runs = character, merged = named list of character)
+#' @keywords internal
+#' @noRd
+track_ext_sources <- function(dff, groups = NULL, routes = NULL, merged_path = selection_tracks_merged_path) {
+  merged <- list(); runs <- character()
+  add_merged <- function(id, r) {
+    if (is.na(id) || !nzchar(id)) return(FALSE)
+    merged[[id]] <<- sort(unique(c(merged[[id]], as.character(r))))
+    TRUE
+  }
+  org <- tryCatch(as.character(organism(dff)), error = function(e) NA_character_)
+  if (NROW(routes)) {
+    for (i in seq_len(nrow(routes))) {
+      r <- as.character(unlist(routes$runs[[i]]))
+      id <- if (identical(routes$route[i], "merged")) tryCatch(
+        basename(dirname(merged_path(routes$experiment[i], routes$library[i]))), error = function(e) NA_character_) else NA_character_
+      if (!add_merged(id, r)) runs <- c(runs, r)
+    }
+  } else if (!is.null(groups)) {
+    is_all <- names(groups) %in% "All merged"
+    all_id <- if (!is.na(org)) paste0("all_merged-", gsub(" ", "_", org)) else NA_character_
+    for (i in which(is_all)) if (!add_merged(all_id, groups[[i]])) runs <- c(runs, groups[[i]])
+    runs <- c(runs, unlist(groups[!is_all], use.names = FALSE))
+  } else if (!is.null(dff) && NROW(dff)) {
+    ids <- tryCatch(as.character(runIDs(dff)), error = function(e) rep(NA_character_, NROW(dff)))
+    no_run <- is.na(ids) | !nzchar(ids)
+    for (p in unique(as.character(dff$filepath[no_run]))) add_merged(basename(dirname(p)), character())
+    runs <- ids[!no_run]
+  }
+  list(runs = as.character(runs), merged = merged)
+}
+
+#' Is the track switched on in an unlocked session? (does not resolve the provider)
+#' @keywords internal
+#' @noRd
+track_ext_wanted <- function(input, enabled = experimental_feature_enabled(feature = track_ext_feature())) {
+  isTRUE(enabled) && isTRUE(browser_input_or_default(input, track_ext_feature(), FALSE))
+}
+
+#' Controller cache-key part: "" unless switched on in an unlocked session, then the provider identity
+#' (option value and data version), so a changed provider never reuses a cached controller snapshot.
+#' @keywords internal
+#' @noRd
+track_ext_cache_key <- function(input, enabled = experimental_feature_enabled(feature = track_ext_feature())) {
+  if (!track_ext_wanted(input, enabled)) return("")
+  provider <- track_ext_provider()
+  paste("ext", digest::digest(.rc_track_ext_env$spec, algo = "xxhash64"), provider$version %||% "none", sep = ":")
+}
+
 #' Controller snapshot (plain list, cache safe).
 #' @param runs character, Run ids of the displayed libraries.
+#' @param merged named list, merged libraries of the view (see track_ext_sources()); used only when the
+#'  provider takes them.
 #' @keywords internal
 #' @noRd
 track_ext_controller <- function(input, dff, runs, tx_id,
                                  enabled = experimental_feature_enabled(feature = track_ext_feature()),
-                                 provider = track_ext_provider()) {
+                                 provider = track_ext_provider(), merged = list()) {
   off <- list(active = FALSE)
   if (!isTRUE(enabled) || is.null(provider)) return(off)
   if (!isTRUE(browser_input_or_default(input, track_ext_feature(), FALSE))) return(off)
   org <- tryCatch(organism(dff), error = function(e) NA_character_)
-  runs <- sort(unique(as.character(runs[!is.na(runs) & nzchar(runs)])))
-  if (!track_ext_supports(provider, org) || !length(runs)) return(off)
-  list(active = TRUE, runs = runs, organism = org, tx_id = as.character(tx_id)[1],
+  clean <- function(x) sort(unique(as.character(x[!is.na(x) & nzchar(x)])))
+  runs <- clean(runs)
+  merged <- if (length(merged) && track_ext_takes_merged(provider)) {
+    merged <- merged[!is.na(names(merged)) & nzchar(names(merged))]
+    lapply(merged[order(names(merged))], clean)
+  } else {
+    # a provider without merged support gets the runs merged groups hold (when known)
+    runs <- clean(c(runs, unlist(merged, use.names = FALSE)))
+    list()
+  }
+  if (!track_ext_supports(provider, org) || (!length(runs) && !length(merged))) return(off)
+  list(active = TRUE, runs = runs, merged = merged, organism = org, tx_id = as.character(tx_id)[1],
        label = provider$label, version = provider$version)
 }
 
@@ -158,8 +245,10 @@ track_ext_controller <- function(input, dff, runs, tx_id,
 #' @noRd
 track_ext_hash <- function(track_ext) {
   if (!isTRUE(track_ext$active)) return("off")
-  paste(track_ext$version, track_ext$organism, track_ext$tx_id,
-        digest::digest(track_ext$runs, algo = "xxhash64"), sep = ":")
+  key <- paste(track_ext$version, track_ext$organism, track_ext$tx_id,
+               digest::digest(track_ext$runs, algo = "xxhash64"), sep = ":")
+  if (length(track_ext$merged)) key <- paste(key, digest::digest(track_ext$merged, algo = "xxhash64"), sep = ":m:")
+  key
 }
 
 #' Map provider intervals to per-x values on the display.
@@ -307,7 +396,9 @@ track_ext_cached_track <- function(provider, track_ext, display,
     return(hit$value)
   }
   failed <- FALSE
-  value <- tryCatch(provider$track(track_ext$runs, display, track_ext$organism, track_ext$tx_id),
+  value <- tryCatch(if (length(track_ext$merged)) {
+    provider$track(track_ext$runs, display, track_ext$organism, track_ext$tx_id, merged = track_ext$merged)
+  } else provider$track(track_ext$runs, display, track_ext$organism, track_ext$tx_id),
                     error = function(e) {
                       warning("Extra track: ", conditionMessage(e), call. = FALSE)
                       failed <<- TRUE

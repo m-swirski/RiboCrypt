@@ -352,3 +352,91 @@ test_that("testServer: default-location provider is not resolved or read in a lo
   unlink(c(root, key, marks), recursive = TRUE)
   reset_provider_cache()
 })
+
+# Merged libraries (all_merged-*): the browser draws the precomputed merged track; the extra track is told so.
+mock_merged_exp <- function(paths = c("/d/all_merged-Homo_sapiens/all.ofst", "/d/all_merged-Homo_sapiens_RNA/all.ofst"),
+                            name = "all_merged-Homo_sapiens_modalities") {
+  methods::new("experiment", experiment = name, organism = "Homo sapiens",
+               listData = list(libtype = rep("RFP", length(paths)), stage = "", rep = "", condition = "",
+                               fraction = "", filepath = paths))
+}
+merged_provider <- function() {
+  calls <- new.env()
+  list(label = "Mock track", version = "m1", calls = calls,
+       track = function(runs, display, organism, tx_id, merged = list()) {
+         calls$last <- list(runs = runs, merged = merged)
+         data.frame(start = 1, end = 1, value = 1)
+       })
+}
+
+test_that("sources: merged libraries of an experiment, observatory 'All merged' group, selection routes", {
+  src <- RiboCrypt:::track_ext_sources(mock_merged_exp())
+  expect_equal(src$runs, character())
+  expect_equal(names(src$merged), c("all_merged-Homo_sapiens", "all_merged-Homo_sapiens_RNA"))
+  expect_equal(src$merged[[1]], character())
+  groups <- list(`All merged` = c("R1", "R2", "R3"), `B` = c("R2", "R9"))
+  src <- RiboCrypt:::track_ext_sources(mock_merged_exp(), groups = groups)
+  expect_equal(names(src$merged), "all_merged-Homo_sapiens")
+  expect_equal(src$merged[[1]], c("R1", "R2", "R3"))
+  expect_equal(src$runs, c("R2", "R9"))
+  routes <- data.frame(route = c("merged", "fst"), experiment = c("all_merged-Homo_sapiens", NA), library = c(1L, NA))
+  routes$runs <- list(c("R1", "R2"), c("R5"))
+  src <- RiboCrypt:::track_ext_sources(NULL, routes = routes,
+                                       merged_path = function(e, l) file.path("/d", e, "all.ofst"))
+  expect_equal(src$merged, list(`all_merged-Homo_sapiens` = c("R1", "R2")))
+  expect_equal(src$runs, "R5")
+})
+
+test_that("controller: a merged experiment is active for providers taking merged libraries (Update plot redraws)", {
+  input_on <- list(track_ext1 = TRUE); input_off <- list(track_ext1 = FALSE)
+  src <- RiboCrypt:::track_ext_sources(mock_merged_exp())
+  prov <- merged_provider()
+  on <- RiboCrypt:::track_ext_controller(input_on, mock_merged_exp(), src$runs, "TX1", enabled = TRUE,
+                                         provider = prov, merged = src$merged)
+  off <- RiboCrypt:::track_ext_controller(input_off, mock_merged_exp(), src$runs, "TX1", enabled = TRUE,
+                                          provider = prov, merged = src$merged)
+  expect_true(on$active)
+  expect_false(off$active)
+  # the plot cache keys (hash_bottom / hash_browser get this part) differ, so toggling redraws on the same gene
+  expect_false(RiboCrypt:::track_ext_hash(on) == RiboCrypt:::track_ext_hash(off))
+  one <- on; one$merged <- list(`all_merged-Homo_sapiens` = character())
+  expect_false(RiboCrypt:::track_ext_hash(on) == RiboCrypt:::track_ext_hash(one))
+  # old 4-argument providers: merged libraries without known runs give no panel (as before), known runs are passed on
+  old <- mock_provider()
+  expect_false(RiboCrypt:::track_ext_controller(input_on, mock_merged_exp(), character(), "TX1", enabled = TRUE,
+                                                provider = old, merged = src$merged)$active)
+  ct <- RiboCrypt:::track_ext_controller(input_on, mock_merged_exp(), "R9", "TX1", enabled = TRUE, provider = old,
+                                         merged = list(`all_merged-Homo_sapiens` = c("R1", "R2")))
+  expect_equal(ct$runs, c("R1", "R2", "R9"))
+  expect_equal(ct$merged, list())
+})
+
+test_that("the provider gets the merged libraries; cache entries are separate", {
+  reset_provider_cache()
+  prov <- merged_provider()
+  dr <- GenomicRanges::GRanges("1", IRanges::IRanges(1, 30), "+")
+  ct <- RiboCrypt:::track_ext_controller(list(track_ext1 = TRUE), mock_merged_exp(), character(), "TX1",
+                                         enabled = TRUE, provider = prov,
+                                         merged = list(`all_merged-Homo_sapiens` = character()))
+  RiboCrypt:::track_ext_cached_track(prov, ct, dr)
+  expect_equal(prov$calls$last$merged, list(`all_merged-Homo_sapiens` = character()))
+  ct2 <- RiboCrypt:::track_ext_controller(list(track_ext1 = TRUE), mock_merged_exp(), "R1", "TX1",
+                                          enabled = TRUE, provider = prov)
+  RiboCrypt:::track_ext_cached_track(prov, ct2, dr)
+  expect_equal(prov$calls$last$runs, "R1")
+  expect_equal(prov$calls$last$merged, list())
+  reset_provider_cache()
+})
+
+test_that("controller cache key holds the provider identity only when switched on and unlocked", {
+  reset_provider_cache()
+  old <- options(RiboCrypt.track_provider = mock_provider())
+  on.exit({ options(old); reset_provider_cache() })
+  expect_equal(RiboCrypt:::track_ext_cache_key(list(track_ext1 = TRUE), enabled = FALSE), "")
+  expect_equal(RiboCrypt:::track_ext_cache_key(list(track_ext1 = FALSE), enabled = TRUE), "")
+  expect_null(RiboCrypt:::.rc_track_ext_env$spec)  # nothing resolved so far
+  k <- RiboCrypt:::track_ext_cache_key(list(track_ext1 = TRUE), enabled = TRUE)
+  expect_match(k, "m1$")
+  options(RiboCrypt.track_provider = modifyList(mock_provider(), list(version = "m2")))
+  expect_false(k == RiboCrypt:::track_ext_cache_key(list(track_ext1 = TRUE), enabled = TRUE))
+})

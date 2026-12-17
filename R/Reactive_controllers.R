@@ -199,9 +199,13 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
 
     dynamic$client <- browser_dynamic_client_supported(dynamic$active, withFrames, input$summary_track)
     explain <- explain_controller(input, dff, tx(), display_region)
-    track_ext <- track_ext_controller(
-      input, dff, if (is_observatory) unlist(selected_library_groups, use.names = FALSE) else runIDs(dff),
-      isolate(input$tx))
+    track_ext <- list(active = FALSE)
+    if (track_ext_wanted(input)) {  # locked or switched off: nothing below runs
+      track_ext_src <- track_ext_sources(dff, if (is_observatory && !is_selection) selected_library_groups,
+                                         if (is_selection) selection_routes)
+      track_ext <- track_ext_controller(input, dff, track_ext_src$runs, isolate(input$tx),
+                                        merged = track_ext_src$merged)
+    }
 
     # Hash strings for cache
     hash_strings <- hash_strings_browser(

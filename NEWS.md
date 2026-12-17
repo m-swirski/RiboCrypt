@@ -1,5 +1,14 @@
 # RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
 
+
+## Extra browser track: default provider location (2026-12-17)
+
+* When `RiboCrypt.track_provider` is unset, a provider file at `<data root>/private_tracks/provider.R` (data root =
+  parent of ORFik's processed data folder) is used, but only if the key file `~/.sealed_keys/private_tracks.key`
+  (option `RiboCrypt.track_provider_key`) also exists; otherwise the feature stays inert. Still shown only to unlocked
+  sessions; `options(RiboCrypt.track_provider = FALSE)` turns the default off. Provider files are sourced with
+  `provider_dir` (their own directory) defined.
+
 ## Global / differential: GO enrichment public, no plot jump (2026-12-16)
 
 * Differential > Enrichment (GO) is public: it no longer needs the experimental unlock. A species or study without

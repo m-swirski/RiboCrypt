@@ -8,7 +8,10 @@
 #  - a provider object (list, see below),
 #  - the name of an installed package exporting `rc_track_provider()`, or
 #  - the path to an R file defining `rc_track_provider()`.
-# Without the option, or when the package / file is missing, nothing changes.
+# Without the option, a provider file at the default data location is used when it exists
+# together with its key file (track_ext_default_spec()); otherwise nothing changes.
+# A provider file is sourced with `provider_dir` (its own directory) defined, so it can find
+# data stored next to it.
 #
 # Provider contract (plain list):
 #  - label:    character(1), short panel and settings label.
@@ -58,6 +61,7 @@ track_ext_resolve <- function(spec) {
     path <- path.expand(spec)
     if (!file.exists(path)) return(NULL)
     env <- new.env(parent = globalenv())
+    assign("provider_dir", dirname(normalizePath(path)), envir = env)
     ok <- tryCatch({ sys.source(path, envir = env); TRUE }, error = function(e) {
       warning("RiboCrypt.track_provider: could not load provider file", call. = FALSE); FALSE })
     if (ok && exists("rc_track_provider", envir = env, inherits = FALSE)) factory <- env$rc_track_provider
@@ -71,10 +75,50 @@ track_ext_resolve <- function(spec) {
   track_ext_validate_provider(provider)
 }
 
+#' Data root of the app: parent of ORFik's processed data folder (NULL when unknown).
+#' @keywords internal
+#' @noRd
+track_ext_data_root <- function() {
+  bam <- tryCatch(ORFik::config()[["bam"]], error = function(e) NULL)
+  if (!is.character(bam) || length(bam) != 1L || is.na(bam) || !nzchar(bam)) return(NULL)
+  dirname(path.expand(sub("/+$", "", bam)))
+}
+
+#' Default provider location, used when `RiboCrypt.track_provider` is unset.
+#'
+#' `<data root>/private_tracks/provider.R` (option `RiboCrypt.track_provider_default` overrides the
+#' file), used only when the key file (option `RiboCrypt.track_provider_key`, default
+#' `~/.sealed_keys/private_tracks.key`) also exists. Otherwise NULL: the feature stays inert.
+#' @keywords internal
+#' @noRd
+track_ext_default_spec <- function() {
+  file <- getOption("RiboCrypt.track_provider_default", NULL)
+  if (is.null(file)) {
+    root <- track_ext_data_root()
+    if (is.null(root)) return(NULL)
+    file <- file.path(root, "private_tracks", "provider.R")
+  }
+  key <- getOption("RiboCrypt.track_provider_key", "~/.sealed_keys/private_tracks.key")
+  if (!is.character(file) || length(file) != 1L || !file.exists(path.expand(file))) return(NULL)
+  if (!is.character(key) || length(key) != 1L || !file.exists(path.expand(key))) return(NULL)
+  file
+}
+
+#' Provider spec: the option, else the default location (see track_ext_default_spec()).
+#' Set `options(RiboCrypt.track_provider = FALSE)` to turn the default off.
+#' @keywords internal
+#' @noRd
+track_ext_spec <- function() {
+  spec <- getOption("RiboCrypt.track_provider", NULL)
+  if (isFALSE(spec)) return(NULL)
+  if (is.null(spec)) spec <- track_ext_default_spec()
+  spec
+}
+
 #' The configured provider, resolved once per option value.
 #' @keywords internal
 #' @noRd
-track_ext_provider <- function(spec = getOption("RiboCrypt.track_provider", NULL)) {
+track_ext_provider <- function(spec = track_ext_spec()) {
   if (is.null(spec)) return(NULL)
   if (!identical(.rc_track_ext_env$spec, spec)) {
     .rc_track_ext_env$provider <- track_ext_resolve(spec)

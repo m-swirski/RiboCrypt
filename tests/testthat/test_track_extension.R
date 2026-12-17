@@ -8,6 +8,12 @@ mock_provider <- function(rows = NULL, supports = NULL, fail = FALSE) {
        })
 }
 
+# No test in this file may pick up a provider installed at the default location of the machine.
+local({
+  old <- options(RiboCrypt.track_provider_key = file.path(tempdir(), "no_such_key_file"))
+  withr::defer(options(old), teardown_env())
+})
+
 reset_provider_cache <- function() {
   env <- RiboCrypt:::.rc_track_ext_env
   rm(list = ls(env), envir = env)
@@ -273,5 +279,76 @@ test_that("testServer: a locked session never resolves the provider, renders its
     expect_true(file.exists(file.path(marks, "track")))
   })
   unlink(c(f, marks), recursive = TRUE)
+  reset_provider_cache()
+})
+
+test_that("default location: used only with both provider file and key file; option wins; FALSE turns it off", {
+  reset_provider_cache()
+  root <- tempfile("data_root_"); dir.create(file.path(root, "private_tracks"), recursive = TRUE)
+  f <- file.path(root, "private_tracks", "provider.R")
+  key <- tempfile("dummy_key_")
+  writeLines("rc_track_provider <- function() list(label = basename(provider_dir), track = function(...) NULL)", f)
+  withr::local_options(RiboCrypt.track_provider = NULL, RiboCrypt.track_provider_default = f,
+                       RiboCrypt.track_provider_key = key)
+  expect_null(RiboCrypt:::track_ext_default_spec())            # no key file: inert
+  expect_null(RiboCrypt:::track_ext_provider())
+  writeBin(as.raw(1:32), key); Sys.chmod(key, "0600")
+  expect_identical(RiboCrypt:::track_ext_default_spec(), f)
+  expect_identical(RiboCrypt:::track_ext_provider()$label, "private_tracks")   # provider_dir is defined
+  unlink(f)
+  expect_null(RiboCrypt:::track_ext_default_spec())            # no provider file: inert
+  writeLines("rc_track_provider <- function() list(label = 'Other', track = function(...) NULL)", f)
+  other <- tempfile(fileext = ".R")
+  writeLines("rc_track_provider <- function() list(label = 'Option', track = function(...) NULL)", other)
+  withr::local_options(RiboCrypt.track_provider = other)
+  expect_identical(RiboCrypt:::track_ext_spec(), other)
+  withr::local_options(RiboCrypt.track_provider = FALSE)
+  expect_null(RiboCrypt:::track_ext_spec())
+  expect_null(RiboCrypt:::track_ext_provider())
+  # without the override the file is looked up under the data root (parent of the processed data folder)
+  withr::local_options(RiboCrypt.track_provider = NULL, RiboCrypt.track_provider_default = NULL)
+  r <- RiboCrypt:::track_ext_data_root()
+  expect_true(is.null(r) || (is.character(r) && length(r) == 1L))
+  unlink(c(root, key, other), recursive = TRUE)
+  reset_provider_cache()
+})
+
+test_that("testServer: default-location provider is not resolved or read in a locked session", {
+  reset_provider_cache()
+  dummy_code <- "test-unlock-value"
+  marks <- tempfile("provider_marks_"); dir.create(marks)
+  root <- tempfile("data_root_"); dir.create(file.path(root, "private_tracks"), recursive = TRUE)
+  f <- file.path(root, "private_tracks", "provider.R")
+  writeLines(c(
+    sprintf("rc_track_provider <- function() { file.create(file.path('%s', 'init'))", marks),
+    "  list(label = 'Counting track', version = 'c1', track = function(runs, display, organism, tx_id) {",
+    sprintf("    file.create(file.path('%s', 'track')); NULL }) }", marks)), f)
+  key <- tempfile("dummy_key_"); writeBin(as.raw(1:32), key)
+  withr::local_options(RiboCrypt.experimental_unlock = NULL, RiboCrypt.experimental_unlock_file = NULL,
+                       RiboCrypt.track_provider = NULL, RiboCrypt.track_provider_default = f,
+                       RiboCrypt.track_provider_key = key)
+  assign("wrong", numeric(), envir = RiboCrypt:::.rc_experimental_env)
+  v <- RiboCrypt:::experimental_unlock_setup(dummy_code)
+  mod <- function(id) shiny::moduleServer(id, function(input, output, session) {
+    RiboCrypt:::experimental_session_init(session, v)
+    RiboCrypt:::experimental_unlock_server(input, output, session)
+  })
+  display <- GenomicRanges::GRanges("1", IRanges::IRanges(100, 200), "+")
+  shiny::testServer(mod, {
+    session$setInputs(track_ext1 = TRUE)
+    expect_error(output$track_ext_settings)
+    expect_false(RiboCrypt:::track_ext_controller(input, NULL, "R1", "TX1")$active)
+    expect_false(file.exists(file.path(marks, "init")))
+    expect_false(file.exists(file.path(marks, "track")))
+    session$userData$rc_experimental$attempts$wrong <- numeric()
+    session$setInputs(experimental_unlock_code = dummy_code, experimental_unlock_go = 1)
+    expect_true(RiboCrypt:::experimental_feature_enabled(session, "track_ext1"))
+    ct <- RiboCrypt:::track_ext_controller(input, NULL, "R1", "TX1")
+    expect_true(ct$active)
+    expect_true(file.exists(file.path(marks, "init")))
+    expect_null(RiboCrypt:::track_ext_track_panel(ct, display))
+    expect_true(file.exists(file.path(marks, "track")))
+  })
+  unlink(c(root, key, marks), recursive = TRUE)
   reset_provider_cache()
 })

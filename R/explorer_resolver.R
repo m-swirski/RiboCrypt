@@ -44,6 +44,7 @@ explorer_browser_controller_data <- function(input, selected_tx, display_region,
   groups <- explorer_resolve_coverage(dataset, locus, path, as.character(experiment_df$Run), cache = cache)
   mat <- do.call(cbind, groups)
   observed <- NULL
+  cov_transform <- track_ext_add_groups(cov_transform, dataset$groups)  # extra track: "All merged" = merged track
   if (isTRUE(cov_transform$active)) {
     # per-library columns are needed for the transform: read them for the groups (pooled tracks are sums)
     runs <- unique(unlist(dataset$groups, use.names = FALSE))

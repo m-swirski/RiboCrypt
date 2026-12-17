@@ -83,8 +83,6 @@ bottom_panel_shiny <- function(mainPlotControls, templates = NULL) {
   )
   custom_bigwig_panels$custom_bigwig_panels$custom_annotation <- custom_annot_track_panel(
     controls$custom_annot, annotation_list$display_range)
-  custom_bigwig_panels$custom_bigwig_panels$track_ext <- track_ext_track_panel(
-    controls$track_ext, annotation_list$display_range, controls$frame_colors, is_cellphone)
   custom_bigwig_panels$custom_bigwig_panels$junctions <- junction_track_panel(
     controls$junctions, df, annotation_list$display_range, is_cellphone)
   bottom_panel <- c(bottom_panel, annotation_list, custom_bigwig_panels,
@@ -114,14 +112,14 @@ bottom_plots_to_plotly <- function(bottom_panel, is_cellphone = FALSE) {
   )
 }
 
-#' Axis polish of custom bottom tracks; explainability, mappability, exon strip and extra track panels keep their hover.
+#' Axis polish of custom bottom tracks; explainability, mappability and exon strip panels keep their hover.
 #' @noRd
 custom_panels_to_plotly <- function(panels) {
   if (!length(panels)) return(list())
   nms <- names(panels)
   if (is.null(nms)) nms <- rep("", length(panels))
   out <- lapply(seq_along(panels), function(i) {
-    if (startsWith(nms[i], "explain") || nms[i] %in% c("mappability_strip", "exon_strip", "sequence_flags", "track_ext", "custom_annotation", "junctions")) automateTicksExplainTrack(panels[[i]])
+    if (startsWith(nms[i], "explain") || nms[i] %in% c("mappability_strip", "exon_strip", "sequence_flags", "custom_annotation", "junctions")) automateTicksExplainTrack(panels[[i]])
     else automateTicksCustomTrack(panels[[i]])
   })
   names(out) <- names(panels)
@@ -310,8 +308,11 @@ browser_track_panel_shiny <- function(mainPlotControls, bottom_panel, session,
   # Get NGS data track panels
   try_dual_profiles <- client_dynamic && !use_fst && is.null(profiles)
   # optional coverage transform per library track (coverage_transform.R; NULL when off)
+  # (the extra track, when on, replaces the coverage of every library track: track_extension.R)
   transforms <- if (is.null(profiles) && !use_fst && isTRUE(controls$cov_transform$active)) {
-    cov_transform_track_functions(controls$cov_transform, as.character(ORFik::runIDs(controls$dff)), withFrames)
+    if (track_ext_is_replacement(controls$cov_transform)) {
+      track_ext_track_functions(controls$cov_transform, controls$dff)
+    } else cov_transform_track_functions(controls$cov_transform, as.character(ORFik::runIDs(controls$dff)), withFrames)
   }
   dual_profiles <- if (try_dual_profiles) {
     browser_dynamic_dual_profiles(bottom_panel$display_range, reads, frames_subset, log_scale,
@@ -338,6 +339,12 @@ browser_track_panel_shiny <- function(mainPlotControls, bottom_panel, session,
     }
   }
   timing_phase("coverage profiles")
+  if (track_ext_is_replacement(controls$cov_transform)) {
+    # tracks without provider data show observed coverage: say so in their label
+    labels <- track_ext_track_labels(profiles, ylabels, ylabels_full_name)
+    ylabels <- labels$ylabels
+    ylabels_full_name <- labels$ylabels_full_name
+  }
 
   track_panel <- multiOmicsPlot_all_track_plots(
     profiles, withFrames, frame_colors,

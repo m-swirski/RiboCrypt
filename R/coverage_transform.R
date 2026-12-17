@@ -209,6 +209,7 @@ cov_transform_context <- function(tc, region, runs, kind = "library", mapper = t
 #' @keywords internal
 #' @noRd
 cov_transform_note <- function(tc, runs, kind = "library", provider = cov_transform_provider()) {
+  if (identical(tc$source, "track_ext")) return(tc$note)  # extra track replacement (track_extension.R)
   if (!isTRUE(tc$active) || is.null(provider) || is.null(provider$note)) return(NULL)
   ctx <- cov_transform_context(tc, NULL, runs, kind)
   x <- tryCatch(provider$note(ctx), error = function(e) NULL)
@@ -221,6 +222,7 @@ cov_transform_note <- function(tc, runs, kind = "library", provider = cov_transf
 #' @noRd
 cov_transform_hash <- function(tc) {
   if (!isTRUE(tc$active)) return("off")
+  if (identical(tc$source, "track_ext")) return(paste("ext", track_ext_hash(tc), sep = ":"))
   paste("on", tc$version, tc$organism, tc$mapper, sep = ":")
 }
 
@@ -230,6 +232,10 @@ cov_transform_hash <- function(tc) {
 #' @noRd
 cov_transform_apply <- function(x, tc, region, runs, kind = "library", mapper = tc$mapper,
                                 provider = cov_transform_provider()) {
+  if (track_ext_is_replacement(tc)) {  # extra track values replace the coverage (track_extension.R)
+    y <- track_ext_values(tc, region, runs)
+    return(if (is.null(y) || length(y) != NROW(x)) NULL else y)
+  }
   if (!isTRUE(tc$active) || is.null(provider)) return(NULL)
   n <- NROW(x)
   if (!n) return(NULL)

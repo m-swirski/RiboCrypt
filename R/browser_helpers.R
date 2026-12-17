@@ -155,7 +155,7 @@ multiOmicsPlot_all_track_plots <- function(profiles, withFrames, frame_colors, c
   force(ylabels)
 
   if (frames_type == "animate") {
-    plots <- list(getPlotAnimate(rbindlist(profiles, idcol = "file"), withFrames = withFrames[1],
+    plots <- list(getPlotAnimate(rbindlist(profiles, idcol = "file", use.names = TRUE, fill = TRUE), withFrames = withFrames[1],
                                 colors = colors[1], frame_colors = frame_colors,
                                 ylabels = ylabels[1], lines = lines))
   } else {

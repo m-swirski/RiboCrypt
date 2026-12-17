@@ -26,6 +26,7 @@ browser_collection_controller_data <- function(input, selected_tx, display_regio
   reads_mat <- as.matrix(reads)
   lib_sel <- apply_library_selection_labels(lib_sel, library_selection_labels)
   lib_sel <- rename_all_merged_library_selections(lib_sel, path)
+  cov_transform <- track_ext_add_groups(cov_transform, lib_sel)  # extra track: "All merged" = merged track
 
   profiles <- if (isTRUE(cov_transform$active)) {
     tm <- cov_transform_group_matrix(reads_mat, matched_selections$selection_indices, cov_transform,
@@ -110,6 +111,21 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
       input, df(), isolate(input$tx), tx = display_region,
       cds = observed_cds_annotation(isolate(input$tx), cds, FALSE),
       mapper = if (isTRUE(input$unique_align) || isTRUE(input$dual_mappers)) "unique" else "all")
+    # Optional extra track (experimental; track_extension.R): when on, its values replace the coverage of
+    # the library tracks, through the per-track hook of the coverage transform (which it then takes over)
+    track_ext <- list(active = FALSE)
+    if (track_ext_wanted(input)) {  # locked or switched off: nothing below runs
+      track_ext_src <- if (is_selection) {
+        track_ext_sources(NULL, routes = selection$routes)
+      } else if (!is.null(explorer_dataset)) {
+        track_ext_sources(df(), groups = explorer_dataset$groups)
+      } else if (!is.null(library_selections)) {
+        track_ext_sources(df(), groups = library_selections())
+      } else track_ext_sources(observed_exp_subset(isolate(input$library), libs, df))
+      track_ext <- track_ext_controller(input, if (is_selection) selection$collection else df(),
+                                        track_ext_src$runs, isolate(input$tx), merged = track_ext_src$merged)
+      if (isTRUE(track_ext$active)) cov_transform <- track_ext_replacement(track_ext)
+    }
 
     # View controller
     collapsed_introns_width <- input$collapsed_introns_width
@@ -199,13 +215,6 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
 
     dynamic$client <- browser_dynamic_client_supported(dynamic$active, withFrames, input$summary_track)
     explain <- explain_controller(input, dff, tx(), display_region)
-    track_ext <- list(active = FALSE)
-    if (track_ext_wanted(input)) {  # locked or switched off: nothing below runs
-      track_ext_src <- track_ext_sources(dff, if (is_observatory && !is_selection) selected_library_groups,
-                                         if (is_selection) selection_routes)
-      track_ext <- track_ext_controller(input, dff, track_ext_src$runs, isolate(input$tx),
-                                        merged = track_ext_src$merged)
-    }
 
     # Hash strings for cache
     hash_strings <- hash_strings_browser(
@@ -222,8 +231,7 @@ click_plot_browser_main_controller <- function(input, tx, cds, libs, df, user_in
       hash_strings <- lapply(hash_strings, paste, selection_tracks_hash(selection_routes), selection_mapper_mode,
                              selection_colour_mode, sep = "|seltracks|")
     }
-    hash_strings[c("hash_bottom", "hash_browser")] <- lapply(
-      hash_strings[c("hash_bottom", "hash_browser")], paste, track_ext_hash(track_ext), sep = "|ext|")
+    hash_strings$hash_browser <- paste(hash_strings$hash_browser, track_ext_hash(track_ext), sep = "|ext|")
     if (isTRUE(cov_transform$active)) {
       cov_transform$note <- if (is_observatory) {
         cov_transform_note(cov_transform, unlist(selected_library_groups, use.names = FALSE), "collection")

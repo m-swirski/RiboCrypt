@@ -82,7 +82,11 @@ build_collection_profile <- function(selection_idx, reads_mat, profile_template,
     )
   )
   # observed counts next to transformed ones (coverage_transform.R)
-  if (!is.null(observed)) counts[, count_obs := matrixStats::rowSums2(observed, cols = selection_idx, na.rm = TRUE)]
+  # (a group the provider left unchanged keeps no count_obs: it shows observed counts)
+  if (!is.null(observed)) {
+    obs <- matrixStats::rowSums2(observed, cols = selection_idx, na.rm = TRUE)
+    if (!identical(obs, counts$count)) counts[, count_obs := obs]
+  }
   cbind(
     counts,
     profile_template

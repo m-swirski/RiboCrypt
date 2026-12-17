@@ -1,4 +1,20 @@
-# RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
+# RiboCrypt 1.15.8 (app v2 phase 2, unreleased)
+
+## Extra browser track replaces the main track (2026-12-17)
+
+* With the extra track switched on (unlocked sessions, provider supports the organism), the provider's values now
+  replace the coverage of the browser's library tracks instead of being drawn as an extra panel at the bottom: same
+  track position and height, frame colours, display mode (columns / lines / area, dynamic display), smoothing, log
+  scale and frame subset as the observed track. Switched off, the observed tracks come back (the plot cache key
+  changes, so toggling redraws). Every track asks the provider for its own library: runs, a merged library
+  (all_merged-*, by folder) or a selection / observatory group (the "All merged" group and groups routed to a merged
+  library are passed as merged libraries). A track the provider has no data for (NULL) keeps its observed coverage
+  and gets " (observed)" in its label; the status line under the toolbar names the provider. It reuses the per-track
+  hook of the coverage transform (observed counts stay in `count_obs` for the coverage export and explain mode) and
+  takes precedence over the coverage transform while on. Summary / animate tracks bind replaced and observed profiles
+  with `fill = TRUE`.
+
+# RiboCrypt 1.15.7 (app v2 phase 2)
 
 
 ## Ribosome loading animation (2026-12-17)

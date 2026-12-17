@@ -90,7 +90,7 @@ getPlotAnimate <- function(profile, withFrames, colors, frame_colors,
 make_summary_track <- function(profiles, plots, withFrames, frame_colors, colors,
                                lines, summary_track_type, nplots, templates = NULL, is_cellphone = FALSE) {
   count <- NULL # avoid bioccheck error
-  summary_profile <- data.table::rbindlist(profiles)
+  summary_profile <- data.table::rbindlist(profiles, use.names = TRUE, fill = TRUE)
   summary_profile <- summary_profile[, .(count = sum(count)), by = position]
   if (!is.null(profiles[[1]]$frame)) summary_profile[, frame := profiles[[1]]$frame]
   summary_plot <- createSinglePlot(

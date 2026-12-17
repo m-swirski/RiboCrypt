@@ -1,8 +1,11 @@
 # Optional extra browser track from a runtime-registered provider.
 #
 # RiboCrypt ships no track data or loader here: a provider is resolved at run time
-# from the option `RiboCrypt.track_provider` and shown only to sessions unlocked
+# from the option `RiboCrypt.track_provider` and used only by sessions unlocked
 # for the experimental feature "track_ext1" (see experimental_features.R).
+# When switched on, the provider's values replace the coverage of the browser's library tracks
+# (same panels, frame colours, display mode and smoothing; track_ext_replacement()); a track the
+# provider has no data for keeps its observed coverage and says so in its label.
 #
 # The option may hold
 #  - a provider object (list, see below),
@@ -295,88 +298,123 @@ tabulate_weighted <- function(bin, w, n) {
   out
 }
 
-#' Sum per-x values into bins of `bin` nt (x = bin centre).
-#' @keywords internal
-#' @noRd
-track_ext_bin <- function(v, bin) {
-  L <- length(v)
-  g <- (seq_len(L) - 1L) %/% bin
-  s <- rowsum(v, g)[, 1]
-  list(x = as.numeric(names(s)) * bin + (bin + 1) / 2, y = unname(s))
-}
-
-#' Plotly trace coordinates of one series.
+#' Snapshot that makes the provider's values replace the coverage of the browser tracks.
 #'
-#' Up to `max_columns` positions: null-separated vertical columns (x, x, NA; 0, v, NA) at
-#' non-zero positions; longer displays: a line of `bin`-nt sums.
+#' Plain list (cache safe) handed to the data paths in place of the coverage transform snapshot
+#' (coverage_transform.R dispatches on `source`): every track of the view (library, merged library,
+#' selection or observatory group) asks the provider for its own runs / merged library, and tracks the
+#' provider has no data for keep their observed coverage.
+#' @param track_ext result of track_ext_controller()
 #' @keywords internal
 #' @noRd
-track_ext_trace_xy <- function(v, max_columns = 3000L, max_points = 2000L) {
-  L <- length(v)
-  if (L <= max_columns) {
-    pos <- which(v != 0)
-    if (!length(pos)) return(list(x = numeric(), y = numeric(), mode = "columns", bin = 1L))
-    return(list(x = as.vector(rbind(pos, pos, NA)), y = as.vector(rbind(0, v[pos], NA)),
-                mode = "columns", bin = 1L))
-  }
-  bin <- as.integer(ceiling(L / max_points))
-  b <- track_ext_bin(v, bin)
-  list(x = b$x, y = b$y, mode = "line", bin = bin)
+track_ext_replacement <- function(track_ext, provider = track_ext_provider()) {
+  if (!isTRUE(track_ext$active) || is.null(provider)) return(list(active = FALSE))
+  utils::modifyList(track_ext, list(source = "track_ext", takes_merged = track_ext_takes_merged(provider),
+                                    note = "shown in place of the observed coverage"))
 }
 
-#' Series colours: frame theme for series "0", "1", "2", else a neutral palette.
+#' Is this transform snapshot the provider track replacement?
 #' @keywords internal
 #' @noRd
-track_ext_series_colors <- function(series, frame_colors = "R") {
-  if (is.null(frame_colors) || !nzchar(frame_colors)) frame_colors <- "R"
-  if (all(series %in% c("0", "1", "2"))) {
-    cols <- frame_color_themes(frame_colors)
-    return(stats::setNames(cols[as.integer(series) + 1L], series))
-  }
-  pal <- c("#4a6fa5", "#c17c3a", "#5f8f5a", "#8c5d8f", "#7f7f7f")
-  stats::setNames(rep_len(pal, length(series)), series)
+track_ext_is_replacement <- function(tc) isTRUE(tc$active) && identical(tc$source, "track_ext")
+
+#' Add the observatory group holding every library ("All merged") as the organism's merged track.
+#' @param groups named list of Run ids (after rename_all_merged_library_selections())
+#' @keywords internal
+#' @noRd
+track_ext_add_groups <- function(tc, groups) {
+  if (!track_ext_is_replacement(tc) || !isTRUE(tc$takes_merged) || !length(groups)) return(tc)
+  is_all <- names(groups) %in% "All merged"
+  org <- as.character(tc$organism)[1]
+  if (!any(is_all) || is.na(org) || !nzchar(org)) return(tc)
+  id <- paste0("all_merged-", gsub(" ", "_", org))
+  runs <- as.character(unlist(groups[is_all], use.names = FALSE))
+  tc$merged[[id]] <- sort(unique(runs[!is.na(runs) & nzchar(runs)]))
+  tc
 }
 
-#' Bottom panel of the provider track.
-#' @param tv result of track_ext_display_values()
-#' @param is_cellphone logical, SVG traces on phones (WebGL drops null gaps on Android)
+#' Provider values of one browser track, per position of `region`.
+#'
+#' A track is a set of runs, or a merged library: given by `merged_id`, or found as the merged
+#' library of the view (tc$merged) holding exactly these runs. Providers without merged support get
+#' the runs only.
+#' @param tc snapshot from track_ext_replacement()
+#' @param region GRangesList(1) or GRanges, the positions of the track in display order
+#' @return numeric(sum(width(region))) (series summed; positions without provider rows are 0), or NULL
+#'  when the provider has no data for the track (the caller keeps the observed coverage)
 #' @keywords internal
 #' @noRd
-track_ext_panel <- function(tv, display_range, label, frame_colors = "R", is_cellphone = FALSE) {
-  series <- names(tv$values)
-  cols <- track_ext_series_colors(series, frame_colors)
-  traces <- list()
-  ymax <- 0
-  for (s in series) {
-    xy <- track_ext_trace_xy(tv$values[[s]])
-    if (!length(xy$x)) next
-    ymax <- max(ymax, xy$y, na.rm = TRUE)
-    big <- length(xy$x) > 5000L
-    traces[[length(traces) + 1L]] <- list(
-      type = if (big && !isTRUE(is_cellphone)) "scattergl" else "scatter",
-      mode = "lines", x = I(xy$x), y = I(xy$y), connectgaps = FALSE,
-      line = list(color = unname(cols[s]), width = if (xy$mode == "columns") 1.2 else 1),
-      name = s, hovertemplate = paste0(
-        if (xy$mode == "columns") "position: %{x:.0f}" else sprintf("bin of %d nt at %%{x:.0f}", xy$bin),
-        "<br>value: %{y:.2f}", if (length(series) > 1) paste0("<br>series: ", s) else "", "<extra></extra>"),
-      showlegend = FALSE, xaxis = "x", yaxis = "y",
-      meta = list(rc_track = "track_ext", rc_series = s))
+track_ext_values <- function(tc, region, runs = character(), merged_id = NULL, provider = track_ext_provider()) {
+  if (!track_ext_is_replacement(tc) || is.null(provider)) return(NULL)
+  clean <- function(x) sort(unique(as.character(x[!is.na(x) & nzchar(x)])))
+  runs <- clean(runs)
+  merged <- list()
+  if (isTRUE(tc$takes_merged)) {
+    if (length(merged_id) == 1L && !is.na(merged_id) && nzchar(merged_id)) {
+      merged <- stats::setNames(list(clean(c(tc$merged[[merged_id]], runs))), merged_id)
+      runs <- character()
+    } else if (length(runs) && length(tc$merged)) {
+      hit <- names(tc$merged)[vapply(tc$merged, function(m) identical(clean(m), runs), logical(1))]
+      if (length(hit)) {
+        merged <- stats::setNames(list(runs), hit[1])
+        runs <- character()
+      }
+    }
   }
-  if (!length(traces)) return(NULL)
-  explain_panel(traces, display_range, label, c(0, if (ymax > 0) ymax * 1.05 else 1))
+  if (!length(runs) && !length(merged)) return(NULL)
+  display <- if (is(region, "GRangesList")) unlist(region, use.names = FALSE) else region
+  view <- list(active = TRUE, version = tc$version, organism = tc$organism, tx_id = tc$tx_id,
+               runs = runs, merged = merged)
+  x <- track_ext_cached_track(provider, view, display)
+  if (is.null(x)) return(NULL)
+  L <- sum(width(display))
+  tv <- tryCatch(track_ext_display_values(x, display), error = function(e) {
+    warning("Extra track: unusable provider rows (", conditionMessage(e), ")", call. = FALSE)
+    FALSE
+  })
+  if (isFALSE(tv)) return(NULL)
+  if (is.null(tv)) return(numeric(L))
+  y <- Reduce(`+`, tv$values)
+  y[!is.finite(y)] <- 0
+  y
 }
 
-#' Bottom panel for the controller snapshot, NULL when inactive or without data.
+#' Per-track replacement closures for the single-library browser path (one per library of `dff`).
+#'
+#' Libraries without a run id (merged tracks) are named by their folder, as in track_ext_sources().
+#' @return list of function(x, region) (NULL result = keep the observed coverage), or NULL when inactive
 #' @keywords internal
 #' @noRd
-track_ext_track_panel <- function(track_ext, display_range, frame_colors = "R",
-                                  is_cellphone = FALSE, provider = track_ext_provider()) {
-  if (!isTRUE(track_ext$active) || is.null(provider)) return(NULL)
-  display <- if (is(display_range, "GRangesList")) unlist(display_range, use.names = FALSE) else display_range
-  x <- track_ext_cached_track(provider, track_ext, display)
-  tv <- track_ext_display_values(x, display)
-  if (is.null(tv)) return(NULL)
-  track_ext_panel(tv, display_range, track_ext$label, frame_colors, is_cellphone)
+track_ext_track_functions <- function(tc, dff) {
+  if (!track_ext_is_replacement(tc) || is.null(dff) || !NROW(dff)) return(NULL)
+  ids <- tryCatch(as.character(runIDs(dff)), error = function(e) rep(NA_character_, NROW(dff)))
+  paths <- as.character(dff$filepath)
+  lapply(seq_len(NROW(dff)), function(k) {
+    run <- ids[k]
+    merged_id <- if (is.na(run) || !nzchar(run)) basename(dirname(paths[k])) else NULL
+    function(x, region) {
+      y <- track_ext_values(tc, region, if (is.null(merged_id)) run else character(), merged_id)
+      if (is.null(y) || length(y) != NROW(x)) NULL else y
+    }
+  })
+}
+
+#' Track labels with a note on tracks that show observed coverage (no provider data).
+#'
+#' A track shows provider values when its profile keeps the observed counts aside (`count_obs`).
+#' @return list(ylabels, ylabels_full_name)
+#' @keywords internal
+#' @noRd
+track_ext_track_labels <- function(profiles, ylabels, ylabels_full_name, note = " (observed)") {
+  n <- length(profiles)
+  if (!n || length(ylabels) != n || length(ylabels_full_name) != n) {
+    return(list(ylabels = ylabels, ylabels_full_name = ylabels_full_name))
+  }
+  observed <- !vapply(profiles, function(p) "count_obs" %in% names(p), logical(1))
+  ylabels <- as.character(ylabels); ylabels_full_name <- as.character(ylabels_full_name)
+  ylabels[observed] <- paste0(ylabels[observed], note)
+  ylabels_full_name[observed] <- paste0(ylabels_full_name[observed], note)
+  list(ylabels = ylabels, ylabels_full_name = ylabels_full_name)
 }
 
 #' Provider rows for a view, from a process-wide LRU cache.

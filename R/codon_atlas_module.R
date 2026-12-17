@@ -160,7 +160,7 @@ codon_atlas_help_icon <- function(text) {
 #' Plot output with a height that depends on the device
 #' @keywords internal
 codon_atlas_plot_output <- function(id, height, class = NULL) {
-  shiny::div(class = class, shinycssloaders::withSpinner(plotly::plotlyOutput(id, height = paste0(height, "px")), color = "#2a78d6", type = 7,
+  shiny::div(class = class, rc_spinner(plotly::plotlyOutput(id, height = paste0(height, "px")), color = "#2a78d6", type = 7,
                                                          size = 0.6))
 }
 

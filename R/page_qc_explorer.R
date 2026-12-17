@@ -145,7 +145,7 @@ qc_pick_library_state <- function() {
 #' @keywords internal
 qc_explorer_ui <- function(id, label = "QC") {
   ns <- shiny::NS(id)
-  spin <- function(x) shinycssloaders::withSpinner(x, color = "#0dc5c1")
+  spin <- function(x) rc_spinner(x, color = "#0dc5c1")
   card <- function(title, ..., help = NULL, height = NULL)
     bslib::card(full_screen = TRUE, height = height, bslib::card_header(title),
                 bslib::card_body(..., if (!is.null(help)) shiny::helpText(help)))

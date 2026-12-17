@@ -108,7 +108,7 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
                         div(
                           class = "mega-plot-main",
                           uiOutput(outputId = ns("c")) %>%
-                            shinycssloaders::withSpinner(color = "#0dc5c1")
+                            rc_spinner(color = "#0dc5c1")
                         )
                       )
                     )
@@ -128,11 +128,11 @@ browser_allsamp_ui = function(id,  all_exp, browser_options,
                            tags$p("Frame share inside the CDS per group (frame 0 = CDS frame; mean over libraries)."),
                            plotlyOutput(ns("group_frame_share"), height = "260px")),
                   tabPanel("Statistics", icon = icon("calculator"),
-                           rc_table_output(ns("stats")) %>% shinycssloaders::withSpinner(color="#0dc5c1")),
+                           rc_table_output(ns("stats")) %>% rc_spinner(color="#0dc5c1")),
                   tabPanel("Result table", icon = icon("table"),
                            uiOutput(outputId = ns("result_table_controls")),
                            rc_table_output(ns("result_table")) %>%
-                             shinycssloaders::withSpinner(color="#0dc5c1")))),
+                             rc_spinner(color="#0dc5c1")))),
                   megabrowser_translon_ui(ns)
       )
     ))

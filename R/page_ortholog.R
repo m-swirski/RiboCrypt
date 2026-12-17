@@ -69,7 +69,7 @@ ortholog_ui <- function(id, label = "Ortholog") {
     ),
     mainPanel(width = 9, class = "rc-ortholog-main",
       uiOutput(ns("notice")),
-      div(class = "rc-ortholog-plot", shinycssloaders::withSpinner(uiOutput(ns("plot_ui")))),
+      div(class = "rc-ortholog-plot", rc_spinner(uiOutput(ns("plot_ui")))),
       uiOutput(ns("motif_note")),
       div(class = "rc-ortholog-result",
         conditionalPanel("output.has_view", ns = ns,

@@ -67,7 +67,7 @@ metalocus_ui <- function(id, label = "Meta-loci") {
           header = tagList(uiOutput(ns("status")),
                            div(class = "rc-when-busy", rc_loading_note("Reading the P-sites of the libraries over the locus set (a few seconds; up to a minute the first time)."))),
           tabPanel("Libraries", icon = icon("table-cells"), plotly::plotlyOutput(ns("heatmap"), height = "750px") %>%
-                     shinycssloaders::withSpinner(color = "#0dc5c1")),
+                     rc_spinner(color = "#0dc5c1")),
           tabPanel("Groups side by side", icon = icon("table-columns"),
                    fluidRow(column(3, selectInput(ns("group_a"), "Group A", choices = NULL)),
                             column(3, selectInput(ns("group_b"), "minus group B", choices = NULL)),
@@ -75,11 +75,11 @@ metalocus_ui <- function(id, label = "Meta-loci") {
                             # are the groups comparable (shared studies) or confounded with study: builder F2's badge
                             column(3, div(style = "margin-top:26px;", uiOutput(ns("fairness"))))),
                    uiOutput(ns("groups_note")),
-                   plotly::plotlyOutput(ns("overlay"), height = "600px") %>% shinycssloaders::withSpinner(color = "#0dc5c1")),
+                   plotly::plotlyOutput(ns("overlay"), height = "600px") %>% rc_spinner(color = "#0dc5c1")),
           tabPanel("Merged per group", icon = icon("chart-line"), plotly::plotlyOutput(ns("profile"), height = "650px") %>%
-                     shinycssloaders::withSpinner(color = "#0dc5c1")),
+                     rc_spinner(color = "#0dc5c1")),
           tabPanel("Frame share", icon = icon("chart-pie"), plotly::plotlyOutput(ns("frame_share"), height = "450px") %>%
-                     shinycssloaders::withSpinner(color = "#0dc5c1")),
+                     rc_spinner(color = "#0dc5c1")),
           tabPanel("Loci as rows", icon = icon("bars"),
                    fluidRow(column(3, selectInput(ns("loci_group"), "Libraries", choices = c("All groups" = ""))),
                             column(5, uiOutput(ns("loci_cost"))),
@@ -88,7 +88,7 @@ metalocus_ui <- function(id, label = "Meta-loci") {
                    tags$p(class = "rc-note", "Each row is one locus of the set (sum over the chosen libraries), sorted by peak score. ",
                           "Click a row to open that locus in the single-locus megabrowser with the same subset."),
                    uiOutput(ns("loci_empty")),
-                   plotly::plotlyOutput(ns("loci"), height = "700px") %>% shinycssloaders::withSpinner(color = "#0dc5c1"))
+                   plotly::plotlyOutput(ns("loci"), height = "700px") %>% rc_spinner(color = "#0dc5c1"))
         )
       )
     )

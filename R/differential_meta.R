@@ -429,7 +429,7 @@ differential_meta_annotate <- function(catalog, metadata) {
 #' @keywords internal
 differential_meta_ui <- function(id) {
   ns <- shiny::NS(id)
-  spin <- function(x) shinycssloaders::withSpinner(x, color = "#0dc5c1")
+  spin <- function(x) rc_spinner(x, color = "#0dc5c1")
   shiny::div(class = "rc-diff-meta", style = "margin-top:8px;",
     shiny::helpText("Compare stored contrasts across public studies. This view uses the full catalogs regardless of the library selection. ",
                     "Only saved estimates are read and no model is fitted. Check the comparison and reference arms before combining studies."),

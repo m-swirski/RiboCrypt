@@ -63,7 +63,7 @@ stop_atlas_ui <- function(id = "stop_atlas", label = "Stop codons") {
                  "after the stop the level drops 20- to 50-fold. Log axis."),
       codon_atlas_ui_output(ns("profile_ui"), "Loading the profile...")),
     shiny::tabPanel("Species", value = "species", icon = shiny::icon("earth-americas"), codon_atlas_ui_output(ns("species_ui"), "Loading the species comparison...")),
-    shiny::tabPanel("Genes", value = "genes", icon = shiny::icon("dna"), shinycssloaders::withSpinner(shiny::uiOutput(ns("genes_ui")), color = "#2a78d6", type = 7, size = 0.6)))
+    shiny::tabPanel("Genes", value = "genes", icon = shiny::icon("dna"), rc_spinner(shiny::uiOutput(ns("genes_ui")), color = "#2a78d6", type = 7, size = 0.6)))
   shiny::tabPanel(
     label, value = id, icon = shiny::icon("hand"), site_atlas_css(),
     shiny::div(class = "ca-page sa-page",

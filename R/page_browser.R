@@ -148,9 +148,9 @@ browser_ui_shared <- function(id, browser_options, gene_names_init = NULL,
     # ---- Full Width Main Panel ----
     fluidRow(
       column(12,
-             jqui_resizable(rc_tracks_plot_output(ns(main_plot_output_id), main_plot_height)) %>% shinycssloaders::withSpinner(color="#0dc5c1"),
+             jqui_resizable(rc_tracks_plot_output(ns(main_plot_output_id), main_plot_height)) %>% rc_spinner(color="#0dc5c1"),
              if (include_aux_outputs) uiOutput(ns("proteinStruct")),
-             if (include_aux_outputs) plotlyOutput(ns("d")) %>% shinycssloaders::withSpinner(color="#0dc5c1")
+             if (include_aux_outputs) plotlyOutput(ns("d")) %>% rc_spinner(color="#0dc5c1")
       )
     )
   )

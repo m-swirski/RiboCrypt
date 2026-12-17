@@ -59,7 +59,7 @@ predicted_translons_css <- function() {
 predicted_translons_ui <- function(id, all_exp_translons, label = "predicted_translons") {
   ns <- NS(id)
   plot_tab <- function(title, output, icon_name) bslib::nav_panel(title, icon = icon(icon_name), plotlyOutput(ns(output), height = "360px") %>%
-                                                         shinycssloaders::withSpinner(color = "#0dc5c1"))
+                                                         rc_spinner(color = "#0dc5c1"))
   tabPanel(
     title = "Translons", value = "Predicted Translons", icon = icon("bars-progress"),
     shinyjs::useShinyjs(), predicted_translons_css(),
@@ -76,7 +76,7 @@ predicted_translons_ui <- function(id, all_exp_translons, label = "predicted_tra
           radioButtons(ns("atlas_mode"), NULL, c("Share per class" = "share", "Counts (log)" = "count"), inline = TRUE),
           tags$small(class = "text-muted", "Species in the order of the home tree, dot = clade. Click a species to open its table.")),
         uiOutput(ns("atlas_kpis")),
-        plotlyOutput(ns("atlas_plot"), height = "auto") %>% shinycssloaders::withSpinner(color = "#0dc5c1"),
+        plotlyOutput(ns("atlas_plot"), height = "auto") %>% rc_spinner(color = "#0dc5c1"),
         tags$details(tags$summary("Atlas table"), rc_table_output(ns("atlas_table")))),
       bslib::nav_panel("Table", value = "table", icon = icon("table"),
         bslib::layout_sidebar(
@@ -87,7 +87,7 @@ predicted_translons_ui <- function(id, all_exp_translons, label = "predicted_tra
             plot_tab("Start codon", "plot_starts", "play"), plot_tab("Position vs CDS", "plot_position", "arrows-left-right"),
             plot_tab("Score vs length", "plot_score", "braille")),
           tags$p(class = "rc-translon-note", "Click a row to open its card; click a pep ID to show its predicted structure."),
-          rc_table_output(ns("translon_table")) %>% shinycssloaders::withSpinner(color = "#0dc5c1"))),
+          rc_table_output(ns("translon_table")) %>% rc_spinner(color = "#0dc5c1"))),
       bslib::nav_panel("Card", value = "card", icon = icon("id-card"),
         uiOutput(ns("card")), uiOutput(ns("proteinStruct"))),
       bslib::nav_panel("Downloads", value = "downloads", icon = icon("download"),

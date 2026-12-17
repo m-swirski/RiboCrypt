@@ -610,7 +610,7 @@ census_ui <- function(id) {
   card <- function(class, title, ..., export = NULL, note = NULL) shiny::div(class = paste("rc-card", class),
     shiny::div(class = "rc-card-head", shiny::div(class = "rc-card-title", title), export), ...,
     if (!is.null(note)) shiny::p(class = "rc-card-note", note))
-  spin <- function(x) shinycssloaders::withSpinner(x, color = "#218477", type = 7, size = 0.5, proxy.height = "160px")
+  spin <- function(x) rc_spinner(x, color = "#218477", type = 7, size = 0.5, proxy.height = "160px")
   shiny::tabPanel(title = "Atlas in numbers", value = "census", icon = shiny::icon("chart-column"),
     rc_pages_style(),
     shiny::div(class = "rc-page rc-census",

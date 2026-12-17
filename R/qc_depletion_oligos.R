@@ -150,7 +150,7 @@ qc_oligo_adapter_of <- function(runs, tables) {
 #' @keywords internal
 qc_depletion_oligos_ui <- function(id) {
   ns <- shiny::NS(id)
-  spin <- function(x) shinycssloaders::withSpinner(x, color = "#0dc5c1")
+  spin <- function(x) rc_spinner(x, color = "#0dc5c1")
   dl <- function(what, label) shiny::downloadButton(ns(paste0("dl_", what)), label, class = "btn-outline-secondary btn-sm")
   card <- function(title, what, ..., help = NULL)
     bslib::card(full_screen = TRUE, bslib::card_header(title),

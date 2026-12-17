@@ -502,7 +502,7 @@ differential_gene_value <- function(tx, symbol, values) {
 #' @keywords internal
 differential_ui <- function(id) {
   ns <- shiny::NS(id)
-  spin <- function(x) shinycssloaders::withSpinner(x, color = "#0dc5c1")
+  spin <- function(x) rc_spinner(x, color = "#0dc5c1")
   views <- c(Volcano = "volcano", MA = "ma", `2D` = "2d", `3D` = "3d")
   shiny::tagList(
     shiny::tags$style(shiny::HTML(paste0(

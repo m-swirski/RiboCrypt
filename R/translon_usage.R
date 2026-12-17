@@ -358,7 +358,7 @@ translon_usage_server <- function(id, row, ranges, collection, organism, subset 
         tags$span(class = "rc-gene-note", style = "margin-left:8px", "Loads the transcript's coverage in every library (about 5-10 s the first time).")))
       choices <- c("Tissue | cell line" = "group", "Inhibitor" = "inhibitor", if (!is.null(shiny::isolate(selection_groups()))) c("Active selection" = "selection"))
       tagList(
-        shinycssloaders::withSpinner(shiny::uiOutput(ns("tiles")), type = 8, size = 0.5, color = "#218477", proxy.height = "90px"),
+        rc_spinner(shiny::uiOutput(ns("tiles")), type = 8, size = 0.5, color = "#218477", proxy.height = "90px"),
         tags$div(class = "rc-usage-controls",
           shiny::selectInput(ns("by"), "Group by", choices, selected = shiny::isolate(input$by) %||% "group", width = "200px"),
           shiny::checkboxInput(ns("ti"), "Include initiation-inhibitor libraries", value = isTRUE(shiny::isolate(input$ti)))),

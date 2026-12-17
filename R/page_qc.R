@@ -89,7 +89,7 @@ qc_gene_periodicity_ui <- function(id) {
     bslib::layout_columns(col_widths = c(6, 3),
       shiny::textInput(ns("gene"), NULL, placeholder = "Gene symbol or transcript id, e.g. ACTB"),
       shiny::actionButton(ns("go"), "Show", icon = shiny::icon("magnifying-glass"))),
-    shinycssloaders::withSpinner(plotly::plotlyOutput(ns("plot"), height = "300px"), color = "#0dc5c1"),
+    rc_spinner(plotly::plotlyOutput(ns("plot"), height = "300px"), color = "#0dc5c1"),
     shiny::helpText("P-sites of this library along the CDS (longest isoform) from the indexed collection coverage:",
                     "share per frame and the periodogram; a peak at 3 nt is codon periodicity.")))
 }

@@ -114,7 +114,7 @@ gene_card_ui <- function(id = "gene_card", label = "Gene", gene_input = TRUE) {
                 shiny::radioButtons(ns("ratio_region"), "Ratio panel", c("Leader : CDS" = "leaders", "Trailer : CDS" = "trailers"),
                                     selected = "leaders", inline = TRUE)))),
           shiny::uiOutput(ns("chips")),
-          shinycssloaders::withSpinner(rc_plotly_react_output(ns("expression")), type = 8, size = 0.5, color = "#218477"),
+          rc_spinner(rc_plotly_react_output(ns("expression")), type = 8, size = 0.5, color = "#218477"),
           shiny::uiOutput(ns("picked")),
           tags$details(class = "rc-gene-about", tags$summary(shiny::icon("circle-info"), "About CPM"),
             tags$p(class = "rc-gene-note", "CPM = P-sites in the CDS of the gene's primary isoform per million gene-level mRNA P-sites of the library (all mappers).",

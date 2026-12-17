@@ -1,6 +1,13 @@
 # RiboCrypt 1.15.7 (app v2 phase 2, unreleased)
 
 
+## Ribosome loading animation (2026-12-17)
+
+* Output spinners (`shinycssloaders::withSpinner()` call sites) now go through `rc_spinner()`: the pulsing bars are
+  replaced by an inline-SVG circular polysome (five ribosomes moving round a closed-loop mRNA, nascent chains longer
+  downstream; pure CSS, transform only, static under prefers-reduced-motion). `options(RiboCrypt.loader = "dots")`
+  restores the old shinycssloaders spinner.
+
 ## Extra browser track: default provider location (2026-12-17)
 
 * When `RiboCrypt.track_provider` is unset, a provider file at `<data root>/private_tracks/provider.R` (data root =

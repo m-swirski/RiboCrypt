@@ -95,7 +95,7 @@ global_colour_columns <- function(metadata) {
 #' @keywords internal
 global_ui <- function(id, label = "Global / differential") {
   ns <- shiny::NS(id)
-  spin <- function(x) shinycssloaders::withSpinner(x, color = "#0dc5c1")
+  spin <- function(x) rc_spinner(x, color = "#0dc5c1")
   card <- function(title, ..., help = NULL) shiny::div(class = "rc-card",
     shiny::div(class = "rc-card-head", shiny::tags$h3(class = "rc-card-title", title),
                if (!is.null(help)) shiny::tags$details(class = "rc-global-help", shiny::tags$summary(shiny::icon("circle-info"), "About these metrics"),
@@ -304,8 +304,8 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
     output$metric_diff_ui <- shiny::renderUI({
       if (length(group_names()) < 2L) return(NULL)
       shiny::tagList(shiny::tags$h3(class = "rc-global-h", "Library metrics: comparison minus reference"),
-                     shinycssloaders::withSpinner(rc_table_output(ns("metric_diff")), color = "#0dc5c1"),
-                     shinycssloaders::withSpinner(plotly::plotlyOutput(ns("metric_diff_box"), height = "360px"), color = "#0dc5c1"))
+                     rc_spinner(rc_table_output(ns("metric_diff")), color = "#0dc5c1"),
+                     rc_spinner(plotly::plotlyOutput(ns("metric_diff_box"), height = "360px"), color = "#0dc5c1"))
     })
     de <- differential_server("de", subset = subset, collection = collection, metadata = meta,
                               pair = shiny::reactive(if (length(group_names()) >= 2L && shiny::isTruthy(input$ref) && shiny::isTruthy(input$cmp) && input$ref != input$cmp)

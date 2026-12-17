@@ -8,7 +8,7 @@ study_info_ui <- function(id, label = "study_info") {
              # phase 3: study card of the clicked / requested study (R/study_card.R)
              study_card_ui(ns("card")),
              div(class = "rc-card",
-               rc_table_output(ns("metadata")) %>% shinycssloaders::withSpinner(color = "#218477")))
+               rc_table_output(ns("metadata")) %>% rc_spinner(color = "#218477")))
   )
 }
 

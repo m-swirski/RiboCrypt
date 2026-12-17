@@ -10,7 +10,7 @@
 #' @keywords internal
 go_enrichment_ui <- function(id) {
   ns <- shiny::NS(id)
-  spin <- function(x) shinycssloaders::withSpinner(x, color = "#0dc5c1")
+  spin <- function(x) rc_spinner(x, color = "#0dc5c1")
   shiny::div(class = "rc-diff-card rc-go", id = ns("panel"),
     shiny::tags$style(shiny::HTML(paste0(
       ".rc-go{padding:10px 14px}.rc-go h4{font-size:15px;font-weight:700;margin:2px 0 6px}",

@@ -675,7 +675,7 @@ renderMegabrowser <- function(ns,
 
   top <- plotly::plotlyOutput(ns("mb_top_summary"), height = h1, width = width)
   middle <- plotly::plotlyOutput(ns("myPlotlyPlot"), height = h2, width = width)
-  middle <- middle %>% shinycssloaders::withSpinner(color = "#0dc5c1")
+  middle <- middle %>% rc_spinner(color = "#0dc5c1")
   bottom <- plotly::plotlyOutput(ns("mb_bottom_gene"), height = h3, width = width)
   tagList <- tagList(div(class = "mega-summary-track", top),
                      div(class = "mega-heatmap-track", middle),

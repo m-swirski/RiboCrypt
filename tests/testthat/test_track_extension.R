@@ -225,3 +225,53 @@ test_that("pool plan reproduces the subset sum with the fewest reads", {
     expect_lte(nrow(p), length(sel) + 1L)
   }
 })
+
+test_that("testServer: a locked session never resolves the provider, renders its switch or reads its data", {
+  reset_provider_cache()
+  dummy_code <- "test-unlock-value"
+  marks <- tempfile("provider_marks_")
+  dir.create(marks)
+  f <- tempfile(fileext = ".R")
+  # the file provider leaves a mark when it is created and when its track is read
+  writeLines(c(
+    sprintf("rc_track_provider <- function() { file.create(file.path('%s', 'init'))", marks),
+    "  list(label = 'Counting track', version = 'c1', track = function(runs, display, organism, tx_id) {",
+    sprintf("    file.create(file.path('%s', 'track')); NULL }) }", marks)), f)
+  withr::local_options(RiboCrypt.experimental_unlock = NULL, RiboCrypt.experimental_unlock_file = NULL,
+                       RiboCrypt.track_provider = f)
+  assign("wrong", numeric(), envir = RiboCrypt:::.rc_experimental_env)
+  v <- RiboCrypt:::experimental_unlock_setup(dummy_code)
+  mod <- function(id) shiny::moduleServer(id, function(input, output, session) {
+    RiboCrypt:::experimental_session_init(session, v)
+    RiboCrypt:::experimental_unlock_server(input, output, session)
+  })
+  display <- GenomicRanges::GRanges("1", IRanges::IRanges(100, 200), "+")
+  shiny::testServer(mod, {
+    # a forged switch input from a locked browser changes nothing
+    session$setInputs(track_ext1 = TRUE)
+    expect_error(output$track_ext_settings)
+    ct <- RiboCrypt:::track_ext_controller(input, NULL, "R1", "TX1")
+    expect_false(ct$active)
+    expect_identical(RiboCrypt:::track_ext_hash(ct), "off")
+    expect_null(RiboCrypt:::track_ext_track_panel(ct, display))
+    expect_false(file.exists(file.path(marks, "init")))
+    expect_false(file.exists(file.path(marks, "track")))
+    # a wrong code keeps it locked
+    session$setInputs(experimental_unlock_code = "wrong-value", experimental_unlock_go = 1)
+    expect_false(RiboCrypt:::track_ext_controller(input, NULL, "R1", "TX1")$active)
+    expect_false(file.exists(file.path(marks, "init")))
+    # after the right code the switch renders and the data path opens
+    assign("wrong", numeric(), envir = RiboCrypt:::.rc_experimental_env)
+    session$userData$rc_experimental$attempts$wrong <- numeric()
+    session$setInputs(experimental_unlock_code = dummy_code, experimental_unlock_go = 2)
+    expect_true(RiboCrypt:::experimental_feature_enabled(session, "track_ext1"))
+    expect_match(paste(unlist(output$track_ext_settings), collapse = ""), "Counting track")
+    ct <- RiboCrypt:::track_ext_controller(input, NULL, "R1", "TX1")
+    expect_true(ct$active)
+    expect_true(file.exists(file.path(marks, "init")))
+    expect_null(RiboCrypt:::track_ext_track_panel(ct, display))
+    expect_true(file.exists(file.path(marks, "track")))
+  })
+  unlink(c(f, marks), recursive = TRUE)
+  reset_provider_cache()
+})

@@ -2,7 +2,8 @@
 % Please edit documentation in R/page_genomes.R
 \name{rc_genomes_display}
 \alias{rc_genomes_display}
-\title{Displayed table of the Genomes page (HTML name and taxid link, user-facing column names)}
+\title{Displayed table of the Genomes page: organism, common name, assembly accession (linked), assembly name, annotation
+(linked), GO coverage, counts, taxid last; lineage in the organism tooltip}
 \usage{
 rc_genomes_display(x)
 }
@@ -13,6 +14,7 @@ rc_genomes_display(x)
 data.frame for rc_table(escape = FALSE)
 }
 \description{
-Displayed table of the Genomes page (HTML name and taxid link, user-facing column names)
+Displayed table of the Genomes page: organism, common name, assembly accession (linked), assembly name, annotation
+(linked), GO coverage, counts, taxid last; lineage in the organism tooltip
 }
 \keyword{internal}

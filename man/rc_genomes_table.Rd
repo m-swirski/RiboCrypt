@@ -8,7 +8,9 @@ rc_genomes_table(
   all_exp,
   metadata = NULL,
   species_info = rc_species_info(all_exp),
-  collections = all_exp$name
+  collections = all_exp$name,
+  genome_meta = NULL,
+  go = NULL
 )
 }
 \arguments{
@@ -19,11 +21,17 @@ rc_genomes_table(
 \item{species_info}{rc_species_info() table or NULL}
 
 \item{collections}{character, experiment names usable as Select collections}
+
+\item{genome_meta}{rc_genome_metadata_read() table or NULL (joined by reference folder, else organism name)}
+
+\item{go}{live GO metrics (rc_genomes_go_live()) or NULL: replace the stored go_* columns per folder}
 }
 \value{
 data.table, one row per organism: organism, display, binomial, common_name, taxid, group, kingdom,
  lineage, strain, assembly, annotation, genetic_code, mito_genetic_code, organelles, genome_mb, sequences,
- studies, libraries, experiments, collection, status, info_found (sorted by libraries)
+ studies, libraries, experiments, collection, status, info_found, then the genome metadata columns (folder,
+ assembly_accession, assembly_accession_genbank / _refseq, assembly_pair, assembly_name, assembly_status / _evidence,
+ annotation_source / _release / _url / _file / _date, assembly / ena / ncbi_ftp urls, go_*; meta_found) (sorted by libraries)
 }
 \description{
 Genomes table of the Data > Genomes page

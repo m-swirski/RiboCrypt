@@ -4,7 +4,12 @@
 \alias{rc_genomes_card}
 \title{Card of one genome: all species_info fields and the app counts}
 \usage{
-rc_genomes_card(row, info = NULL, ns = shiny::NS(NULL))
+rc_genomes_card(
+  row,
+  info = NULL,
+  ns = shiny::NS(NULL),
+  go_studies = NA_integer_
+)
 }
 \arguments{
 \item{row}{one row of rc_genomes_table()}
@@ -12,6 +17,8 @@ rc_genomes_card(row, info = NULL, ns = shiny::NS(NULL))
 \item{info}{one row of rc_species_info() or NULL}
 
 \item{ns}{namespace function (for the Open in Select button)}
+
+\item{go_studies}{number of studies with stored GO enrichment, or NA}
 }
 \description{
 Card of one genome: all species_info fields and the app counts

@@ -1,5 +1,20 @@
 # RiboCrypt 1.15.8 (app v2 phase 2, unreleased)
 
+## Data > Genomes: standardized genome metadata and GO support (2026-12-18)
+
+* New stored table `<ref>/genome_metadata/genome_metadata.csv` (R/genome_metadata.R, built by
+  `inst/scripts/build_genome_metadata.R`): per reference folder the assembly accession with version (GCA_ / GCF_) and
+  name of the genome actually used, the GenBank / RefSeq twin (NCBI Assembly), annotation source + release + file +
+  date, taxonomy and links (NCBI Assembly, ENA, Ensembl / Ensembl Genomes / NCBI FTP). The accession comes from the
+  annotation file the experiments use (genome-build-accession header), add_custom_genome() records or biomartr
+  download records, never from the name; references without one, or with conflicting evidence, are marked unverified
+  with the reason. Option `RiboCrypt.genome_metadata` (file, or FALSE).
+* Genomes table columns: organism, common name, assembly accession (linked, twin below, unverified flag with the
+  reason on hover), assembly name, annotation (linked), GO annotated (%), studies, libraries, experiments, taxid
+  last. Lineage, group and kingdom left the main table (organism tooltip and the card).
+* The genome card adds "Assembly and annotation" (accessions, evidence, links) and "GO support" (GO store coverage,
+  sources, GO release and build date from `gene_sets/go/SOURCE.txt`, number of studies with stored GO enrichment).
+
 ## Differential tab: faster clicks (2026-12-18)
 
 * The volcano / MA / 2D / 3D plot is cached app-wide (all sessions) by the content of its inputs, so a study,

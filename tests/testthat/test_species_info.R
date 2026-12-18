@@ -101,9 +101,14 @@ test_that("Genomes table: one row per genome, counts, taxonomy link, escaped dis
   expect_equal(rc_taxonomy_url(c("9606", NA, "x")),
                c("https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/wwwtax.cgi?id=9606", NA, NA))
   d <- rc_genomes_display(g)
-  expect_match(d$Taxid[d$Kingdom == "Animalia"], "wwwtax.cgi?id=9606", fixed = TRUE)
-  expect_match(d$Species[grepl("SARS", d$Species)], "SARS-CoV-2 <i class='rc-genomes-bin'>Betacoronavirus pandemicum</i>", fixed = TRUE)
-  expect_match(d$Strain[grepl("SARS", d$Species)], "&lt;isolate&gt;", fixed = TRUE)
+  hs <- grepl("<i>Homo sapiens</i>", d$Organism, fixed = TRUE)
+  expect_match(d$Taxid[hs], "wwwtax.cgi?id=9606", fixed = TRUE)
+  expect_match(d$Organism[grepl("SARS", d$Organism)], "SARS-CoV-2 <i class='rc-genomes-bin'>Betacoronavirus pandemicum</i>", fixed = TRUE)
+  # 2026-12-18: lineage in the tooltip, strain in the card only; species_info assembly / annotation without the stored table
+  expect_match(d$Organism[hs], "title='Mammals. Chordata", fixed = TRUE)
+  expect_equal(d[["Assembly name"]][hs], "GRCh38")
+  expect_equal(d$Annotation[hs], "Ensembl 108")
+  expect_false(any(grepl("title=''", d$Annotation, fixed = TRUE) | grepl("title='.'", d$Organism, fixed = TRUE)))
   # card: all fields of the species_info row, or a note without the file
   card <- as.character(rc_genomes_card(g[organism == "Sars cov2"], si[organism == "Sars cov2"]))
   expect_match(card, "Betacoronavirus pandemicum"); expect_match(card, "NCBI Taxonomy")

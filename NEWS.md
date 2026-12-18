@@ -1,5 +1,17 @@
 # RiboCrypt 1.15.8 (app v2 phase 2, unreleased)
 
+## Differential tab: faster clicks (2026-12-18)
+
+* The volcano / MA / 2D / 3D plot is cached app-wide (all sessions) by the content of its inputs, so a study,
+  contrast or view another user (or this user) already drew is served from the cache instead of being rebuilt.
+* Hover text is sent once per trace as a `hovertemplate` with the per-gene values in `customdata` instead of one
+  HTML string per point: 30-40 % less data per redraw (3.2-3.7 MB -> 1.5-2.6 MB), same hover text (tested against the
+  old text for every plot type; the 3D phone view keeps its per-point text).
+* The results table widget and the GO enrichment dot plot, heatmap and table are memoised / cached by content; the
+  gene search box is not re-sent when the gene set is unchanged (another contrast of the same study).
+* Warm clicks (second session, local): contrast change 3.0 -> 1.6 s, study change 3.0 -> 2.2 s, volcano 1.4 -> 0.9 s,
+  2D 2.0 -> 1.2 s, opening the tab 3.5 -> 2.8 s. No visible change.
+
 ## Extra browser track replaces the main track (2026-12-17)
 
 * With the extra track switched on (unlocked sessions, provider supports the organism), the provider's values now

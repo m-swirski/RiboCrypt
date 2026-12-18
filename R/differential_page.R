@@ -945,8 +945,11 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       w
     })
 
+    gene_choices_sent <- NULL  # same gene set (e.g. another contrast of the study): the update would be a no-op, skip it
     shiny::observe({
       g <- sort(unique(wide()$gene))
+      if (identical(g, gene_choices_sent)) return(invisible())
+      gene_choices_sent <<- g
       shiny::updateSelectizeInput(session, "genes", choices = g, selected = intersect(shiny::isolate(input$genes), g), server = TRUE)
     }) |> shiny::bindEvent(index()$contrast_id[1], index()$study[1], input$source)
 
@@ -987,28 +990,33 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       if (input$source == "atlas") return(sprintf("%s: %s", i$study[1], i$label[1]))
       sprintf("%s: %s", sub("-[a-z_]+$", "", input$study), i$label[1])
     })
-    output$plot <- rc_render_plotly({
+    # The plot is a pure function of these arguments: they are also its cache key (app cache, shared by sessions),
+    # so a contrast / view seen before in any session is sent without rebuilding the widget (speed 2026-12-18)
+    plot_call <- shiny::reactive({
       w <- wide(); v <- shown()
       set_name <- if (identical(input$gene_set, "custom")) "Pasted list" else input$gene_set
-      p <- switch(input$view,
-        volcano = , ma = differential_plot_1d(w, v[1], input$view, 0.05, input$min_lfc %||% 0, isTRUE(input$shrunk), label_ids(), set_ids(), set_name,
+      switch(input$view,
+        volcano = , ma = list(fun = "differential_plot_1d", args = list(w, v[1], input$view, 0.05, input$min_lfc %||% 0, isTRUE(input$shrunk), label_ids(), set_ids(), set_name,
                                               title(), is_phone, ns("plot"),
-                                              test = if (input$source == "atlas") "" else differential_method_info(differential_index_method(index()))$test),
+                                              test = if (input$source == "atlas") "" else differential_method_info(differential_index_method(index()))$test)),
         `2d` = {
           shiny::validate(shiny::need(length(v) == 2L || nzchar(input$contrast2 %||% ""), "Choose two different measures (or a second contrast)."))
           two <- "v_" %in% substr(names(w), 1, 2) && any(grepl("\\.2$", names(w)))
           my <- if (two) paste0(input$my, ".2") else v[2]
           tags <- if (two) { ch <- differential_contrast_choices(study()$index)
             c(sub(" \\|.*", "", names(ch)[ch == input$contrast]), sub(" \\|.*", "", names(ch)[ch == input$contrast2])) } else c("", "")
-          differential_plot_2d(w, v[1], my, 0.05, isTRUE(input$shrunk), label_ids(), set_ids(), set_name, title(), tags,
-                               classes = !two && all(c("rna", "ribo") %in% v), is_cellphone = is_phone, source = ns("plot"))
+          list(fun = "differential_plot_2d", args = list(w, v[1], my, 0.05, isTRUE(input$shrunk), label_ids(), set_ids(), set_name, title(), tags,
+                               classes = !two && all(c("rna", "ribo") %in% v), is_cellphone = is_phone, source = ns("plot")))
         },
         `3d` = {
           shiny::validate(shiny::need(length(v) == 3L, "The 3D view needs three different measures: this contrast has fewer."))
-          differential_plot_3d(w, v[1], v[2], v[3], 0.05, isTRUE(input$shrunk), label_ids(), title(), is_phone, ns("plot"))
+          list(fun = "differential_plot_3d", args = list(w, v[1], v[2], v[3], 0.05, isTRUE(input$shrunk), label_ids(), title(), is_phone, ns("plot")))
         })
-      plotly::event_register(p, "plotly_click")
     })
+    output$plot <- rc_render_plotly({
+      pc <- plot_call()
+      plotly::event_register(do.call(pc$fun, pc$args), "plotly_click")
+    }) |> shiny::bindCache("differential_plot_v1", differential_hash(plot_call()))
 
     output$status <- shiny::renderUI({
       i <- index()
@@ -1063,7 +1071,10 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       differential_identifiers(tab, input$source, differential_gene_values(collection()), display)
     }
     output$table <- rc_render_table({
-      rc_table(identified(table(), TRUE), selection = "single", filter = "top", page_length = 15L, digits = 2L)
+      tab <- identified(table(), TRUE)
+      # the DataTables widget (rounding, column filters) is built once per table content, for all sessions
+      rc_mem_cached("differential_table", differential_hash(list("rc_table_v1", tab)), function()
+        rc_table(tab, selection = "single", filter = "top", page_length = 15L, digits = 2L), max_n = 20L)
     })
     shiny::observeEvent(input$table_rows_selected, {
       id <- table()$id[input$table_rows_selected]
@@ -1215,4 +1226,21 @@ differential_selected_one <- function(sel, choices) {
   ch <- unname(as.character(unlist(choices)))
   if (isTRUE(length(sel) == 1L && sel %in% ch)) return(as.character(sel))
   if (length(ch)) ch[[1]] else ""
+}
+
+#' Content hash of plot arguments (cache key)
+#'
+#' Tables are hashed as their names and columns only: a data.table carries an external pointer
+#' (.internal.selfref) whose address differs between two equal tables, so rlang::hash() of the table
+#' itself is never equal across computations.
+#' @param x list of arguments (data.tables, vectors, NULL)
+#' @return character(1)
+#' @keywords internal
+differential_hash <- function(x) {
+  plain <- function(v) {
+    if (is.data.frame(v)) return(list("rc_table", names(v), lapply(unname(as.list(v)), as.vector)))
+    if (is.list(v)) return(lapply(v, plain))
+    v
+  }
+  rlang::hash(plain(x))
 }

@@ -98,14 +98,14 @@ go_enrichment_server <- function(id, collection, study, contrast, index = shiny:
       go_enrichment_dot_data(prod()$results, contrast(), r$key, n = if (isTRUE(input$all_terms)) 60L else 15L,
                              collapse = !isTRUE(input$all_terms))
     })
+    # rendered widgets are cached app-wide (all sessions) by the content of the data they draw
     output$dot <- rc_render_plotly({
       r <- row()
       go_enrichment_plot_dot(dot(), ora = r$analysis == "ora", is_phone = is_phone, source = ns("dot"))
-    })
-    output$heatmap <- rc_render_plotly({
-      h <- go_enrichment_heatmap_data(prod()$results, contrast(), go_enrichment_columns(groups(), isTRUE(input$all_groups)))
-      go_enrichment_plot_heatmap(h, is_phone = is_phone)
-    })
+    }) |> shiny::bindCache("go_dot_v1", differential_hash(list(dot(), row()$analysis, is_phone, ns("dot"))))
+    heat <- shiny::reactive(go_enrichment_heatmap_data(prod()$results, contrast(), go_enrichment_columns(groups(), isTRUE(input$all_groups))))
+    output$heatmap <- rc_render_plotly(go_enrichment_plot_heatmap(heat(), is_phone = is_phone)) |>
+      shiny::bindCache("go_heatmap_v1", differential_hash(list(heat(), is_phone)))
 
     table <- shiny::reactive({
       p <- prod(); want <- contrast()
@@ -124,8 +124,10 @@ go_enrichment_server <- function(id, collection, study, contrast, index = shiny:
     output$table <- rc_render_table({
       x <- table()
       shiny::validate(shiny::need(nrow(x) > 0, "No stored term for this contrast."))
-      dbl <- names(x)[vapply(x, is.double, logical(1))]
-      DT::formatSignif(rc_table(x, filter = "top", page_length = 10L, digits = NULL), dbl, digits = 3)
+      rc_mem_cached("go_enrichment_table", differential_hash(list("go_table_v1", x)), function() {
+        dbl <- names(x)[vapply(x, is.double, logical(1))]
+        DT::formatSignif(rc_table(x, filter = "top", page_length = 10L, digits = NULL), dbl, digits = 3)
+      }, max_n = 20L)
     })
     file_stem <- shiny::reactive(gsub("[^A-Za-z0-9._-]+", "_", paste0("RC_GO_enrichment_", study(), "_", contrast())))
     table_export <- shiny::reactive(differential_table_export(table(), input$table_rows_all, input$table_search, input$table_search_columns))

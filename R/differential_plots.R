@@ -109,18 +109,87 @@ differential_top_genes <- function(w, score, direction, n = 15L) {
   c(up, down)
 }
 
+#' Hover of the genes as one plotly hovertemplate + per-gene fields
+#'
+#' Shows the same text as differential_hover(), but the constant HTML (tags, measure names, "FDR") is sent
+#' once per trace in the template instead of once per gene: the plot message is about a third smaller
+#' (speed 2026-12-18). customdata column 0 is the transcript id (read by the click handler), 1 the gene,
+#' then per measure the formatted estimate and FDR, then the class line.
+#' @param w wide table (rows = drawn genes)
+#' @param measures character, measures shown
+#' @return list(template = character(1), custom = character matrix, one row per gene)
+#' @keywords internal
+differential_hover_data <- function(w, measures) {
+  lab <- differential_measure_labels(short = TRUE)
+  chr <- function(x) { x <- as.character(x); x[is.na(x)] <- "NA"; x }  # paste0() writes NA as "NA"
+  cols <- list(chr(w$id), chr(w$gene))
+  tpl <- "<b>%{customdata[1]}</b>  <span style='color:#8f8e88'>%{customdata[0]}</span>"
+  for (m in measures) {
+    lfc <- w[[paste0("lfc_", m)]]; se <- w[[paste0("se_", m)]]; sh <- w[[paste0("shrunk_", m)]]
+    est <- paste0(differential_fmt(lfc), ifelse(is.finite(se), paste0(" ± ", formatC(se, format = "f", digits = 2)), ""),
+                  ifelse(is.finite(sh), paste0(" (shrunken ", differential_fmt(sh), ")"), ""))
+    k <- length(cols)
+    cols <- c(cols, list(chr(est), chr(differential_fmt_p(w[[paste0("padj_", m)]]))))
+    tpl <- paste0(tpl, "<br>", lab[[m]], ": %{customdata[", k, "]}, FDR %{customdata[", k + 1L, "]}")
+  }
+  if ("class" %in% names(w) && any(!is.na(w$class))) {
+    tpl <- paste0(tpl, "%{customdata[", length(cols), "]}")
+    cols <- c(cols, list(ifelse(is.na(w$class), "", paste0("<br>", w$class))))
+  }
+  custom <- matrix(unlist(cols, use.names = FALSE), nrow = nrow(w))
+  list(template = paste0(tpl, "<extra></extra>"), custom = custom)
+}
+
+#' Put the hover template and fields of differential_hover_data() on the class traces of a plot
+#'
+#' Builds the plot (plotly_build: the R side would otherwise repeat a template per point) and gives every
+#' class trace (hoverinfo "text" without text, customdata = transcript ids) the template and its rows of
+#' fields. Rendering builds again; a built plot keeps its traces as they are.
+#' @param p plotly object from differential_class_traces(..., hover = differential_hover_data(...))
+#' @param hover list from differential_hover_data()
+#' @return built plotly object
+#' @keywords internal
+differential_hover_finish <- function(p, hover) {
+  p <- plotly::plotly_build(p)
+  ids <- hover$custom[, 1L]
+  for (k in seq_along(p$x$data)) {
+    tr <- p$x$data[[k]]
+    # (plotly_build repeats hoverinfo per point)
+    if (!identical(unique(unlist(tr$hoverinfo, use.names = FALSE)), "text") || !is.null(tr$text) || is.null(tr$customdata)) next
+    rows <- match(as.character(unlist(tr$customdata, use.names = FALSE)), ids)
+    if (anyNA(rows)) next
+    tr$hoverinfo <- NULL
+    tr$hovertemplate <- hover$template
+    tr$customdata <- hover$custom[rows, , drop = FALSE]
+    p$x$data[[k]] <- tr
+  }
+  p
+}
+
+# The hover text of differential_hover_data() spelled out per gene (tests: same text as differential_hover())
+differential_hover_expand <- function(h) {
+  out <- rep(h$template, nrow(h$custom))
+  for (k in rev(seq_len(ncol(h$custom)) - 1L)) out <- mapply(function(s, v) gsub(paste0("%{customdata[", k, "]}"), v, s, fixed = TRUE),
+                                                           out, h$custom[, k + 1L], USE.NAMES = FALSE)
+  sub("<extra></extra>", "", out, fixed = TRUE)
+}
+
 # One marker trace per class, drawn in the order of `style` reversed (background first).
 # `n` (named by class) gives the legend counts when the drawn points are a thinned subset (phones).
+# `hover`: per-gene text (hoverinfo "text", customdata = id) or differential_hover_data() of the rows of `w`
+# (hovertemplate, customdata = its fields with the id first).
 differential_class_traces <- function(p, w, x, y, z = NULL, style, hover, type, classes = w$class, scale = 1, n = NULL) {
   for (cl in rev(style$class)) {
     i <- which(classes == cl)
     if (!length(i)) next
     st <- style[class == cl]
     shown <- if (is.null(n) || is.na(n[cl])) length(i) else n[[cl]]
-    args <- list(p, x = x[i], y = y[i], type = type, mode = "markers", name = sprintf("%s (%s)", cl, format(shown, big.mark = ",")),
-                 text = hover[i], hoverinfo = "text", customdata = w$id[i], legendgroup = cl,
+    # hover data: the template and fields are put on the built traces by differential_hover_finish()
+    tip <- if (is.list(hover)) list(customdata = w$id[i], hoverinfo = "text") else list(text = hover[i], hoverinfo = "text", customdata = w$id[i])
+    args <- c(list(p, x = x[i], y = y[i], type = type, mode = "markers", name = sprintf("%s (%s)", cl, format(shown, big.mark = ","))),
+              tip, list(legendgroup = cl,
                  marker = list(color = st$color, symbol = st$symbol, size = st$size * scale, opacity = st$opacity,
-                               line = list(width = if (grepl("open", st$symbol)) 1.2 else 0, color = st$color)))
+                               line = list(width = if (grepl("open", st$symbol)) 1.2 else 0, color = st$color))))
     if (!is.null(z)) args$z <- z[i]
     p <- do.call(plotly::add_trace, args)
   }
@@ -219,10 +288,10 @@ differential_plot_1d <- function(w, m, view = c("volcano", "ma"), alpha = 0.05, 
   ok <- is.finite(x) & is.finite(y)
   n_class <- table(classes[ok])
   if (is_cellphone) ok <- ok & differential_thin(w, classes, c("Not significant", "Effect size only"))
-  hover <- differential_hover(w, m)
   type <- if (is_cellphone) "scatter" else "scattergl"
   pl <- plotly::plot_ly(source = source)
-  pl <- differential_class_traces(pl, w[ok], x[ok], y[ok], style = differential_sig_style(), hover = hover[ok], type = type, classes = classes[ok], n = n_class)
+  hover <- differential_hover_data(w[ok], m)
+  pl <- differential_class_traces(pl, w[ok], x[ok], y[ok], style = differential_sig_style(), hover = hover, type = type, classes = classes[ok], n = n_class)
   pl <- differential_highlight(pl, w[ok], x[ok], y[ok], label_ids, set_ids, set_name, type)
   shapes <- list()
   if (view == "volcano") {
@@ -239,7 +308,7 @@ differential_plot_1d <- function(w, m, view = c("volcano", "ma"), alpha = 0.05, 
     sprintf("%s up, %s down at FDR %s%s (BH, of %s tested genes)", format(sum(classes == "Up"), big.mark = ","),
             format(sum(classes == "Down"), big.mark = ","), format(alpha),
             if (min_lfc > 0) sprintf(" and |log2 FC| ≥ %s", format(min_lfc)) else "", format(sum(is.finite(padj)), big.mark = ","))
-  differential_layout(pl, title, sub, xt, yt, shapes, is_cellphone = is_cellphone, filename = paste0("RC_differential_", view, "_", m))
+  differential_hover_finish(differential_layout(pl, title, sub, xt, yt, shapes, is_cellphone = is_cellphone, filename = paste0("RC_differential_", view, "_", m)), hover)
 }
 
 #' Two-measure scatter of log2 fold changes
@@ -275,10 +344,10 @@ differential_plot_2d <- function(w, mx, my, alpha = 0.05, use_shrunk = TRUE, lab
   }
   n_class <- table(cl[ok]); n_all <- sum(ok); r <- suppressWarnings(stats::cor(x[ok], y[ok]))
   if (is_cellphone) ok <- ok & differential_thin(w, cl, c("No change", "Not significant", "Not tested", "Effect size only"))
-  hover <- differential_hover(w, unique(c(mx, my, if (by_class) "te")[c(mx, my, if (by_class) "te") %in% sub("^v_", "", grep("^v_", names(w), value = TRUE))]))
+  hover <- differential_hover_data(w[ok], unique(c(mx, my, if (by_class) "te")[c(mx, my, if (by_class) "te") %in% sub("^v_", "", grep("^v_", names(w), value = TRUE))]))
   type <- if (is_cellphone) "scatter" else "scattergl"
   pl <- plotly::plot_ly(source = source)
-  pl <- differential_class_traces(pl, w[ok], x[ok], y[ok], style = style, hover = hover[ok], type = type, classes = cl[ok], n = n_class)
+  pl <- differential_class_traces(pl, w[ok], x[ok], y[ok], style = style, hover = hover, type = type, classes = cl[ok], n = n_class)
   pl <- differential_highlight(pl, w[ok], x[ok], y[ok], label_ids, set_ids, set_name, type,
                                ex = w[[paste0("se_", mx)]][ok], ey = w[[paste0("se_", my)]][ok])
   # range: the bulk of the cloud, widened to hold every coloured gene (up to |log2 FC| 12)
@@ -292,10 +361,10 @@ differential_plot_2d <- function(w, mx, my, alpha = 0.05, use_shrunk = TRUE, lab
                    font = list(size = 10, color = "#8f8e88"), xanchor = "right", yanchor = "bottom", xshift = -6, yshift = 6))
   sub <- sprintf("%s genes; Pearson r = %.2f%s", format(n_all, big.mark = ","), r,
                  if (by_class) sprintf("; classes at FDR %s (RNA, Ribo and TE tests)", format(alpha)) else sprintf("; colour: FDR < %s", format(alpha)))
-  differential_layout(pl, title, sub,
+  differential_hover_finish(differential_layout(pl, title, sub,
                       c(list(title = list(text = differential_axis_title(sub("\\..*", "", mx), differential_uses_shrunk(w, mx, use_shrunk), tags[1]))), same_scale),
                       c(list(title = list(text = differential_axis_title(sub("\\..*", "", my), differential_uses_shrunk(w, my, use_shrunk), tags[2]))), same_scale),
-                      shapes, ann, is_cellphone, paste0("RC_differential_", mx, "_vs_", my))
+                      shapes, ann, is_cellphone, paste0("RC_differential_", mx, "_vs_", my)), hover)
 }
 
 #' Three-measure scatter of log2 fold changes (WebGL); phones get the 2D view coloured by z
@@ -308,7 +377,6 @@ differential_plot_3d <- function(w, mx, my, mz, alpha = 0.05, use_shrunk = TRUE,
   x <- w[[paste0("v_", mx)]]; y <- w[[paste0("v_", my)]]; z <- w[[paste0("v_", mz)]]
   ok <- is.finite(x) & is.finite(y) & is.finite(z)
   lab <- differential_measure_labels(short = TRUE)
-  hover <- differential_hover(w, unique(c(mx, my, mz)))
   lim <- max(abs(stats::quantile(c(x[ok], y[ok], z[ok]), c(0.0005, 0.9995), names = FALSE)), 1) * 1.05
   if (is_cellphone) {
     # 2D fallback: z as a diverging colour (blue - grey - red), strongest |z| on top
@@ -316,7 +384,7 @@ differential_plot_3d <- function(w, mx, my, mz, alpha = 0.05, use_shrunk = TRUE,
     if (length(o) > 3000L) o <- utils::tail(o, 3000L)
     zl <- max(stats::quantile(abs(z[o]), 0.99, names = FALSE), 0.5)
     pl <- plotly::plot_ly(source = source)
-    pl <- plotly::add_trace(pl, x = x[o], y = y[o], type = "scatter", mode = "markers", text = hover[o], hoverinfo = "text",
+    pl <- plotly::add_trace(pl, x = x[o], y = y[o], type = "scatter", mode = "markers", text = differential_hover(w[o], unique(c(mx, my, mz))), hoverinfo = "text",
                             customdata = w$id[o], showlegend = FALSE,
                             marker = list(color = z[o], cmin = -zl, cmax = zl, size = 6, opacity = 0.85,
                                           colorscale = list(c(0, "#2a78d6"), c(0.5, "#e6e5e0"), c(1, "#e34948")),
@@ -336,7 +404,8 @@ differential_plot_3d <- function(w, mx, my, mz, alpha = 0.05, use_shrunk = TRUE,
                                     size = c(7, 7, 7, 4), opacity = c(.9, .85, .8, .35), hint = "")
   }
   pl <- plotly::plot_ly(source = source)
-  pl <- differential_class_traces(pl, w[ok], x[ok], y[ok], z[ok], style = style, hover = hover[ok], type = "scatter3d", classes = cl[ok], scale = 0.5)
+  hover <- differential_hover_data(w[ok], unique(c(mx, my, mz)))
+  pl <- differential_class_traces(pl, w[ok], x[ok], y[ok], z[ok], style = style, hover = hover, type = "scatter3d", classes = cl[ok], scale = 0.5)
   i <- which(w$id %in% label_ids & ok)
   if (length(i)) pl <- plotly::add_trace(pl, x = x[i], y = y[i], z = z[i], type = "scatter3d", mode = "markers+text", text = w$gene[i],
                                          textfont = list(size = 11, color = "#0b0b0b"), hoverinfo = "skip", showlegend = FALSE,
@@ -351,7 +420,7 @@ differential_plot_3d <- function(w, mx, my, mz, alpha = 0.05, use_shrunk = TRUE,
     scene = list(xaxis = ax(mx), yaxis = ax(my), zaxis = ax(mz), aspectmode = "cube",
                  camera = list(eye = list(x = 1.55, y = -1.55, z = 0.9))),
     legend = list(x = 1.0, y = 0.95, font = list(size = 11), itemsizing = "constant", traceorder = "reversed"), margin = list(t = 60, l = 0, r = 0, b = 0))
-  plotly::config(pl, displaylogo = FALSE, toImageButtonOptions = list(format = "png", filename = "RC_differential_3d", scale = 2))
+  differential_hover_finish(plotly::config(pl, displaylogo = FALSE, toImageButtonOptions = list(format = "png", filename = "RC_differential_3d", scale = 2)), hover)
 }
 
 # Sanity plots ---------------------------------------------------------------------------------------

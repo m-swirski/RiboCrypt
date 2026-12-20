@@ -193,6 +193,14 @@ test_that("module server: chips, headline, views, groups, gene jump", {
     r <- view_request()
     expect_s3_class(r, "rc_view_request"); expect_equal(r$level, "single_locus"); expect_equal(r$locus$id, "ENST1")
     expect_equal(current_view <- session$returned$current_view()$level, "stop_atlas")
+    # scope + exclusions (QA 2026-12-20)
+    expect_match(as.character(output$scope$html), "Genes: whole human collection \\(selection not applied\\)")
+    expect_match(as.character(output$genes_ui$html), "selection not applied")
+    session$setInputs(view = "ranked")
+    expect_match(as.character(output$scope$html), "Ranked: \\d+/12 selected libraries usable")
+    ex <- exclusions()
+    expect_equal(nrow(ex), 12L - attr(ex, "n_eligible")); expect_equal(attr(ex, "n_selected"), 12L)
+    expect_match(as.character(output$exclusions_ui$html), "12 selected")
     # QA-13: the Absolute pause scale (set above) is in the share link
     expect_match(app_share_link_url(session$returned$current_view()), "scale=absolute", fixed = TRUE)
   })
@@ -204,4 +212,46 @@ test_that("the pages are levels with tabs of their own", {
   expect_equal(rc_view_request_tab(rc_view_request("tis_atlas")), "tis_atlas")
   expect_match(as.character(stop_atlas_ui("stop_atlas")), "sa-estimator")
   expect_equal(stop_atlas_ui("stop_atlas")$attribs$`data-value`, "stop_atlas")
+})
+
+test_that("scope: selection tabs state usable/selected, Species and Genes state collection-wide (QA 2026-12-20)", {
+  s <- stop_atlas_view_scope("contexts", 16L, 0L, "Homo sapiens")
+  expect_equal(s$kind, "selection"); expect_equal(s$badge, "Contexts: 0/16 selected libraries usable")
+  expect_match(s$export, "0 of 16 selected libraries usable")
+  g <- stop_atlas_view_scope("genes", 16L, 0L, "Homo sapiens")
+  expect_equal(g$kind, "collection"); expect_equal(g$badge, "Genes: whole human collection (selection not applied)")
+  expect_equal(g$export, "collection-wide, selection not applied"); expect_equal(g$tag, "collection-wide")
+  expect_false(grepl("selected libraries", g$badge))
+  expect_equal(stop_atlas_view_scope("genes", 3L, 3L, "Danio rerio")$badge, "Genes: whole Danio rerio collection (selection not applied)")
+  expect_equal(stop_atlas_view_scope("species")$kind, "collection")
+  expect_equal(stop_atlas_view_scope("ranked", 5L, 4L)$badge, "Ranked: 4/5 selected libraries usable")
+})
+
+test_that("QC exclusions reconcile: 16 selected, 16 register-flag exclusions, 0 eligible", {
+  runs <- sprintf("SRR%d", 1:16)
+  sel <- data.table::data.table(Run = runs, group = rep(c("HSP70", "HSP70_PELO", "PELO", "Unspecified"), each = 4L), study = "PRJNA727298",
+                                inhibitor = "chx", why = "register", used = FALSE)
+  x <- stop_atlas_exclusions(sel, runs)
+  expect_equal(nrow(x), 16L); expect_true(all(x$reason == "register")); expect_true(all(x$reason_text == "P-site register flag"))
+  expect_equal(attr(x, "n_selected"), 16L); expect_equal(attr(x, "n_eligible"), 0L)
+  expect_equal(stop_atlas_exclusion_summary(x), "16 selected, 16 excluded (P-site register flag 16), 0 eligible")
+  # mixed: used, protocol, and a selected library absent from the atlas
+  sel2 <- data.table::data.table(Run = c("a", "b", "c"), group = "g", study = c("s1", "s1", "s2"), inhibitor = "chx",
+                                 why = c("ok", "protocol", "low_depth"), used = c(TRUE, FALSE, FALSE))
+  y <- stop_atlas_exclusions(sel2, c("a", "b", "c", "d"))
+  expect_equal(sort(y$Run), c("b", "c", "d")); expect_equal(y[Run == "d"]$reason, "missing")
+  expect_equal(attr(y, "n_selected"), 4L); expect_equal(attr(y, "n_eligible"), 1L)
+  expect_equal(nrow(stop_atlas_exclusions(sel2[used == TRUE])), 0L)
+  expect_match(stop_atlas_exclusion_summary(stop_atlas_exclusions(sel2[used == TRUE])), "0 excluded \\(none\\), 1 eligible")
+})
+
+test_that("CSV provenance of a collection-wide tab does not list the selection", {
+  design <- sa_toy_design()
+  sub <- rc_subset(split(design$Run, design$group), "Homo sapiens")
+  coll <- stop_atlas_csv_provenance("genes", "pause_rel", "pause_rel", NULL, NULL, NULL, NULL)
+  expect_match(coll$normalisation, "collection-wide")
+  expect_null(coll$n_libraries); expect_null(coll$groups)
+  f <- withr::local_tempfile(fileext = ".csv")
+  rc_export_write_csv(data.table::data.table(gene = "A"), f, coll, extra = c(scope = stop_atlas_view_scope("genes")$export))
+  expect_true(any(grepl("^# scope: collection-wide, selection not applied", readLines(f))))
 })

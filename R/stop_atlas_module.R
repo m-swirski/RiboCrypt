@@ -12,6 +12,8 @@ site_atlas_css <- function() {
 .sa-three .sa-cap{font-size:0.78rem;color:#5d5c58;line-height:1.3;min-height:2.6em}
 .sa-estimator{background:#f6f5f2;border-left:3px solid #2a78d6;padding:6px 12px;font-size:0.84rem;margin:0 0 10px;max-width:980px;line-height:1.4;color:#3b3a37}
 .sa-estimator[open] summary{margin-bottom:4px}
+.sa-scope{display:inline-block;font-size:0.84rem;font-weight:600;padding:3px 10px;border-radius:12px;margin:0 0 8px;background:#eef3fb;color:#1f4f8f;border:1px solid #c9d9f0}
+.sa-scope.sa-coll{background:#f3efe6;color:#6a5316;border-color:#e0d4b4}
 .sa-headline{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 12px}
 .sa-headline .ca-tile{flex:1 1 210px;max-width:340px}
 .sa-headline .ca-tile .v{font-size:1.05rem}
@@ -73,6 +75,7 @@ stop_atlas_ui <- function(id = "stop_atlas", label = "Stop codons") {
       shiny::tags$details(class = "sa-estimator", shiny::tags$summary("How is this computed?"), stop_atlas_estimator_text()),
       shiny::uiOutput(ns("status")),
       shiny::uiOutput(ns("headline")),
+      shiny::uiOutput(ns("scope")),
       shiny::div(class = "ca-controls",
         shiny::selectInput(ns("group"), "Libraries", choices = c(`All selected libraries` = "__all__"), width = "260px"),
         shinyWidgets::radioGroupButtons(ns("pause_scale"), "Pause shown", size = "sm",
@@ -81,7 +84,9 @@ stop_atlas_ui <- function(id = "stop_atlas", label = "Stop codons") {
           shiny::selectInput(ns("quality"), "Quality filter", choices = rc_quality_choices(), selected = "standard", width = "220px"),
           shiny::checkboxInput(ns("elongation_only"), "Elongating ribosomes only (no drug, flash frozen or cycloheximide; no mito, disome, 40S)", TRUE))),
       views,
-      shiny::div(class = "ca-dl", shiny::downloadButton(ns("download"), "Download the shown table (csv)")),
+      shiny::div(class = "ca-dl", shiny::downloadButton(ns("download"), "Download the shown table (csv)"),
+                 shiny::checkboxInput(ns("show_exclusions"), "Show QC exclusions (libraries left out and why)", FALSE)),
+      shiny::conditionalPanel("input.show_exclusions", ns = ns, shiny::uiOutput(ns("exclusions_ui"))),
       shiny::tags$details(class = "ca-foot", shiny::tags$summary("Method, exclusions and limits"),
         shiny::p("One transcript per gene (canonical isoform in human, longest CDS otherwise), all mappers, stored P-site coverage of every",
                  "library. A terminating ribosome has the stop codon in its A site, so its P-site is on the last sense codon: the pause is",
@@ -151,9 +156,39 @@ stop_atlas_server <- function(id = "stop_atlas", subset = shiny::reactive(NULL),
       if (!is.null(grp) && !identical(grp, "__all__") && grp %in% s$group) s <- s[as.character(s$group) == grp]
       s
     }
-    need_runs <- function(s) shiny::validate(shiny::need(nrow(s) > 0, "No usable library in this selection."))
+    need_runs <- function(s) shiny::validate(shiny::need(nrow(s) > 0, "No usable library in this selection. Genes and Species are collection-wide; tick 'Show QC exclusions' below to see why libraries were left out."))
     contexts <- shiny::reactive(have()$classes)
     split_ok <- shiny::reactive(identical(have()$source, "product"))
+    # Scope of the shown tab: selection tabs state how many selected libraries are usable, Species and Genes state that the
+    # selection is not applied. Rendered from input$view with no dependence on the (possibly empty) selection (QA 2026-12-20).
+    scope_info <- shiny::reactive({
+      n_sel <- tryCatch(if (is.null(subset())) nrow(selection()) else length(unique(rc_subset_runs(subset()))), error = function(e) NA_integer_)
+      n_ok <- tryCatch(nrow(used()), error = function(e) NA_integer_)
+      stop_atlas_view_scope(input$view, n_sel, n_ok, tryCatch(organism(), error = function(e) NULL))
+    })
+    output$scope <- shiny::renderUI(shiny::div(class = paste("sa-scope", if (scope_info()$kind == "collection") "sa-coll"), scope_info()$badge))
+    exclusions <- shiny::reactive({
+      stop_atlas_exclusions(selection(), if (is.null(subset())) NULL else rc_subset_runs(subset()))
+    })
+    output$exclusions_ui <- shiny::renderUI({
+      x <- exclusions()
+      shiny::tagList(
+        shiny::div(class = "ca-note", stop_atlas_exclusion_summary(x), ". These libraries are left out of the Contexts, Ranked and Profile tabs;",
+                   "the Species and Genes tabs are collection-wide and do not use the selection."),
+        if (nrow(x)) rc_table_output(ns("exclusion_table")),
+        shiny::downloadButton(ns("download_exclusions"), "Download QC exclusions (csv)"))
+    })
+    output$exclusion_table <- rc_render_table(rc_table(exclusions()[, .(Run, Study = study, Group = group, Reason = reason_text)],
+                                                       selection = "none", page_length = if (is_phone) 10L else 15L))
+    output$download_exclusions <- shiny::downloadHandler(
+      filename = function() sprintf("RC_stop_codons_%s_QC_exclusions.csv", codon_atlas_org_key(organism())),
+      content = function(file) {
+        x <- exclusions()
+        prov <- stop_atlas_csv_provenance("contexts", pause_measure(), pause_measure(), collection(), subset(), meta(), NULL)
+        rc_export_write_csv(data.table::copy(x)[, reason_text := NULL], file, prov,
+                            extra = c(table = "QC exclusions (libraries left out of the selection views and why); not a result table",
+                                      reconciliation = stop_atlas_exclusion_summary(x)))
+      })
     output$status <- shiny::renderUI({
       if (is.null(collection())) return(NULL)
       if (switching()) return(rc_loading_note(sprintf("Loading the stop codon data of %s...", organism())))
@@ -299,6 +334,7 @@ stop_atlas_server <- function(id = "stop_atlas", subset = shiny::reactive(NULL),
       g <- genes()
       if (is.null(g)) return(rc_empty_state("The readthrough gene table is not built for this species yet.", icon = "dna"))
       shiny::tagList(
+        shiny::div(class = "sa-scope sa-coll", stop_atlas_view_scope("genes", organism = organism())$badge),
         shiny::div(class = "ca-note", sprintf("%s genes are readthrough candidates out of %s with a testable 3' UTR window.",
                                                 format(sum(g$candidate), big.mark = ","), format(nrow(g), big.mark = ",")),
           "Collection-wide (pooled quality-filtered elongation libraries of each study; the selection is not applied). A study is tested for a gene",
@@ -345,15 +381,18 @@ stop_atlas_server <- function(id = "stop_atlas", subset = shiny::reactive(NULL),
         genes = genes())
     })
     output$download <- shiny::downloadHandler(
-      filename = function() sprintf("RC_stop_codons_%s_%s.csv", codon_atlas_org_key(organism()), input$view %||% "contexts"),
+      filename = function() sprintf("RC_stop_codons_%s_%s_%s.csv", codon_atlas_org_key(organism()), input$view %||% "contexts", scope_info()$tag),
       content = function(file) {
         d <- data.table::copy(shown_table())
         num <- vapply(d, is.double, logical(1))
         for (j in names(d)[num]) data.table::set(d, j = j, value = signif(d[[j]], 5))
         # "# key: value" lines: scale / normalisation, collection, RiboCrypt version (QA 2026-12-12 #14)
         view <- input$view %||% "contexts"
-        rc_export_write_csv(d, file, stop_atlas_csv_provenance(view, pause_measure(), ranked_measure(), collection(), subset(),
-                                                               meta(), used()$Run))
+        coll <- scope_info()$kind == "collection"
+        # collection-wide tabs: no subset / library counts in the header, so a zero-library selection cannot be read as their scope
+        rc_export_write_csv(d, file, stop_atlas_csv_provenance(view, pause_measure(), ranked_measure(), collection(),
+                                                               if (!coll) subset(), meta(), if (!coll) used()$Run),
+                            extra = c(scope = scope_info()$export, view = view))
       })
     # QA-13: the pause scale (Absolute / Relative) travels with the share link and is restored from it
     shiny::observeEvent(request(), {

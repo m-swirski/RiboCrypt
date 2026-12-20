@@ -342,6 +342,71 @@ site_atlas_selection_counts <- function(sel, n_selected = nrow(sel)) {
     missing = max(n_selected - nrow(sel), 0L))
 }
 
+#' Scope of a stop codon page tab: does the selection apply to what is shown and exported?
+#'
+#' Contexts / Ranked / Profile are computed on the usable libraries of the selection; Species and Genes are
+#' collection-wide and never use it. The badge text, the export header line and the file name tag all come from here,
+#' so the visible panel and the download cannot disagree (QA 2026-12-20).
+#' @param view tab value: contexts, ranked, profile, species or genes
+#' @param n_selected,n_used libraries of the selection and how many are usable (selection tabs)
+#' @param organism character or NULL, species name for the collection label
+#' @return list(kind = "selection" | "collection", badge, export, tag)
+#' @keywords internal
+stop_atlas_view_scope <- function(view, n_selected = NA_integer_, n_used = NA_integer_, organism = NULL) {
+  view <- view %||% "contexts"
+  tab <- c(contexts = "Contexts", ranked = "Ranked", profile = "Profile", species = "Species", genes = "Genes")[[view]] %||% view
+  if (view %in% c("species", "genes")) {
+    common <- c("Homo sapiens" = "human", "Mus musculus" = "mouse")
+    org <- if (length(organism) && !is.na(organism[1]) && nzchar(organism[1])) unname(common[organism[1]]) else NA_character_
+    if (length(organism) && is.na(org) && !is.na(organism[1]) && nzchar(organism[1])) org <- organism[1]
+    what <- if (view == "genes") paste0("whole ", if (!is.na(org)) paste0(org, " "), "collection") else "all organisms with a stop codon atlas"
+    return(list(kind = "collection", badge = sprintf("%s: %s (selection not applied)", tab, what),
+                export = "collection-wide, selection not applied", tag = "collection-wide"))
+  }
+  frac <- if (is.na(n_selected) || is.na(n_used)) "selected libraries" else sprintf("%d/%d selected libraries usable", n_used, n_selected)
+  list(kind = "selection", badge = sprintf("%s: %s", tab, frac),
+       export = sprintf("selection, %s", if (is.na(n_selected) || is.na(n_used)) "libraries used after the filters" else
+                          sprintf("%d of %d selected libraries usable", n_used, n_selected)), tag = "selection")
+}
+
+#' Reasons a selected library is not used by the stop codon page, in words
+#' @keywords internal
+stop_atlas_exclusion_reasons <- function() {
+  c(register = "P-site register flag", frame = "frame 0 is not the best frame", low_depth = "low depth (fewer than 5,000 P-sites in the stop windows or quality filter)",
+    grade = "quality grade filter", protocol = "not elongating ribosomes (drug, mito, disome or 40S)",
+    missing = "not in the stop codon atlas of this collection")
+}
+
+#' QC exclusion table of the stop / readthrough summaries: one row per selected library that is not used
+#' @param sel site_atlas_selection()
+#' @param selected_runs character, Runs of the selection (to find libraries absent from the atlas) or NULL
+#' @return data.table(Run, study, group, reason, reason_text), plus attributes n_selected, n_eligible
+#' @keywords internal
+stop_atlas_exclusions <- function(sel, selected_runs = NULL) {
+  sel <- data.table::as.data.table(sel)
+  rs <- stop_atlas_exclusion_reasons()
+  out <- sel[used == FALSE, .(Run = as.character(Run), study = as.character(study), group = as.character(group), reason = as.character(why))]
+  if (!is.null(selected_runs)) {
+    gone <- setdiff(unique(as.character(selected_runs)), as.character(sel$Run))
+    if (length(gone)) out <- rbind(out, data.table::data.table(Run = gone, study = NA_character_, group = NA_character_, reason = "missing"))
+  }
+  out[, reason_text := unname(rs[reason])]
+  out[is.na(reason_text), reason_text := reason]
+  n_sel <- if (is.null(selected_runs)) nrow(sel) else length(unique(as.character(selected_runs)))
+  data.table::setattr(out, "n_selected", n_sel)
+  data.table::setattr(out, "n_eligible", sum(sel$used))
+  out[]
+}
+
+#' One-line reconciliation of a QC exclusion table: selected = excluded per reason + eligible
+#' @param x stop_atlas_exclusions()
+#' @keywords internal
+stop_atlas_exclusion_summary <- function(x) {
+  n_sel <- attr(x, "n_selected") %||% nrow(x); n_ok <- attr(x, "n_eligible") %||% 0L
+  per <- if (nrow(x)) paste(sprintf("%s %d", unname(stop_atlas_exclusion_reasons()[names(table(x$reason))]), as.integer(table(x$reason))), collapse = "; ") else "none"
+  sprintf("%d selected, %d excluded (%s), %d eligible", n_sel, nrow(x), per, n_ok)
+}
+
 #' Summary table of one measure for the classes of the page
 #' @param values stop_atlas_values()
 #' @param measure name of a matrix in `values`

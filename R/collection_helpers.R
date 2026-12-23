@@ -43,7 +43,9 @@ load_collection_read <- function(path, grl = attr(path, "range"), columns = NULL
     if (!subset_defined) stop("When path is index, grl must be a defined GRangesList")
     avoid_lapply_speedup <- length(columns) > 3000 & widthPerGroup(grl) < 4e4
     if (avoid_lapply_speedup) {
-      table <- coverageByTranscriptFST(grl, path, NULL)[[1]][, ..columns]
+      table <- coverageByTranscriptFST(grl, path, NULL)[[1]]
+      # The full read is a fresh table: subset (a full copy) only when the requested columns differ.
+      if (!identical(as.character(columns), names(table))) table <- table[, ..columns]
     } else table <- coverageByTranscriptFST(grl, path, columns)[[1]]
   } else table <- fst::read_fst(path, as.data.table = TRUE)
   table

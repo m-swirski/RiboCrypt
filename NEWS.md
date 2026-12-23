@@ -1,5 +1,11 @@
 # RiboCrypt 1.15.8 (app v2 phase 2, unreleased)
 
+## Collection reads: no redundant full-table copy (2026-12-23)
+
+* `load_collection_read()`: wide reads (> 3,000 libraries) read every column and subset with `[, ..columns]`, a full
+  copy even when the request is all columns in file order (20-25% of a warm one-gene read: ATF4 x 6,827 libraries
+  0.11 s + 0.03 s, TTN 6.8 s + 1.7 s). The copy is now skipped in that case; output is unchanged.
+
 ## Data > Genomes: standardized genome metadata and GO support (2026-12-18)
 
 * New stored table `<ref>/genome_metadata/genome_metadata.csv` (R/genome_metadata.R, built by

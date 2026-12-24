@@ -25,6 +25,15 @@ rc_flow_server <- function(input, output, session, v2, metadata = NULL, all_exp 
 #' @keywords internal
 rc_flow_js <- function() {
   "if (!window.rcFlowBound) { window.rcFlowBound = true;
+  document.addEventListener('shown.bs.tab', function(e){
+    var a = e.target; if (!a || !a.closest || !a.closest('#navbarID')) return;
+    setTimeout(function(){
+      document.querySelectorAll('#navbarID .dropdown-menu.show').forEach(function(m){
+        var t = m.parentElement && m.parentElement.querySelector('.dropdown-toggle');
+        if (t && t.getAttribute('aria-expanded') === 'true') return;
+        m.classList.remove('show'); });
+    }, 0);
+  });
   // Shiny 1.14 client: every setInputValue of a tick queues its own send, so N inputs set together give one message
   // with data and N - 1 messages with an empty data object (bursts of 20 on the Heatmap page). An empty update changes
   // nothing on the server except an empty flush cycle: it is not sent. (This script is inserted after the session

@@ -342,6 +342,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       })
       rank_issues_sent <- rc_output_memory()
       output$rank_issues <- renderUI({
+        rc_output_begin(rank_issues_sent)
         issues <- rank_issues()
         rc_output_changed(rank_issues_sent, if (!length(issues)) NULL else
           div(class = "alert alert-warning mega-rank-issues", role = "alert",

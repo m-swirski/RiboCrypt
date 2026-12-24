@@ -202,6 +202,7 @@ rc_megabrowser_arrival_server <- function(input, output, session, df, subset, re
   shiny::observe({ g <- rc_context_gene_label(input$gene); if (!is.null(g)) gene_label(g) })
   arrival_sent <- rc_output_memory()
   output$rc_arrival <- shiny::renderUI({
+    rc_output_begin(arrival_sent)
     rc_output_changed(arrival_sent, rc_arrival_html())
   })
   rc_arrival_html <- function() {

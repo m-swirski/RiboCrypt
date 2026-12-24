@@ -210,6 +210,7 @@ rc_context_bar_js <- function() {
 rc_context_bar_server <- function(input, output, session, v2, gene_index = NULL) {
   selection_sent <- rc_output_memory()
   output$rc_ctx_selection <- shiny::renderUI({
+    rc_output_begin(selection_sent)
     # QA-05/06/07: on Tracks, the subset it draws (when it is not the selection)
     shown <- if (identical(input$navbarID, "browser") && shiny::is.reactive(v2$tracks_subset)) v2$tracks_subset()
     rc_output_changed(selection_sent, rc_context_bar_content(rc_context_model(v2$collection(), v2$subset(), shown = shown)))
@@ -234,6 +235,7 @@ rc_context_bar_server <- function(input, output, session, v2, gene_index = NULL)
   shiny::observeEvent(input$navbarID, if (!is.null(shown_input())) take(shown_input()))
   gene_sent <- rc_output_memory()
   output$rc_ctx_gene <- shiny::renderUI({
+    rc_output_begin(gene_sent)
     g <- v2$gene()
     rc_output_changed(gene_sent, if (is.null(g)) NULL else
       tags$span(class = "rc-ctx-gene", title = paste("Current gene:", g$id), shiny::icon("dna"), tags$strong(g$label)))

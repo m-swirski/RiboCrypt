@@ -176,11 +176,38 @@ rc_translon_preload <- function(all_exp, browser_options, atlas = TRUE, ortholog
 #' @return invisible(number of ortholog pairs), 0 without an ortholog table
 #' @keywords internal
 rc_translon_ortholog_prerender <- function(df, browser_options) {
+  s <- new.env(parent = emptyenv())
+  rc_init_run_steps(rc_translon_ortholog_prerender_steps(function() df, browser_options, s))
+  invisible(s$n %||% 0L)
+}
+
+#' Steps of rc_translon_ortholog_prerender() (rc_init_step(steps =)): the ortholog table, then the gene classes
+#' of one ortholog species per step
+#' @param df_fun function() returning the ORFik experiment of the translon species (called by the first step)
+#' @param browser_options app browser options
+#' @param state environment: `n` = number of ortholog pairs (0 without an ortholog table) after the first step
+#' @return rc_init_steps() list (the first step adds the species steps)
+#' @keywords internal
+rc_translon_ortholog_prerender_steps <- function(df_fun, browser_options, state = new.env(parent = emptyenv())) {
+  rc_init_steps(function() {
+    state$n <- 0L
+    df <- df_fun()  # evaluated here: inside an S4 dispatch an rc_init_unavailable() would be rewrapped as an error
+    plan <- rc_translon_ortholog_plan(df, browser_options)
+    if (is.null(plan)) return(NULL)
+    state$n <- plan$n
+    rc_init_steps(lapply(plan$paths, function(p) function() { try(translon_species_gene_classes(p), silent = TRUE); NULL }))
+  })
+}
+
+#' First part of rc_translon_ortholog_prerender(): ortholog table (cached) and the translon tables of its species
+#' @return NULL without an ortholog table, else list(n = ortholog pairs, paths = translon tables of the species)
+#' @keywords internal
+rc_translon_ortholog_plan <- function(df, browser_options) {
   organism <- as.character(BiocGenerics::organism(df))
   coll <- tryCatch(rc_read_experiment(browser_options[["default_experiment_meta"]], validate = FALSE), error = function(e) NULL)
   src <- ortholog_table_source(if (!is.null(coll)) rc_collection_dir(coll))
   orth <- if (!is.null(src)) ortholog_table_option(src)
-  if (is.null(orth) || !nrow(orth)) return(invisible(0L))
+  if (is.null(orth) || !nrow(orth)) return(NULL)
   info <- ortholog_table_info(src)
   if (!is.null(info)) rc_init_note(paste0(
     if (identical(info$source, "precomputed")) "precomputed" else
@@ -189,6 +216,5 @@ rc_translon_ortholog_prerender <- function(df, browser_options) {
   tables <- translon_atlas_tables(dirname(refFolder(df)))
   # plain vector scan (~0.2 s): a data.table subset on organism_a alone would build a second index (~2 s)
   targets <- unique(orth$organism_b[orth$organism_a == ortholog_norm_organism(organism)])
-  for (p in tables$path[ortholog_norm_organism(tables$organism) %in% targets]) try(translon_species_gene_classes(p), silent = TRUE)
-  invisible(nrow(orth))
+  list(n = nrow(orth), paths = tables$path[ortholog_norm_organism(tables$organism) %in% targets])
 }

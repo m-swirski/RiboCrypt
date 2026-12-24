@@ -238,7 +238,8 @@ RiboCrypt_app <- function(
     rc_init_note_activity()  # deferred start-up pre-renders wait while a visitor is served (rc_init_queue_wait())
     session$onFlushed(rc_init_note_activity, once = FALSE)
     experimental_session_init(session, experimental_unlock)
-    rc_first_render_gate(input, session)  # prewarms of hidden pages wait for the landing tab's first render
+    # prewarms of hidden pages wait for the landing tab's first render; so do the deferred start-up pre-renders
+    rc_init_session_start(session, rc_first_render_gate(input, session))
     rc_plotly_session_load(session, isTRUE(nrow(all_exp_meta) > 0L) && !isTRUE(as.logical(browser_options[["plot_on_start"]])))
     reactive_url(home_enabled)
     org_and_study_changed_checker(input, output, session)

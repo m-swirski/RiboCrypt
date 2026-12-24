@@ -254,10 +254,14 @@ rc_init_clock <- function(mark = NULL) {
 #' @param defer logical, run when the event loop starts (later::later, after "Listening") instead of now
 #' @param critical logical, let errors through (set-up steps the app cannot start without); otherwise an
 #'  error is logged as "failed" and NULL is returned
+#' @param steps NULL, or (instead of `expr`) a list of functions run in order, sharing state through their
+#'  environment. Deferred, each one runs in its own queue turn (a visitor's request is served between two
+#'  of them, rc_init_run_queue()); the item logs one line after the last one. A step may return
+#'  rc_init_steps(...) to add steps right after itself. The first unavailable / failed step ends the item.
 #' @return the value of `expr` (invisibly), NULL when skipped, not available, failed or deferred
 #' @keywords internal
 rc_init_step <- function(label = NULL, expr, item = NULL, verb = NULL, enabled = NULL, unavailable = NULL,
-                         defer = FALSE, critical = FALSE) {
+                         defer = FALSE, critical = FALSE, steps = NULL) {
   if (!is.null(item)) {
     items <- rc_prerender_items()
     i <- match(item, items$item)
@@ -286,9 +290,38 @@ rc_init_step <- function(label = NULL, expr, item = NULL, verb = NULL, enabled =
     else rc_init_log_add(label, out$status, seconds, out$detail, verb = verb, item = key)
     invisible(out$value)
   }
+  if (!is.null(steps) && !isTRUE(defer)) delayedAssign("expr", rc_init_run_steps(steps))
   if (!isTRUE(defer)) return(run())
   .rc_init$pending <- (.rc_init$pending %||% 0L) + 1L
   generation <- .rc_init$generation
+  if (!is.null(steps)) {
+    # one queue turn per step; the clock and the note add up over the turns
+    acc <- new.env(parent = emptyenv()); acc$seconds <- 0; acc$note <- NULL
+    turn <- function(i) function() {
+      if (!identical(generation, .rc_init$generation)) return(invisible(NULL))
+      mark <- rc_init_clock()
+      saved_note <- .rc_init$note; .rc_init$note <- acc$note
+      out <- tryCatch({
+        more <- if (i <= length(steps)) steps[[i]]()
+        if (inherits(more, "rc_init_steps")) steps <<- append(steps, unclass(more), after = i)
+        NULL
+      }, rc_init_unavailable = function(e) list(status = "unavailable", detail = conditionMessage(e)),
+         error = function(e) list(status = "failed", detail = conditionMessage(e)))
+      acc$note <- .rc_init$note; .rc_init$note <- saved_note
+      acc$seconds <- acc$seconds + rc_init_clock(mark)
+      if (is.null(out) && i < length(steps)) {
+        rc_init_defer(turn(i + 1L), front = TRUE)  # next step of this item before the other items
+        return(invisible(NULL))
+      }
+      if (is.null(out)) rc_init_log_add(label, "done", acc$seconds, detail = acc$note %||% "", verb = verb, item = key)
+      else rc_init_log_add(label, out$status, acc$seconds, out$detail, verb = verb, item = key)
+      .rc_init$pending <- max(0L, (.rc_init$pending %||% 1L) - 1L)
+      rc_init_log_total()
+      invisible(NULL)
+    }
+    rc_init_defer(turn(1L))
+    return(invisible(NULL))
+  }
   rc_init_defer(function() {
     if (!identical(generation, .rc_init$generation)) return(invisible(NULL))  # another app was built since
     run()
@@ -296,6 +329,30 @@ rc_init_step <- function(label = NULL, expr, item = NULL, verb = NULL, enabled =
     rc_init_log_total()
   })
   invisible(NULL)
+}
+
+#' Steps of a start-up item (rc_init_step(steps =)): a list of functions; a step returning this adds them after itself
+#' @param ... functions, or one list of functions
+#' @return list of class "rc_init_steps"
+#' @keywords internal
+rc_init_steps <- function(...) {
+  x <- list(...)
+  if (length(x) == 1L && is.list(x[[1L]]) && !is.function(x[[1L]])) x <- x[[1L]]
+  structure(unname(x), class = "rc_init_steps")
+}
+
+#' Run the steps of a start-up item in one go (not deferred, or outside the app): steps added by a step run too
+#' @param steps list of functions (rc_init_steps())
+#' @return the value of the last step, invisibly
+#' @keywords internal
+rc_init_run_steps <- function(steps) {
+  steps <- unclass(steps); i <- 1L; value <- NULL
+  while (i <= length(steps)) {
+    value <- steps[[i]]()
+    if (inherits(value, "rc_init_steps")) { steps <- append(steps, unclass(value), after = i); value <- NULL }
+    i <- i + 1L
+  }
+  invisible(value)
 }
 
 # Queue of deferred start-up items, shared by all apps of the process (an item of a replaced app returns
@@ -309,10 +366,11 @@ rc_init_step <- function(label = NULL, expr, item = NULL, verb = NULL, enabled =
 #' arrived meanwhile (page, websocket, session start) is served between two items instead of after all of
 #' them. With delay 0, later::run_now() runs the next item before the waiting request.
 #' @param fn function()
+#' @param front logical, run before the queued items (the next step of the item that is running)
 #' @return invisible(NULL)
 #' @keywords internal
-rc_init_defer <- function(fn) {
-  .rc_init_queue$items <- c(.rc_init_queue$items, list(fn))
+rc_init_defer <- function(fn, front = FALSE) {
+  .rc_init_queue$items <- if (isTRUE(front)) c(list(fn), .rc_init_queue$items) else c(.rc_init_queue$items, list(fn))
   if (!isTRUE(.rc_init_queue$scheduled)) {
     .rc_init_queue$scheduled <- TRUE
     later::later(rc_init_run_queue, delay = 0)
@@ -344,9 +402,82 @@ rc_activity_route <- function(app) {
   handler <- app$httpHandler
   app$httpHandler <- function(req) {
     rc_init_note_activity()
+    if (identical(req$REQUEST_METHOD, "GET") && (req$PATH_INFO %||% "/") %in% c("/", "")) rc_init_note_page()
     handler(req)
   }
   app
+}
+
+#' Note a page request ("/"): the deferred start-up queue waits until a session of this visitor has started
+#'
+#' Between the page response and the websocket the browser loads and runs the scripts (Plotly, Shiny; 1-3 s),
+#' with no request reaching R (static assets are served by httpuv's own thread). A pre-render started in that gap
+#' delayed the visitor's session start and so the first click. A noted page is dropped when a session starts
+#' (rc_init_session_start()) or after `options(RiboCrypt.deferred_page_wait = 10)` seconds.
+#' @param now rc_init_now()
+#' @return invisible(NULL)
+#' @keywords internal
+rc_init_note_page <- function(now = rc_init_now()) {
+  .rc_init_queue$pages <- c(.rc_init_queue$pages, now)
+  invisible(NULL)
+}
+
+#' Track a new session for the deferred start-up queue: the queue waits while it lands
+#'
+#' The session is "landing" from its start until its first-render gate opens (rc_first_render_gate(): the landing
+#' tab has rendered and the client was idle for 0.5 s), at most `options(RiboCrypt.deferred_landing_max = 15)`
+#' seconds, and for `options(RiboCrypt.deferred_landing_grace = 3)` seconds after that (the visitor's first
+#' click usually comes within seconds of the landing page). It also drops the oldest noted page request.
+#' @param session shiny session (NULL: only the page is dropped)
+#' @param gate rc_first_render_gate() of the session, or NULL
+#' @param now rc_init_now()
+#' @return invisible(NULL)
+#' @keywords internal
+rc_init_session_start <- function(session = NULL, gate = NULL, now = rc_init_now()) {
+  if (length(.rc_init_queue$pages)) .rc_init_queue$pages <- .rc_init_queue$pages[-1L]
+  if (is.null(session)) return(invisible(NULL))
+  token <- session$token %||% paste0("s", now)
+  if (is.null(.rc_init_queue$landing)) .rc_init_queue$landing <- new.env(parent = emptyenv())
+  land <- .rc_init_queue$landing
+  assign(token, c(start = now, landed = NA_real_), envir = land)
+  if (!is.null(gate)) {
+    landed <- function() if (exists(token, envir = land, inherits = FALSE))
+      assign(token, c(start = now, landed = rc_init_now()), envir = land)
+    if (isTRUE(gate$open)) landed() else gate$waiters <- c(gate$waiters, list(landed))
+  }
+  if (is.function(session$onSessionEnded))
+    session$onSessionEnded(function() if (exists(token, envir = land, inherits = FALSE)) rm(list = token, envir = land))
+  invisible(NULL)
+}
+
+#' Seconds the deferred queue should wait for visitors that are arriving (page served, no session yet) or
+#' landing (rc_init_session_start()); 0 when none
+#' @param now rc_init_now()
+#' @return numeric(1)
+#' @keywords internal
+rc_init_visitor_wait <- function(now = rc_init_now()) {
+  num <- function(name, default) {
+    v <- suppressWarnings(as.numeric(getOption(name, default)))
+    if (length(v) != 1L || is.na(v) || v < 0) 0 else v
+  }
+  page_wait <- num("RiboCrypt.deferred_page_wait", 10)
+  landing_max <- num("RiboCrypt.deferred_landing_max", 15)
+  grace <- num("RiboCrypt.deferred_landing_grace", 3)
+  wait <- 0
+  pages <- .rc_init_queue$pages
+  if (length(pages)) {
+    pages <- pages[now - pages < page_wait]
+    .rc_init_queue$pages <- pages
+    if (length(pages)) wait <- max(wait, min(pages) + page_wait - now)
+  }
+  land <- .rc_init_queue$landing
+  if (!is.null(land)) for (token in ls(land, all.names = TRUE)) {
+    s <- get(token, envir = land, inherits = FALSE)
+    left <- if (is.na(s[["landed"]])) s[["start"]] + landing_max - now else s[["landed"]] + grace - now
+    if (left > 0) wait <- max(wait, left)
+    else if (!is.na(s[["landed"]]) || now - s[["start"]] >= landing_max) rm(list = token, envir = land)
+  }
+  wait
 }
 
 #' Seconds the deferred queue should still wait for a quiet moment (0 = run the next item now)
@@ -357,16 +488,17 @@ rc_init_queue_wait <- function(now = Sys.time()) {
   quiet <- suppressWarnings(as.numeric(getOption("RiboCrypt.deferred_quiet", 2)))
   max_wait <- suppressWarnings(as.numeric(getOption("RiboCrypt.deferred_max_wait", 30)))
   if (length(quiet) != 1L || is.na(quiet) || quiet <= 0) return(0)
+  # visitors arriving or landing (rc_init_note_page(), rc_init_session_start()), then the quiet rule
+  visitors <- rc_init_visitor_wait()
   last <- .rc_init_queue$activity
-  if (is.null(last)) return(0)
-  since <- as.numeric(difftime(now, last, units = "secs"))
-  if (since >= quiet) { .rc_init_queue$waiting_since <- NULL; return(0) }
+  since <- if (is.null(last)) Inf else as.numeric(difftime(now, last, units = "secs"))
+  if (since >= quiet && visitors <= 0) { .rc_init_queue$waiting_since <- NULL; return(0) }
   if (is.null(.rc_init_queue$waiting_since)) .rc_init_queue$waiting_since <- now
   if (!is.na(max_wait) && as.numeric(difftime(now, .rc_init_queue$waiting_since, units = "secs")) >= max_wait) {
     .rc_init_queue$waiting_since <- NULL
     return(0)
   }
-  quiet - since
+  max(quiet - since, visitors)
 }
 
 rc_init_run_queue <- function() {

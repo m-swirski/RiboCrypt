@@ -510,14 +510,33 @@ census_species_plots <- function(metadata, species, by, collections, phone = FAL
 census_prerender <- function(metadata, experiments = NULL, collections = character(), by_default = "TISSUE",
                              ns_prefix = "census-") {
   t0 <- Sys.time()
-  metadata <- data.table::as.data.table(metadata)
-  key <- census_key(metadata, experiments)
-  for (phone in c(FALSE, TRUE)) {
-    d <- census_default_plots(metadata, experiments, phone, ns_prefix)
-    sp <- d$tabs$species$species[1]
-    if (!is.na(sp)) census_species_plots(metadata, sp, by_default, collections, phone, ns_prefix, key)
-  }
+  rc_init_run_steps(census_prerender_steps(metadata, experiments, collections, by_default, ns_prefix))
   invisible(as.numeric(Sys.time() - t0, units = "secs"))
+}
+
+#' Steps of census_prerender() (rc_init_step(steps =)): tables + desktop plots, desktop species panel, phone
+#' plots, phone species panel; the deferred start-up item runs one per queue turn
+#' @inheritParams census_prerender
+#' @return rc_init_steps() list
+#' @keywords internal
+census_prerender_steps <- function(metadata, experiments = NULL, collections = character(), by_default = "TISSUE",
+                                   ns_prefix = "census-") {
+  s <- new.env(parent = emptyenv())
+  prep <- function() {
+    s$metadata <- data.table::as.data.table(metadata)
+    s$key <- census_key(s$metadata, experiments)
+    NULL
+  }
+  default <- function(phone) function() {
+    s$d <- census_default_plots(s$metadata, experiments, phone, ns_prefix)
+    NULL
+  }
+  species <- function(phone) function() {
+    sp <- s$d$tabs$species$species[1]
+    if (!is.na(sp)) census_species_plots(s$metadata, sp, by_default, collections, phone, ns_prefix, s$key)
+    NULL
+  }
+  rc_init_steps(prep, default(FALSE), species(FALSE), default(TRUE), species(TRUE))
 }
 
 #' Distinct runs, species and studies of a metadata scope (QA 2026-12-14 #18)

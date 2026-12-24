@@ -21,16 +21,24 @@ rc_app_prerender <- function(all_exp, all_exp_meta, metadata, browser_options) {
   rc_init_step(item = "translon_atlas", defer = TRUE, expr = rc_translon_atlas_prerender(all_exp, browser_options))
   rc_init_step(item = "translon_atlas_views", defer = TRUE,
                expr = rc_translon_atlas_prerender(all_exp, browser_options, views = "extra"))
-  rc_init_step(item = "qc", unavailable = no_collection, defer = TRUE, expr = qc_prerender(collection))
+  # QC, ortholog table and Atlas in numbers run as steps (one queue turn each): a visitor waits for one step
+  rc_init_step(item = "qc", unavailable = no_collection, defer = TRUE,
+               steps = if (is.null(no_collection)) qc_prerender_steps(collection))
   rc_init_step(item = "qc_collection", unavailable = no_collection, defer = TRUE,
-               expr = qc_prerender(collection, tabs = "collection"))
+               steps = if (is.null(no_collection)) qc_prerender_steps(collection, tabs = "collection"))
   # Ortholog table + gene classes of the ortholog species (Translon card conservation, Orthologs page, gene card)
-  rc_init_step(item = "translon_orthologs", defer = TRUE, expr = {
-    sp <- translon_request_experiment(NULL, predicted_translons_experiments(all_exp)$name)
-    if (is.null(sp)) rc_init_unavailable("no species with a translon table")
-    if (!rc_translon_ortholog_prerender(rc_read_experiment(sp, validate = FALSE), browser_options))
-      rc_init_unavailable("no ortholog table (<collection>/app_products/ortholog_table.fst or options(RiboCrypt.ortholog_table))")
-  })
+  orth_state <- new.env(parent = emptyenv())
+  rc_init_step(item = "translon_orthologs", defer = TRUE, steps = c(
+    rc_translon_ortholog_prerender_steps(function() {
+      sp <- translon_request_experiment(NULL, predicted_translons_experiments(all_exp)$name)
+      if (is.null(sp)) rc_init_unavailable("no species with a translon table")
+      rc_read_experiment(sp, validate = FALSE)
+    }, browser_options, orth_state),
+    function() {
+      if (!isTRUE(orth_state$n > 0))
+        rc_init_unavailable("no ortholog table (<collection>/app_products/ortholog_table.fst or options(RiboCrypt.ortholog_table))")
+      NULL
+    }))
   # All-species ortholog index (R/ortholog_species_index.R, ~2 s): species with an ortholog of a gene, fast loci
   rc_init_step(item = "ortholog_index", defer = TRUE, expr = {
     if (is.null(ortholog_species_index_read()))
@@ -38,7 +46,7 @@ rc_app_prerender <- function(all_exp, all_exp_meta, metadata, browser_options) {
   })
   # Atlas in numbers: tables and default plots (desktop and phone), shared by all sessions
   rc_init_step(item = "census", unavailable = no_metadata, defer = TRUE,
-               expr = census_prerender(metadata, all_exp, all_exp_meta$name))
+               steps = census_prerender_steps(metadata, all_exp, all_exp_meta$name))
   # Translons page data of the default species (prepared table, default filter set, card conservation)
   rc_init_step(item = "translon_table", defer = TRUE, expr = {
     if (is.null(rc_translon_preload(all_exp, browser_options, atlas = FALSE, orthologs = FALSE, catch = FALSE)))
@@ -86,31 +94,48 @@ rc_translon_atlas_prerender <- function(all_exp, browser_options, views = c("def
 #' @return invisible(number of libraries)
 #' @keywords internal
 qc_prerender <- function(collection, tabs = c("library", "collection")) {
+  steps <- qc_prerender_steps(collection, tabs)
+  rc_init_run_steps(steps)
+  invisible(attr(steps, "state")$n)
+}
+
+#' Steps of qc_prerender() (rc_init_step(steps =)): the deferred start-up item runs one per queue turn, so a
+#' visitor waits for at most one step (~0.1-1.5 s) instead of the whole page (~4 s)
+#' @inheritParams qc_prerender
+#' @return rc_init_steps() list; attribute "state" (environment) holds n (number of libraries) after the first step
+#' @keywords internal
+qc_prerender_steps <- function(collection, tabs = c("library", "collection")) {
   tabs <- match.arg(tabs)
-  df <- rc_read_experiment(collection, validate = FALSE)
-  d <- qc_collection_data(df)
-  if (!nrow(d$table)) rc_init_unavailable(paste(collection, "has no libraries"))
-  if (is.null(qc_library_table()) && !identical(d$source, "frames"))
-    rc_init_unavailable("no library QC table (options(RiboCrypt.library_qc)) and no collection frame table")
-  dir <- rc_collection_dir(df)
-  run <- rc_qc_example_run(d$table, NULL) %||% d$table$Run[1]
-  study_runs <- d$table[study == d$table[Run == run]$study[1]]$Run
+  s <- new.env(parent = emptyenv())
   quiet <- function(expr) try(expr, silent = TRUE)
-  if (tabs == "library") {
-    study <- qc_runs_data(d, study_runs)
-    quiet(qc_collection_matrices(d, "all"))
-    quiet(qc_register_lengths()); quiet(qc_reshift_log()); quiet(qc_cell_identity())
-    quiet(qc_motif_profile(dir, "TIS", study_runs, c(-30L, 60L)))
-    quiet(qc_motif_band(dir, "TIS", c(-30L, 60L)))
-    quiet(qc_read_lengths_raw(study$table[Run == run]$study_dir, run))
-    quiet(qc_prerender_outputs(df, run))
-  } else {
-    quiet(qc_collection_matrices(d, "unique"))
-    quiet(qc_motif_profile(dir, "TTS", study_runs, c(-60L, 30L)))
-    quiet(qc_motif_band(dir, "TTS", c(-60L, 30L)))
-    quiet(qc_gene_annotation(df))
+  setup <- function() {
+    df <- rc_read_experiment(collection, validate = FALSE)
+    d <- qc_collection_data(df)
+    if (!nrow(d$table)) rc_init_unavailable(paste(collection, "has no libraries"))
+    if (is.null(qc_library_table()) && !identical(d$source, "frames"))
+      rc_init_unavailable("no library QC table (options(RiboCrypt.library_qc)) and no collection frame table")
+    run <- rc_qc_example_run(d$table, NULL) %||% d$table$Run[1]
+    study_runs <- d$table[study == d$table[Run == run]$study[1]]$Run
+    s$df <- df; s$d <- d; s$dir <- rc_collection_dir(df); s$run <- run; s$study_runs <- study_runs
+    s$n <- nrow(d$table)
+    NULL
   }
-  invisible(nrow(d$table))
+  steps <- if (tabs == "library") list(
+    setup,
+    function() { s$study <- qc_runs_data(s$d, s$study_runs); NULL },
+    function() { quiet(qc_collection_matrices(s$d, "all")); NULL },
+    function() { quiet(qc_register_lengths()); quiet(qc_reshift_log()); quiet(qc_cell_identity()); NULL },
+    function() { quiet(qc_motif_profile(s$dir, "TIS", s$study_runs, c(-30L, 60L))); NULL },
+    function() { quiet(qc_motif_band(s$dir, "TIS", c(-30L, 60L))); NULL },
+    function() { run <- s$run; quiet(qc_read_lengths_raw(s$study$table[Run == run]$study_dir, run)); NULL },
+    function() { quiet(qc_prerender_outputs(s$df, s$run)); NULL })
+  else list(
+    setup,
+    function() { quiet(qc_collection_matrices(s$d, "unique")); NULL },
+    function() { quiet(qc_motif_profile(s$dir, "TTS", s$study_runs, c(-60L, 30L))); NULL },
+    function() { quiet(qc_motif_band(s$dir, "TTS", c(-60L, 30L))); NULL },
+    function() { quiet(qc_gene_annotation(s$df)); NULL })
+  structure(rc_init_steps(steps), state = s)
 }
 
 #' Fill the shared Shiny cache (bindCache) with the default QC library panels

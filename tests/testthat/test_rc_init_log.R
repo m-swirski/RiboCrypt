@@ -253,9 +253,9 @@ test_that("rc_app_prerender: deferred items are queued shortest first; translon 
   seen <- character()
   testthat::local_mocked_bindings(
     rc_translon_atlas_prerender = function(all_exp, browser_options, views = "default") seen <<- c(seen, paste0("atlas_", views)),
-    qc_prerender = function(collection, tabs = "library") seen <<- c(seen, paste0("qc_", tabs[1])),
+    qc_prerender_steps = function(collection, tabs = "library") rc_init_steps(function() seen <<- c(seen, paste0("qc_", tabs[1]))),
     translon_request_experiment = function(...) { seen <<- c(seen, "orthologs"); NULL },
-    census_prerender = function(...) seen <<- c(seen, "census"),
+    census_prerender_steps = function(...) rc_init_steps(function() seen <<- c(seen, "census")),
     rc_translon_preload = function(...) { seen <<- c(seen, "translon_table"); 1 },
     rc_gene_card_preload = function(...) { seen <<- c(seen, "gene_card"); 1 })
   all_exp <- data.table::data.table(name = "all_merged-Homo_sapiens", organism = "Homo sapiens")
@@ -268,4 +268,42 @@ test_that("rc_app_prerender: deferred items are queued shortest first; translon 
   })
   expect_identical(seen, c("atlas_default", "atlas_extra", "qc_library", "qc_collection", "orthologs", "census",
                            "translon_table", "gene_card"))
+})
+
+test_that("an item with steps runs one step per queue turn, before the next item, and logs one line", {
+  clean()
+  suppressMessages(rc_init_log_start("default"))
+  order <- character()
+  suppressMessages({
+    rc_init_step("S", defer = TRUE, steps = rc_init_steps(
+      function() { order <<- c(order, "s1"); later::later(function() order <<- c(order, "request"), 0); NULL },
+      function() { order <<- c(order, "s2"); rc_init_steps(function() { order <<- c(order, "s2b"); NULL }) },
+      function() { rc_init_note("note"); order <<- c(order, "s3"); NULL }))
+    rc_init_step("T", order <- c(order, "T"), defer = TRUE)
+  })
+  suppressMessages(run_deferred(2))
+  expect_identical(order, c("s1", "request", "s2", "s2b", "s3", "T"))
+  tab <- rc_init_log_table()
+  expect_identical(tab[item == "S"]$status, "done")
+  expect_identical(tab[item == "S"]$detail, "note")
+  expect_identical(nrow(tab[item == "S"]), 1L)
+})
+
+test_that("an unavailable or failing step ends its item; not deferred, the steps run in one go", {
+  clean()
+  suppressMessages(rc_init_log_start("default"))
+  ran <- character()
+  suppressMessages({
+    rc_init_step("U", defer = TRUE, steps = list(function() rc_init_unavailable("nothing"), function() ran <<- c(ran, "U2")))
+    rc_init_step("F", defer = TRUE, steps = list(function() stop("boom"), function() ran <<- c(ran, "F2")))
+  })
+  suppressMessages(run_deferred(2))
+  expect_length(ran, 0L)
+  tab <- rc_init_log_table()
+  expect_identical(tab[item == "U"]$status, "unavailable")
+  expect_identical(tab[item == "F"]$detail, "boom")
+  v <- suppressMessages(rc_init_step("N", steps = list(function() ran <<- c(ran, "N1"),
+                                                       function() rc_init_steps(function() { ran <<- c(ran, "N2"); 7 }))))
+  expect_identical(ran, c("N1", "N2"))
+  expect_identical(v, 7)
 })

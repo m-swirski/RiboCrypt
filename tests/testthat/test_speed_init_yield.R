@@ -2,8 +2,10 @@
 
 local_queue_state <- function(env = parent.frame()) {
   q <- RiboCrypt:::.rc_init_queue
-  old <- list(activity = q$activity, waiting_since = q$waiting_since)
-  withr::defer({ q$activity <- old$activity; q$waiting_since <- old$waiting_since }, envir = env)
+  old <- list(activity = q$activity, waiting_since = q$waiting_since, pages = q$pages, landing = q$landing)
+  q$pages <- NULL; q$landing <- NULL
+  withr::defer({ q$activity <- old$activity; q$waiting_since <- old$waiting_since
+                 q$pages <- old$pages; q$landing <- old$landing }, envir = env)
   q
 }
 
@@ -73,4 +75,67 @@ test_that("every HTTP request of the app notes activity (the page request arrive
   expect_false(is.null(q$activity))
   src <- paste(deparse(body(RiboCrypt::RiboCrypt_app)), collapse = "\n")
   expect_match(src, "app <- rc_activity_route(app)", fixed = TRUE)
+})
+
+# Load-time round (a13, 2026-12-24): visitors that are arriving (page served, scripts loading, no session yet)
+# or landing (session started, landing tab not rendered yet) hold the queue too.
+
+mock_gate_session <- function(token = "tok1") {
+  s <- new.env(); s$token <- token; s$ended <- list()
+  s$onSessionEnded <- function(fn) s$ended <- c(s$ended, list(fn))
+  s
+}
+
+test_that("a served page holds the queue until a session starts (or page_wait passes)", {
+  q <- local_queue_state()
+  withr::local_options(RiboCrypt.deferred_quiet = 2, RiboCrypt.deferred_page_wait = 10, RiboCrypt.deferred_max_wait = 30)
+  q$activity <- Sys.time() - 5; q$waiting_since <- NULL
+  now <- RiboCrypt:::rc_init_now()
+  RiboCrypt:::rc_init_note_page(now - 3)
+  expect_gt(RiboCrypt:::rc_init_visitor_wait(now), 6.9)
+  expect_gt(RiboCrypt:::rc_init_queue_wait(), 0)
+  RiboCrypt:::rc_init_session_start(NULL)  # the visitor's session started
+  expect_identical(RiboCrypt:::rc_init_visitor_wait(now), 0)
+  RiboCrypt:::rc_init_note_page(now - 11)  # a page whose browser never connected
+  expect_identical(RiboCrypt:::rc_init_visitor_wait(now), 0)
+  expect_length(q$pages, 0L)
+})
+
+test_that("a landing session holds the queue until its first-render gate opened + grace", {
+  q <- local_queue_state()
+  withr::local_options(RiboCrypt.deferred_landing_max = 15, RiboCrypt.deferred_landing_grace = 3)
+  gate <- new.env(); gate$open <- FALSE; gate$waiters <- list()
+  s <- mock_gate_session()
+  now <- RiboCrypt:::rc_init_now()
+  RiboCrypt:::rc_init_session_start(s, gate, now = now)
+  expect_gt(RiboCrypt:::rc_init_visitor_wait(now + 1), 13.9)
+  expect_identical(RiboCrypt:::rc_init_visitor_wait(now + 16), 0)  # landing_max: a client without the gate script
+  RiboCrypt:::rc_init_session_start(s, gate, now = RiboCrypt:::rc_init_now())
+  RiboCrypt:::rc_first_render_open(gate)  # landed now: grace left
+  w <- RiboCrypt:::rc_init_visitor_wait()
+  expect_gt(w, 2); expect_lte(w, 3)
+  expect_identical(RiboCrypt:::rc_init_visitor_wait(RiboCrypt:::rc_init_now() + 3.1), 0)
+  expect_length(ls(q$landing), 0L)
+})
+
+test_that("an ended session no longer holds the queue", {
+  q <- local_queue_state()
+  gate <- new.env(); gate$open <- FALSE; gate$waiters <- list()
+  s <- mock_gate_session("tok2")
+  RiboCrypt:::rc_init_session_start(s, gate)
+  expect_gt(RiboCrypt:::rc_init_visitor_wait(), 0)
+  for (f in s$ended) f()
+  expect_identical(RiboCrypt:::rc_init_visitor_wait(), 0)
+})
+
+test_that("only a GET of the page notes a page; the server tracks its session", {
+  q <- local_queue_state()
+  app <- list(httpHandler = function(req) list(status = 200L, body = "ok"))
+  wrapped <- RiboCrypt:::rc_activity_route(app)
+  wrapped$httpHandler(list(REQUEST_METHOD = "GET", PATH_INFO = "/session/abc/dataobj/x"))
+  expect_length(q$pages, 0L)
+  wrapped$httpHandler(list(REQUEST_METHOD = "GET", PATH_INFO = "/"))
+  expect_length(q$pages, 1L)
+  src <- gsub("\\s+", "", paste(deparse(body(RiboCrypt::RiboCrypt_app)), collapse = ""))
+  expect_match(src, "rc_init_session_start(session,rc_first_render_gate(input,session))", fixed = TRUE)
 })

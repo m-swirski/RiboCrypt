@@ -134,6 +134,8 @@ test_that("only a GET of the page notes a page; the server tracks its session", 
   q <- local_queue_state()
   app <- list(httpHandler = function(req) list(status = 200L, body = "ok"))
   wrapped <- RiboCrypt:::rc_activity_route(app)
+  old_items <- q$items; withr::defer(q$items <- old_items)
+  q$items <- list(function() NULL)  # pages are noted only while start-up items are queued
   wrapped$httpHandler(list(REQUEST_METHOD = "GET", PATH_INFO = "/session/abc/dataobj/x"))
   expect_length(q$pages, 0L)
   wrapped$httpHandler(list(REQUEST_METHOD = "GET", PATH_INFO = "/"))
@@ -154,6 +156,20 @@ test_that("an async heatmap in flight holds the queue (its result is assembled b
   expect_identical(RiboCrypt:::rc_init_visitor_wait(), 0)
 })
 
+test_that("review5 fix 2: no page notes after init; old page notes are pruned when a page is added", {
+  q <- local_queue_state()
+  withr::local_options(RiboCrypt.deferred_page_wait = 10)
+  old_items <- q$items; withr::defer(q$items <- old_items)
+  app <- list(httpHandler = function(req) list(status = 200L, body = "ok"))
+  wrapped <- RiboCrypt:::rc_activity_route(app)
+  q$items <- list()
+  for (i in 1:50) wrapped$httpHandler(list(REQUEST_METHOD = "GET", PATH_INFO = "/"))
+  expect_length(q$pages, 0L)  # queue empty (init done): an uptime monitor adds nothing
+  now <- RiboCrypt:::rc_init_now()
+  q$pages <- c(now - 30, now - 20, now - 5)
+  RiboCrypt:::rc_init_note_page(now)
+  expect_equal(q$pages, c(now - 5, now))
+})
 
 test_that("review5 fix 1: a visitor that never leaves cannot postpone init past the global deadline", {
   q <- local_queue_state()

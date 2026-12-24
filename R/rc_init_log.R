@@ -405,7 +405,9 @@ rc_activity_route <- function(app) {
   handler <- app$httpHandler
   app$httpHandler <- function(req) {
     rc_init_note_activity()
-    if (identical(req$REQUEST_METHOD, "GET") && (req$PATH_INFO %||% "/") %in% c("/", "")) rc_init_note_page()
+    # only while start-up items are queued (review5 fix 2: after init a crawler / uptime monitor grew the list)
+    if (identical(req$REQUEST_METHOD, "GET") && (req$PATH_INFO %||% "/") %in% c("/", "") && length(.rc_init_queue$items))
+      rc_init_note_page()
     handler(req)
   }
   app
@@ -421,7 +423,10 @@ rc_activity_route <- function(app) {
 #' @return invisible(NULL)
 #' @keywords internal
 rc_init_note_page <- function(now = rc_init_now()) {
-  .rc_init_queue$pages <- c(.rc_init_queue$pages, now)
+  page_wait <- suppressWarnings(as.numeric(getOption("RiboCrypt.deferred_page_wait", 10)))
+  pages <- .rc_init_queue$pages
+  if (length(pages) && length(page_wait) == 1L && !is.na(page_wait)) pages <- pages[now - pages < page_wait]  # prune by age
+  .rc_init_queue$pages <- c(pages, now)
   invisible(NULL)
 }
 

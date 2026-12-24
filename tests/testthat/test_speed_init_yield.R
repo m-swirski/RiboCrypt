@@ -2,10 +2,12 @@
 
 local_queue_state <- function(env = parent.frame()) {
   q <- RiboCrypt:::.rc_init_queue
-  old <- list(activity = q$activity, waiting_since = q$waiting_since, pages = q$pages, landing = q$landing)
-  q$pages <- NULL; q$landing <- NULL
+  old <- list(activity = q$activity, waiting_since = q$waiting_since, pages = q$pages, landing = q$landing,
+              visitor_start = q$visitor_start, capped = q$capped)
+  q$pages <- NULL; q$landing <- NULL; q$visitor_start <- NULL; q$capped <- NULL
   withr::defer({ q$activity <- old$activity; q$waiting_since <- old$waiting_since
-                 q$pages <- old$pages; q$landing <- old$landing }, envir = env)
+                 q$pages <- old$pages; q$landing <- old$landing
+                 q$visitor_start <- old$visitor_start; q$capped <- old$capped }, envir = env)
   q
 }
 
@@ -151,3 +153,40 @@ test_that("an async heatmap in flight holds the queue (its result is assembled b
   a$tasks <- list()
   expect_identical(RiboCrypt:::rc_init_visitor_wait(), 0)
 })
+
+
+test_that("review5 fix 1: a visitor that never leaves cannot postpone init past the global deadline", {
+  q <- local_queue_state()
+  withr::local_options(RiboCrypt.deferred_landing_max = 1e6, RiboCrypt.init_visitor_wait_total_s = 0.4)
+  gate <- new.env(); gate$open <- FALSE; gate$waiters <- list()
+  RiboCrypt:::rc_init_session_start(mock_gate_session("never"), gate)  # never lands, never ends
+  expect_gt(RiboCrypt:::rc_init_visitor_wait(), 0)          # starts the deadline clock
+  Sys.sleep(0.5)
+  expect_identical(RiboCrypt:::rc_init_visitor_wait(), 0)   # past the deadline
+  expect_gt(RiboCrypt:::rc_init_visitor_wait(deadline = FALSE), 0)  # the compile loop's view keeps waiting
+})
+
+test_that("review5 fix 1: the max_wait cap holds per item: after it, the item's remaining steps run unpostponed", {
+  q <- local_queue_state()
+  withr::local_options(RiboCrypt.deferred_quiet = 2, RiboCrypt.deferred_max_wait = 0.3,
+                       RiboCrypt.deferred_landing_max = 1e6, RiboCrypt.init_visitor_wait_total_s = 1e6)
+  old_items <- q$items; old_sched <- q$scheduled
+  withr::defer({ q$items <- old_items; q$scheduled <- old_sched })
+  gate <- new.env(); gate$open <- FALSE; gate$waiters <- list()
+  RiboCrypt:::rc_init_session_start(mock_gate_session("forever"), gate)  # a visitor that never leaves
+  ran <- new.env(); ran$t <- numeric()
+  st <- new.env(); st$forced <- FALSE; st$first_wait <- NULL
+  step <- function(i) structure(function() {
+    ran$t <- c(ran$t, RiboCrypt:::rc_init_now())
+    if (i < 4L) RiboCrypt:::rc_init_defer(step(i + 1L), front = TRUE)
+  }, rc_item_state = st)
+  q$waiting_since <- NULL; q$items <- list(step(1L)); q$scheduled <- TRUE
+  t0 <- RiboCrypt:::rc_init_now()
+  later::later(RiboCrypt:::rc_init_run_queue, 0)
+  while (length(ran$t) < 4L && RiboCrypt:::rc_init_now() - t0 < 5) later::run_now(0.05)
+  expect_length(ran$t, 4L)
+  expect_true(isTRUE(st$forced))
+  expect_lt(max(ran$t) - min(ran$t), 0.25)  # steps 2-4 were not postponed again (per step: 3 x 0.3 s)
+  expect_lt(max(ran$t) - t0, 1.5)
+})
+

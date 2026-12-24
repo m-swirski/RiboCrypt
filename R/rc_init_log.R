@@ -297,7 +297,10 @@ rc_init_step <- function(label = NULL, expr, item = NULL, verb = NULL, enabled =
   if (!is.null(steps)) {
     # one queue turn per step; the clock and the note add up over the turns
     acc <- new.env(parent = emptyenv()); acc$seconds <- 0; acc$note <- NULL
-    turn <- function(i) function() {
+    # per-item postponement state (rc_init_run_queue()): the max_wait cap holds for the item, not for each step
+    item_state <- new.env(parent = emptyenv()); item_state$forced <- FALSE; item_state$first_wait <- NULL
+    turn <- function(i) structure(turn_fn(i), rc_item_state = item_state)
+    turn_fn <- function(i) function() {
       if (!identical(generation, .rc_init$generation)) return(invisible(NULL))
       mark <- rc_init_clock()
       saved_note <- .rc_init$note; .rc_init$note <- acc$note
@@ -455,12 +458,20 @@ rc_init_session_start <- function(session = NULL, gate = NULL, now = rc_init_now
 #' @param now rc_init_now()
 #' @return numeric(1)
 #' @keywords internal
-rc_init_visitor_wait <- function(now = rc_init_now()) {
+rc_init_visitor_wait <- function(now = rc_init_now(), deadline = TRUE) {
   num <- function(name, default) {
     v <- suppressWarnings(as.numeric(getOption(name, default)))
     if (length(v) != 1L || is.na(v) || v < 0) 0 else v
   }
   page_wait <- num("RiboCrypt.deferred_page_wait", 10)
+  # Global deadline (review5 fix 1): visitor waits stop RiboCrypt.init_visitor_wait_total_s (120) seconds after the
+  # deferred queue first asked, so a visitor stream (or one that never leaves) cannot postpone the whole init for long.
+  # The clock is reset when the queue runs empty. deadline = FALSE: no deadline (a11's idle compile loop).
+  if (isTRUE(deadline)) {
+    if (is.null(.rc_init_queue$visitor_start)) .rc_init_queue$visitor_start <- now
+    total <- suppressWarnings(as.numeric(getOption("RiboCrypt.init_visitor_wait_total_s", 120)))
+    if (length(total) == 1L && !is.na(total) && now - .rc_init_queue$visitor_start >= total) return(0)
+  }
   landing_max <- num("RiboCrypt.deferred_landing_max", 15)
   grace <- num("RiboCrypt.deferred_landing_grace", 3)
   wait <- 0
@@ -504,6 +515,7 @@ rc_init_queue_wait <- function(now = Sys.time()) {
   if (is.null(.rc_init_queue$waiting_since)) .rc_init_queue$waiting_since <- now
   if (!is.na(max_wait) && as.numeric(difftime(now, .rc_init_queue$waiting_since, units = "secs")) >= max_wait) {
     .rc_init_queue$waiting_since <- NULL
+    .rc_init_queue$capped <- TRUE  # a forced turn (rc_init_run_queue(): the item's remaining steps run unpostponed)
     return(0)
   }
   max(quiet - since, visitors)
@@ -511,8 +523,24 @@ rc_init_queue_wait <- function(now = Sys.time()) {
 
 rc_init_run_queue <- function() {
   items <- .rc_init_queue$items
-  if (!length(items)) { .rc_init_queue$scheduled <- FALSE; return(invisible(NULL)) }
-  wait <- rc_init_queue_wait()
+  if (!length(items)) { .rc_init_queue$scheduled <- FALSE; .rc_init_queue$visitor_start <- NULL; return(invisible(NULL)) }
+  # A step of an item (rc_init_step(steps =)) shares its item's postponement state: once the item was postponed for
+  # RiboCrypt.deferred_max_wait in total (or a turn of it was forced by the cap), its remaining steps run without
+  # visitor / quiet waits (one turn each, so a request is still served between two steps). review5 fix 1.
+  st <- attr(items[[1L]], "rc_item_state")
+  if (!is.null(st) && isTRUE(st$forced)) {
+    wait <- 0
+  } else {
+    .rc_init_queue$capped <- FALSE
+    wait <- rc_init_queue_wait()
+    if (!is.null(st)) {
+      max_wait <- suppressWarnings(as.numeric(getOption("RiboCrypt.deferred_max_wait", 30)))
+      if (wait > 0 && is.null(st$first_wait)) st$first_wait <- rc_init_now()
+      if (wait > 0 && length(max_wait) == 1L && !is.na(max_wait) && rc_init_now() - st$first_wait >= max_wait) wait <- 0
+      if (wait <= 0 && (isTRUE(.rc_init_queue$capped) || !is.null(st$first_wait) &&
+                        rc_init_now() - st$first_wait >= max_wait)) st$forced <- TRUE
+    }
+  }
   if (wait > 0) {  # a visitor is being served: look again shortly (the queue stays scheduled)
     later::later(rc_init_run_queue, delay = min(wait, 0.25))
     return(invisible(NULL))
@@ -521,7 +549,7 @@ rc_init_run_queue <- function() {
   on.exit({
     if (length(.rc_init_queue$items)) {
       later::later(rc_init_run_queue, delay = as.numeric(getOption("RiboCrypt.deferred_yield", 0.01)))
-    } else .rc_init_queue$scheduled <- FALSE
+    } else { .rc_init_queue$scheduled <- FALSE; .rc_init_queue$visitor_start <- NULL }  # next init: a new deadline
   })
   items[[1L]]()
   invisible(NULL)

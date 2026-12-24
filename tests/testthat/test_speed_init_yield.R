@@ -206,3 +206,14 @@ test_that("review5 fix 1: the max_wait cap holds per item: after it, the item's 
   expect_lt(max(ran$t) - t0, 1.5)
 })
 
+test_that("review5 fix 3: the compile loop's wait leaves the queue's cap state alone and has no cap", {
+  q <- local_queue_state()
+  withr::local_options(RiboCrypt.deferred_quiet = 2, RiboCrypt.deferred_max_wait = 30)
+  now <- Sys.time()
+  q$activity <- now; q$waiting_since <- now - 31  # the queue's cap is due
+  expect_gt(RiboCrypt:::rc_bytecompile_wait(now), 1.9)  # still waits: no cap here
+  expect_identical(q$waiting_since, now - 31)            # and did not consume the queue's cap
+  expect_null(q$capped)
+  q$activity <- now - 5
+  expect_identical(RiboCrypt:::rc_bytecompile_wait(now), 0)
+})

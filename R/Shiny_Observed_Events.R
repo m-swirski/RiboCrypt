@@ -115,9 +115,9 @@ anchor_points_shiny <- function(mainPlotControls) {
 observed_uorf_annotation <- function(gene, df, all = TRUE, add_uorfs = FALSE) {
   if (add_uorfs) {
     if (all) {
-      uorfs <- loadRegion(df(), "uorf")
+      uorfs <- rc_uorf_region_cached(df())
     } else {
-      uorfs <- loadRegion(df(), "uorf", names.keep = gene)
+      uorfs <- rc_uorf_region_cached(df(), names.keep = gene)
     }
     if (length(uorfs) > 0) names(uorfs) <- paste0("U", seq(length(uorfs)))
     uorfs
@@ -134,7 +134,7 @@ observed_translon_annotation <- function(gene, df, all = TRUE, add_translons = F
                                      "predicted_translons_with_sequence_ranges.rds")
 
     if (file.exists(translon_annotation)) {
-      translons <- read_RDSQS(translon_annotation)
+      translons <- rc_translon_file_cached(translon_annotation)
       if (!all) {
         translons <- translons[names(translons) %in% gene]
       }
@@ -149,7 +149,7 @@ observed_translon_annotation <- function(gene, df, all = TRUE, add_translons = F
                                      "predicted_translons_ranges.qs")
 
     if (file.exists(translon_annotation)) {
-      translons <- read_RDSQS(translon_annotation)
+      translons <- rc_translon_file_cached(translon_annotation)
       if (!all) {
         translons <- translons[names(translons) %in% gene]
       }

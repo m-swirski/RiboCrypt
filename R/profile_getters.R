@@ -4,23 +4,25 @@ getRiboProfile <- function(grl, footprints, kmers = 1, kmers_type = "mean",
   not_coverage <- is(footprints, "GenomicRanges") |
     is(footprints, "GAlignments") | is(footprints, "GAlignmentPairs")
   if (kmers == 1) {
-    footprints <- coveragePerTiling(grl,
+    footprints <- rc_coverage_cached(grl, footprints, TRUE, function() coveragePerTiling(
+                                    grl,
                                     if(not_coverage){
                                       subsetByOverlaps(footprints, grl)}
                                     else {footprints},
                                     as.data.table = TRUE,
-                                    withFrames=TRUE, is.sorted = TRUE)
+                                    withFrames=TRUE, is.sorted = TRUE))
     footprints <- cov_transform_profile(footprints, transform, grl)
     footprints[, frame := as.factor(frame)]
   } else{
     if (is.null(extended_range)) {
       extended_range <- grl %>% extendLeaders(kmers * 3) %>% extendTrailers(kmers * 3)
     }
-    footprints <- coveragePerTiling(extended_range,
+    footprints <- rc_coverage_cached(extended_range, footprints, TRUE, function() coveragePerTiling(
+                                    extended_range,
                                     if(not_coverage) {
                                       subsetByOverlaps(footprints, grl)}
                                     else {footprints},
-                                    as.data.table = TRUE, withFrames=TRUE, is.sorted = TRUE)
+                                    as.data.table = TRUE, withFrames=TRUE, is.sorted = TRUE))
     footprints <- cov_transform_profile(footprints, transform, extended_range)
     footprints[, frame := as.factor(frame)]
     footprints[, genes := as.factor(genes)]
@@ -96,21 +98,23 @@ getCoverageProfile <- function(grl, reads, kmers = 1, kmers_type = "mean",
   not_coverage <- is(reads, "GenomicRanges") |
     is(reads, "GAlignments") | is(reads, "GAlignmentPairs")
   if (kmers == 1) {
-    coverage <- coveragePerTiling(grl,
+    coverage <- rc_coverage_cached(grl, reads, FALSE, function() coveragePerTiling(
+                                  grl,
                                   if(not_coverage) {
                                     subsetByOverlaps(reads, grl)}
                                   else {reads},
-      as.data.table = TRUE, is.sorted = TRUE)
+      as.data.table = TRUE, is.sorted = TRUE))
   } else {
     count <- NULL; genes <- NULL # Avoid data.table warning
     if (is.null(extended_range)) {
       extended_range <- grl %>% extendLeaders(kmers * 3) %>% extendTrailers(kmers * 3)
     }
-    coverage <- coveragePerTiling(extended_range,
+    coverage <- rc_coverage_cached(extended_range, reads, FALSE, function() coveragePerTiling(
+                                  extended_range,
                                   if(not_coverage) {
                                     subsetByOverlaps(reads, grl)}
                                   else {reads},
-                                  as.data.table = TRUE, is.sorted = TRUE)
+                                  as.data.table = TRUE, is.sorted = TRUE))
     coverage$count <- as.numeric(coverage$count)
     coverage$genes <- as.factor(coverage$genes)
     coverage <- coverage[,count := get(paste("froll",kmers_type, sep = ""))(count, kmers, fill = 0, align = "center"), by = genes]

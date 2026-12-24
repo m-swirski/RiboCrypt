@@ -53,9 +53,12 @@ rc_translon_file_cached <- function(path) {
   rc_mem_cached("translon_file", rc_file_signature(path), function() read_RDSQS(path), max_n = 4L)
 }
 
-#' loadRegion(df, "uorf", names.keep) with the result kept in the shared memory cache
+#' loadRegion(df, "uorf", names.keep) with the genome-wide region and the per-request result kept in memory
 #'
-#' Key: the optimized annotation files of the uorf region (path + mtime + size), part and names.keep.
+#' The whole uORF region (82 MB for human) is read once per process (own store "uorf_whole", one entry, so it never
+#' evicts the leaders / mappability entries of the "region" store) and subset like rc_load_region_cached() does
+#' (0.2 s per new gene instead of 0.8-1.2 s); the subset per request is cached too.
+#' Key: optimized annotation file of the uorf region (path + mtime + size), part and names.keep.
 #' Falls back to a direct read when the files cannot be located.
 #' @param df ORFik experiment
 #' @param names.keep character or NULL (all)
@@ -67,6 +70,11 @@ rc_uorf_region_cached <- function(df, names.keep = NULL) {
   files <- files[file.exists(files)]
   load <- function() if (is.null(names.keep)) loadRegion(df, "uorf") else loadRegion(df, "uorf", names.keep = names.keep)
   if (!length(files) || rc_mem_budget() <= 0) return(load())
-  key <- paste(rc_file_signature(files[1]), digest::digest(names.keep, algo = "xxhash64"), sep = "|")
-  rc_mem_cached("uorf_region", key, load, max_n = 8L)
+  sig <- rc_file_signature(files[1])
+  key <- paste(sig, digest::digest(names.keep, algo = "xxhash64"), sep = "|")
+  rc_mem_cached("uorf_region", key, function() {
+    whole <- rc_mem_get("uorf_whole", sig)
+    if (is.null(whole)) whole <- rc_mem_set("uorf_whole", sig, loadRegion(df, "uorf"), max_n = 1L)
+    ORFik:::subsetRegion(whole, names.keep, "uorf")
+  }, max_n = 8L)
 }

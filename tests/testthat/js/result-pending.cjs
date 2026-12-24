@@ -52,3 +52,10 @@ test('the Heatmap handoff button is disabled while the heatmap recalculates and 
   assert.strictEqual(btn.disabled, false);
   assert.strictEqual(tool.classList.contains(api.CLASS), false);
 });
+
+test('Shiny client data inputs are internal (skipped without a document query); module inputs are not', () => {
+  assert.strictEqual(api.internalInput('.clientdata_output_mb-myPlotlyPlot_width'), true);
+  assert.strictEqual(api.internalInput('.clientValue-default-plotlyCrosstalkOpts'), true);
+  assert.strictEqual(api.internalInput('de-contrast'), false);
+  assert.strictEqual(api.internalInput(undefined), false);
+});

@@ -24,7 +24,7 @@ test('Shiny updates tolerate document targets and resolve the output by name', (
   assert.equal(resized, 2);
 });
 
-const plain = value => JSON.parse(JSON.stringify(value));   // values from the vm realm
+const plain = value => JSON.parse(JSON.stringify(value, (k, v) => ArrayBuffer.isView(v) ? Array.from(v) : v));   // values from the vm realm; typed rows -> arrays
 
 function loadLayout(extra) {
   const handlers = {}, messages = {}, inputs = [], restyles = [];
@@ -42,11 +42,17 @@ function loadLayout(extra) {
   return {context, handlers, messages, inputs, restyles};
 }
 
-test('base64 float32 matrices decode to rows with nulls for missing cells', () => {
+test('base64 float32 matrices decode to float32 row views; a missing cell stays NaN (plotly gap, same as null)', () => {
   const {context} = loadLayout();
   const values = Float32Array.from([0.5, NaN, 2, -1.25]);
   const b64 = Buffer.from(values.buffer).toString('base64');
-  assert.deepEqual(plain(context.window.rcMegaDecode(b64, 2, 2)), [[0.5, null], [2, -1.25]]);
+  const z = context.window.rcMegaDecode(b64, 2, 2);
+  assert.equal(z.length, 2);
+  assert.ok(z.every(row => ArrayBuffer.isView(row) && row.length === 2));
+  assert.deepEqual(Array.from(z[0]), [0.5, NaN]);
+  assert.deepEqual(Array.from(z[1]), [2, -1.25]);
+  const rows = context.window.rcMegaRows(Float32Array.from([1, 2, 3, 4, 5, 6]), 3, 2);
+  assert.deepEqual(plain(rows), [[1, 2], [3, 4], [5, 6]]);
 });
 
 test('a y zoom on a binned heatmap asks for full rows, a full view restores the overview', () => {

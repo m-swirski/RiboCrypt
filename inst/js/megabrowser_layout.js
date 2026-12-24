@@ -1,25 +1,17 @@
 (function () {
   // Heatmap matrices arrive as base64 little-endian float32, row-major (megabrowser_matrix_base64);
-  // htmlwidgets evaluates window.rcMegaDecode(...) in the widget payload. NaN -> null (missing cell).
+  // htmlwidgets evaluates window.rcMegaDecode(...) in the widget payload.
   window.rcMegaDecode = function (b64, rows, cols) {
     const bin = atob(b64), bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const values = new Float32Array(bytes.buffer), z = new Array(rows);
-    for (let r = 0; r < rows; r++) {
-      const row = new Array(cols);
-      for (let c = 0; c < cols; c++) { const v = values[r * cols + c]; row[c] = v === v ? v : null; }
-      z[r] = row;
-    }
-    return z;
+    return window.rcMegaRows(new Float32Array(bytes.buffer), rows, cols);
   };
-  // Float32Array (row-major) -> array of rows; NaN -> null (missing cell)
+  // Float32Array (row-major) -> array of row views (no copy). A missing cell stays NaN: plotly's heatmap calc
+  // cleans NaN and null alike (both become a gap), so the image, colour scale and hover are the same as with
+  // nested arrays of numbers / null, and building 1.3 M boxed numbers (~40 ms + GC, ~250 ms per ATF4 draw) is gone.
   window.rcMegaRows = function (values, rows, cols) {
     const z = new Array(rows);
-    for (let r = 0; r < rows; r++) {
-      const row = new Array(cols);
-      for (let c = 0; c < cols; c++) { const v = values[r * cols + c]; row[c] = v === v ? v : null; }
-      z[r] = row;
-    }
+    for (let r = 0; r < rows; r++) z[r] = values.subarray(r * cols, (r + 1) * cols);
     return z;
   };
   if (window.rcMegaLayoutBound) return;

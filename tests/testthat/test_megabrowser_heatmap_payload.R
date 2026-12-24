@@ -95,10 +95,12 @@ test_that("the browser decoder of megabrowser_layout.js rebuilds the matrix", {
                "global.document = {addEventListener: () => {}};",
                "global.jQuery = () => ({on: () => {}});",
                sprintf("require(%s);", encodeString(layout, quote = "'")),
-               paste0("console.log(JSON.stringify(", megabrowser_matrix_js(m), "));")), script)
+               # rows are Float32Array views; a missing cell stays NaN (plotly cleans NaN and null alike)
+               paste0("console.log(JSON.stringify(Array.from(", megabrowser_matrix_js(m),
+                      ", r => Array.from(r, v => v === v ? v : 'NaN'))));")), script)
   out <- jsonlite::fromJSON(system2(node, script, stdout = TRUE), simplifyVector = FALSE)
   expect_length(out, 2L)
-  expect_null(out[[2]][[1]])
+  expect_identical(out[[2]][[1]], "NaN")
   expect_equal(unlist(out[[1]]), c(0.5, 1/3, 0), tolerance = 1e-7)
   expect_equal(out[[2]][[3]], -1.25)
 })

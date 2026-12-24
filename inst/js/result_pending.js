@@ -39,7 +39,11 @@
     });
     return hit;
   }
-  var api = { CLASS: CLASS, onInputChanged: onInputChanged, onRecalculating: onRecalculating, onOutput: onOutput, setPending: setPending };
+  // Shiny's own client data (.clientdata_output_<id>_width/_hidden/_bg/..., .clientValue-...) is never a pending input
+  // and is sent ~10,000 times per session (every output resize / show); a document query per event cost 1.4-1.9 s of
+  // main thread in the Heatmap Update plot flow (profile 2026-12-24).
+  function internalInput(name) { return typeof name === 'string' && name.charAt(0) === '.'; }
+  var api = { CLASS: CLASS, internalInput: internalInput, onInputChanged: onInputChanged, onRecalculating: onRecalculating, onOutput: onOutput, setPending: setPending };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   if (window.rcResultPending) return;
   window.rcResultPending = api;
@@ -51,7 +55,7 @@
   }, true);
   function hook() {
     if (!window.jQuery) return setTimeout(hook, 50);
-    jQuery(document).on('shiny:inputchanged', function (e) { onInputChanged(roots(), e.name); });
+    jQuery(document).on('shiny:inputchanged', function (e) { if (!internalInput(e.name)) onInputChanged(roots(), e.name); });
     jQuery(document).on('shiny:value shiny:error', function (e) { onOutput(roots(), e.name || (e.target && e.target.id)); });
     jQuery(document).on('shiny:recalculating', function (e) { onRecalculating(roots(), e.name || (e.target && e.target.id)); });
   }

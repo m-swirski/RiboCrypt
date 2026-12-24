@@ -31,6 +31,12 @@
   // Tracks draw is one Plotly call instead of draw + restyle + relayout (rc_loadtime 2026-12-24;
   // options(RiboCrypt.tracks_predraw = FALSE) leaves the markers off). Each hook checks
   // the drawn plot again and restyles / relayouts only if it differs from the prepared state.
+  // as htmlwidgets' tryEval (hook code may end with ';')
+  function toFunction(code) {
+    try { return (0, eval)('(' + code + ')'); } catch (e) { if (!(e instanceof SyntaxError)) throw e; }
+    return (0, eval)(code);
+  }
+
   function predraw(el, data) {
     var x = data && data.x, hooks = data && data.jsHooks && data.jsHooks.render;
     if (!x || !Array.isArray(x.data) || !x.layout || !Array.isArray(hooks) || (x.frames && x.frames.length)) return;
@@ -41,7 +47,7 @@
       if (!h || !h.data || !h.data.rc_predraw || typeof h.code !== 'string') continue;
       try {
         h.data.__length_px = width * (dom[1] - dom[0]);
-        (0, eval)('(' + h.code + ')')(null, x, h.data);
+        toFunction(h.code)(null, x, h.data);
       } catch (e) { if (window.console) console.error('RiboCrypt predraw', e); }
     }
   }

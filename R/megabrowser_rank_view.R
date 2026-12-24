@@ -157,10 +157,16 @@ megabrowser_rank_options <- function(input) {
 #' table_key (ranking, breaks, stretch, window), fc_key (fold change: anchor, reference rows, clip, bin, pooling,
 #' window), side_key (region ratio, statistics) and window_key (view window + layout_key) cover every option that is
 #' read while it is on; an option that is off is not read. Two option lists with the same key draw the same view.
+#' (window_key holds the statistics switch also without ranking, where nothing reads it: not part of this key)
 #' @param o list from megabrowser_rank_options()
 #' @keywords internal
 megabrowser_rank_options_key <- function(o) {
-  paste(o$table_key %||% "", o$fc_key %||% "", o$side_key %||% "", o$window_key %||% "", sep = "\r")
+  # layout: as layout_key, without the statistics text (read only by the rank sidebar: side_key)
+  l <- o$layout
+  layout <- if (is.null(l) || (!isTRUE(l$below) && !isTRUE(l$profile_dark) && !isTRUE(l$axis_title))) "" else
+    paste(deparse(l[setdiff(names(l), "stats")]), collapse = "")
+  window <- if (is.null(o$window)) "" else paste(o$window, collapse = ",")
+  paste(o$table_key %||% "", o$fc_key %||% "", o$side_key %||% "", window, layout, sep = "\r")
 }
 
 #' Rank view options that change only when the drawn view changes

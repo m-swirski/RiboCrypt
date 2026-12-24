@@ -5,7 +5,14 @@ test_that("rank options key ignores options that are off and sees every option t
   key <- function(...) megabrowser_rank_options_key(megabrowser_rank_options(utils::modifyList(base, list(...))))
   k0 <- key()
   expect_identical(key(anchor_clip = 6), k0)        # fold change off: its clip is not read
-  expect_false(identical(key(rank_stats = TRUE), k0))  # statistics text is a layout option (layout_key)
+  expect_identical(key(rank_stats = TRUE), k0)        # statistics text: read only by the rank sidebar
+  expect_false(identical(key(rank_by = "ISR_noATF4", rank_stats = TRUE), key(rank_by = "ISR_noATF4")))
+  expect_false(identical(key(axis_title = TRUE), k0))
+  expect_false(identical(key(model_top = TRUE), k0))
+  expect_false(identical(key(model_top = TRUE, model_regions = "u=1:9"), key(model_top = TRUE)))
+  expect_false(identical(key(profile_dark = TRUE), k0))
+  expect_false(identical(key(x_origin = "cds"), k0))
+  expect_false(identical(key(colorbar_below = TRUE), k0))
   expect_false(identical(key(anchor_fc = TRUE), k0))
   expect_false(identical(key(anchor_fc = TRUE, anchor_clip = 6), key(anchor_fc = TRUE)))
   expect_false(identical(key(view_window = "10:200"), k0))

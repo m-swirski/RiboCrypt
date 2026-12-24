@@ -91,7 +91,8 @@ megabrowser_table_args <- function(ctrl, runs) {
 #' @param controller,read_runs,drawn_subset,drawn_controls draw-time reactives (bindEvent(draw()))
 #' @param metadata done-samples metadata
 #' @param gene_label function() -> gene label for the notification
-#' @return list of reactives: controller, read_runs, read_runs_key, drawn_subset, drawn_controls, table_all, gate
+#' @return list of reactives: controller, read_runs, read_runs_key, drawn_subset, drawn_controls, table_all (fires on
+#' every delivery), table_value (the same table, fires only for another table or an error), gate
 #' @keywords internal
 megabrowser_async_table <- function(session, draw, controller, read_runs, drawn_subset, drawn_controls, metadata,
                                     gene_label = function() "") {
@@ -102,6 +103,9 @@ megabrowser_async_table <- function(session, draw, controller, read_runs, drawn_
   parts <- c("controller", "runs", "runs_key", "drawn_subset", "drawn_controls")
   part <- lapply(stats::setNames(parts, parts), function(p) shiny::reactiveVal(NULL))
   has_shown <- shiny::reactiveVal(FALSE)
+  # the table itself, set only when it is another table (request key) or an error: table_value() does not fire for a
+  # repeated draw of the same table (table_all() does, with its counter, for the arrival line)
+  value_rv <- shiny::reactiveVal(NULL)
   result <- shiny::reactiveVal(NULL)   # list(value) or list(error), with a counter so equal results still fire
   counter <- 0L
   cache <- tryCatch(session$cache, error = function(e) NULL)
@@ -116,7 +120,11 @@ megabrowser_async_table <- function(session, draw, controller, read_runs, drawn_
                             if (is.null(snapshot$runs)) "all" else length(snapshot$runs), snapshot$key)
       message(timer_line)
     }
-    result(list(value = value, error = megabrowser_async_quiet_error(error), n = counter))
+    quiet <- megabrowser_async_quiet_error(error)
+    last <- shiny::isolate(value_rv())
+    if (!is.null(error) || is.null(last) || !is.null(last$error) || !identical(last$key, snapshot$key))
+      value_rv(list(key = snapshot$key, value = value, error = quiet))
+    result(list(value = value, error = quiet, n = counter))
   }
   gate <- rc_async_gate(session, fun = "compute_collection_table",
     on_done = function(request, value) deliver(request$snapshot, value = value),
@@ -190,6 +198,11 @@ megabrowser_async_table <- function(session, draw, controller, read_runs, drawn_
        drawn_controls = have("drawn_controls"),
        table_all = shiny::reactive({
          r <- shiny::req(result())
+         if (!is.null(r$error)) stop(r$error)
+         r$value
+       }),
+       table_value = shiny::reactive({
+         r <- shiny::req(value_rv())
          if (!is.null(r$error)) stop(r$error)
          r$value
        }),

@@ -270,19 +270,23 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         drawn_subset <- mb_async$drawn_subset
         drawn_controls <- mb_async$drawn_controls
         table_all <- mb_async$table_all
+        table_value <- mb_async$table_value
       } else {
       read_runs_key <- reactive(if (is.null(read_runs())) "all" else rc_product_runs_digest(read_runs()))
       # Table
       table_all <- reactive(compute_collection_table_shiny(controller, metadata = metadata, runs = read_runs())) %>%
         bindCache(controller()$table_hash, read_runs_key()) %>%
         bindEvent(controller()$table_hash, read_runs_key(), ignoreInit = FALSE, ignoreNULL = TRUE)
+      table_value <- table_all
       }
       # phase 3 T2 (rc_defaults.R): draw on arrival when cheap, else ask; state / loading / dropped lines
       rc_megabrowser_arrival_server(input, output, session, df, live_subset, request, table_all, function() table(),
                                     drawn_subset = drawn_subset)
       # The arrival line owns the empty / failed message (one scoped state, QA 2026-12-12 r3 #11):
       # downstream panels go blank instead of each repeating the same validation text.
-      table_shown <- reactive(megabrowser_quiet_failure(table_all()))
+      # (table_value: a repeated draw of the same table invalidates nothing downstream, async; the arrival line above
+      # reads table_all, which fires for every draw)
+      table_shown <- reactive(megabrowser_quiet_failure(table_value()))
       # User-defined subset (app v2): restrict + group rows; NULL keeps the full table.
       active_subset <- reactive({
         s <- drawn_subset()

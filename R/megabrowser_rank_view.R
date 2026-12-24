@@ -173,6 +173,7 @@ megabrowser_rank_options_key <- function(o) {
 #' @param session module session; @param choices named character; @param selected character(1)
 #' @keywords internal
 megabrowser_update_enrichment <- function(session, choices, selected) {
+  # (server-side selectize updates empty the box for a moment: callers skip an update that changes nothing)
   session$userData[[paste0("rc_mb_enrichment_choices:", session$ns("enrichment_metadata"))]] <- choices
   shiny::updateSelectizeInput(session, "enrichment_metadata", choices = choices, selected = selected, server = TRUE)
 }
@@ -1142,9 +1143,11 @@ megabrowser_rank_server <- function(input, session, df, metadata_plus, controlle
     }
     v <- preset$view
     megabrowser_apply_preset_state(session, megabrowser_preset_state("fig6c"))
-    if (v$enrichment_metadata %in% names(metadata_plus()))
-      megabrowser_update_enrichment(session, c("Grouping" = "grouping", stats::setNames(names(metadata_plus()), names(metadata_plus()))),
-                                    v$enrichment_metadata)
+    enrich_choices <- c("Grouping" = "grouping", stats::setNames(names(metadata_plus()), names(metadata_plus())))
+    # (a second press: the box already shows it; a server-side update would empty it for a moment, see below)
+    if (v$enrichment_metadata %in% names(metadata_plus()) &&
+        !(megabrowser_enrichment_choices_sent(session, enrich_choices) && identical(input$enrichment_metadata, v$enrichment_metadata)))
+      megabrowser_update_enrichment(session, enrich_choices, v$enrichment_metadata)
     showNotification(megabrowser_fig6c_scope_message(selection()), type = "message", duration = 8)
     # the Settings values take effect on Plot: plot once they have reached the server (read-back of the draw-time
     # controls, as for a share link with this preset; was a fixed 700 ms wait)

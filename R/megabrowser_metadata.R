@@ -236,7 +236,13 @@ allsamples_sidebar_cluster_parts <- function(meta, group_colours) {
 }
 
 #' @export
-plotly_build.rc_prebuilt_plotly <- function(p, registerFrames = TRUE) p
+plotly_build.rc_prebuilt_plotly <- function(p, registerFrames = TRUE) {
+  pending <- length(p$x$layoutAttrs) > 0L ||
+    !all(vapply(p$x$attrs %||% list(), inherits, logical(1), what = "plotly_eval"))
+  if (!pending) return(p)
+  class(p) <- setdiff(class(p), "rc_prebuilt_plotly")   # a later layout() / add_trace() / style(): full build
+  plotly::plotly_build(p, registerFrames = registerFrames)
+}
 
 #' Sidebar of the MegaBrowser heatmap (one track per metadata column, group labels left)
 #' @param meta data.table of the displayed libraries (index, grouping, cluster, metadata columns)

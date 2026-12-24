@@ -935,3 +935,22 @@ test_that("fast sidebar equals the full sidebar after render", {
                      norm(RiboCrypt:::allsamples_sidebar_plotly_full(meta, templates, gc)))
   }
 })
+
+test_that("prebuilt sidebar builds fully when a later layout() or add_trace() is pending", {
+  templates <- list(
+    allsamples_sidebar_numeric_plotly = RiboCrypt:::allsamplesSidebarNumericPlotlyTemplate(),
+    allsamples_sidebar_categorical_plotly = RiboCrypt:::allsamplesSidebarCategoricalPlotlyTemplate(),
+    allsamples_sidebar_cluster_label_plotly = RiboCrypt:::allsamplesSidebarClusterLabelPlotlyTemplate())
+  meta <- data.table::data.table(Run = paste0("R", 1:4), grouping = c("A", "A", "B", "B"), order = 1:4, index = 1:4,
+    cluster = c(1, 1, 2, 2), YEAR = c(2000, 2001, 2002, 2003))
+  attr(meta, "xlab") <- "grouping"
+  p <- RiboCrypt:::allsamples_sidebar_plotly(meta, templates)
+  expect_s3_class(p, "rc_prebuilt_plotly")
+  expect_identical(plotly::plotly_build(p), p)
+  n <- length(p$x$data)
+  q <- plotly::plotly_build(plotly::layout(p, title = list(text = "late title")))
+  expect_identical(q$x$layout$title$text, "late title")
+  expect_false(inherits(q, "rc_prebuilt_plotly"))
+  r <- plotly::plotly_build(plotly::add_trace(p, x = 1:2, y = 1:2, type = "scatter", mode = "markers"))
+  expect_length(r$x$data, n + 1L)
+})

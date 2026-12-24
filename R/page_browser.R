@@ -313,7 +313,8 @@ browser_server <- function(id, all_experiments, env, df, experiments,
         bindCache(mainPlotControls()$hash_browser) %>%
         bindEvent(list(bottom_panel(), mainPlotControls()$hash_browser), ignoreInit = FALSE, ignoreNULL = TRUE)
 
-      output$c <- renderPlotly(browser_plot()) %>%
+      # one build per plot (rc_plotly_finished) and no R build state in the message (rc_render_plotly)
+      output$c <- rc_render_plotly(rc_plotly_finished(browser_plot())) %>%
         bindCache(mainPlotControls()$hash_browser) %>%
         bindEvent(browser_plot(), ignoreInit = FALSE, ignoreNULL = TRUE)
 

@@ -27,6 +27,8 @@ automateTicks <- function(plot) {
 
 automateTicksGMP <- function(plot) {
   if (inherits(plot, "plotly")) {
+    # style() rebuilds the (already built) gene model: that rebuild sets yaxis automargin and boxes
+    # 1-point x/y, so it is kept here (identical figure; rc_loadtime a7 2026-12-24)
     return(plot %>%
       plotly::layout(yaxis = list(autorange = FALSE),
                      xaxis = list(autorange = FALSE)) %>%
@@ -61,7 +63,7 @@ automateTicksAA <- function(plot, is_cellphone = FALSE) {
 #' Avoid WebGL startup for small codon panels; keep it for dense desktop panels.
 #' @noRd
 aa_panel_renderer <- function(plot, is_cellphone = FALSE, svg_point_limit = 2000L) {
-  plot <- plotly::plotly_build(plot)
+  plot <- rc_plotly_build_once(plot)
   point_count <- sum(vapply(plot$x$data, function(trace) length(trace$x), integer(1)))
   if (!is_cellphone && point_count > svg_point_limit) {
     return(suppressWarnings(plotly::toWebGL(plot)))

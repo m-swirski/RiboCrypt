@@ -863,16 +863,8 @@ fast_subplot_shared_x <- function(...,
     stop("`margin` must be a single non-negative number.")
   }
 
-  built <- lapply(plots, function(p) {
-    is_materialized <- !is.null(p$x$data) &&
-      !is.null(p$x$layout) &&
-      length(p$x$layoutAttrs %||% list()) == 0L
-    if (is_materialized) {
-      p
-    } else {
-      suppressWarnings(plotly::plotly_build(p))
-    }
-  })
+  # built panels with a pending layout() only get it merged (no second full build, same figure)
+  built <- lapply(plots, function(p) suppressWarnings(rc_plotly_build_once(p)))
   layouts <- lapply(built, function(p) p$x$layout %||% list())
 
   total_gap <- margin * max(0, n - 1L)

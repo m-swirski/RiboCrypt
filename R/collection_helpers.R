@@ -149,25 +149,31 @@ megabrowser_normalization_value <- function(x) {
 #' @return a matrix of normalized values, attribute "normalization" holds the resolved mode
 normalize_collection <- function(table, normalization, lib_sizes = NULL,
                                  kmer = 1L, add_logscore = NULL,
-                                 split_by_frame = FALSE, frame_phase = NULL) {
+                                 split_by_frame = FALSE, frame_phase = NULL,
+                                 order = NULL) {
   normalization <- megabrowser_normalization_value(normalization)
   if (is.null(add_logscore)) add_logscore <- normalization != "zscore"
+  # collection_count_matrix() hands over a table that is already binned (blockwise from the read):
+  # its full-resolution row count and position sums come with it
+  pre <- attr(table, "rc_prebinned")
+  if (!is.null(pre)) setattr(table, "rc_prebinned", NULL)
   mat <- if (is.matrix(table)) table else as.matrix(table)
-  setattr(table, "summary_cov", summary_track(mat))
+  n_positions <- if (is.null(pre)) nrow(mat) else pre$n_positions
+  setattr(table, "summary_cov", summary_track(if (is.null(pre)) mat else pre$row_sums))
   if (is.character(lib_sizes)) lib_sizes <- readRDS(lib_sizes)
   setattr(table, "lib_sizes", lib_sizes)
   # A frame-aware bin emits three phase columns per codon window. Its spacing
   # is the window's codon count, not the original nucleotide bin width.
   effective_ratio <- if (isTRUE(split_by_frame)) {
-    if (kmer > 1L && nrow(mat) > kmer) ceiling(kmer / 3) else 1L
+    if (kmer > 1L && n_positions > kmer) ceiling(kmer / 3) else 1L
   } else kmer
   setattr(table, "ratio", effective_ratio)
   setattr(table, "split_by_frame", isTRUE(split_by_frame))
-  if (isTRUE(split_by_frame) && !is.null(frame_phase) && length(frame_phase) == nrow(mat) && all(frame_phase %in% 0:2)) {
+  if (isTRUE(split_by_frame) && !is.null(frame_phase) && length(frame_phase) == n_positions && all(frame_phase %in% 0:2)) {
     setattr(table, "frame_reference", "CDS")
   } else frame_phase <- NULL
   # Binned window
-  if (kmer > 1) mat <- multiSampleBinRows(mat, kmer, split_by_frame, frame_phase)
+  if (kmer > 1 && is.null(pre)) mat <- multiSampleBinRows(mat, kmer, split_by_frame, frame_phase)
   if (!is.null(frame_phase)) {
     if (kmer > 1L && length(frame_phase) > kmer) {
       setattr(table, "frame_cell_present", attr(mat, "frame_cell_present"))
@@ -178,23 +184,61 @@ normalize_collection <- function(table, normalization, lib_sizes = NULL,
   setattr(table, "normalization", normalization)
   attrs <- collection_user_attributes(table)
 
-  mat <- switch(normalization,
-    region_share = sweep(mat, 2L, colSums(mat) / 1e6, "/"),
-    max = sweep(mat, 2L, matrixStats::colMaxs(mat), "/"),
-    zscore = scale(mat, center = TRUE, scale = TRUE),
-    cpm = collection_cpm(mat, lib_sizes),
-    none = mat
-  )
-  # 0 / 0 (empty library, constant z-score profile) -> 0
-  mat[is.na(mat)] <- 0L
-  attr(mat, "scaled:center") <- attr(mat, "scaled:scale") <- NULL
-
-  if (add_logscore) mat <- log(mat + 1L)
+  # One output matrix, filled column by column (libraries in 'order' when given): no sweep() /
+  # scale() intermediates, no is.na() mask or log(mat + 1) copies of the whole matrix.
+  mat <- collection_scale_columns(mat, normalization, lib_sizes, add_logscore, order)
   set_collection_user_attributes(mat, attrs)
 }
 
+#' Normalise the columns of a positions x libraries count matrix into a new matrix
+#'
+#' Same values as sweep() / scale() over the whole matrix followed by `mat[is.na(mat)] <- 0` and
+#' `log(mat + 1)` (per element: x / s, (x - centre) / sd, NA -> 0, log(x + 1)), computed one column
+#' at a time into a single preallocated result.
+#' @param mat count matrix (integer or double)
+#' @param normalization a resolved mode (megabrowser_normalization_value())
+#' @param lib_sizes numeric named by Run (cpm only)
+#' @param add_logscore logical
+#' @param order integer column order of the result, or NULL (columns as in mat)
+#' @return matrix with dim and dimnames only (columns in 'order')
+#' @keywords internal
+collection_scale_columns <- function(mat, normalization, lib_sizes = NULL, add_logscore = TRUE, order = NULL) {
+  divisor <- switch(normalization,
+    region_share = colSums(mat) / 1e6,
+    max = matrixStats::colMaxs(mat),
+    zscore = NULL,
+    cpm = collection_cpm_divisor(mat, lib_sizes),
+    none = NULL)
+  if (normalization == "zscore") center <- colMeans(mat, na.rm = TRUE)
+  if (is.null(order)) order <- seq_len(ncol(mat))
+  dn <- dimnames(mat)
+  if (!is.null(dn)) dn[2L] <- list(dn[[2L]][order])
+  # Raw counts without the log keep their storage type (as before); every other mode gives doubles
+  type <- if (normalization == "none" && !add_logscore) typeof(mat) else "double"
+  out <- matrix(vector(type, nrow(mat) * length(order)), nrow(mat), length(order), dimnames = dn)
+  zero <- if (type == "double") 0 else 0L
+  for (j in seq_along(order)) {
+    i <- order[j]
+    x <- mat[, i]
+    if (!is.null(divisor)) {
+      x <- x / divisor[i]
+    } else if (normalization == "zscore") {
+      x <- x - center[i]
+      v <- x[!is.na(x)]
+      x <- x / sqrt(sum(v^2) / max(1, length(v) - 1L))
+    }
+    # 0 / 0 (empty library, constant z-score profile) -> 0
+    if (anyNA(x)) x[is.na(x)] <- zero
+    if (add_logscore) x <- log(x + 1L)
+    out[, j] <- x
+  }
+  out
+}
+
+
 summary_track <- function(mat) {
-  summary_profile <- data.table(count = rowSums(mat))
+  # mat: positions x libraries matrix, or its row sums (collection_count_matrix())
+  summary_profile <- data.table(count = if (is.null(dim(mat))) mat else rowSums(mat))
   summary_profile[, `:=`(position = seq.int(.N)) ]
   summary_profile[, `:=`(frame = factor((position-1) %% 3)) ]
   return(summary_profile)
@@ -212,6 +256,12 @@ summary_track <- function(mat) {
 #' @return double matrix of the same shape
 #' @keywords internal
 collection_cpm <- function(mat, lib_sizes, scale = 1e6) {
+  sweep(mat, 2L, collection_cpm_divisor(mat, lib_sizes, scale), "/")
+}
+
+#' @describeIn collection_cpm per-library divisor (library size / scale), same checks
+#' @keywords internal
+collection_cpm_divisor <- function(mat, lib_sizes, scale = 1e6) {
   runs <- colnames(mat)
   if (is.null(runs)) stop("CPM needs library (Run) column names on the count matrix")
   if (is.null(lib_sizes) || is.null(names(lib_sizes)))
@@ -224,7 +274,7 @@ collection_cpm <- function(mat, lib_sizes, scale = 1e6) {
   if (length(bad)) stop("No positive library size for ", length(bad), " of ", length(runs),
                         " libraries: ", paste(utils::head(bad, 5), collapse = ", "),
                         if (length(bad) > 5) ", ...")
-  sweep(mat, 2L, size / scale, "/")
+  size / scale
 }
 
 #' Library-size file of a collection, used for CPM
@@ -320,6 +370,66 @@ megabrowser_quiet_failure <- function(expr) {
 megabrowser_min_count_empty_text <- function(min_count) {
   sprintf("No libraries meet the %s-read threshold at this locus. Lower 'Minimum reads per library in the region' (Settings) and press Update plot.",
           format(min_count, big.mark = ",", scientific = FALSE, trim = TRUE))
+}
+
+#' Count matrix of the selected libraries straight from a collection read (one copy, blockwise binning)
+#'
+#' Same result as `filter_collection_on_count(subset_collection_columns(as.matrix(read), columns), min_count)`
+#' followed by the binning of normalize_collection(), without the full-resolution intermediates: the
+#' library totals are summed per column of the read, only the libraries that pass are copied, and with
+#' kmer > 1 the copy is binned in blocks of libraries (a 100 kb locus never exists as a whole
+#' positions x libraries matrix). Binning is per library (rowsum), so the blocks give the same numbers.
+#' @param read data.table positions x libraries (load_collection(copy = FALSE); not modified)
+#' @param columns character, libraries in table order
+#' @inheritParams filter_collection_on_count
+#' @inheritParams normalize_collection
+#' @param block_cells numeric, most cells of one block
+#' @return count matrix with attributes valid_libs and, when binned, rc_prebinned (list(n_positions,
+#'  row_sums)) read by normalize_collection(); NULL when the read has NA counts (use the old path)
+#' @keywords internal
+collection_count_matrix <- function(read, columns, min_count, kmer = 1L, split_by_frame = FALSE,
+                                    frame_phase = NULL, block_cells = 2e7) {
+  cols <- unclass(read)[columns]   # shallow: the column vectors themselves, no copy
+  if (!length(cols) || !all(vapply(cols, is.numeric, logical(1)))) return(NULL)
+  if (any(vapply(cols, anyNA, logical(1)))) return(NULL)
+  if (min_count > 0) {
+    # sum(x, 0): double accumulation of the integer counts (no overflow), equal to colSums()
+    valid_libs <- vapply(cols, function(x) sum(x, 0), numeric(1)) >= min_count
+    if (sum(valid_libs) == 0) stop(megabrowser_min_count_empty_condition(min_count))
+    keep <- columns[valid_libs]
+  } else {
+    valid_libs <- stats::setNames(rep(TRUE, length(columns)), columns)
+    keep <- columns
+  }
+  n <- length(cols[[1L]])
+  binned <- kmer > 1 && n > kmer
+  if (isTRUE(split_by_frame) && !(!is.null(frame_phase) && length(frame_phase) == n && all(frame_phase %in% 0:2)))
+    frame_phase <- NULL
+  if (!binned) {
+    table <- do.call(cbind, cols[keep])
+  } else {
+    per_block <- max(1L, as.integer(block_cells %/% max(1, n)))
+    starts <- seq.int(1L, length(keep), by = per_block)
+    row_sums <- numeric(n)
+    table <- NULL
+    for (s in starts) {
+      idx <- seq.int(s, min(length(keep), s + per_block - 1L))
+      block <- do.call(cbind, cols[keep[idx]])
+      row_sums <- row_sums + rowSums(block)
+      b <- multiSampleBinRows(block, kmer, split_by_frame, frame_phase)
+      rm(block)
+      if (is.null(table)) {
+        table <- matrix(vector(typeof(b), nrow(b) * length(keep)), nrow(b), length(keep),
+                        dimnames = list(rownames(b), keep))
+        present <- attr(b, "frame_cell_present")
+      }
+      table[, idx] <- b
+    }
+    if (!is.null(present)) setattr(table, "frame_cell_present", present)
+    setattr(table, "rc_prebinned", list(n_positions = n, row_sums = row_sums))
+  }
+  setattr(table, "valid_libs", valid_libs)
+  table
 }
 
 filter_collection_on_count <- function(table, min_count) {
@@ -493,27 +603,48 @@ compute_collection_table <- function(path, lib_sizes, df,
     df <- df[runIDs(df) %in% usable, ]
     columns <- runIDs(df)
   }
-  table <- as.matrix(load_collection(path, columns = columns, copy = FALSE))  # as.matrix() copies: no data.table copy of the cached read
-  intersect <- intersect(colnames(table), runIDs(df))
+  read <- load_collection(path, columns = columns, copy = FALSE)  # the cached read itself: never changed below
+  intersect <- intersect(colnames(read), runIDs(df))
   if (length(intersect) == 0) stop("Malformed experiment to megafst format intersect, no matching runs!")
-  table <- subset_collection_columns(table, intersect)
   if (!all(runIDs(df) %in% intersect)) df <- df[runIDs(df) %in% intersect,]
 
-
-  if (!is.null(subset)) {
-    table <- subset_fst_by_interval(table, subset)
+  # One copy of the libraries that pass min_count (binned blockwise when kmer > 1), instead of
+  # as.matrix() + column subset + count filter copies of the full-resolution matrix
+  table <- if (is.null(subset) && is.data.frame(read))
+    collection_count_matrix(read, intersect, min_count, kmer, split_by_frame, frame_phase)
+  if (is.null(table)) {
+    table <- subset_collection_columns(as.matrix(read), intersect)
+    if (!is.null(subset)) {
+      table <- subset_fst_by_interval(table, subset)
+    }
+    table <- filter_collection_on_count(table, min_count)
   }
-  table <- filter_collection_on_count(table, min_count)
+  rm(read)
+  # The library order depends on the normalised values only when ordering by a region ratio: else it
+  # is computed first and normalize_collection() writes the libraries in that order (no reorder copy)
+  order_first <- is.null(ratio_interval)
+  meta_sub <- order <- NULL
+  if (order_first) {
+    if (is.character(lib_sizes)) lib_sizes <- readRDS(lib_sizes)
+    setattr(table, "lib_sizes", lib_sizes)  # "Sort by other gene" reads them (set again, same value, below)
+    meta_sub <- compute_collection_table_grouping(metadata, df, metadata_field, table,
+                                                  ratio_interval, group_on_tx_tpm,
+                                                  decreasing_order, enrichment_term)
+    order <- attr(meta_sub, "meta_order")
+  }
   # Normalize
   table <- normalize_collection(table, normalization, lib_sizes, kmer,
-                                split_by_frame = split_by_frame, frame_phase = frame_phase)
-  ## # Sort table by metadata column selected
-  # Match metadata table and collection runIDs
-  meta_sub <- compute_collection_table_grouping(metadata, df, metadata_field, table,
-                                                ratio_interval, group_on_tx_tpm,
-                                                decreasing_order, enrichment_term)
-  # Update order of libraries to follow grouping created
-  table <- subset_collection_columns(table, attr(meta_sub, "meta_order"))
+                                split_by_frame = split_by_frame, frame_phase = frame_phase,
+                                order = order)
+  if (!order_first) {
+    ## # Sort table by metadata column selected
+    # Match metadata table and collection runIDs
+    meta_sub <- compute_collection_table_grouping(metadata, df, metadata_field, table,
+                                                  ratio_interval, group_on_tx_tpm,
+                                                  decreasing_order, enrichment_term)
+    # Update order of libraries to follow grouping created
+    table <- subset_collection_columns(table, attr(meta_sub, "meta_order"))
+  }
   table <- clustering_megabrowser(table, clusters)
 
 

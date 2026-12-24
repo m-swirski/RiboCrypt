@@ -208,10 +208,11 @@ rc_context_bar_js <- function() {
 #' @param gene_index reactive app gene list (value, label) or NULL: symbols for gene boxes that hold bare gene ids
 #' @noRd
 rc_context_bar_server <- function(input, output, session, v2, gene_index = NULL) {
+  selection_sent <- rc_output_memory()
   output$rc_ctx_selection <- shiny::renderUI({
     # QA-05/06/07: on Tracks, the subset it draws (when it is not the selection)
     shown <- if (identical(input$navbarID, "browser") && shiny::is.reactive(v2$tracks_subset)) v2$tracks_subset()
-    rc_context_bar_content(rc_context_model(v2$collection(), v2$subset(), shown = shown))
+    rc_output_changed(selection_sent, rc_context_bar_content(rc_context_model(v2$collection(), v2$subset(), shown = shown)))
   })
   # The gene of the gene page the user is on: its gene box when it changes, and again when the tab is shown.
   # Gene boxes of pages that are not shown are not read: they get their default gene while the app starts, which
@@ -231,10 +232,11 @@ rc_context_bar_server <- function(input, output, session, v2, gene_index = NULL)
     shiny::observeEvent(input[[id]], if (is.null(input$navbarID) || identical(shown_input(), id)) take(id), ignoreInit = TRUE)
   })
   shiny::observeEvent(input$navbarID, if (!is.null(shown_input())) take(shown_input()))
+  gene_sent <- rc_output_memory()
   output$rc_ctx_gene <- shiny::renderUI({
     g <- v2$gene()
-    if (is.null(g)) return(NULL)
-    tags$span(class = "rc-ctx-gene", title = paste("Current gene:", g$id), shiny::icon("dna"), tags$strong(g$label))
+    rc_output_changed(gene_sent, if (is.null(g)) NULL else
+      tags$span(class = "rc-ctx-gene", title = paste("Current gene:", g$id), shiny::icon("dna"), tags$strong(g$label)))
   })
   shiny::observeEvent(input$rc_ctx_edit, rc_switch_tab(session, "Observatory"))
   invisible(NULL)

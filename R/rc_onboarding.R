@@ -64,13 +64,22 @@ rc_help_sections <- function() {
     share_global = "global", share_translons = "translons", share_qc = "qc")
 }
 
+#' Client script of the onboarding strip (inst/js/rc_onboarding.js)
+#'
+#' Kept out of rc_onboarding_server(): under devtools::load_all() the system.file() shim made the JIT
+#' compile of rc_onboarding_server (second call, second session) stall for about 0.9 s (found by lt-a14).
+#' @keywords internal
+rc_onboarding_js <- function() {
+  paste(readLines(system.file("js", "rc_onboarding.js", package = "RiboCrypt"), warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+}
+
 #' Onboarding server: inserts the strip and the client script; "Read more in the tutorial" opens the
 #' tutorial section and leaves a back-link to the page the user was on
 #' @param input,output,session root session
 #' @param state rc_app_v2_state()
 #' @keywords internal
 rc_onboarding_server <- function(input, output, session, state) {
-  js <- paste(readLines(system.file("js", "rc_onboarding.js", package = "RiboCrypt"), warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  js <- rc_onboarding_js()
   strip <- if (isTRUE(getOption("RiboCrypt.onboarding", TRUE))) rc_onboarding_strip()
   shiny::insertUI("#rc-context-bar", "afterEnd", immediate = TRUE, session = session,
                   ui = tags$div(id = "rc-onboarding-holder", tags$style(HTML(rc_onboarding_css())), strip, tags$script(HTML(js))))

@@ -340,11 +340,12 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         npos <- if (!is.null(o$rank_by) || isTRUE(o$fc)) tryCatch(nrow(rank_counts()), error = function(e) NULL)
         megabrowser_rank_issues(input, npos)
       })
+      rank_issues_sent <- rc_output_memory()
       output$rank_issues <- renderUI({
         issues <- rank_issues()
-        if (!length(issues)) return(NULL)
-        div(class = "alert alert-warning mega-rank-issues", role = "alert",
-            tags$strong("View options not applied as typed:"), tags$ul(lapply(issues, tags$li)))
+        rc_output_changed(rank_issues_sent, if (!length(issues)) NULL else
+          div(class = "alert alert-warning mega-rank-issues", role = "alert",
+              tags$strong("View options not applied as typed:"), tags$ul(lapply(issues, tags$li))))
       })
       observeEvent(rank_issues(), {
         if (length(rank_issues())) showNotification(paste(rank_issues(), collapse = " "), type = "warning", duration = 8)

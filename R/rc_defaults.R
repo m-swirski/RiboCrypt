@@ -200,7 +200,11 @@ rc_megabrowser_arrival_server <- function(input, output, session, df, subset, re
   # the last gene chosen (the select is empty for a moment while it is refilled)
   gene_label <- shiny::reactiveVal(NULL)
   shiny::observe({ g <- rc_context_gene_label(input$gene); if (!is.null(g)) gene_label(g) })
+  arrival_sent <- rc_output_memory()
   output$rc_arrival <- shiny::renderUI({
+    rc_output_changed(arrival_sent, rc_arrival_html())
+  })
+  rc_arrival_html <- function() {
     st <- state()
     gene <- gene_label() %||% "the gene"
     n <- n_libs()
@@ -232,7 +236,7 @@ rc_megabrowser_arrival_server <- function(input, output, session, df, subset, re
       "Gene or selection changed: press Update plot to redraw the heatmap.")
     tagList(rc_states_css(), line, stale, busy,
             rc_dropped_note(shown, n, "are below the minimum count at this locus or have no coverage data"))
-  })
+  }
   shiny::outputOptions(output, "rc_arrival", suspendWhenHidden = FALSE)
   invisible(state)
 }

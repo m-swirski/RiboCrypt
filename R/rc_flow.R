@@ -25,15 +25,14 @@ rc_flow_server <- function(input, output, session, v2, metadata = NULL, all_exp 
 #' @keywords internal
 rc_flow_js <- function() {
   "if (!window.rcFlowBound) { window.rcFlowBound = true;
-  document.addEventListener('shown.bs.tab', function(e){
-    var a = e.target; if (!a || !a.closest || !a.closest('#navbarID')) return;
-    setTimeout(function(){
-      document.querySelectorAll('#navbarID .dropdown-menu.show').forEach(function(m){
-        var t = m.parentElement && m.parentElement.querySelector('.dropdown-toggle');
-        if (t && t.getAttribute('aria-expanded') === 'true') return;
-        m.classList.remove('show'); });
-    }, 0);
-  });
+  // Shiny 1.14 client: every setInputValue of a tick queues its own send, so N inputs set together give one message
+  // with data and N - 1 messages with an empty data object (bursts of 20 on the Heatmap page). An empty update changes
+  // nothing on the server except an empty flush cycle: it is not sent. (This script is inserted after the session
+  // connected, so the patch is applied at once; shiny:connected covers a reconnect.)
+  function noEmptyUpdates(){ var app = window.Shiny && Shiny.shinyapp;
+    if (!app || app.rcNoEmptyUpdates || typeof app.sendInput !== 'function') return; app.rcNoEmptyUpdates = true;
+    var send = app.sendInput; app.sendInput = function(values){ if (values && Object.keys(values).length === 0) return; return send.apply(this, arguments); }; }
+  noEmptyUpdates(); if (window.jQuery) jQuery(document).on('shiny:connected', noEmptyUpdates);
   // Click a button once a select has a value that stayed the same for two polls and Shiny is idle
   // (auto-draw on arrival: the gene / isoform selects are refilled while a page starts). Polls every 100 ms
   // (200 ms until 2026-12-09: up to 0.4 s of the first Tracks draw), for 48 s at most. window.rcPendingClicks

@@ -312,7 +312,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         megabrowser_cds_share(subset_counts(),
           megabrowser_cds_bounds(controller()$display_region, controller()$annotation, controller()$id))
       }) %>% bindCache(controller()$table_hash, active_subset()$hash)
-      table <- reactive({
+      table_cached <- reactive({
         base <- if (is.null(active_subset())) table_shown() else
           # the full subset (not active_subset()): its runs missing from the table are counted as hidden
           megabrowser_subset_table(table_shown(), drawn_subset(), input$subset_order, cds_share())
@@ -321,6 +321,9 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
                                counts = if (!is.null(rank_options()$rank_by) && !is.null(rank_options()$window)) rank_counts(),
                                min_count = controller()$min_count)
       }) %>% bindCache(controller()$table_hash, subset_order_key())
+      # Without a selection and without ranking the table is table_shown() itself: not stored again under another key
+      # (the app cache sizes every entry, so the same 65-110 MB object counted 2-3 times and evicted Tracks entries)
+      table <- reactive(if (megabrowser_table_passthrough(active_subset(), rank_options())) table_shown() else table_cached())
       relative_reference <- reactive({
         groups <- attr(table()$table, "subset_groups")
         if (!isTRUE(input$relative_reference) || is.null(groups)) return("")
@@ -418,7 +421,7 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         if (!isTRUE(input$collapsed_translons)) return(table()$table)
         megabrowser_translon_display(table()$table, translon_workspace$raw(), translon_workspace$regions())
       })
-      display_table <- reactive({
+      display_compute <- function() {
         view <- view_table()
         if (nzchar(relative_reference())) view <- megabrowser_relative_to_reference(view, relative_reference(), subset_counts())
         o <- rank_options()   # fold change against anchors (off by default)
@@ -429,8 +432,15 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         if (!isTRUE(input$collapsed_clusters)) return(focused)
         collapsed <- megabrowser_collapsed_display(focused$table, focused$meta)
         if (isTRUE(input$collapsed_translons)) megabrowser_translon_cluster_score(collapsed) else collapsed
-      }) %>% bindCache(controller()$table_hash, controller()$enrichment_term, isTRUE(input$collapsed_clusters),
-        isTRUE(input$collapsed_translons), translon_workspace$custom(), selected_groups(), subset_key())
+      }
+      display_cached <- reactive(display_compute()) %>%
+        bindCache(controller()$table_hash, controller()$enrichment_term, isTRUE(input$collapsed_clusters),
+          isTRUE(input$collapsed_translons), translon_workspace$custom(), selected_groups(), subset_key())
+      # Plain view (no selection / ranking / focus / collapse / reference / fold change): only a small list around the
+      # table that is already in the cache, so it is not stored again (megabrowser_display_passthrough())
+      display_table <- reactive(if (megabrowser_display_passthrough(rank_options(), relative_reference(), selected_groups(),
+                                                                  isTRUE(input$collapsed_clusters), isTRUE(input$collapsed_translons)))
+        display_compute() else display_cached())
       megabrowser_zoom_server(input, session, display_table)  # full-resolution rows on y zoom (binned heatmaps)
       output$display_counts <- renderText(megabrowser_display_counts(table()$table, display_table()))
       observeEvent(list(display_table(), input$region_support), {

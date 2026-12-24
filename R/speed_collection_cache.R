@@ -31,6 +31,9 @@ collection_read_key <- function(path, grl, columns) {
     list(names(grl), lengths(grl), as.character(GenomicRanges::seqnames(gr)), BiocGenerics::start(gr),
          BiocGenerics::end(gr), as.character(BiocGenerics::strand(gr)))
   }
+  # the same libraries in another order are the same read (callers differ in order: metadata order, sorted runs,
+  # selection order); collection_read_cached() puts the columns in the requested order
+  if (!is.null(columns) && !anyDuplicated(columns)) columns <- sort(as.character(columns), method = "radix")
   rlang::hash(list(as.character(path), as.numeric(file.mtime(path)), ranges, columns))
 }
 
@@ -47,8 +50,21 @@ collection_read_cached <- function(path, grl = attr(path, "range"), columns = NU
   if (is.null(store)) return(load_collection_read(path, grl, columns))
   key <- collection_read_key(path, grl, columns)
   hit <- store$get(key)
-  if (!cachem::is.key_missing(hit)) return(if (copy) data.table::copy(hit) else hit)
+  if (!cachem::is.key_missing(hit)) return(collection_read_in_order(hit, columns, copy))
   table <- load_collection_read(path, grl, columns)
   store$set(key, table)
+  if (copy) data.table::copy(table) else table
+}
+
+#' A stored read with its columns in the order the caller asked for (same table as an uncached read)
+#' @param table stored data.table (never changed)
+#' @param columns requested columns or NULL
+#' @param copy logical, see collection_read_cached()
+#' @return data.table
+#' @keywords internal
+collection_read_in_order <- function(table, columns, copy = TRUE) {
+  reorder <- !is.null(columns) && !anyDuplicated(columns) && !identical(names(table), as.character(columns)) &&
+    setequal(names(table), columns)
+  if (reorder) return(data.table::setcolorder(data.table::copy(table), as.character(columns)))
   if (copy) data.table::copy(table) else table
 }

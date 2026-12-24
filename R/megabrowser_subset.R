@@ -37,6 +37,21 @@ megabrowser_cds_share <- function(counts, bounds) {
 #' @keywords internal
 megabrowser_subset_counts <- function(path, runs) as.matrix(load_collection(path, columns = runs))
 
+#' Is the table of the view the shown table itself (no selection, no ranking)?
+#' @param active_subset rc_subset or NULL
+#' @param options rank options (megabrowser_rank_options())
+#' @return logical(1)
+#' @keywords internal
+megabrowser_table_passthrough <- function(active_subset, options) is.null(active_subset) && is.null(options$rank_by)
+
+#' Is the displayed table the table of the view with its metadata (nothing focused, collapsed or compared)?
+#' @return logical(1)
+#' @keywords internal
+megabrowser_display_passthrough <- function(options, relative_reference, selected_groups, collapsed_clusters, collapsed_translons) {
+  !collapsed_clusters && !collapsed_translons && !nzchar(relative_reference) && !isTRUE(options$fc) &&
+    !length(selected_groups)
+}
+
 #' Libraries the megabrowser reads for a subset
 #'
 #' The subset's runs that are in the collection, sorted (one cache key per set); NULL (read every

@@ -470,6 +470,14 @@ go_when_input_is_ready <- function(input, browser_options, fired, kickoff, libs,
   kickoff(TRUE)
 }
 
+#' Inputs that only the browser sets after a draw (not read by any controller)
+#' @return character
+#' @keywords internal
+rc_client_only_inputs <- function() {
+  c("selectedRegion", "selectedRegion_copy", "dynamic_client_mode", "dynamic_display_status",
+    "mb_zoom_rows", "mb_click", "visible_groups")
+}
+
 #' Convert input to list, and remove irrelevant items and add user_info
 #' @noRd
 input_to_list <- function(input, user_info = NULL) {
@@ -483,6 +491,10 @@ input_to_list <- function(input, user_info = NULL) {
   cache_user_info <- cache_user_info[setdiff(names(cache_user_info), c("width", "height"))]
 
   # The unlock code box is never part of a cache key (it holds the typed code).
+  # Client-only inputs: set by the browser after a draw (visible region, dynamic display mode, heatmap zoom / click, group
+  # filter) and never read by the controllers. In the key they made the next press of the same request miss the
+  # controller cache (0.6 s rebuild after any zoom). Every input the controllers read stays in the key.
+  to_ignore <- c(to_ignore, rc_client_only_inputs())
   a <- a[!(names(a) %in% to_ignore | grepl(resize_input_pattern, names(a)) |
              grepl("experimental_unlock_", names(a), fixed = TRUE) |
              startsWith(names(a), "share-") |  # "Copy link" button (rc_browser_share_server())

@@ -6,7 +6,10 @@ test_that("rc_bytecompile_chunk compiles closures in place with identical result
   is_compiled <- function(f) { out <- try(utils::capture.output(compiler::disassemble(f)), silent = TRUE); !inherits(out, "try-error") }
   expect_false(is_compiled(f_before))
   n <- RiboCrypt:::rc_bytecompile_chunk(c("f_sq", "not_fn", "missing_name"), ns = ns)
-  expect_identical(n, 1L)
+  expect_identical(as.integer(n), 1L)
+  expect_identical(as.integer(RiboCrypt:::rc_bytecompile_chunk("f_sq", ns = ns)), 0L)  # already compiled: skipped
+  g <- function() 1; assign("g", g, envir = ns)
+  expect_identical(as.integer(RiboCrypt:::rc_bytecompile_chunk("g", ns = ns, yield = function() TRUE)), 0L)  # yields first
   f_after <- get("f_sq", ns)
   expect_true(is_compiled(f_after))
   expect_identical(f_after(10, 3), f_before(10, 3))
@@ -22,4 +25,10 @@ test_that("rc_bytecompile_names lists package closures, hot paths first", {
   expect_true("summary_track_allsamples" %in% nm)
   expect_lt(match("summary_track_allsamples", nm), length(nm) / 2)
   expect_false(anyDuplicated(nm) > 0)
+})
+
+test_that("rc_bytecompile_run is a no-op unless the package was loaded by pkgload", {
+  testthat::local_mocked_bindings(dev_meta = function(...) NULL, .package = "pkgload")
+  expect_identical(RiboCrypt:::rc_bytecompile_run(), 0L)
+  expect_null(RiboCrypt:::.rc_init_queue$bytecompile_running)
 })

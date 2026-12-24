@@ -31,16 +31,23 @@ rc_bytecompile_names <- function(ns = asNamespace("RiboCrypt")) {
 #' @param names character, closures to compile
 #' @param ns namespace environment
 #' @param budget seconds: stop after the first closure that ends past this time
-#' @return integer, number of closures compiled
+#' @param yield function() returning TRUE to stop before the next closure
+#' @return integer, number of closures compiled (attribute "visited": closures looked at, compiled or skipped)
 #' @keywords internal
 #' @noRd
-rc_bytecompile_chunk <- function(names, ns = asNamespace("RiboCrypt"), budget = Inf) {
+rc_bytecompile_is_compiled <- function(f) {
+  !inherits(try(utils::capture.output(compiler::disassemble(f)), silent = TRUE), "try-error")
+}
+
+rc_bytecompile_chunk <- function(names, ns = asNamespace("RiboCrypt"), budget = Inf, yield = function() FALSE) {
   pkg_env <- tryCatch(as.environment(paste0("package:", environmentName(ns))), error = function(e) NULL)
   start <- proc.time()[["elapsed"]]
-  done <- 0L
+  done <- 0L; done_n <- 0L
   for (n in names) {
+    if (yield()) break  # a visitor is being served: stop before the next closure
+    done_n <- done_n + 1L
     f <- get0(n, envir = ns, inherits = FALSE)
-    if (typeof(f) == "closure") {
+    if (typeof(f) == "closure" && !rc_bytecompile_is_compiled(f)) {
       g <- tryCatch(compiler::cmpfun(f), error = function(e) NULL)
       if (!is.null(g)) {
         for (env in list(ns, pkg_env)) {
@@ -55,7 +62,7 @@ rc_bytecompile_chunk <- function(names, ns = asNamespace("RiboCrypt"), budget = 
     }
     if (proc.time()[["elapsed"]] - start > budget) break
   }
-  done
+  structure(done, visited = done_n)
 }
 
 #' Compile the package in idle time: hot paths now (one deferred item), the rest chunk by chunk
@@ -63,21 +70,24 @@ rc_bytecompile_chunk <- function(names, ns = asNamespace("RiboCrypt"), budget = 
 #' @keywords internal
 #' @noRd
 rc_bytecompile_run <- function(hot_seconds = 6, chunk_seconds = 0.3) {
+  # Only a package loaded by pkgload (load_all) has uncompiled closures; an installed package is byte-compiled already
+  if (!isNamespaceLoaded("pkgload") || is.null(pkgload::dev_meta("RiboCrypt"))) return(invisible(0L))
+  if (isTRUE(.rc_init_queue$bytecompile_running)) return(invisible(0L))  # one compile loop per process
+  .rc_init_queue$bytecompile_running <- TRUE
   ns <- asNamespace("RiboCrypt")
   todo <- rc_bytecompile_names(ns)
   first <- rc_bytecompile_chunk(todo, ns, budget = hot_seconds)
-  todo <- todo[-seq_len(first)]
+  todo <- todo[-seq_len(min(attr(first, "visited"), length(todo)))]
   state <- new.env(parent = emptyenv())
   state$todo <- todo
   step <- function() {
-    if (!length(state$todo)) return(invisible(NULL))
+    if (!length(state$todo)) { .rc_init_queue$bytecompile_running <- FALSE; return(invisible(NULL)) }
     wait <- rc_init_queue_wait()
     if (wait > 0) return(later::later(step, delay = min(wait, 0.25)))
-    # a few closures per turn; a visitor's request is served between two turns
-    k <- rc_bytecompile_chunk(state$todo, ns, budget = chunk_seconds)
-    state$todo <- state$todo[-seq_len(max(k, 1L))]
+    k <- rc_bytecompile_chunk(state$todo, ns, budget = chunk_seconds, yield = function() rc_init_queue_wait() > 0)
+    state$todo <- state$todo[-seq_len(min(max(attr(k, "visited"), 1L), length(state$todo)))]
     later::later(step, delay = 0.05)
   }
-  if (length(todo)) later::later(step, delay = 0.05)
-  invisible(first)
+  if (length(todo)) later::later(step, delay = 0.05) else .rc_init_queue$bytecompile_running <- FALSE
+  invisible(as.integer(first))
 }

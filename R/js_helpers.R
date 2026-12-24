@@ -79,6 +79,8 @@ addColumnsZoomSwitch <- function(multiomics_plot, threshold = columns_zoom_switc
 function(el, x, data) {
   if (el._rcDynamicCleanup) el._rcDynamicCleanup();
   if (el.__rcColumnsCleanup) el.__rcColumnsCleanup();
+  // dynamic display client prepared these traces (browser_plotly_react.js) and drives them from now on
+  if (x && x.__rcDynamicClient) return;
   function getRange(ev) {
     function normalizeRange(lo, hi) {
       lo = Number(lo);

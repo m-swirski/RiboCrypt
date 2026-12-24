@@ -26,6 +26,26 @@
     if (typeof gd.removeAllListeners === 'function') gd.removeAllListeners();
   }
 
+  // Render hooks marked rc_predraw (dynamic display client, local y zoom) run once before the draw with
+  // elem = null and put the figure in the state they would restyle / relayout it to right after the draw, so a
+  // Tracks draw is one Plotly call instead of draw + restyle + relayout (rc_loadtime 2026-12-24;
+  // options(RiboCrypt.tracks_predraw = FALSE) leaves the markers off). Each hook checks
+  // the drawn plot again and restyles / relayouts only if it differs from the prepared state.
+  function predraw(el, data) {
+    var x = data && data.x, hooks = data && data.jsHooks && data.jsHooks.render;
+    if (!x || !Array.isArray(x.data) || !x.layout || !Array.isArray(hooks) || (x.frames && x.frames.length)) return;
+    var xa = x.layout.xaxis || {}, m = x.layout.margin || {}, dom = Array.isArray(xa.domain) ? xa.domain : [0, 1];
+    var width = ((el && el.clientWidth) || 800) - (typeof m.l === 'number' ? m.l : 80) - (typeof m.r === 'number' ? m.r : 80);
+    for (var i = 0; i < hooks.length; i++) {
+      var h = hooks[i];
+      if (!h || !h.data || !h.data.rc_predraw || typeof h.code !== 'string') continue;
+      try {
+        h.data.__length_px = width * (dom[1] - dom[0]);
+        (0, eval)('(' + h.code + ')')(null, x, h.data);
+      } catch (e) { if (window.console) console.error('RiboCrypt predraw', e); }
+    }
+  }
+
   function patch() {
     if (!window.Shiny || !Shiny.outputBindings || !Shiny.outputBindings.getBindings) return false;
     var list = Shiny.outputBindings.getBindings(), entry = null;
@@ -41,6 +61,7 @@
       var same = sig !== null && !(x.frames && x.frames.length) && el.__rcTracksSig === sig && inst && inst.plotly && el._fullLayout && window.Plotly && Plotly.react;
       el.__rcTracksSig = sig;
       el.__rcTracksLast = same ? 'react' : 'newPlot';
+      predraw(el, data);
       if (!same) return orig.call(this, el, data);
       var P = window.Plotly, purge = P.purge, newPlot = P.newPlot;
       P.purge = function (gd) { reactPurge(gd); };
@@ -50,7 +71,7 @@
     b.__rcTracksReact = true;
     return true;
   }
-  if (typeof module !== 'undefined' && module.exports) { module.exports = {signature: signature, reactPurge: reactPurge}; return; }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = {signature: signature, reactPurge: reactPurge, predraw: predraw}; return; }
   // the plotly binding can register after the connection (Plotly loaded per session): patch on the first value
   // of a Tracks plot too ("shiny:value" fires before the binding renders it)
   if (!patch() && window.jQuery) {

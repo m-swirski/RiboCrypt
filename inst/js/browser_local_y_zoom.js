@@ -1,9 +1,19 @@
-(elem, _, config) => {
-  if (elem._localYCleanup) elem._localYCleanup();
-  if (config.manual || !config.axes.length) return;
+(elem, x, config) => {
+  // elem = null: called by browser_plotly_react.js before the first draw ("predraw", marker rc_predraw) to put the y ranges this hook
+  // would relayout to into x.layout, so the plot is drawn once. Only for axes with a fixed range and tick mode
+  // (then _fullLayout equals x.layout and the originals are the server's axes) and no stacked traces.
+  const prepare = !elem;
+  if (prepare && !(x && Array.isArray(x.data) && x.layout)) return false;
+  const prepared = !prepare && config.__originals;
+  if (!prepare) { delete config.__originals; if (elem._localYCleanup) elem._localYCleanup(); }
+  if (config.manual || !config.axes.length) return false;
   const checkbox = document.getElementById(config.input_id);
-  const originals = new Map(config.axes.map(name => {
-    const axis = elem._fullLayout[name];
+  const layoutOf = prepare ? x.layout : elem._fullLayout;
+  if (prepare && !config.axes.every(name => { const a = layoutOf[name];
+    return a && a.autorange === false && Array.isArray(a.range) && a.range.length === 2 && typeof a.tickmode === 'string'; })) return false;
+  if (prepare && x.data.some(trace => trace.stackgroup)) return false;
+  const originals = prepared || new Map(config.axes.map(name => {
+    const axis = layoutOf[name];
     return [name, {range: axis.range.slice(), tickmode: axis.tickmode,
       tickvals: axis.tickvals || null, ticktext: axis.ticktext || null}];
   }));
@@ -30,23 +40,21 @@
     return maximum;
   };
 
-  const update = () => {
-    scheduled = null;
-    if (disposed || !elem._fullLayout) return;
-    const range = elem._fullLayout.xaxis.range;
+  const changesFor = (fullLayout, data, dynamicActive) => {
+    const range = fullLayout.xaxis.range;
     const low = Math.min(...range), high = Math.max(...range);
     const full = config.full_range;
     const fullView = low <= full[0] && high >= full[1];
     // Dynamic mode swaps raw and smoothed values without rebuilding the plot.
     // Recalculate the full-view range as well so it follows the active profile.
     const local = ((!checkbox || checkbox.checked) && !fullView) ||
-      (elem.__rcDynamicActive && fullView);
+      (dynamicActive && fullView);
     const changes = {};
     for (const [name, original] of originals) {
-      const axis = elem._fullLayout[name];
+      const axis = fullLayout[name];
       const ref = name.replace('axis', '');
       let maximum = 0;
-      if (local) for (const [index, trace] of elem.data.entries()) {
+      if (local) for (const [index, trace] of data.entries()) {
         if ((trace.yaxis || 'y') !== ref || trace.visible === false || trace.visible === 'legendonly') continue;
         const hover = Array.isArray(trace.hoverinfo) ? trace.hoverinfo : [trace.hoverinfo];
         if (hover.length && hover.every(value => value === 'skip')) continue;
@@ -65,6 +73,22 @@
       }
       if (axis.autorange !== false) changes[name + '.autorange'] = false;
     }
+    return changes;
+  };
+  if (prepare) {
+    // the dynamic display hook runs before this one and sets elem.__rcDynamicActive (prepared: x.__rcDynamicClient)
+    const changes = changesFor(x.layout, x.data, !!x.__rcDynamicClient);
+    for (const [key, value] of Object.entries(changes)) {
+      const [name, field] = key.split('.');
+      if (value === null) delete x.layout[name][field]; else x.layout[name][field] = value;
+    }
+    config.__originals = originals;
+    return true;
+  }
+  const update = () => {
+    scheduled = null;
+    if (disposed || !elem._fullLayout) return;
+    const changes = changesFor(elem._fullLayout, elem.data, elem.__rcDynamicActive);
     if (Object.keys(changes).length) Plotly.relayout(elem, changes);
   };
   const schedule = () => {

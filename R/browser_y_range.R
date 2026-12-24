@@ -64,6 +64,7 @@ browser_local_y_zoom <- function(plot, limits, track_types, input_id, full_range
   axes <- which(track_types != "heatmap")
   htmlwidgets::onRender(plot, fetchJS("browser_local_y_zoom.js"), list(
     axes = unname(as.list(ifelse(axes == 1L, "yaxis", paste0("yaxis", axes)))),
-    input_id = input_id, manual = !is.null(limits), full_range = full_range
+    input_id = input_id, manual = !is.null(limits), full_range = full_range,
+    rc_predraw = browser_tracks_predraw()
   ))
 }

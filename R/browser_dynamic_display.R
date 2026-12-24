@@ -47,6 +47,15 @@ rc_json_numbers <- function(x) {
   paste0("[", paste(txt, collapse = ","), "]")
 }
 
+#' Draw the Tracks plot in its dynamic / local-y state at once?
+#'
+#' TRUE marks the dynamic display and local y zoom render hooks with `rc_predraw`: inst/js/browser_plotly_react.js
+#' runs them on the figure before Plotly draws it, so the plot is drawn once instead of draw + raw-to-smoothed
+#' restyle + y relayout (same final figure). `options(RiboCrypt.tracks_predraw = FALSE)` turns it off.
+#' @return logical(1)
+#' @noRd
+browser_tracks_predraw <- function() !isFALSE(getOption("RiboCrypt.tracks_predraw", TRUE))
+
 # Compact sidecar: x coordinates and raw counts already exist in column traces.
 #' @noRd
 browser_dynamic_client_config <- function(raw, smooth, frame_colors, input_id, status_id) {
@@ -69,7 +78,8 @@ browser_dynamic_client_config <- function(raw, smooth, frame_colors, input_id, s
     tracks[[i]] <- frames
   }
   list(tracks = tracks, input_id = input_id, status_id = status_id,
-       simplify = isTRUE(getOption("RiboCrypt.browser_simplify", TRUE)))
+       simplify = isTRUE(getOption("RiboCrypt.browser_simplify", TRUE)),
+       rc_predraw = browser_tracks_predraw())
 }
 
 # Load the padded RFP coverage once, then derive the exact k=1 and k=9

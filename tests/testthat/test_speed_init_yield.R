@@ -139,3 +139,15 @@ test_that("only a GET of the page notes a page; the server tracks its session", 
   src <- gsub("\\s+", "", paste(deparse(body(RiboCrypt::RiboCrypt_app)), collapse = ""))
   expect_match(src, "rc_init_session_start(session,rc_first_render_gate(input,session))", fixed = TRUE)
 })
+
+test_that("an async heatmap in flight holds the queue (its result is assembled by this process)", {
+  q <- local_queue_state()
+  a <- RiboCrypt:::.rc_async
+  old <- a$tasks; withr::defer(a$tasks <- old)
+  a$tasks <- list(t1 = list(ip = "x", token = "s", t0 = Sys.time()))
+  expect_gt(RiboCrypt:::rc_init_visitor_wait(), 0)
+  a$tasks <- list(t1 = list(ip = "x", token = "s", t0 = Sys.time() - 120))  # stale: ignored
+  expect_identical(RiboCrypt:::rc_init_visitor_wait(), 0)
+  a$tasks <- list()
+  expect_identical(RiboCrypt:::rc_init_visitor_wait(), 0)
+})

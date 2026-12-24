@@ -450,8 +450,8 @@ rc_init_session_start <- function(session = NULL, gate = NULL, now = rc_init_now
   invisible(NULL)
 }
 
-#' Seconds the deferred queue should wait for visitors that are arriving (page served, no session yet) or
-#' landing (rc_init_session_start()); 0 when none
+#' Seconds the deferred queue should wait for visitors that are arriving (page served, no session yet),
+#' landing (rc_init_session_start()) or waiting for an async heatmap (in flight < 60 s); 0 when none
 #' @param now rc_init_now()
 #' @return numeric(1)
 #' @keywords internal
@@ -469,6 +469,14 @@ rc_init_visitor_wait <- function(now = rc_init_now()) {
     pages <- pages[now - pages < page_wait]
     .rc_init_queue$pages <- pages
     if (length(pages)) wait <- max(wait, min(pages) + page_wait - now)
+  }
+  # a heatmap computed by the async workers (rc_async_task.R): its result is assembled and sent by this process,
+  # so a pre-render started while it is in flight delays the drawn heatmap (tasks older than 60 s are
+  # ignored here; the queue's max_wait caps every postponement anyway)
+  tasks <- .rc_async$tasks
+  if (length(tasks)) {
+    t0 <- vapply(tasks, function(x) as.numeric(x$t0 %||% NA), numeric(1))
+    if (any(!is.na(t0) & as.numeric(Sys.time()) - t0 < max(60, page_wait))) wait <- max(wait, 0.25)
   }
   land <- .rc_init_queue$landing
   if (!is.null(land)) for (token in ls(land, all.names = TRUE)) {

@@ -1,5 +1,14 @@
 # RiboCrypt 1.15.8 (app v2 phase 2, unreleased)
 
+## Async heatmap daemons: memory options (2026-12-24, load-time work)
+
+* After a task a daemon runs a full `gc()` only when its RSS is above `RiboCrypt.async_gc_above_gb` (default 2 GB,
+  never above `RiboCrypt.async_max_rss_gb`): saves ~1 s per heatmap result, idle daemons may keep up to ~2 GB of garbage.
+* A new daemon grows its vector heap once at start (`RiboCrypt.async_worker_heap_mb`, default 1500, 0 = off; a failed
+  allocation is ignored): first table in a fresh daemon 8.9 -> 3.6 s.
+* Long loci (> `RiboCrypt.collection_block_min_cells`, default 1e8 cells, no interval subset) are read, filtered and
+  binned in blocks of `RiboCrypt.collection_block_columns` (512) libraries: same table, no full positions x libraries read.
+
 ## Collection reads: no redundant full-table copy (2026-12-23)
 
 * `load_collection_read()`: wide reads (> 3,000 libraries) read every column and subset with `[, ..columns]`, a full

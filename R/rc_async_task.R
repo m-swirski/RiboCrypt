@@ -180,6 +180,7 @@ rc_async_worker_init_expr <- function() {
     if (!exists(".rc_async_data", envir = globalenv(), inherits = FALSE))
       assign(".rc_async_data", new.env(parent = emptyenv()), envir = globalenv())
     assign(".rc_async_ready", TRUE, envir = globalenv())
+    if (nzchar(Sys.getenv("RIBOCRYPT_PERF_WRAP"))) RiboCrypt:::rc_perf_wrap_env()  # opt-in perf trace (speed_perf_trace.R)
     Sys.getpid()
   })
 }

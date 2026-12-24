@@ -273,12 +273,14 @@ browser_track_panel_shiny <- function(mainPlotControls, bottom_panel, session,
                                       templates = NULL) {
   time_before <- Sys.time()
   print("Creating track panel..")
-  timing_enabled <- isTRUE(getOption("RiboCrypt.browser_profile", FALSE))
-  timing_start <- if (timing_enabled) proc.time()[["elapsed"]] else NULL
+  timing_messages <- isTRUE(getOption("RiboCrypt.browser_profile", FALSE))
+  timing_enabled <- timing_messages || !is.null(rc_perf_file())  # perf trace: one line per phase (speed_perf_trace.R)
+  timing_start <- if (timing_enabled) as.numeric(Sys.time()) else NULL
   timing_phase <- function(name) {
     if (!timing_enabled) return(invisible(NULL))
-    now <- proc.time()[["elapsed"]]
-    message(sprintf("[browser profile] %s: %.3f s", name, now - timing_start))
+    now <- as.numeric(Sys.time())
+    if (timing_messages) message(sprintf("[browser profile] %s: %.3f s", name, now - timing_start))
+    rc_perf_log(paste0("track_panel:", name), timing_start, (now - timing_start) * 1000)
     timing_start <<- now
     invisible(NULL)
   }

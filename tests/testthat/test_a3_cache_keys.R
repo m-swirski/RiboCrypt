@@ -14,9 +14,11 @@ test_that("collection read key and cache ignore the order of the columns, never 
 test_that("client-only inputs are not part of the controller cache key, controller inputs are", {
   input <- list(tx = "x", kmer = 1, mb_zoom_rows = c(1, 2), mb_click = 3, visible_groups = "g",
                 selectedRegion = "r", selectedRegion_copy = "r", dynamic_client_mode = "raw", heatmap_color = "red", dynamic_view = "v")
+  input$"plotly_afterplot-mb_top" <- "x"; input$"plotly_relayout-mb_mid" <- "y"; input$rc_async_cancel <- 1; input$enrichment_metadata <- "m"
   input <- do.call(shiny::reactiveValues, input)
   a <- shiny::isolate(input_to_list(input))
-  expect_false(any(c("mb_zoom_rows", "mb_click", "visible_groups", "selectedRegion", "selectedRegion_copy", "dynamic_client_mode") %in% names(a)))
+  expect_false(any(c("mb_zoom_rows", "mb_click", "visible_groups", "selectedRegion", "selectedRegion_copy", "dynamic_client_mode",
+                  "plotly_afterplot-mb_top", "plotly_relayout-mb_mid", "rc_async_cancel", "enrichment_metadata") %in% names(a)))
   expect_true(all(c("tx", "kmer", "heatmap_color", "dynamic_view") %in% names(a)))
 })
 

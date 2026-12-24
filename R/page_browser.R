@@ -475,7 +475,7 @@ go_when_input_is_ready <- function(input, browser_options, fired, kickoff, libs,
 #' @keywords internal
 rc_client_only_inputs <- function() {
   c("selectedRegion", "selectedRegion_copy", "dynamic_client_mode", "dynamic_display_status",
-    "mb_zoom_rows", "mb_click", "visible_groups")
+    "mb_zoom_rows", "mb_click", "visible_groups", "enrichment_metadata", "rc_async_cancel")
 }
 
 #' Convert input to list, and remove irrelevant items and add user_info
@@ -496,6 +496,7 @@ input_to_list <- function(input, user_info = NULL) {
   # controller cache (0.6 s rebuild after any zoom). Every input the controllers read stays in the key.
   to_ignore <- c(to_ignore, rc_client_only_inputs())
   a <- a[!(names(a) %in% to_ignore | grepl(resize_input_pattern, names(a)) |
+             grepl("^(\\.clientValue-)?plotly_[a-z]+-", names(a)) |  # plotly event inputs (afterplot, relayout, click ...)
              grepl("experimental_unlock_", names(a), fixed = TRUE) |
              startsWith(names(a), "share-") |  # "Copy link" button (rc_browser_share_server())
              # shinyjs::delay() timers: a new random id per call, so every session (and every locus

@@ -252,6 +252,23 @@ test_that("worker run: data by reference, missing data marker, errors keep their
   expect_equal(rc_async_failure(simpleError("20 | Operation canceled"))$kind, "cancelled")
 })
 
+test_that("worker run: garbage is collected only above the RSS threshold (rc_loadtime a5)", {
+  calls <- 0L
+  local_mocked_bindings(gc = function(...) { calls <<- calls + 1L; invisible(NULL) }, .package = "base")
+  rss <- rc_async_rss_gb()
+  skip_if_not(is.finite(rss))
+  r <- rc_async_worker_run("rc_ordinal", list(k = 3), gc = rss + 100)   # below the threshold: no collection
+  expect_equal(r$value, "3rd"); expect_equal(calls, 0L); expect_true(is.finite(r$rss_gb))
+  r <- rc_async_worker_run("rc_ordinal", list(k = 3), gc = 0)           # above it: collected, RSS read afterwards
+  expect_equal(calls, 1L)
+  rc_async_worker_run("rc_ordinal", list(k = 3), gc = TRUE); expect_equal(calls, 2L)
+  rc_async_worker_run("rc_ordinal", list(k = 3), gc = FALSE); expect_equal(calls, 2L)
+  withr::local_options(RiboCrypt.async_max_rss_gb = 6, RiboCrypt.async_gc_above_gb = NULL)
+  expect_equal(rc_async_options()$gc_above_gb, 3)
+  withr::local_options(RiboCrypt.async_gc_above_gb = 50)                # never above the watchdog limit
+  expect_equal(rc_async_options()$gc_above_gb, 6)
+})
+
 test_that("a failed async table becomes a validation error (no session crash) with its message", {
   e <- megabrowser_async_quiet_error(simpleError("This heatmap took too long"))
   expect_s3_class(e, "shiny.silent.error"); expect_s3_class(e, "rc_async_failed"); expect_s3_class(e, "simpleError")

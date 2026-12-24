@@ -48,6 +48,10 @@ rc_async_options <- function() {
        ip_cap = max(1L, as.integer(num("RiboCrypt.async_ip_cap", 2))),
        timeout_s = num("RiboCrypt.async_timeout_s", 120),
        max_rss_gb = num("RiboCrypt.async_max_rss_gb", 8),
+       # a daemon collects garbage after a task only above this RSS (a full gc() of the daemon heap took ~1 s
+       # after an ATF4 x 5,774 library table, on the path of every result; rc_loadtime 2026-12-24 a5)
+       gc_above_gb = min(num("RiboCrypt.async_gc_above_gb", num("RiboCrypt.async_max_rss_gb", 8) / 2),
+                         num("RiboCrypt.async_max_rss_gb", 8)),  # never above the limit: the decision stays that of a gc'd daemon
        worker_cache_mb = num("RiboCrypt.async_worker_cache_mb", 256),
        max_cells = num("RiboCrypt.async_max_cells", 2.5e7),
        max_read_cells = num("RiboCrypt.async_max_read_cells", 1e9))
@@ -225,7 +229,9 @@ rc_async_data_refs <- function(data) {
 #' @param refs named list name -> hash of registered data (looked up in the daemon's store)
 #' @param inline named list of data sent with the task (stored by hash for the next task)
 #' @param hashes named list name -> hash of the inline data
-#' @param gc logical, collect garbage after the task (daemons: the RSS watchdog reads the memory afterwards)
+#' @param gc logical or numeric: TRUE collects garbage after every task, FALSE never, a number (GB) only when the
+#'  resident memory is above it (daemons: the RSS watchdog reads the memory afterwards; below the threshold, which is
+#'  below the watchdog limit, a collection cannot change its decision, so the ~1 s full gc() is skipped there)
 #' @return list(value or error, pid, rss_gb, seconds) or a "rc_async_need_data" marker
 #' @keywords internal
 rc_async_worker_run <- function(fun, args, refs = list(), inline = list(), hashes = list(), gc = TRUE) {
@@ -251,8 +257,12 @@ rc_async_worker_run <- function(fun, args, refs = list(), inline = list(), hashe
     structure(list(condition = e), class = "rc_async_error")
   })
   seconds <- as.numeric(difftime(Sys.time(), t0, units = "secs"))
-  if (gc) gc(verbose = FALSE)
-  list(value = value, pid = Sys.getpid(), rss_gb = rc_async_rss_gb(), seconds = seconds)
+  rss_gb <- rc_async_rss_gb()
+  if (isTRUE(gc) || (is.numeric(gc) && length(gc) == 1L && (!is.finite(rss_gb) || !is.finite(gc) || rss_gb > gc))) {
+    gc(verbose = FALSE)
+    rss_gb <- rc_async_rss_gb()
+  }
+  list(value = value, pid = Sys.getpid(), rss_gb = rss_gb, seconds = seconds)
 }
 
 #' Resident memory of a process in GB (Linux /proc; NA elsewhere)
@@ -276,8 +286,9 @@ rc_async_mirai_backend <- function() {
     submit = function(fun, args, refs, inline, hashes, timeout_s) {
       m <- mirai::mirai({
         if (!exists(".rc_async_ready", envir = globalenv(), inherits = FALSE)) eval(init_expr)
-        RiboCrypt:::rc_async_worker_run(fun, args, refs, inline, hashes)
+        RiboCrypt:::rc_async_worker_run(fun, args, refs, inline, hashes, gc = gc_above_gb)
       }, fun = fun, args = args, refs = refs, inline = inline, hashes = hashes, init = init, init_expr = init_expr,
+      gc_above_gb = rc_async_options()$gc_above_gb,
       .timeout = if (is.finite(timeout_s) && timeout_s > 0) timeout_s * 1000, .compute = profile)
       list(promise = promises::as.promise(m), cancel = function() mirai::stop_mirai(m))
     },

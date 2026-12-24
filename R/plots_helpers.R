@@ -575,11 +575,66 @@ singlePlot_select_plot_type <- function(profile, withFrames, frame_colors, color
     guide_y_max <- max(profile[, .(count = sum(count)), by = position]$count, na.rm = TRUE)
   }
 
-  plot <- track_guides(plot, x_range, guide_y_max, lines, add_zero = TRUE, line_size = line_size)
   if (type == "columns") {
-    plot <- ensure_columns_gl_hover(plotly::plotly_build(plot))
-  }
+    # Guide lines are added to the built plot: plotly_build() costs ~13 ms per trace and a genomic view of a
+    # long gene has hundreds of guides (TTN, 363 exons: 726 guides, 8-10 s). Same traces in the same order.
+    plot <- track_guides(plot, x_range, guide_y_max, numeric(), add_zero = TRUE, line_size = line_size)
+    plot <- ensure_columns_gl_hover(track_guides_built(plotly::plotly_build(plot), x_range, guide_y_max, lines,
+                                                       line_size = line_size))
+  } else plot <- track_guides(plot, x_range, guide_y_max, lines, add_zero = TRUE, line_size = line_size)
   plot
+}
+
+#' Insert built guide-line traces before the last trace (the zero line) of a built plot
+#'
+#' Equivalent to track_guides(lines = lines) before plotly_build(): each distinct guide colour is built once
+#' through track_guides() and its built trace is copied per guide with that guide's x.
+#' @param built plotly_build() result whose last trace is the zero line of track_guides()
+#' @inheritParams track_guides
+#' @return the built plot with one guide trace per element of `lines`
+#' @noRd
+track_guides_built <- function(built, x_range, y_max, lines = numeric(), line_size = 0.2, line_alpha = 0.2) {
+  if (length(lines) == 0) return(built)
+  colors <- names(lines)
+  first <- !duplicated(colors)
+  proto_plot <- plotly::plotly_build(track_guides(plotly::plot_ly(), x_range, y_max, lines[first], add_zero = FALSE,
+                                                  line_size = line_size, line_alpha = line_alpha))
+  proto <- proto_plot$x$data[vapply(proto_plot$x$data, function(tr) identical(tr$mode, "lines"), logical(1))]
+  if (length(proto) != sum(first)) {  # unexpected build: the original path
+    stop("track_guides_built: prototype traces not found")
+  }
+  index <- match(colors, colors[first])
+  n <- length(built$x$data)
+  # plotly_build() gives every trace a default colour by its position (marker / error bar colours, unused by
+  # these line traces but part of the figure): the zero line got position p; built together, guide i would
+  # have had p + i - 1 and the zero line p + length(lines).
+  palette <- track_guides_default_colors()
+  zero <- built$x$data[[n]]
+  p <- match(zero$marker$color, palette) - 1L
+  if (is.na(p)) stop("track_guides_built: unexpected default colour of the zero line")
+  recolor <- function(tr, k) {
+    col <- palette[(k %% length(palette)) + 1L]
+    # [] keeps the "colorway" class: a later plotly_build() treats a plain colour as a user marker
+    if (!is.null(tr$marker$color)) tr$marker$color[] <- col
+    if (!is.null(tr$marker$line$color)) tr$marker$line$color[] <- col
+    if (!is.null(tr$error_y$color)) tr$error_y$color[] <- col
+    if (!is.null(tr$error_x$color)) tr$error_x$color[] <- col
+    tr
+  }
+  guides <- lapply(seq_along(lines), function(i) {
+    tr <- recolor(proto[[index[i]]], p + i - 1L)
+    tr$x <- c(unname(lines[[i]]), unname(lines[[i]]))
+    tr
+  })
+  built$x$data <- c(built$x$data[-n], guides, list(recolor(zero, p + length(lines))))
+  built
+}
+
+#' plotly's default trace colours (in order), as plotly_build() writes them
+#' @noRd
+track_guides_default_colors <- function() {
+  c("rgba(31,119,180,1)", "rgba(255,127,14,1)", "rgba(44,160,44,1)", "rgba(214,39,40,1)", "rgba(148,103,189,1)",
+    "rgba(140,86,75,1)", "rgba(227,119,194,1)", "rgba(127,127,127,1)", "rgba(188,189,34,1)", "rgba(23,190,207,1)")
 }
 
 #' Normalize the number of coverage tracks used for axis styling.

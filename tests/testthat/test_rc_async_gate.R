@@ -264,9 +264,11 @@ test_that("worker run: garbage is collected only above the RSS threshold (rc_loa
   rc_async_worker_run("rc_ordinal", list(k = 3), gc = TRUE); expect_equal(calls, 2L)
   rc_async_worker_run("rc_ordinal", list(k = 3), gc = FALSE); expect_equal(calls, 2L)
   withr::local_options(RiboCrypt.async_max_rss_gb = 6, RiboCrypt.async_gc_above_gb = NULL)
-  expect_equal(rc_async_options()$gc_above_gb, 3)
+  expect_equal(rc_async_options()$gc_above_gb, 2)                      # default 2 GB
   withr::local_options(RiboCrypt.async_gc_above_gb = 50)                # never above the watchdog limit
   expect_equal(rc_async_options()$gc_above_gb, 6)
+  withr::local_options(RiboCrypt.async_max_rss_gb = 1, RiboCrypt.async_gc_above_gb = NULL)
+  expect_equal(rc_async_options()$gc_above_gb, 1)                      # default clamped to a lower limit
 })
 
 test_that("a failed async table becomes a validation error (no session crash) with its message", {

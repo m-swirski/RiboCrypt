@@ -13,7 +13,9 @@
 #   ignored, a different one replaces the single pending slot and cancels the running task, a result whose key
 #   is no longer the latest is dropped. App-level caps: waiting queue (RiboCrypt.async_queue_cap, 6) and tasks
 #   per client IP (RiboCrypt.async_ip_cap, 2); timeout (RiboCrypt.async_timeout_s, 120); daemon RSS limit
-#   (RiboCrypt.async_max_rss_gb, 8) checked after every task. The session's running task is cancelled when the
+#   (RiboCrypt.async_max_rss_gb, 8) checked after every task; the daemon runs a full gc() after a task only when its
+#   RSS is above RiboCrypt.async_gc_above_gb (default 2, clamped to the RSS limit), and grows its vector heap once at
+#   start (RiboCrypt.async_worker_heap_mb, 1500, 0 = off). The session's running task is cancelled when the
 #   session ends. Size guard of the heatmap: RiboCrypt.async_max_cells (2.5e7 cells / kmer, else the k-mer is raised)
 #   and RiboCrypt.async_max_read_cells (1e9 cells read, else refused); see megabrowser_size_guard().
 # - UI: one bottom-right notification per gate (text, estimate bar, queue position, Cancel), the draw button
@@ -50,7 +52,9 @@ rc_async_options <- function() {
        max_rss_gb = num("RiboCrypt.async_max_rss_gb", 8),
        # a daemon collects garbage after a task only above this RSS (a full gc() of the daemon heap took ~1 s
        # after an ATF4 x 5,774 library table, on the path of every result; rc_loadtime 2026-12-24 a5)
-       gc_above_gb = min(num("RiboCrypt.async_gc_above_gb", num("RiboCrypt.async_max_rss_gb", 8) / 2),
+       # default 2 GB (review3 2026-12-24: max_rss_gb / 2 = 4 GB let 2 idle daemons hold ~+6 GB of garbage per app;
+       # 2 GB keeps the ~1 s saving on ATF4-size tables, which leave the daemon at 1.2-2.7 GB, and bounds it at ~+2 GB)
+       gc_above_gb = min(num("RiboCrypt.async_gc_above_gb", 2),
                          num("RiboCrypt.async_max_rss_gb", 8)),  # never above the limit: the decision stays that of a gc'd daemon
        worker_cache_mb = num("RiboCrypt.async_worker_cache_mb", 256),
        max_cells = num("RiboCrypt.async_max_cells", 2.5e7),

@@ -578,9 +578,15 @@ singlePlot_select_plot_type <- function(profile, withFrames, frame_colors, color
   if (type == "columns") {
     # Guide lines are added to the built plot: plotly_build() costs ~13 ms per trace and a genomic view of a
     # long gene has hundreds of guides (TTN, 363 exons: 726 guides, 8-10 s). Same traces in the same order.
-    plot <- track_guides(plot, x_range, guide_y_max, numeric(), add_zero = TRUE, line_size = line_size)
-    plot <- ensure_columns_gl_hover(track_guides_built(plotly::plotly_build(plot), x_range, guide_y_max, lines,
-                                                       line_size = line_size))
+    # An unexpected build (future plotly, zero line without a marker colour) falls back to the old path:
+    # all guides through track_guides(), then plotly_build() (slower, same figure).
+    plot <- tryCatch(
+      track_guides_built(plotly::plotly_build(track_guides(plot, x_range, guide_y_max, numeric(), add_zero = TRUE,
+                                                           line_size = line_size)),
+                         x_range, guide_y_max, lines, line_size = line_size),
+      error = function(e) plotly::plotly_build(track_guides(plot, x_range, guide_y_max, lines, add_zero = TRUE,
+                                                            line_size = line_size)))
+    plot <- ensure_columns_gl_hover(plot)
   } else plot <- track_guides(plot, x_range, guide_y_max, lines, add_zero = TRUE, line_size = line_size)
   plot
 }
@@ -611,7 +617,7 @@ track_guides_built <- function(built, x_range, y_max, lines = numeric(), line_si
   palette <- track_guides_default_colors()
   zero <- built$x$data[[n]]
   p <- match(zero$marker$color, palette) - 1L
-  if (is.na(p)) stop("track_guides_built: unexpected default colour of the zero line")
+  if (length(p) != 1L || is.na(p)) stop("track_guides_built: unexpected default colour of the zero line")
   recolor <- function(tr, k) {
     col <- palette[(k %% length(palette)) + 1L]
     # [] keeps the "colorway" class: a later plotly_build() treats a plain colour as a user marker

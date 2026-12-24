@@ -32,7 +32,7 @@ allsamples_sidebar <- function(meta) {
 }
 
 
-allsamples_sidebar_plotly <- function(meta, templates = NULL, group_colours = NULL) {
+allsamples_sidebar_plotly_full <- function(meta, templates = NULL, group_colours = NULL) {
   time_before <- Sys.time()
 
   stopifnot(is.data.table(meta))
@@ -124,49 +124,9 @@ allsamples_sidebar_plotly <- function(meta, templates = NULL, group_colours = NU
   plot_margin <- list(t = 8, b = 8)
   dragmode <- NULL
   if (did_clustering) {
-    centers <- meta[, .(
-      y_center = (min(index) + max(index)) / 2
-    ), by = cluster][order(cluster)]
-    centers[, cluster_idx := seq_len(.N)]
-
-    # Selection groups (rc_subset): the group label in its colour and a colour bar beside the rows
-    centre_colour <- if (length(group_colours)) unname(group_colours[as.character(centers$cluster)]) else rep(NA_character_, nrow(centers))
-    # Rotated labels: a label's length is its height. Neighbouring small groups would print on top of each
-    # other, so a label that collides with a bigger group's label joins it ("chx +2"; hover lists them).
-    # About 7 px per character in a heatmap of about 500 px (default plot height).
-    n_rows <- max(meta$index)
-    block <- meta[, .(n = .N), by = cluster]
-    weight <- block$n[match(centers$cluster, block$cluster)]
-    placed <- rc_declutter_axis_labels(centers$y_center, as.character(centers$cluster),
-                                       size = (nchar(as.character(centers$cluster)) * 7 + 6) * n_rows / 500,
-                                       weight = weight, style = "count")
-    head_idx <- match(placed$pos, centers$y_center)
-    cluster_ann <- lapply(seq_len(nrow(placed)), function(k) {
-      i <- head_idx[k]
-      list(
-        xref = "x",
-        yref = "y",
-        x = 0,
-        y = centers$y_center[i],
-        text = placed$label[k],
-        hovertext = placed$hover[k],
-        showarrow = FALSE,
-        textangle = -90,
-        xanchor = "right",
-        yanchor = "middle",
-        font = list(size = 12, color = if (is.na(centre_colour[i])) "black" else centre_colour[i]),
-        captureevents = TRUE
-      )
-    })
-    cluster_bars <- NULL
-    if (any(!is.na(centre_colour))) {
-      span <- meta[, .(y0 = min(index) - 0.5, y1 = max(index) + 0.5), by = cluster]
-      bar_colour <- unname(group_colours[as.character(span$cluster)])
-      keep <- which(!is.na(bar_colour))
-      cluster_bars <- lapply(keep, function(i) list(
-        type = "rect", xref = "x", yref = "y", x0 = 0.25, x1 = 0.85, y0 = span$y0[i], y1 = span$y1[i],
-        fillcolor = bar_colour[i], line = list(width = 0), layer = "above"))
-    }
+    parts <- allsamples_sidebar_cluster_parts(meta, group_colours)
+    cluster_ann <- parts$annotations
+    cluster_bars <- parts$shapes
 
     if (inherits(templates$allsamples_sidebar_cluster_label_plotly, "plotly")) {
       cluster_labels <- templates$allsamples_sidebar_cluster_label_plotly %>%
@@ -232,6 +192,108 @@ allsamples_sidebar_plotly <- function(meta, templates = NULL, group_colours = NU
   ) %>%
     plotly::config(displayModeBar = FALSE)
   plotly::event_register(res, "plotly_clickannotation")
+}
+
+
+# ---- fast sidebar: finished widget, data patched into a cached skeleton ------------------------------
+# allsamples_sidebar_plotly_full() assembles ~14 template plots with plotly::subplot() and plotly renders (rebuilds) the
+# result again on every output: ~190 ms server time for the 6.8k-row human heatmap, almost all of it spent on structure
+# that only depends on the column types (trace order and colours, axis domains, colour scales), not on the data.
+# The structure is built once per column signature with the full code path (on two rows) and stored as a finished widget
+# (class rc_prebuilt_plotly: plotly_build() returns it unchanged); a call only patches the data of each trace and the
+# row dependent layout (y range, group labels, group bars). Output is identical to the full path (tests).
+.rc_sidebar_skeleton <- new.env(parent = emptyenv())
+
+#' Group labels and colour bars of the sidebar's label column (shared by the full and the fast path)
+#' @noRd
+allsamples_sidebar_cluster_parts <- function(meta, group_colours) {
+  centers <- meta[, .(y_center = (min(index) + max(index)) / 2), by = cluster][order(cluster)]
+  centers[, cluster_idx := seq_len(.N)]
+  centre_colour <- if (length(group_colours)) unname(group_colours[as.character(centers$cluster)]) else rep(NA_character_, nrow(centers))
+  n_rows <- max(meta$index)
+  block <- meta[, .(n = .N), by = cluster]
+  weight <- block$n[match(centers$cluster, block$cluster)]
+  placed <- rc_declutter_axis_labels(centers$y_center, as.character(centers$cluster),
+                                     size = (nchar(as.character(centers$cluster)) * 7 + 6) * n_rows / 500,
+                                     weight = weight, style = "count")
+  head_idx <- match(placed$pos, centers$y_center)
+  cluster_ann <- lapply(seq_len(nrow(placed)), function(k) {
+    i <- head_idx[k]
+    list(xref = "x", yref = "y", x = 0, y = centers$y_center[i], text = placed$label[k], hovertext = placed$hover[k],
+         showarrow = FALSE, textangle = -90, xanchor = "right", yanchor = "middle",
+         font = list(size = 12, color = if (is.na(centre_colour[i])) "black" else centre_colour[i]), captureevents = TRUE)
+  })
+  cluster_bars <- NULL
+  if (any(!is.na(centre_colour))) {
+    span <- meta[, .(y0 = min(index) - 0.5, y1 = max(index) + 0.5), by = cluster]
+    bar_colour <- unname(group_colours[as.character(span$cluster)])
+    keep <- which(!is.na(bar_colour))
+    cluster_bars <- lapply(keep, function(i) list(
+      type = "rect", xref = "x", yref = "y", x0 = 0.25, x1 = 0.85, y0 = span$y0[i], y1 = span$y1[i],
+      fillcolor = bar_colour[i], line = list(width = 0), layer = "above"))
+  }
+  list(annotations = cluster_ann, shapes = cluster_bars)
+}
+
+#' @export
+plotly_build.rc_prebuilt_plotly <- function(p, registerFrames = TRUE) p
+
+#' Sidebar of the MegaBrowser heatmap (one track per metadata column, group labels left)
+#' @param meta data.table of the displayed libraries (index, grouping, cluster, metadata columns)
+#' @param templates shared plot templates (rc_parameter_setup); without them the full path runs
+#' @param group_colours named colours of the selection groups
+#' @return plotly widget; a finished one (class rc_prebuilt_plotly) on the fast path
+#' @noRd
+allsamples_sidebar_plotly <- function(meta, templates = NULL, group_colours = NULL) {
+  stopifnot(is.data.table(meta))
+  stopifnot(all(c("index", "grouping") %in% names(meta)))
+  did_clustering <- "cluster" %in% names(meta) && nrow(meta) > 0L
+  templated <- inherits(templates$allsamples_sidebar_numeric_plotly, "plotly") &&
+    inherits(templates$allsamples_sidebar_categorical_plotly, "plotly") &&
+    (!did_clustering || inherits(templates$allsamples_sidebar_cluster_label_plotly, "plotly"))
+  if (!templated || nrow(meta) < 2L || !isTRUE(getOption("RiboCrypt.fast_sidebar", TRUE)))
+    return(allsamples_sidebar_plotly_full(meta, templates, group_colours))
+  time_before <- Sys.time()
+  cols <- setdiff(names(meta), c("Run", "order", "index", "cluster", attr(meta, "xlab")))
+  numeric_col <- vapply(cols, function(col) is.numeric(meta[[col]]), logical(1))
+  key <- paste0(did_clustering, ":", paste0(ifelse(numeric_col, "n", "c"), collapse = ""))
+  skeleton <- .rc_sidebar_skeleton[[key]]
+  if (is.null(skeleton)) {
+    small <- data.table::copy(meta[c(1L, nrow(meta))])
+    data.table::set(small, j = "index", value = 1:2)
+    if (did_clustering) data.table::set(small, j = "cluster", value = c(1, 2))
+    data.table::setattr(small, "xlab", attr(meta, "xlab"))
+    built <- plotly::plotly_build(allsamples_sidebar_plotly_full(small, templates, NULL))
+    built$x[c("attrs", "visdat", "cur_data")] <- NULL
+    class(built) <- c("rc_prebuilt_plotly", class(built))
+    skeleton <- .rc_sidebar_skeleton[[key]] <- built
+  }
+  out <- skeleton
+  y <- meta[["index"]]
+  offset <- as.integer(did_clustering)
+  for (j in seq_along(cols)) {
+    xj <- meta[[cols[j]]]
+    hover_text <- as.character(xj)
+    trace <- out$x$data[[j + offset]]
+    if (numeric_col[j]) {
+      trace$x <- xj
+      trace$y <- y
+      trace$text <- hover_text
+    } else {
+      trace$y <- y
+      trace$z <- matrix(as.integer(factor(xj, exclude = NULL)), ncol = 1)
+      trace$text <- matrix(hover_text, ncol = 1)
+    }
+    out$x$data[[j + offset]] <- trace
+  }
+  out$x$layout$yaxis$range <- c(max(y) + 0.5, min(y) - 0.5)
+  if (did_clustering) {
+    parts <- allsamples_sidebar_cluster_parts(meta, group_colours)
+    out$x$layout$annotations <- parts$annotations
+    out$x$layout$shapes <- if (is.null(parts$shapes)) list() else parts$shapes  # the full path sends [] when no bars
+  }
+  timer_done_nice_print("-- metabrowser sidebar done: ", time_before)
+  out
 }
 
 

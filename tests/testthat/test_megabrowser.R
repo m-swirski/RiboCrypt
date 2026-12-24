@@ -916,3 +916,22 @@ test_that("rank sidebar flag follows the display table", {
   attr(t, "collapsed_clusters") <- TRUE
   expect_false(RiboCrypt:::megabrowser_is_rank_sidebar(t))
 })
+
+test_that("fast sidebar equals the full sidebar after render", {
+  templates <- list(
+    allsamples_sidebar_numeric_plotly = RiboCrypt:::allsamplesSidebarNumericPlotlyTemplate(),
+    allsamples_sidebar_categorical_plotly = RiboCrypt:::allsamplesSidebarCategoricalPlotlyTemplate(),
+    allsamples_sidebar_cluster_label_plotly = RiboCrypt:::allsamplesSidebarClusterLabelPlotlyTemplate())
+  meta <- data.table::data.table(Run = paste0("R", 1:6), grouping = c("A", "A", "B", "B", NA, "C"), order = 1:6, index = 1:6,
+    cluster = c(1, 1, 2, 2, 3, 3), YEAR = c(2000, NA, 2002, 2003, 2004, 2005), TISSUE = c("x", "y", "x", NA, "z", "x"))
+  attr(meta, "xlab") <- "grouping"
+  norm <- function(p) {
+    x <- plotly::plotly_build(RiboCrypt:::rc_plotly_slim(p))$x
+    x[c("attrs", "visdat", "cur_data")] <- NULL
+    jsonlite::fromJSON(jsonlite::toJSON(x, auto_unbox = TRUE, digits = 50, null = "null", na = "null", force = TRUE), simplifyVector = FALSE)
+  }
+  for (gc in list(NULL, c("1" = "#ff0000", "3" = "#00ff00"))) {
+    expect_identical(norm(RiboCrypt:::allsamples_sidebar_plotly(meta, templates, gc)),
+                     norm(RiboCrypt:::allsamples_sidebar_plotly_full(meta, templates, gc)))
+  }
+})

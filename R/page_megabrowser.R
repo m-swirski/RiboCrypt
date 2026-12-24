@@ -166,6 +166,9 @@ megabrowser_peer_reset_layout <- function(full_range) {
 #' @noRd
 megabrowser_mid_reset_plot <- function(plot, controller, table, ns) {
   full_range <- megabrowser_reset_range_shiny(controller, table)
+  # zoom / pan sync of the peer tracks in the browser (megabrowser_client_sync(); was a server round trip per zoom)
+  plot <- megabrowser_add_peer_sync(plot, ncol(table()$table), full_range,
+                                    c(ns("mb_top_summary"), ns("mb_bottom_gene")), ns("d"))
   addMegabrowserDoubleClickReset(
     plot,
     reset_range = full_range,
@@ -289,8 +292,9 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
       # Row grouping follows the selection's libraries, group names and group order (hash is order free);
       # colours only change the drawn group lines / labels (subset_colour_key).
       # Rank view options (View options drawer; megabrowser_rank_view.R). Text inputs are debounced; the keys
-      # are "" while an option is off, so the cache keys of the default view are unchanged.
-      rank_options <- shiny::debounce(reactive(megabrowser_rank_options(input)), 600)
+      # are "" while an option is off, so the cache keys of the default view are unchanged; an edit that changes no key
+      # (an option that is off) changes nothing downstream (megabrowser_stable_rank_options()).
+      rank_options <- megabrowser_stable_rank_options(shiny::debounce(reactive(megabrowser_rank_options(input)), 600))
       metadata_plus <- reactive(megabrowser_metadata_plus(metadata, tryCatch(megabrowser_library_columns(df()), error = function(e) NULL)))
       rank_counts <- reactive(megabrowser_subset_counts(controller()$table_path, colnames(table_shown()$table))) %>%
         bindCache(controller()$table_hash, read_runs_key(), "rank_counts")

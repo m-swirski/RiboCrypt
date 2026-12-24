@@ -98,6 +98,10 @@ megabrowser_async_table <- function(session, draw, controller, read_runs, drawn_
   # the caller replaces its controller / read_runs / ... by the ones returned here: force the draw-time ones now
   force(draw); force(controller); force(read_runs); force(drawn_subset); force(drawn_controls); force(metadata); force(gene_label)
   shown <- shiny::reactiveVal(NULL)    # snapshot of the shown table: controller, runs, runs_key, subset, controls
+  # its parts as separate reactiveVals (set together in deliver(); an unchanged part invalidates nothing, see below)
+  parts <- c("controller", "runs", "runs_key", "drawn_subset", "drawn_controls")
+  part <- lapply(stats::setNames(parts, parts), function(p) shiny::reactiveVal(NULL))
+  has_shown <- shiny::reactiveVal(FALSE)
   result <- shiny::reactiveVal(NULL)   # list(value) or list(error), with a counter so equal results still fire
   counter <- 0L
   cache <- tryCatch(session$cache, error = function(e) NULL)
@@ -105,6 +109,8 @@ megabrowser_async_table <- function(session, draw, controller, read_runs, drawn_
     counter <<- counter + 1L
     if (is.null(error)) {
       shown(snapshot)
+      for (p in parts) part[[p]](snapshot[[p]])
+      has_shown(TRUE)
       collection_mismatch_notify(value$run_mismatch)
       timer_line <- sprintf("Done: lib loading + Coverage calc (%s libraries, async): %s",
                             if (is.null(snapshot$runs)) "all" else length(snapshot$runs), snapshot$key)
@@ -130,10 +136,12 @@ megabrowser_async_table <- function(session, draw, controller, read_runs, drawn_
     cache_set = function(request, value) if (!is.null(cache)) cache$set(request$key, value),
     button = "go", busy_target = "workspace")
 
-  # Clicks within RiboCrypt.async_click_ms (300) are coalesced: only the last one builds a controller (0.2-0.4 s of the
-  # app process per click; a user clicking Update plot repeatedly used to cost that for every click)
+  # Clicks within RiboCrypt.async_click_ms (300) are coalesced (0.2-0.4 s of the app process per controller; a user
+  # clicking Update plot repeatedly used to cost that for every click). Leading edge (shiny::throttle()): the first
+  # click is sent at once, further clicks inside the window give one more request at its end (latest click wins).
+  # Was a trailing debounce: every draw waited 300 ms before its controller was built.
   click_ms <- suppressWarnings(as.numeric(getOption("RiboCrypt.async_click_ms", 300)))
-  draw_req <- if (isTRUE(click_ms > 0)) shiny::debounce(draw, click_ms) else draw
+  draw_req <- if (isTRUE(click_ms > 0)) shiny::throttle(draw, click_ms) else draw
   shiny::observeEvent(draw_req(), {
     # the controller and the libraries decide the table; the selection / link controls only describe it (a req()
     # in them, e.g. no selection yet, must not stop the draw)
@@ -171,12 +179,15 @@ megabrowser_async_table <- function(session, draw, controller, read_runs, drawn_
                      gene = shiny::isolate(tryCatch(gene_label(), error = function(e) "")) %||% ""))
   }, ignoreInit = FALSE, ignoreNULL = TRUE)
 
-  snapshot <- shiny::reactive(shiny::req(shown()))
-  list(controller = shiny::reactive(snapshot()$controller),
-       read_runs = shiny::reactive(snapshot()$runs),
-       read_runs_key = shiny::reactive(snapshot()$runs_key),
-       drawn_subset = shiny::reactive(snapshot()$drawn_subset),
-       drawn_controls = shiny::reactive(snapshot()$drawn_controls),
+  # One reactiveVal per part of the shown snapshot: a part whose value did not change (e.g. the same controller and
+  # selection on a repeated click, only the link controls differ) invalidates nothing downstream, so the cached heatmap,
+  # sidebar and top track are not re-sent (purge + newPlot) for an identical result.
+  have <- function(p) shiny::reactive({ shiny::req(has_shown()); part[[p]]() })
+  list(controller = have("controller"),
+       read_runs = have("runs"),
+       read_runs_key = have("runs_key"),
+       drawn_subset = have("drawn_subset"),
+       drawn_controls = have("drawn_controls"),
        table_all = shiny::reactive({
          r <- shiny::req(result())
          if (!is.null(r$error)) stop(r$error)

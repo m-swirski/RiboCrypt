@@ -242,7 +242,7 @@ module_additional_megabrowser <- function(input, output, session) {
       )
     })
 
-    observeEvent(get_plotly_session_event(session, "plotly_relayout", "mb_mid"), {
+    if (!megabrowser_client_sync()) observeEvent(get_plotly_session_event(session, "plotly_relayout", "mb_mid"), {
       ed <- get_plotly_session_event(session, "plotly_relayout", "mb_mid")
       req(!is.null(ed))
       y_max <- ncol(display_table()$table)

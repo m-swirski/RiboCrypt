@@ -14,6 +14,49 @@
     for (let r = 0; r < rows; r++) z[r] = values.subarray(r * cols, (r + 1) * cols);
     return z;
   };
+  // Zoom / pan of the heatmap -> its peer tracks, in the browser (R: megabrowser_add_peer_sync(); the same relayouts
+  // as the former server sync sync_megabrowser_x_shiny(): x range to the top summary and gene model, y range to the
+  // sidebar, whose rows run the other way). data = {y_max, x_reset, x_peers, y_peer}; bound again after every render.
+  function rcMegaAxisEvent(ev, axes) {
+    for (let i = 0; i < axes.length; i++) {
+      const ax = axes[i], r0 = ev[ax + '.range[0]'], r1 = ev[ax + '.range[1]'], r = ev[ax + '.range'];
+      if (r0 !== undefined && r0 !== null && r1 !== undefined && r1 !== null) return {r: [r0, r1]};
+      if (Array.isArray(r) && r.length === 2) return {r: [r[0], r[1]]};
+      if (ev[ax + '.autorange'] === true) return {auto: true};
+    }
+    return {};
+  }
+  function rcMegaSidebarY(y0, y1, yMax) {
+    if (yMax !== null && yMax !== undefined) { y0 = (yMax + 1) - y0; y1 = (yMax + 1) - y1; }
+    const range = [y0, y1].sort(function (a, b) { return b - a; });
+    return {yaxis: {range: range, autorange: false, showticklabels: false, ticks: '', showgrid: false, zeroline: false, title: null}};
+  }
+  window.rcMegaPeerSyncEvent = function (ev, data) {
+    const out = {x: null, y: null};
+    if (!ev) return out;
+    const xed = rcMegaAxisEvent(ev, ['xaxis', 'xaxis2', 'xaxis3']), yed = rcMegaAxisEvent(ev, ['yaxis', 'yaxis2', 'yaxis3']);
+    if (xed.r) out.x = {'xaxis.range': xed.r, 'xaxis.autorange': false};
+    else if (xed.auto) out.x = Array.isArray(data.x_reset) && data.x_reset.length === 2 ?
+      {'xaxis.range': [data.x_reset[0], data.x_reset[1]], 'xaxis.autorange': false} : {'xaxis.autorange': true};
+    const yMax = typeof data.y_max === 'number' ? data.y_max : null;
+    if (yed.r) out.y = rcMegaSidebarY(yed.r[0], yed.r[1], yMax);
+    else if (yed.auto) out.y = yMax !== null ? rcMegaSidebarY(0.5, yMax + 0.5, yMax) :
+      {yaxis: {autorange: 'reversed', showticklabels: false, ticks: '', showgrid: false, zeroline: false, title: null}};
+    return out;
+  };
+  window.rcMegaPeerSync = function (el, data) {
+    if (!el || typeof el.on !== 'function') return;
+    el.rcMegaSync = data || {};
+    if (el.rcMegaSyncFn && typeof el.removeListener === 'function') el.removeListener('plotly_relayout', el.rcMegaSyncFn);
+    el.rcMegaSyncFn = function (ev) {
+      const sync = window.rcMegaPeerSyncEvent(ev, el.rcMegaSync), d = el.rcMegaSync;
+      const apply = function (id, update) { const peer = document.getElementById(id);
+        if (peer && peer._fullLayout && window.Plotly) window.Plotly.relayout(peer, update); };
+      if (sync.x) (d.x_peers || []).forEach(function (id) { apply(id, Object.assign({}, sync.x)); });
+      if (sync.y && d.y_peer) apply(d.y_peer, sync.y);
+    };
+    el.on('plotly_relayout', el.rcMegaSyncFn);
+  };
   if (window.rcMegaLayoutBound) return;
   window.rcMegaLayoutBound = true;
   const pending = new WeakMap();

@@ -152,6 +152,35 @@ megabrowser_rank_options <- function(input) {
   o
 }
 
+#' Key of everything the drawn view reads from the rank view options
+#'
+#' table_key (ranking, breaks, stretch, window), fc_key (fold change: anchor, reference rows, clip, bin, pooling,
+#' window), side_key (region ratio, statistics) and window_key (view window + layout_key) cover every option that is
+#' read while it is on; an option that is off is not read. Two option lists with the same key draw the same view.
+#' @param o list from megabrowser_rank_options()
+#' @keywords internal
+megabrowser_rank_options_key <- function(o) {
+  paste(o$table_key %||% "", o$fc_key %||% "", o$side_key %||% "", o$window_key %||% "", sep = "\r")
+}
+
+#' Rank view options that change only when the drawn view changes
+#'
+#' The View options drawer has ~20 inputs. Editing one that is off (e.g. the fold-change clip while fold change is
+#' off) used to invalidate the whole heatmap chain (table -> display_table -> plot_object -> heatmap, sidebar and top
+#' track re-sent with purge + newPlot, ~0.7 MB and 1-2 s for all human libraries) although every cache key was
+#' unchanged. The returned reactiveVal is set only when megabrowser_rank_options_key() changes.
+#' @param options reactive returning megabrowser_rank_options()
+#' @return reactiveVal (read it like a reactive)
+#' @keywords internal
+megabrowser_stable_rank_options <- function(options) {
+  stable <- shiny::reactiveVal(shiny::isolate(options()))
+  shiny::observe({
+    o <- options()
+    if (!identical(megabrowser_rank_options_key(o), megabrowser_rank_options_key(shiny::isolate(stable())))) stable(o)
+  }, priority = 100)
+  stable
+}
+
 # ---- per-library score columns --------------------------------------------------------------------
 
 #' Display labels of known score columns (others are shown by their column name)

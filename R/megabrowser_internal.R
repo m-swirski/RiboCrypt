@@ -47,7 +47,34 @@ mb_plot_object_shiny <- function(table_obj, input, templates = NULL) {
 mb_mid_plot_shiny <- function(plot_object) {
   plot_object$x$source <- "mb_mid"
   plot_object <- plotly::event_register(plot_object, "plotly_click")
+  # zoom / pan of the heatmap is synced to its peer tracks in the browser (megabrowser_client_sync()): no relayout event
+  # (plotly sends plotly_relayout by default: unregistered, no observer reads it)
+  if (megabrowser_client_sync()) return(plotly::event_unregister(plot_object, "plotly_relayout"))
   plotly::event_register(plot_object, "plotly_relayout")
+}
+
+#' Are the heatmap's peer tracks synced to its zoom / pan in the browser?
+#'
+#' TRUE (default): inst/js/megabrowser_layout.js (window.rcMegaPeerSync) applies the same relayouts that
+#' sync_megabrowser_x_shiny() sent through plotlyProxy (top summary + gene model x range, sidebar y range), without
+#' the server round trip per zoom. `options(RiboCrypt.megabrowser_client_sync = FALSE)` restores the server sync.
+#' @keywords internal
+megabrowser_client_sync <- function() !isFALSE(getOption("RiboCrypt.megabrowser_client_sync", TRUE))
+
+#' Attach the browser-side peer sync to the heatmap (data the server sync used: rows, x reset range, peer ids)
+#' @param plot heatmap plotly widget
+#' @param y_max number of library rows (ncol of the display table)
+#' @param x_reset_range numeric(2) full x range (megabrowser_full_x_range())
+#' @param x_peers,y_peer output ids of the x peers (top summary, gene model) and of the sidebar
+#' @keywords internal
+megabrowser_add_peer_sync <- function(plot, y_max, x_reset_range, x_peers, y_peer) {
+  if (!megabrowser_client_sync()) return(plot)
+  ok <- is.numeric(x_reset_range) && length(x_reset_range) == 2L && all(is.finite(x_reset_range)) &&
+    x_reset_range[[2]] >= x_reset_range[[1]]
+  htmlwidgets::onRender(plot, "function(el, x, data) { if (window.rcMegaPeerSync) window.rcMegaPeerSync(el, data); }",
+    data = list(y_max = if (length(y_max) == 1L && is.finite(y_max)) y_max else NULL,
+                x_reset = if (ok) unname(as.numeric(x_reset_range)) else NULL,
+                x_peers = as.list(x_peers), y_peer = y_peer))
 }
 
 mb_read_axis_event <- function(ed, axes) {

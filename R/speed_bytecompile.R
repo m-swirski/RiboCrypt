@@ -69,14 +69,17 @@ rc_bytecompile_chunk <- function(names, ns = asNamespace("RiboCrypt"), budget = 
 #' @return invisible(number of closures compiled in the item)
 #' @keywords internal
 #' @noRd
-rc_bytecompile_run <- function(hot_seconds = 6, chunk_seconds = 0.3) {
+rc_bytecompile_run <- function(hot_seconds = 0, chunk_seconds = 0.3) {
+  # hot_seconds = 0 (merge with a13, 2026-12-24): the hot paths are compiled first too, but in the same short chunks as the
+  # rest, each one only when rc_init_queue_wait() is 0 (no visitor arriving or landing, no async heatmap in flight). A 6 s
+  # hot chunk ran in one go and could not yield: requests are only seen between chunks (the event loop is blocked inside one).
   # Only a package loaded by pkgload (load_all) has uncompiled closures; an installed package is byte-compiled already
   if (!isNamespaceLoaded("pkgload") || is.null(pkgload::dev_meta("RiboCrypt"))) return(invisible(0L))
   if (isTRUE(.rc_init_queue$bytecompile_running)) return(invisible(0L))  # one compile loop per process
   .rc_init_queue$bytecompile_running <- TRUE
   ns <- asNamespace("RiboCrypt")
   todo <- rc_bytecompile_names(ns)
-  first <- rc_bytecompile_chunk(todo, ns, budget = hot_seconds)
+  first <- if (hot_seconds > 0) rc_bytecompile_chunk(todo, ns, budget = hot_seconds) else structure(0L, visited = 0L)
   todo <- todo[-seq_len(min(attr(first, "visited"), length(todo)))]
   state <- new.env(parent = emptyenv())
   state$todo <- todo

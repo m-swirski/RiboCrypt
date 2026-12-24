@@ -184,7 +184,9 @@ rc_async_worker_init_expr <- function() {
     # Grow the vector heap once (allocate, free, collect): a fresh daemon starts with R's small GC trigger,
     # so its first heatmap tables (hundreds of MB) ran many full collections over the whole loaded
     # namespace heap (4 s of a 6.7 s first ATF4 table, 2026-12-24 perf/lt-a4-heap). RSS returns after gc().
-    if (isTRUE(init$heap_mb > 0)) local({ x <- numeric(init$heap_mb * 131072); rm(x); invisible(gc()) })
+    # Guarded: an allocation that fails (memory pressure, container limit) must not fail the worker init,
+    # or .rc_async_ready stays FALSE and every later task re-runs the init and fails the same way (review3).
+    if (isTRUE(init$heap_mb > 0)) try(local({ x <- numeric(init$heap_mb * 131072); rm(x); invisible(gc()) }), silent = TRUE)
     assign(".rc_async_ready", TRUE, envir = globalenv())
     if (nzchar(Sys.getenv("RIBOCRYPT_PERF_WRAP"))) RiboCrypt:::rc_perf_wrap_env()  # opt-in perf trace (speed_perf_trace.R)
     Sys.getpid()

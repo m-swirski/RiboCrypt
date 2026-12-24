@@ -169,6 +169,20 @@ megabrowser_rank_options_key <- function(o) {
   paste(o$table_key %||% "", o$fc_key %||% "", o$side_key %||% "", window, layout, sep = "\r")
 }
 
+#' Update the "Enrichment metadata" box (server-side selectize) and remember its choices for this session
+#' @param session module session; @param choices named character; @param selected character(1)
+#' @keywords internal
+megabrowser_update_enrichment <- function(session, choices, selected) {
+  session$userData[[paste0("rc_mb_enrichment_choices:", session$ns("enrichment_metadata"))]] <- choices
+  shiny::updateSelectizeInput(session, "enrichment_metadata", choices = choices, selected = selected, server = TRUE)
+}
+
+#' Were these choices the last ones sent to the "Enrichment metadata" box of this session?
+#' @keywords internal
+megabrowser_enrichment_choices_sent <- function(session, choices) {
+  identical(session$userData[[paste0("rc_mb_enrichment_choices:", session$ns("enrichment_metadata"))]], choices)
+}
+
 #' Rank view options that change only when the drawn view changes
 #'
 #' The View options drawer has ~20 inputs. Editing one that is off (e.g. the fold-change clip while fold change is
@@ -1129,12 +1143,14 @@ megabrowser_rank_server <- function(input, session, df, metadata_plus, controlle
     v <- preset$view
     megabrowser_apply_preset_state(session, megabrowser_preset_state("fig6c"))
     if (v$enrichment_metadata %in% names(metadata_plus()))
-      updateSelectizeInput(session, "enrichment_metadata", selected = v$enrichment_metadata,
-                           choices = c("Grouping" = "grouping", stats::setNames(names(metadata_plus()), names(metadata_plus()))), server = TRUE)
+      megabrowser_update_enrichment(session, c("Grouping" = "grouping", stats::setNames(names(metadata_plus()), names(metadata_plus()))),
+                                    v$enrichment_metadata)
     showNotification(megabrowser_fig6c_scope_message(selection()), type = "message", duration = 8)
-    # the Settings values take effect on Plot: plot after they have reached the server
+    # the Settings values take effect on Plot: plot once they have reached the server (read-back of the draw-time
+    # controls, as for a share link with this preset; was a fixed 700 ms wait)
     locus <- list(gene = genes$label[hit], tx = preset$tx)
-    shinyjs::delay(700, go_to_locus(locus))
+    megabrowser_when_inputs(input, megabrowser_link_expected(megabrowser_preset_state("fig6c")),
+                            function(ok, missing) go_to_locus(locus))
   })
   invisible(NULL)
 }

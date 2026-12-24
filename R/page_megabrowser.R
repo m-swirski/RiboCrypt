@@ -587,11 +587,13 @@ browser_allsamp_server <- function(id, all_exp, df, experiments,
         # browser has reported the new value, so it is kept for a short time instead of being read back from the input
         pending <- isolate(pending_enrichment())
         if (!is.null(pending) && Sys.time() > pending$until) pending <- pending_enrichment(NULL)
-        if (!is.null(pending) && pending$value %in% choices)
-          return(updateSelectizeInput(session, "enrichment_metadata", choices = choices, selected = pending$value, server = TRUE))
-        selected <- isolate(input$enrichment_metadata)
+        selected <- if (!is.null(pending) && pending$value %in% choices) pending$value else isolate(input$enrichment_metadata)
         if (is.null(selected) || !selected %in% choices) selected <- "grouping"
-        updateSelectizeInput(session, "enrichment_metadata", choices = choices, selected = selected, server = TRUE)
+        # the box already lists these choices (sent before in this session) with this value: no update. A server-side
+        # selectize update empties the box for a moment, and the empty value redrew the rank sidebar twice (to the
+        # default grouping and back) after every Fig. 6C draw.
+        if (megabrowser_enrichment_choices_sent(session, choices) && identical(isolate(input$enrichment_metadata), selected)) return()
+        megabrowser_update_enrichment(session, choices, selected)
       })
       enrichment_field <- reactive({
         value <- input$enrichment_metadata

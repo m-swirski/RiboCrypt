@@ -96,6 +96,10 @@ test_that("Fig. 6C preset click draws immediately (go_to_locus with the default 
   }
   rc_isolated_test_server(shiny::testServer(server, {
     session$setInputs(fig6c_preset = 1)
+    # it plots once the draw-time settings are back from the browser (read-back, no fixed wait): the client's
+    # answer to the preset's update messages
+    expect_length(calls, 0L)
+    do.call(session$setInputs, megabrowser_link_expected(megabrowser_preset_state("fig6c")))
     expect_length(calls, 1L)
     expect_identical(calls[[1]]$tx, preset$tx)
     expect_true(calls[[1]]$draw)

@@ -37,7 +37,9 @@
     return (0, eval)(code);
   }
 
-  function predraw(el, data) {
+  // rc_predraw = "react": only when the draw goes through Plotly.react (local y zoom: on a purge + newPlot draw a predrawn
+  // y range lost the top tick label and grid line in the screenshot, review2 2026-12-24; there it relayouts after the draw)
+  function predraw(el, data, react) {
     var x = data && data.x, hooks = data && data.jsHooks && data.jsHooks.render;
     if (!x || !Array.isArray(x.data) || !x.layout || !Array.isArray(hooks) || (x.frames && x.frames.length)) return;
     var xa = x.layout.xaxis || {}, m = x.layout.margin || {}, dom = Array.isArray(xa.domain) ? xa.domain : [0, 1];
@@ -45,6 +47,7 @@
     for (var i = 0; i < hooks.length; i++) {
       var h = hooks[i];
       if (!h || !h.data || !h.data.rc_predraw || typeof h.code !== 'string') continue;
+      if (h.data.rc_predraw === 'react' && !react) continue;
       try {
         h.data.__length_px = width * (dom[1] - dom[0]);
         toFunction(h.code)(null, x, h.data);
@@ -67,7 +70,7 @@
       var same = sig !== null && !(x.frames && x.frames.length) && el.__rcTracksSig === sig && inst && inst.plotly && el._fullLayout && window.Plotly && Plotly.react;
       el.__rcTracksSig = sig;
       el.__rcTracksLast = same ? 'react' : 'newPlot';
-      predraw(el, data);
+      predraw(el, data, !!same);
       if (!same) return orig.call(this, el, data);
       var P = window.Plotly, purge = P.purge, newPlot = P.newPlot;
       P.purge = function (gd) { reactPurge(gd); };

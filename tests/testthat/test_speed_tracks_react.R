@@ -35,7 +35,7 @@ test_that("Tracks predraw: one draw in the dynamic / local y state, equal to dra
 test_that("the dynamic display and local y hooks carry the predraw marker; the option turns it off", {
   expect_true(RiboCrypt:::browser_tracks_predraw())
   p <- RiboCrypt:::browser_local_y_zoom(plotly::plot_ly(), NULL, "columns", "id", c(1, 10))
-  expect_true(tail(p$jsHooks$render, 1)[[1]]$data$rc_predraw)
+  expect_identical(tail(p$jsHooks$render, 1)[[1]]$data$rc_predraw, "react")  # local y: Plotly.react draws only
   withr::local_options(RiboCrypt.tracks_predraw = FALSE)
   expect_false(RiboCrypt:::browser_tracks_predraw())
   p <- RiboCrypt:::browser_local_y_zoom(plotly::plot_ly(), NULL, "columns", "id", c(1, 10))

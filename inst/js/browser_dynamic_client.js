@@ -85,19 +85,22 @@
     const view = viewUpdate(xa.range, config.__length_px);
     if (!view) return false;
     const {indices, update} = view.make();
-    // what Plotly.restyle(gd, update, indices) does to gd.data (null removes the attribute)
+    // what Plotly.restyle(gd, update, indices) does to gd.data (null removes the attribute): new traces are built first
+    // (shallow copies, nested objects copied) and swapped in at the end, so an error leaves x.data untouched
+    const next = indices.map(index => ({...x.data[index]}));
     for (const [attr, values] of Object.entries(update)) {
       const path = attr.split('.');
-      indices.forEach((index, j) => {
-        let target = x.data[index];
+      next.forEach((trace, j) => {
+        let target = trace;
         for (let p = 0; p < path.length - 1; p++) {
-          if (target[path[p]] === null || typeof target[path[p]] !== 'object') target[path[p]] = {};
-          target = target[path[p]];
+          const child = target[path[p]];
+          target = target[path[p]] = child !== null && typeof child === 'object' ? {...child} : {};
         }
         const leaf = path[path.length - 1];
         if (values[j] === null || values[j] === undefined) delete target[leaf]; else target[leaf] = values[j];
       });
     }
+    indices.forEach((index, j) => { x.data[index] = next[j]; });
     config.__prepared = {entries, key: view.key, width: view.width};
     x.__rcDynamicClient = true;
     return true;

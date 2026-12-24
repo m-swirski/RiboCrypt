@@ -53,19 +53,19 @@ function figure(n, xRange) {
   data.push({type: 'scatter', mode: 'lines', x: [1, n], y: [0, 0], hoverinfo: ['skip', 'skip'], yaxis: 'y'});
   const layout = {xaxis: {autorange: false, range: xRange || [1, n]}, yaxis: {autorange: false, range: [0, 30], tickmode: 'array', tickvals: [0, 22], ticktext: ['0', '22']}};
   const hooks = () => [{code: dynamicSrc, data: {tracks: copy(tracks), input_id: 'm', status_id: 's', simplify: true, rc_predraw: true}},
-    {code: localYSrc, data: {axes: ['yaxis'], input_id: 'ly', manual: false, full_range: [1, n], rc_predraw: true}}];
+    {code: localYSrc, data: {axes: ['yaxis'], input_id: 'ly', manual: false, full_range: [1, n], rc_predraw: 'react'}}];
   return {data, layout, hooks};
 }
 const runHooks = (elem, x, hooks) => hooks.forEach(h => (0, eval)(h.code)(elem, x, h.data));
 
-async function compare(n, xRange, lengthPx, predrawLength) {
+async function compare(n, xRange, lengthPx, predrawLength, react = true) {
   const f = figure(n, xRange);
   // old: draw raw, then hooks restyle + relayout
   const oldX = {data: copy(f.data), layout: copy(f.layout)};
   const A = makeElem(oldX, lengthPx); runHooks(A.elem, oldX, f.hooks()); await A.flush();
   // new: predraw, draw, hooks
   const newX = {data: copy(f.data), layout: copy(f.layout)}, hooks = f.hooks();
-  api.predraw({clientWidth: predrawLength + 160}, {x: newX, jsHooks: {render: hooks}});
+  api.predraw({clientWidth: predrawLength + 160}, {x: newX, jsHooks: {render: hooks}}, react);
   const B = makeElem(newX, lengthPx); runHooks(B.elem, newX, hooks); await B.flush();
   return {A, B};
 }
@@ -101,13 +101,33 @@ test('no predraw without the marker, for autorange axes or stacked traces', asyn
   const f = figure(1419);
   const x = {data: copy(f.data), layout: copy(f.layout)}, hooks = f.hooks();
   hooks.forEach(h => { delete h.data.rc_predraw; });
-  api.predraw({clientWidth: 1560}, {x, jsHooks: {render: hooks}});
+  api.predraw({clientWidth: 1560}, {x, jsHooks: {render: hooks}}, true);
   assert.deepEqual(x, {data: f.data, layout: f.layout});
   const y = {data: copy(f.data), layout: copy(f.layout)};
   y.layout.yaxis.autorange = true;
   const h2 = f.hooks();
-  api.predraw({clientWidth: 1560}, {x: y, jsHooks: {render: h2}});
+  api.predraw({clientWidth: 1560}, {x: y, jsHooks: {render: h2}}, true);
   assert.equal(y.data[3].fill, 'tozeroy');                    // dynamic state prepared
   assert.deepEqual(y.layout.yaxis.range, [0, 30]);             // y left to the draw-time hook
   assert.equal(h2[1].data.__originals, undefined);
+});
+
+test('newPlot draws: dynamic state predrawn, local y relayouts after the draw (same final state)', async () => {
+  const {A, B} = await compare(1419, null, 1400, 1400, false);
+  assert.deepEqual(B.calls, ['relayout']);
+  assert.deepEqual(B.elem.data, A.elem.data);
+  assert.deepEqual(B.elem.layout, A.elem.layout);
+});
+
+test('a failing dynamic predraw leaves x.data untouched', () => {
+  const f = figure(1419);
+  const x = {data: copy(f.data), layout: copy(f.layout)}, hooks = f.hooks();
+  // trace 5 (frame 2 line) throws when read: the old in-place restyle had already changed traces 3 and 4
+  Object.defineProperty(x.data[5], 'line', {get() { throw new Error('boom'); }, enumerable: true});
+  const err = console.error; console.error = () => {};
+  try { api.predraw({clientWidth: 1560}, {x, jsHooks: {render: hooks.slice(0, 1)}}, true); } finally { console.error = err; }
+  assert.deepEqual(x.data[3], f.data[3]);
+  assert.deepEqual(x.data[4], f.data[4]);
+  assert.deepEqual(x.data[0], f.data[0]);
+  assert.equal(x.__rcDynamicClient, undefined);
 });

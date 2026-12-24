@@ -65,6 +65,6 @@ browser_local_y_zoom <- function(plot, limits, track_types, input_id, full_range
   htmlwidgets::onRender(plot, fetchJS("browser_local_y_zoom.js"), list(
     axes = unname(as.list(ifelse(axes == 1L, "yaxis", paste0("yaxis", axes)))),
     input_id = input_id, manual = !is.null(limits), full_range = full_range,
-    rc_predraw = browser_tracks_predraw()
+    rc_predraw = if (browser_tracks_predraw()) "react" else FALSE
   ))
 }

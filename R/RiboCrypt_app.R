@@ -466,6 +466,8 @@ RiboCrypt_app <- function(
   # on the first visitor's request (~1.3-2 s of that visit); first in the deferred queue
   page <- new.env(parent = emptyenv())
   rc_init_step(item = "page", defer = TRUE, expr = rc_page_prerender(page$app))
+  # Closures of a load_all() package are byte-compiled by R's JIT inside the first visitor's request (speed_bytecompile.R)
+  rc_init_step(item = "bytecompile", defer = TRUE, expr = rc_bytecompile_run())
   # Process-wide pre-renders (prerender_pages.R): each logs one line; the level / item options decide which run
   rc_app_prerender(all_exp, all_exp_meta, metadata, browser_options)
   # Async heatmaps (rc_async_task.R): the worker pool starts with the app and stops with it (option off: NULL)

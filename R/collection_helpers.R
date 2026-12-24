@@ -603,23 +603,34 @@ compute_collection_table <- function(path, lib_sizes, df,
     df <- df[runIDs(df) %in% usable, ]
     columns <- runIDs(df)
   }
-  read <- load_collection(path, columns = columns, copy = FALSE)  # the cached read itself: never changed below
-  intersect <- intersect(colnames(read), runIDs(df))
-  if (length(intersect) == 0) stop("Malformed experiment to megafst format intersect, no matching runs!")
-  if (!all(runIDs(df) %in% intersect)) df <- df[runIDs(df) %in% intersect,]
+  # Long locus (> 1e8 cells, no interval subset): read, filtered and binned per column block, so the
+  # full positions x libraries read never exists; same count matrix as collection_count_matrix()
+  binned <- if (is.null(subset)) collection_read_binned(path, columns, runIDs(df), min_count, kmer,
+                                                        split_by_frame, frame_phase) else NULL
+  if (!is.null(binned)) {
+    intersect <- binned$intersect
+    if (!all(runIDs(df) %in% intersect)) df <- df[runIDs(df) %in% intersect,]
+    table <- binned$table
+    rm(binned)
+  } else {
+    read <- load_collection(path, columns = columns, copy = FALSE)  # the cached read itself: never changed below
+    intersect <- intersect(colnames(read), runIDs(df))
+    if (length(intersect) == 0) stop("Malformed experiment to megafst format intersect, no matching runs!")
+    if (!all(runIDs(df) %in% intersect)) df <- df[runIDs(df) %in% intersect,]
 
-  # One copy of the libraries that pass min_count (binned blockwise when kmer > 1), instead of
-  # as.matrix() + column subset + count filter copies of the full-resolution matrix
-  table <- if (is.null(subset) && is.data.frame(read))
-    collection_count_matrix(read, intersect, min_count, kmer, split_by_frame, frame_phase)
-  if (is.null(table)) {
-    table <- subset_collection_columns(as.matrix(read), intersect)
-    if (!is.null(subset)) {
-      table <- subset_fst_by_interval(table, subset)
+    # One copy of the libraries that pass min_count (binned blockwise when kmer > 1), instead of
+    # as.matrix() + column subset + count filter copies of the full-resolution matrix
+    table <- if (is.null(subset) && is.data.frame(read))
+      collection_count_matrix(read, intersect, min_count, kmer, split_by_frame, frame_phase)
+    if (is.null(table)) {
+      table <- subset_collection_columns(as.matrix(read), intersect)
+      if (!is.null(subset)) {
+        table <- subset_fst_by_interval(table, subset)
+      }
+      table <- filter_collection_on_count(table, min_count)
     }
-    table <- filter_collection_on_count(table, min_count)
+    rm(read)
   }
-  rm(read)
   # The library order depends on the normalised values only when ordering by a region ratio: else it
   # is computed first and normalize_collection() writes the libraries in that order (no reorder copy)
   order_first <- is.null(ratio_interval)
@@ -651,6 +662,77 @@ compute_collection_table <- function(path, lib_sizes, df,
   setattr(table, "run_mismatch", mismatch)
   if (as_list) return(list(table = table, metadata_field = meta_sub, run_mismatch = mismatch))
   return(table)
+}
+
+#' Read a long locus of an indexed collection in column blocks, filtered and binned per block
+#'
+#' For a long locus (TTN: 109 kb x 6,827 libraries = 3 GB of integers) the full positions x libraries read
+#' (and its cache entry) dominates the heatmap memory. Each block of columns is read, filtered on
+#' `min_count` and binned with multiSampleBinRows() at once; only the binned blocks are kept. Library
+#' totals, the per-position sums (integer sums, exact in double) and the bins are per column, so the
+#' result equals collection_count_matrix() of the full read exactly (same format: valid_libs, and
+#' rc_prebinned / frame_cell_present when binned).
+#' Used by compute_collection_table() only without an interval subset.
+#' @param path collection path (coverage_index.fst, with attribute "range")
+#' @param columns NULL (all libraries of the collection) or the Run columns to read
+#' @param runs character, Run ids of the experiment (columns outside it are dropped, as in the full path)
+#' @param min_count,kmer,split_by_frame,frame_phase see compute_collection_table()
+#' @param min_cells numeric, use blocks only above this many cells (positions x libraries);
+#'  option RiboCrypt.collection_block_min_cells, default 1e8 (about 400 MB of integers)
+#' @param block integer, libraries per block; option RiboCrypt.collection_block_columns, default 512
+#' @return NULL when the usual full read applies (short locus, old format, authenticated session, NA or
+#'  non-numeric counts, unexpected shape), else list(table = count matrix as collection_count_matrix(),
+#'  intersect = the libraries read, in table order)
+#' @keywords internal
+collection_read_binned <- function(path, columns, runs, min_count, kmer, split_by_frame = FALSE, frame_phase = NULL,
+                                   min_cells = getOption("RiboCrypt.collection_block_min_cells", 1e8),
+                                   block = getOption("RiboCrypt.collection_block_columns", 512L)) {
+  grl <- attr(path, "range")
+  if (is.null(grl) || basename(path) != "coverage_index.fst" || !is.null(rc_access_context())) return(NULL)
+  cols <- if (is.null(columns)) collection_megafst_runs(path) else as.character(columns)
+  cols <- intersect(cols, as.character(runs))  # the full path: intersect(colnames(read), runIDs(df))
+  n_rows <- sum(as.numeric(BiocGenerics::width(unlist(grl, use.names = FALSE))))
+  if (!length(cols) || !is.finite(n_rows) || n_rows * length(cols) <= min_cells) return(NULL)
+  # as collection_count_matrix(): frame_phase only when normalize_collection() would accept it
+  if (isTRUE(split_by_frame) && !(!is.null(frame_phase) && length(frame_phase) == n_rows && all(frame_phase %in% 0:2)))
+    frame_phase <- NULL
+  binned <- kmer > 1 && n_rows > kmer
+  blocks <- split(cols, ceiling(seq_along(cols) / max(1L, as.integer(block))))
+  bins <- vector("list", length(blocks)); valid <- vector("list", length(blocks)); row_sums <- numeric(n_rows)
+  for (i in seq_along(blocks)) {
+    d <- load_collection_read(path, grl, blocks[[i]])
+    if (nrow(d) != n_rows || !identical(names(d), blocks[[i]])) return(NULL)  # unexpected shape: full path
+    # NA or non-numeric counts: the full path (collection_count_matrix() also falls back there)
+    if (!all(vapply(d, function(x) is.numeric(x) && !anyNA(x), logical(1)))) return(NULL)
+    if (min_count > 0) {
+      # sum(x, 0): double accumulation (no overflow), as collection_count_matrix()
+      keep <- vapply(d, function(x) sum(x, 0), numeric(1)) >= min_count
+    } else keep <- stats::setNames(rep(TRUE, ncol(d)), names(d))
+    valid[[i]] <- keep
+    if (!any(keep)) next
+    # only the kept libraries become a matrix (TTN: 431 of 6,827)
+    m <- do.call(cbind, unclass(d)[names(d)[keep]])
+    rm(d)
+    if (binned) {
+      row_sums <- row_sums + rowSums(m)
+      bins[[i]] <- multiSampleBinRows(m, kmer, split_by_frame, frame_phase)
+    } else bins[[i]] <- m
+    rm(m)
+  }
+  valid_libs <- unlist(valid)
+  if (min_count > 0 && sum(valid_libs) == 0) stop(megabrowser_min_count_empty_condition(min_count))
+  bins <- bins[!vapply(bins, is.null, logical(1))]
+  present <- attr(bins[[1L]], "frame_cell_present")
+  table <- if (length(bins) == 1L) bins[[1L]] else do.call(cbind, bins)
+  rm(bins)
+  # dim and dimnames only (as collection_count_matrix()); the binner's attributes are set again below
+  attributes(table) <- list(dim = dim(table), dimnames = dimnames(table))
+  if (binned) {
+    if (!is.null(present)) setattr(table, "frame_cell_present", present)
+    setattr(table, "rc_prebinned", list(n_positions = as.integer(n_rows), row_sums = row_sums))
+  }
+  setattr(table, "valid_libs", valid_libs)
+  list(table = table, intersect = cols)
 }
 
 #' Library (Run) columns of a collection's megafst

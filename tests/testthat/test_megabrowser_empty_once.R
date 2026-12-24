@@ -14,8 +14,12 @@ test_that("downstream panels go silent on the conditions the arrival line report
 
 test_that("the heatmap page panels read the quiet table, only the arrival line the raw one", {
   src <- paste(deparse(RiboCrypt:::browser_allsamp_server), collapse = "\n")
-  expect_equal(lengths(regmatches(src, gregexpr("table_all()", src, fixed = TRUE))), 1L) # only the quiet wrapper (arrival gets the reactive)
-  expect_true(grepl("megabrowser_quiet_failure(table_all())", src, fixed = TRUE))
+  # only the quiet wrapper reads the table (arrival gets the reactive table_all); table_value = table_all without async,
+  # with async the same table without re-firing for a repeated draw (rc_loadtime 2026-12-24)
+  expect_equal(lengths(regmatches(src, gregexpr("table_all()", src, fixed = TRUE))), 0L)
+  expect_equal(lengths(regmatches(src, gregexpr("table_value()", src, fixed = TRUE))), 1L)
+  expect_true(grepl("megabrowser_quiet_failure(table_value())", src, fixed = TRUE))
+  expect_true(grepl("table_value <- table_all", src, fixed = TRUE))
 })
 
 test_that("empty state line counts plotted rows, not the input cohort", {

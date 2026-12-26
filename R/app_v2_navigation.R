@@ -394,7 +394,9 @@ rc_level_current_views <- function(input, state) {
     qc = shiny::reactive({
       if (identical(input[["qc-tabs"]], "study") && ok(input[["qc-study"]])) return(rc_view_request("qc", study = input[["qc-study"]]))
       # link state (app_link_state.R): the tab's chart settings travel with the link (QA 2026-12-13 03)
-      if (identical(input[["qc-tabs"]], "collection")) return(rc_view_request("qc", settings = rc_link_capture("qc", input, "collection")))
+      # nightly QA 2026-12-24: with "Active subset" the subset travels too (the link carried qc_scope=subset but no libraries)
+      if (identical(input[["qc-tabs"]], "collection")) return(rc_view_request("qc",
+        if (identical(input[["qc-scope"]], "subset")) state$subset(), settings = rc_link_capture("qc", input, "collection")))
       # QA-12: Read lengths is its own tab; the run of the Library tab is shared only from that tab
       if (identical(input[["qc-tabs"]], "readlengths")) return(rc_view_request("qc", tab = "readlengths",
         settings = readlength_share_settings(input[["qc-readlengths-value"]], input[["qc-readlengths-group_by"]],

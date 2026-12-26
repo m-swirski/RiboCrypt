@@ -56,20 +56,30 @@ study_info_server <- function(id, all_exp, metadata = NULL, request = shiny::rea
   )
 }
 
-#' Search key of a study in the Studies table (experiment names start with the BioProject)
+#' Search key of a study in the Studies table
 #'
-#' A GEO / SRA study id is mapped to its BioProject through the sample metadata when the experiment
-#' names do not contain the id itself.
+#' Experiment names start with the study accession of the sheet, which is a GEO, BioProject or SRA id.
+#' An id that no experiment name contains is mapped through the sample metadata to its other ids
+#' (study_accession, BioProject, SRAStudy of the same rows); the first one an experiment name contains is the key
+#' (nightly QA 2026-12-24: a BioProject search of a GEO-named study filtered the table to no rows).
+#' Without such an alias the BioProject (else the id itself) is returned, as before.
 #' @param study character(1) study id (GSE, PRJNA, SRP, ...)
 #' @param metadata data.table with study_accession / BioProject / SRAStudy columns, or NULL
 #' @param experiments character, experiment names
 #' @return character(1)
 #' @keywords internal
 rc_study_search_key <- function(study, metadata = NULL, experiments = character()) {
-  if (any(grepl(study, experiments, fixed = TRUE)) || is.null(metadata) || !"BioProject" %in% names(metadata))
-    return(study)
-  cols <- intersect(c("study_accession", "SRAStudy", "BioProject"), names(metadata))
-  hit <- Reduce(`|`, lapply(cols, function(cl) as.character(metadata[[cl]]) %in% study))
-  bp <- unique(stats::na.omit(as.character(metadata$BioProject[hit])))
+  if (any(grepl(study, experiments, fixed = TRUE)) || is.null(metadata)) return(study)
+  cols <- intersect(c("study_accession", "BioProject", "SRAStudy"), names(metadata))
+  if (!length(cols)) return(study)
+  u <- toupper(study)
+  hit <- Reduce(`|`, lapply(cols, function(cl) toupper(as.character(metadata[[cl]])) %in% u), rep(FALSE, nrow(metadata)))
+  if (!any(hit)) return(study)
+  aliases <- unique(unlist(lapply(cols, function(cl) as.character(metadata[[cl]][hit])), use.names = FALSE))
+  aliases <- aliases[!is.na(aliases) & nzchar(aliases)]
+  named <- aliases[vapply(aliases, function(a) any(grepl(a, experiments, fixed = TRUE)), logical(1))]
+  if (length(named)) return(named[1])
+  bp <- if ("BioProject" %in% cols) unique(stats::na.omit(as.character(metadata$BioProject[hit])))
+  bp <- bp[nzchar(bp)]
   if (length(bp)) bp[1] else study
 }

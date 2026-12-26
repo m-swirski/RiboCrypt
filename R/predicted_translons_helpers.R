@@ -305,7 +305,22 @@ translon_table_with_links <- function(data, host, tails = translon_link_tails(da
 #' @keywords internal
 translon_link_tails <- function(data) {
   urls <- translon_rc_urls(data, "")
-  paste0(urls, ' target=\"_blank\">', "Translon_", seq(length(urls)), '</a>')
+  paste0(urls, ' target=\"_blank\">', translon_link_labels(data, length(urls)), '</a>')
+}
+
+#' Text of the translon link column: the translon's ID, the same in every filter, sort and export
+#'
+#' Was "Translon_<row number>" of the current filter set, so one translon had a different label per filter
+#' and the label was exported as if it identified the translon (nightly QA 2026-12-26). Rows without an ID
+#' read "Open".
+#' @param data data.table of display columns
+#' @param n integer, number of rows
+#' @return character(n)
+#' @keywords internal
+translon_link_labels <- function(data, n = nrow(data)) {
+  id <- if ("ID" %in% names(data)) as.character(data[["ID"]]) else rep(NA_character_, n)
+  id[is.na(id) | !nzchar(trimws(id))] <- "Open"
+  htmltools::htmlEscape(id)
 }
 
 # Generalized function to render the DT table.

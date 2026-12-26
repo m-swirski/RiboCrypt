@@ -56,7 +56,7 @@ test_that("links from host-free tails equal links built with the host", {
   for (host in c("https://ribocrypt.org", "http://127.0.0.1:7850", "")) {
     urls <- translon_rc_urls(x, host)
     expect_identical(translon_table_with_links(x, host)$link,
-                     paste0('<a href=', urls, ' target=\"_blank\">', "Translon_", seq(length(urls)), '</a>'))
+                     paste0('<a href=', urls, ' target=\"_blank\">', translon_link_labels(x, length(urls)), '</a>'))
   }
 })
 

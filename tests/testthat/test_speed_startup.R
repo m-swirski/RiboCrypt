@@ -201,7 +201,7 @@ test_that("translon table with links has the columns and links of the direct ren
   with_links <- translon_table_with_links(dt, "https://ribocrypt.org")
   expect_identical(names(with_links)[1:2], c("link", "ID"))
   expect_setequal(names(with_links), c("link", names(dt)))
-  expect_match(with_links$link[2], "^<a href=.*target=\"_blank\">Translon_2</a>$")
+  expect_match(with_links$link[2], "^<a href=.*target=\"_blank\">pep2</a>$")  # the ID, not a row number (QA 2026-12-26)
   expect_match(with_links$link[1], "all_merged-Homo_sapiens", fixed = TRUE)
   session <- list(ns = shiny::NS("t"), clientData = list(url_protocol = "https:", url_hostname = "ribocrypt.org", url_port = "", url_pathname = "/"))
   host <- getHostFromURL(session)

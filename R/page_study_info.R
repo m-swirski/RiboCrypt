@@ -40,22 +40,35 @@ study_info_server <- function(id, all_exp, metadata = NULL, request = shiny::rea
                          keywords = list(global = rc_study_search_key(r$study, metadata, all_exp$name)))
       })
       # phase 3: study card above the table, opened by a row click or a Data request with `study`
-      picked <- shiny::reactiveVal(if (nzchar(init)) list(id = r0$study, organism = r0$organism))
+      # source: the card came from a table row ("row") or from a link / the global search ("request")
+      picked <- shiny::reactiveVal(if (nzchar(init)) list(id = r0$study, organism = r0$organism, source = "request"))
       shiny::observeEvent(request(), {
         r <- request()
-        if (is_rc_view_request(r) && identical(r$level, "data") && !is.null(r$study)) picked(list(id = r$study, organism = r$organism))
+        if (is_rc_view_request(r) && identical(r$level, "data") && !is.null(r$study))
+          picked(list(id = r$study, organism = r$organism, source = "request"))
       })
       shiny::observeEvent(input$metadata_rows_selected, {
         sel <- input$metadata_rows_selected
-        shiny::req(length(sel) > 0L, !is.na(sel[1]))   # deselecting a row must not open an empty card
+        if (!length(sel) || is.na(sel[1])) {
+          # the row the card came from was deselected: the card closes with it, and no empty card is
+          # opened. A card opened by a link or the global search has no row and stays (nightly QA
+          # review 2026-12-27)
+          if (identical(shiny::isolate(picked())$source, "row")) picked(NULL)
+          return(invisible(NULL))
+        }
         row <- all_exp[sel[1]]
-        picked(list(id = row$name, organism = row$organism))
-      })
+        picked(list(id = row$name, organism = row$organism, source = "row"))
+      }, ignoreNULL = FALSE)
       card <- study_card_server("card", picked, metadata, experiments = all_exp, collections = collections)
       # "Open <other experiment of this study>" on a card without a curated sheet (study_card_missing_ui())
       shiny::observeEvent(card$study_request(), {
         r <- card$study_request()
-        if (!is.null(r)) picked(r)
+        if (is.null(r)) return(invisible(NULL))
+        # the table follows the card: the row of the experiment we left would stay selected otherwise,
+        # and clicking it again would send no event (nightly QA review 2026-12-27)
+        i <- match(as.character(r$id)[1], as.character(all_exp$name))
+        DT::selectRows(DT::dataTableProxy("metadata"), if (is.na(i)) NULL else i)
+        picked(list(id = r$id, organism = r$organism, source = if (is.na(i)) "request" else "row"))
       }, ignoreInit = TRUE, ignoreNULL = TRUE)
       shiny::observeEvent(card$closed(), {
         picked(NULL)

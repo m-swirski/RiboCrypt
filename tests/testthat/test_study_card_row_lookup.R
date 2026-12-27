@@ -92,3 +92,19 @@ test_that("the sibling link opens that study card, and nothing else does", {
     expect_identical(session$returned$study_request(), list(id = "GSE145723-homo_sapiens", organism = "Homo sapiens"))
   })
 })
+test_that("Studies row click opens the card of that row (page level)", {
+  m <- qa_meta(); e <- qa_exps()
+  shiny::testServer(study_info_server, args = list(all_exp = e, metadata = m), {
+    session$setInputs(metadata_rows_selected = 1L)          # GSE145723-homo_sapiens (Ribo-seq)
+    html <- as.character(output[["card-card"]]$html)
+    expect_match(html, "PRJNA551384")                        # the canonical id, as the global search
+    expect_false(grepl("No curated sample sheet", html))
+    session$setInputs(metadata_rows_selected = 2L)          # GSE145723-homo_sapiens_disome
+    html <- as.character(output[["card-card"]]$html)
+    expect_match(html, "is in the app")
+    expect_false(grepl("SRR9604619", html))                  # never the monosome runs
+    # deselecting a row (click on the selected row) must not open an empty card
+    session$setInputs(metadata_rows_selected = integer(0))
+    expect_match(as.character(output[["card-card"]]$html), "is in the app")
+  })
+})

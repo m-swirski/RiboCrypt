@@ -46,7 +46,9 @@ study_info_server <- function(id, all_exp, metadata = NULL, request = shiny::rea
         if (is_rc_view_request(r) && identical(r$level, "data") && !is.null(r$study)) picked(list(id = r$study, organism = r$organism))
       })
       shiny::observeEvent(input$metadata_rows_selected, {
-        row <- all_exp[input$metadata_rows_selected[1]]
+        sel <- input$metadata_rows_selected
+        shiny::req(length(sel) > 0L, !is.na(sel[1]))   # deselecting a row must not open an empty card
+        row <- all_exp[sel[1]]
         picked(list(id = row$name, organism = row$organism))
       })
       card <- study_card_server("card", picked, metadata, experiments = all_exp, collections = collections)
@@ -55,7 +57,12 @@ study_info_server <- function(id, all_exp, metadata = NULL, request = shiny::rea
         r <- card$study_request()
         if (!is.null(r)) picked(r)
       }, ignoreInit = TRUE, ignoreNULL = TRUE)
-      shiny::observeEvent(card$closed(), picked(NULL), ignoreInit = TRUE)
+      shiny::observeEvent(card$closed(), {
+        picked(NULL)
+        # the row stays selected in the table after Close, so clicking it again sent no new event and no
+        # card opened (nightly QA 2026-12-27, reproduction note of BUG 1): clear the selection with the card
+        DT::selectRows(DT::dataTableProxy("metadata"), NULL)
+      }, ignoreInit = TRUE)
       card
     }
   )

@@ -50,6 +50,11 @@ study_info_server <- function(id, all_exp, metadata = NULL, request = shiny::rea
         picked(list(id = row$name, organism = row$organism))
       })
       card <- study_card_server("card", picked, metadata, experiments = all_exp, collections = collections)
+      # "Open <other experiment of this study>" on a card without a curated sheet (study_card_missing_ui())
+      shiny::observeEvent(card$study_request(), {
+        r <- card$study_request()
+        if (!is.null(r)) picked(r)
+      }, ignoreInit = TRUE, ignoreNULL = TRUE)
       shiny::observeEvent(card$closed(), picked(NULL), ignoreInit = TRUE)
       card
     }

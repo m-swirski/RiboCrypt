@@ -20,14 +20,84 @@ study_libtype_label <- function(x) {
   ifelse(x %in% names(map), map[x], x)
 }
 
+#' Species key of an organism name ("Homo sapiens", "homo_sapiens" -> "homo_sapiens")
+#' @keywords internal
+rc_species_key <- function(x) {
+  k <- gsub("[^a-z0-9]+", "_", tolower(trimws(as.character(x))))
+  gsub("^_+|_+$", "", k)
+}
+
+#' Canonical key of a library type
+#'
+#' The sheets spell a library type in more than one way ("disome", "Disome", "disome-seq", "40S"), so
+#' library types are only ever compared through this key. A missing / NA / empty type has no key
+#' (NA_character_) and is never treated as a modality (nightly QA review 2026-12-27: "disome-seq"
+#' dropped out of the disome experiment, and a missing type passed the modality filter untouched).
+#' @param x character / factor (LIBRARYTYPE or a modality suffix)
+#' @return character, upper case ("RFP", "RNA", "DISOME", "SSU", ...), NA where unknown or missing
+#' @keywords internal
+study_libtype_key <- function(x) {
+  k <- toupper(trimws(as.character(x)))
+  k[is.na(k) | !nzchar(k) | k == "NA"] <- NA_character_
+  k <- sub("[-_ ]?SEQ$", "", k)
+  k[k %in% c("RPF", "RIBO", "RIBOSOME", "MONOSOME", "80S")] <- "RFP"
+  k[k %in% c("MRNA", "TOTAL RNA", "TOTALRNA")] <- "RNA"
+  k[k %in% "DI"] <- "DISOME"
+  k[k %in% "TRI"] <- "TRISOME"
+  k[k %in% c("40S", "TCP")] <- "SSU"
+  k[k %in% "60S"] <- "LSU"
+  k
+}
+
+#' Modality suffixes of an experiment name and the library type each one holds
+#'
+#' The pipeline names the Ribo-seq (monosome) experiment of a study "<accession>-<organism>" and every
+#' other modality "<accession>-<organism>_<suffix>". Matched case-insensitively ("_SSU" and "_ssu" are
+#' the same experiment).
+#' @return named list(suffix = library type key)
+#' @keywords internal
+study_modality_types <- function() {
+  list("RNA-seq" = "RNA", "RNA" = "RNA", "disome" = "DISOME", "trisome" = "TRISOME", "SSU" = "SSU",
+       "LSU" = "LSU", "CAGE" = "CAGE", "TI" = "TI", "QTI" = "QTI")
+}
+
 #' Is an experiment name a private (local pipeline) experiment
 #' @keywords internal
 rc_is_local_experiment <- function(name) grepl("^local[_-]|[_-]local([_-]|$)", name, ignore.case = TRUE)
 
+#' Parts of an experiment name
+#'
+#' Experiments are named "<study accession>-<organism>[_<modality>]". The accession is the study
+#' accession of the curated sheet: a GEO series, a BioProject or an SRA study (not always the
+#' BioProject). No modality suffix = the Ribo-seq (RFP) experiment of the study.
+#' @param name character(1)
+#' @return list(study, organism (with "_" for " ", "" when the name has none),
+#' libtype (canonical library type key of the suffix, study_libtype_key(); character(0) without a
+#' modality suffix, i.e. the study's Ribo-seq experiment))
+#' @keywords internal
+study_name_parts <- function(name) {
+  map <- study_modality_types()
+  names(map) <- toupper(names(map))
+  hit <- regmatches(name, regexpr(paste0("_(", paste(names(map), collapse = "|"), ")$"), name, ignore.case = TRUE))
+  rest <- if (length(hit) && nzchar(hit)) substr(name, 1L, nchar(name) - nchar(hit)) else name
+  key <- if (length(hit) && nzchar(hit)) toupper(sub("^_", "", hit)) else ""
+  list(study = sub("-.*$", "", rest),
+       organism = if (grepl("-", rest, fixed = TRUE)) sub("^[^-]*-", "", rest) else "",
+       libtype = if (nzchar(key)) map[[key]] else character())
+}
+
 #' Metadata rows of a study
 #'
-#' The study id may be a BioProject, a GEO series or an SRA study; an experiment name
-#' ("PRJNA1032593-homo_sapiens") gives the BioProject and the organism.
+#' A bare study id (a BioProject, a GEO series or an SRA study, as typed in the search) gives every
+#' row of that study. An experiment name ("PRJNA1032593-homo_sapiens", "GSE145723-homo_sapiens_disome")
+#' is resolved through study_name_parts(): its accession is matched against every study id column (a
+#' GEO-named experiment has a different BioProject), and the species (study_organism_hit()) and the
+#' library type (study_libtype_hit()) of that experiment are then **enforced** - a mismatch gives zero
+#' rows (the "not in the curated sheet" card), never the rows of another species or modality of the
+#' same accession. Ids are compared case-insensitively and an empty / NA id matches nothing
+#' (nightly QA 2026-12-27: a GEO-named row found no rows at all, and a disome row must never show the
+#' monosome libraries as its sheet; review of the same day: a species mismatch fell back to every
+#' species, a lowercase accession missed every check, and a malformed name matched rows with empty ids).
 #' @param study character(1)
 #' @param metadata sample metadata
 #' @param organism character(1) or NULL
@@ -36,22 +106,98 @@ rc_is_local_experiment <- function(name) grepl("^local[_-]|[_-]local([_-]|$)", n
 study_card_rows <- function(study, metadata, organism = NULL) {
   metadata <- data.table::as.data.table(metadata)
   empty <- metadata[0]
-  if (!is.character(study) || length(study) != 1L || is.na(study) || !nzchar(study)) return(empty)
+  if (!is.character(study) || length(study) != 1L || is.na(study) || !nzchar(trimws(study))) return(empty)
   cols <- intersect(c("BioProject", "study_accession", "SRAStudy"), names(metadata))
-  hit <- Reduce(`|`, lapply(cols, function(cl) as.character(metadata[[cl]]) == study), rep(FALSE, nrow(metadata)))
-  if (!any(hit) && grepl("-", study, fixed = TRUE) && "BioProject" %in% names(metadata)) {
-    # experiment name: <BioProject>-<organism>[_<modality>]
-    hit <- as.character(metadata$BioProject) == sub("-.*$", "", study)
-    org <- sub("_(RNA-seq|RNA|disome|SSU|LSU|CAGE)$", "", sub("^[^-]*-", "", study))
-    if (is.null(organism) && "ScientificName" %in% names(metadata)) {
-      same <- tolower(gsub(" ", "_", as.character(metadata$ScientificName))) == tolower(org)
-      if (any(hit & same)) hit <- hit & same
-    }
+  if (!length(cols) || !nrow(metadata)) return(empty)
+  ids <- lapply(cols, function(cl) toupper(trimws(as.character(metadata[[cl]]))))
+  # an id is matched case-insensitively, and an empty / NA id matches nothing (nightly QA review
+  # 2026-12-27: "gse145723" missed every check, and a malformed name matched rows with empty ids)
+  id_hit <- function(key) Reduce(`|`, lapply(ids, function(v) !is.na(v) & nzchar(v) & v %in% key),
+                                rep(FALSE, nrow(metadata)))
+  hit <- id_hit(toupper(trimws(study)))
+  if (!any(hit)) {
+    p <- study_name_parts(study)  # experiment name: <study accession>-<organism>[_<modality>]
+    if (!nzchar(p$study)) return(empty)
+    hit <- id_hit(toupper(p$study))
+    # the species and the library type of an experiment are enforced, never relaxed: a mismatch is
+    # no rows (the "not in the curated sheet" card), never the other species / modality of the study
+    if (any(hit) && nzchar(p$organism)) hit <- hit & study_organism_hit(metadata, p$organism)
+    if (any(hit)) hit <- hit & study_libtype_hit(metadata, p$libtype)
   }
   rows <- metadata[which(hit)]
-  if (!is.null(organism) && "ScientificName" %in% names(rows) && any(rows$ScientificName == organism))
-    rows <- rows[ScientificName == organism]
+  if (!is.null(organism) && length(organism) == 1L && !is.na(organism) && nzchar(organism) && nrow(rows))
+    rows <- rows[which(study_organism_hit(rows, organism))]
   rows
+}
+
+#' Rows whose species is the wanted organism
+#'
+#' Compared through rc_species_key(), so "Homo sapiens" and "homo_sapiens" are one species. The
+#' organism part of an experiment name may carry a reference tag after the species
+#' ("homo_sapiens_x_sars_cov2", "homo_sapiens_modalities"), so a wanted organism that extends the row's
+#' species at a "_" boundary matches as well; another species never does. Rows whose species cannot be
+#' read (no ScientificName column, empty value) match nothing: the app's sample metadata always carries
+#' it, and a card of the wrong species is worse than no card (nightly QA review 2026-12-27).
+#' @param rows metadata rows
+#' @param want character(1) organism ("Homo sapiens" or "homo_sapiens[_<tag>]")
+#' @return logical, one per row
+#' @keywords internal
+study_organism_hit <- function(rows, want) {
+  n <- nrow(rows)
+  if (!"ScientificName" %in% names(rows)) return(rep(FALSE, n))
+  w <- rc_species_key(want)[1]
+  k <- rc_species_key(rows$ScientificName)
+  ok <- !is.na(k) & nzchar(k) & (k == w | startsWith(w, paste0(k, "_")))
+  ok[is.na(ok)] <- FALSE
+  ok
+}
+
+#' Rows whose library type belongs to an experiment's modality
+#'
+#' `want` is the library type key of the name's modality suffix (study_name_parts()$libtype), empty for
+#' a name without a suffix (the study's Ribo-seq / monosome experiment). Decided and documented at the
+#' nightly QA review 2026-12-27:
+#' * a suffixed experiment keeps only rows of that library type. A missing LIBRARYTYPE column, or an
+#'   NA / empty / unknown type, does **not** pass the filter: the sheet then does not say that the row
+#'   belongs to this modality, and showing it would be the silent substitution the card must avoid.
+#' * a name without a suffix drops the types that have an experiment of their own (RNA, disome,
+#'   trisome, SSU, LSU, CAGE, TI, QTI), so a study's monosome card never lists another modality's
+#'   libraries; types that are unknown or missing stay with it (it is the study's default experiment).
+#' @param rows metadata rows
+#' @param want character, library type keys (character(0) = no modality suffix)
+#' @return logical, one per row
+#' @keywords internal
+study_libtype_hit <- function(rows, want) {
+  n <- nrow(rows)
+  k <- if ("LIBRARYTYPE" %in% names(rows)) study_libtype_key(rows$LIBRARYTYPE) else rep(NA_character_, n)
+  if (length(want)) return(!is.na(k) & k %in% want)
+  !(k %in% setdiff(unique(unlist(study_modality_types(), use.names = FALSE)), "RFP"))
+}
+
+#' Every study id (BioProject, GEO series, SRA study) carried by a set of metadata rows
+#' @param rows metadata rows
+#' @return character, upper case, no NA / empty
+#' @keywords internal
+study_row_ids <- function(rows) {
+  cols <- intersect(c("BioProject", "study_accession", "SRAStudy"), names(rows))
+  if (!length(cols) || !nrow(rows)) return(character())
+  v <- toupper(trimws(unlist(lapply(cols, function(cl) as.character(rows[[cl]])), use.names = FALSE)))
+  unique(v[!is.na(v) & nzchar(v)])
+}
+
+#' All ids of the study an accession belongs to (the accession itself when it is unknown here)
+#' @param study character(1) study accession
+#' @param metadata sample metadata
+#' @return character, upper case
+#' @keywords internal
+study_card_aliases <- function(study, metadata) {
+  u <- toupper(trimws(study))
+  cols <- intersect(c("BioProject", "study_accession", "SRAStudy"), names(metadata))
+  if (!length(cols) || !nrow(metadata)) return(u)
+  vals <- lapply(cols, function(cl) toupper(trimws(as.character(metadata[[cl]]))))
+  hit <- Reduce(`|`, lapply(vals, function(v) !is.na(v) & nzchar(v) & v %in% u), rep(FALSE, nrow(metadata)))
+  if (!any(hit)) return(u)
+  unique(c(u, study_row_ids(data.table::as.data.table(metadata)[which(hit)])))
 }
 
 #' External links of a study, from ids only
@@ -121,12 +267,18 @@ study_design_table <- function(rows, by = NULL) {
 #' @param organism character(1) or NULL
 #' @param extra NULL or data.table(BioProject, AUTHOR, Study_Pubmed_id): study fields the app's metadata
 #' table does not carry (study_card_extra())
+#' @param rows NULL, or the exact metadata rows of this experiment from an earlier study_card_rows()
+#' call. Grading and the actions (selection, Heatmap, export) reuse the membership of the first lookup
+#' instead of looking the rows up again from the canonical id: the card id is the first BioProject of
+#' the rows, which is not the experiment (nightly QA review 2026-12-27: a disome card was regraded as
+#' the study's monosome runs, and a study spread over two BioProjects lost the runs of the second).
 #' @return NULL when the study has no metadata rows, else list(id, organism, author, year, links,
 #' rows, n, tissue, cell_line, inhibitor, grades (table of counts), strip (data.table Run, grade, title),
 #' varying, split_fields, modalities (data.table name, type, samples))
 #' @keywords internal
-study_card_data <- function(study, metadata, grades = NULL, experiments = NULL, organism = NULL, extra = study_card_extra()) {
-  rows <- study_card_rows(study, metadata, organism)
+study_card_data <- function(study, metadata, grades = NULL, experiments = NULL, organism = NULL,
+                            extra = study_card_extra(), rows = NULL) {
+  rows <- if (is.null(rows)) study_card_rows(study, metadata, organism) else data.table::as.data.table(rows)
   if (!nrow(rows)) return(NULL)
   first <- function(x) { x <- x[!is.na(x) & nzchar(as.character(x))]; if (length(x)) as.character(x[1]) else NA_character_ }
   top <- function(col, k = 3L) {
@@ -168,9 +320,16 @@ study_card_data <- function(study, metadata, grades = NULL, experiments = NULL, 
   strip <- data.table::data.table(Run = as.character(rows$Run), grade = factor(g, levels = lev), title = title)
   data.table::setorder(strip, grade, Run)
   modalities <- NULL
-  if (!is.null(experiments) && "name" %in% names(experiments)) {
-    e <- experiments[startsWith(name, paste0(id, "-")) & !rc_is_local_experiment(name)]
-    if (!is.na(org)) e <- e[startsWith(tolower(sub("^[^-]*-", "", name)), tolower(gsub(" ", "_", org)))]
+  if (!is.null(experiments) && "name" %in% names(experiments) && nrow(experiments)) {
+    # every study id of these rows (a GEO-named experiment has a different BioProject), same species only
+    nm <- as.character(experiments$name)
+    keep <- toupper(sub("-.*$", "", nm)) %in% study_row_ids(rows) & !rc_is_local_experiment(nm)
+    if (!is.na(org) && any(keep)) {
+      idx <- which(keep); keep <- rep(FALSE, length(nm))
+      keep[idx] <- rc_species_key(vapply(nm[idx], function(x) study_name_parts(x)$organism, character(1),
+                                         USE.NAMES = FALSE)) == rc_species_key(org)
+    }
+    e <- experiments[which(keep)]
     if (nrow(e)) modalities <- data.table::data.table(name = e$name,
       type = vapply(e$libtypes, function(x) paste(study_libtype_label(as.character(unlist(x))), collapse = " + "), character(1)),
       samples = as.integer(e$samples))
@@ -208,7 +367,10 @@ study_card_subset <- function(data, split = NULL) {
   has_split <- is.character(split) && length(split) == 1L && nzchar(split) && split %in% names(data$rows)
   label <- paste0(data$id, if (has_split) paste(" by", split))
   x <- rc_subset_from_metadata(data$rows, data$organism, split = if (has_split) split, label = label, source = "metadata")
-  x$recipe$filters <- list(BioProject = data$id)
+  # the recipe names every BioProject of the membership (a study can span more than one)
+  bp <- if ("BioProject" %in% names(data$rows)) unique(stats::na.omit(as.character(data$rows$BioProject))) else character()
+  bp <- bp[nzchar(bp)]
+  x$recipe$filters <- list(BioProject = if (length(bp)) bp else data$id)
   x
 }
 
@@ -244,6 +406,99 @@ study_design_ui <- function(m, max_cols = 12L) {
                                " one library with this label: no replicate."))
 }
 
+#' The app's experiment with this exact name (one row of the experiment table) or NULL
+#' @param study character(1) experiment name
+#' @param experiments data.table(name, ...) of the app's experiments or NULL
+#' @keywords internal
+study_card_experiment <- function(study, experiments) {
+  if (!is.character(study) || length(study) != 1L || is.na(study)) return(NULL)
+  if (is.null(experiments) || !"name" %in% names(experiments) || !nrow(experiments)) return(NULL)
+  nm <- toupper(trimws(as.character(experiments$name)))   # a link / URL may spell the name in any case
+  e <- experiments[which(nm %in% toupper(trimws(study)))]
+  if (!nrow(e)) return(NULL)
+  e[1]
+}
+
+#' Other experiments of the same study and organism that do have curated metadata rows
+#' @param study character(1) experiment name
+#' @param experiments data.table of the app's experiments or NULL
+#' @param metadata sample metadata or NULL
+#' @return data.table(name, type, samples) or NULL
+#' @keywords internal
+study_card_siblings <- function(study, experiments, metadata) {
+  if (is.null(metadata) || is.null(experiments) || !"name" %in% names(experiments) || !nrow(experiments)) return(NULL)
+  p <- study_name_parts(study)
+  if (!nzchar(p$study)) return(NULL)
+  # the same study under any of its accessions (GEO / BioProject / SRA), and the same reference: a
+  # viral cross or another genome build is a different experiment, not a sibling of this one
+  ids <- study_card_aliases(p$study, metadata)
+  nm <- as.character(experiments$name)
+  keep <- toupper(nm) != toupper(study) & toupper(sub("-.*$", "", nm)) %in% ids & !rc_is_local_experiment(nm)
+  if (nzchar(p$organism) && any(keep)) {
+    idx <- which(keep); keep <- rep(FALSE, length(nm))
+    keep[idx] <- rc_species_key(vapply(nm[idx], function(x) study_name_parts(x)$organism, character(1),
+                                       USE.NAMES = FALSE)) == rc_species_key(p$organism)
+  }
+  e <- experiments[which(keep)]
+  if (!nrow(e)) return(NULL)
+  e <- e[vapply(as.character(e$name), function(n) nrow(study_card_rows(n, metadata)) > 0L, logical(1))]
+  if (!nrow(e)) return(NULL)
+  data.table::data.table(name = as.character(e$name),
+    type = if ("libtypes" %in% names(e)) vapply(e$libtypes, function(x)
+      paste(study_libtype_label(as.character(unlist(x))), collapse = " + "), character(1)) else "Experiment",
+    samples = if ("samples" %in% names(e)) as.integer(e$samples) else NA_integer_)
+}
+
+#' Card shown when a study id has no rows in the app's curated sample metadata
+#'
+#' Two different cases, which the message keeps apart (nightly QA 2026-12-27): the id is an experiment
+#' this app lists (indexed, but its libraries are not in the public sample sheet - the sheet of a disome /
+#' RNA-seq / SSU experiment belongs to another pipeline project), or the id is unknown here. The indexed
+#' case names the modality and keeps the actions that need no sample sheet: the source links and an
+#' explicit link to the other experiments of the same study (never opened in place of this one).
+#' @param study character(1) study id or experiment name
+#' @param experiments data.table of the app's experiments or NULL
+#' @param metadata sample metadata or NULL
+#' @param ns namespace function of the module (for the sibling links)
+#' @keywords internal
+study_card_missing_ui <- function(study, experiments = NULL, metadata = NULL, ns = identity) {
+  e <- study_card_experiment(study, experiments)
+  if (is.null(e)) return(shiny::div(class = "rc-card", shiny::div(class = "rc-card-title", "Study card"),
+    shiny::p(class = "rc-card-note", sprintf("No curated sample sheet for '%s' in this app.", study)),
+    shiny::div(class = "rc-actions", style = "margin-top:14px;",
+      shiny::actionButton(ns("close"), "Close", class = "btn btn-outline-secondary btn-sm"))))
+  p <- study_name_parts(study)
+  type <- if ("libtypes" %in% names(e)) paste(study_libtype_label(as.character(unlist(e$libtypes[[1]]))), collapse = " + ") else ""
+  n <- if ("samples" %in% names(e)) as.integer(e$samples)[1] else NA_integer_
+  links <- study_links(p$study, p$study)
+  sibs <- study_card_siblings(study, experiments, metadata)
+  shiny::div(class = "rc-card rc-study-card",
+    shiny::div(class = "rc-card-head rc-study-head",
+      shiny::div(shiny::tags$h3(study),
+                 shiny::div(class = "rc-study-meta",
+                            shiny::tags$em(if ("organism" %in% names(e)) as.character(e$organism)[1] else p$organism),
+                            if (nzchar(type)) paste0(" · ", type))),
+      shiny::div(class = "rc-actions",
+        lapply(names(links), function(nn) shiny::tags$a(class = "rc-chip", href = links[[nn]], target = "_blank",
+                                                        rel = "noopener", nn, shiny::icon("arrow-up-right-from-square"))))),
+    shiny::div(class = "rc-actions", style = "margin-top:8px;",
+      if (!is.na(n)) shiny::tags$span(class = "rc-chip", shiny::tags$b(format(n, big.mark = ",")),
+                                      if (n == 1L) "library in this experiment" else "libraries in this experiment")),
+    shiny::p(class = "rc-card-note", sprintf(
+      "This experiment is in the app, but its libraries are not in the app's curated sample sheet%s, so design, QC grades and \"use as selection\" are not available for it here. This is not the same as an unknown study.",
+      if (nzchar(type)) sprintf(" (the public sample metadata covers the Ribo-seq libraries; %s samples are curated in their own pipeline project)", type) else "")),
+    if (!is.null(sibs)) shiny::tagList(
+      shiny::p(class = "rc-card-note", "Other experiments of this study in the app (a different experiment, not this one; studies are not paired by this app):"),
+      shiny::div(class = "rc-actions", lapply(seq_len(nrow(sibs)), function(i) shiny::tags$a(
+        class = "rc-chip", href = "javascript:void(0)",
+        title = paste("Open the study card of", sibs$name[i]),
+        onclick = sprintf("Shiny.setInputValue('%s','%s',{priority:'event'})", ns("open_study"), sibs$name[i]),
+        sprintf("Open %s (%s, %s libraries)", sibs$name[i], sibs$type[i], format(sibs$samples[i], big.mark = ",")))))),
+    # a card without a curated sheet closes like any other card (nightly QA review 2026-12-27)
+    shiny::div(class = "rc-actions", style = "margin-top:14px;",
+      shiny::actionButton(ns("close"), "Close", class = "btn btn-outline-secondary btn-sm")))
+}
+
 #' Study card UI placeholder
 #' @keywords internal
 study_card_ui <- function(id) {
@@ -274,7 +529,10 @@ study_card_server <- function(id, study, metadata, experiments = NULL, collectio
     data <- shiny::reactive({
       b <- base()
       if (is.null(b)) return(NULL)
-      study_card_data(b$id, metadata, study_card_grades(collection(), b$rows$Run), experiments, b$organism)
+      # rows = the membership of the first lookup: grading must not resolve the study id again, or a
+      # disome card is regraded as the study's monosome runs (nightly QA review 2026-12-27)
+      study_card_data(b$id, metadata, study_card_grades(collection(), b$rows$Run), experiments, b$organism,
+                      rows = b$rows)
     })
     split <- shiny::reactive({
       d <- shiny::req(data())
@@ -284,8 +542,7 @@ study_card_server <- function(id, study, metadata, experiments = NULL, collectio
       s <- study()
       if (is.null(s)) return(NULL)
       d <- data()
-      if (is.null(d)) return(shiny::div(class = "rc-card", shiny::div(class = "rc-card-title", "Study card"),
-        shiny::p(class = "rc-card-note", sprintf("No curated sample sheet for '%s' in this app.", s$id))))
+      if (is.null(d)) return(study_card_missing_ui(s$id, experiments, metadata, ns))
       cols <- qc_grade_colours()
       g <- d$grades[d$grades > 0]
       fields <- study_design_fields()
@@ -386,8 +643,21 @@ study_card_server <- function(id, study, metadata, experiments = NULL, collectio
                              collection = collection(), organism = d$organism, n_libraries = d$n, n_studies = 1L,
                              request = rc_view_request("data", study = d$id))
       }), filename = shiny::reactive(paste0("ribocrypt_study_", shiny::req(data())$id)))
+    # an indexed experiment without a curated sheet links to the other experiments of its study (explicit click)
+    study_request <- shiny::reactiveVal(NULL)
+    opened <- 0L
+    shiny::observeEvent(input$open_study, {
+      nm <- as.character(input$open_study)[1]
+      e <- study_card_experiment(nm, experiments)
+      # n: clicking the same link again is a new request; an identical reactiveVal value would not fire
+      # the page observer, so the card would not reopen (nightly QA review 2026-12-27)
+      opened <<- opened + 1L
+      study_request(list(id = nm, organism = if (!is.null(e) && "organism" %in% names(e)) as.character(e$organism)[1],
+                         n = opened))
+    })
     list(select_request = shiny::reactive(select_request()), view_request = shiny::reactive(view_request()),
-         heatmap_request = shiny::reactive(heatmap_request()), closed = shiny::reactive(input$close))
+         heatmap_request = shiny::reactive(heatmap_request()), study_request = shiny::reactive(study_request()),
+         closed = shiny::reactive(input$close))
   })
 }
 

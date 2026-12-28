@@ -15,7 +15,9 @@ test_that("study rows are found by BioProject, GEO id and experiment name", {
   expect_equal(nrow(study_card_rows("PRJNA100", m)), 12L)
   expect_equal(nrow(study_card_rows("GSE555", m)), 12L)
   expect_equal(nrow(study_card_rows("PRJNA100-homo_sapiens", m)), 12L)
-  expect_equal(nrow(study_card_rows("PRJNA100-homo_sapiens_RNA-seq", m)), 12L)
+  # a modality experiment resolves to its own library type only (nightly QA 2026-12-27): this toy sheet
+  # has RFP rows only, so the RNA-seq experiment of the same study has no rows of its own
+  expect_equal(nrow(study_card_rows("PRJNA100-homo_sapiens_RNA-seq", m)), 0L)
   expect_equal(study_card_rows("PRJNA200-mus_musculus", m)$Run, "SRR13")
   expect_equal(study_card_rows("PRJNA200", m, organism = "Homo sapiens")$Run, "SRR14")
   expect_equal(nrow(study_card_rows("local_project_x", m)), 0L)

@@ -40,36 +40,71 @@ study_info_server <- function(id, all_exp, metadata = NULL, request = shiny::rea
                          keywords = list(global = rc_study_search_key(r$study, metadata, all_exp$name)))
       })
       # phase 3: study card above the table, opened by a row click or a Data request with `study`
-      picked <- shiny::reactiveVal(if (nzchar(init)) list(id = r0$study, organism = r0$organism))
+      # source: the card came from a table row ("row") or from a link / the global search ("request")
+      picked <- shiny::reactiveVal(if (nzchar(init)) list(id = r0$study, organism = r0$organism, source = "request"))
       shiny::observeEvent(request(), {
         r <- request()
-        if (is_rc_view_request(r) && identical(r$level, "data") && !is.null(r$study)) picked(list(id = r$study, organism = r$organism))
+        if (is_rc_view_request(r) && identical(r$level, "data") && !is.null(r$study))
+          picked(list(id = r$study, organism = r$organism, source = "request"))
       })
       shiny::observeEvent(input$metadata_rows_selected, {
-        row <- all_exp[input$metadata_rows_selected[1]]
-        picked(list(id = row$name, organism = row$organism))
-      })
+        sel <- input$metadata_rows_selected
+        if (!length(sel) || is.na(sel[1])) {
+          # the row the card came from was deselected: the card closes with it, and no empty card is
+          # opened. A card opened by a link or the global search has no row and stays (nightly QA
+          # review 2026-12-27)
+          if (identical(shiny::isolate(picked())$source, "row")) picked(NULL)
+          return(invisible(NULL))
+        }
+        row <- all_exp[sel[1]]
+        picked(list(id = row$name, organism = row$organism, source = "row"))
+      }, ignoreNULL = FALSE)
       card <- study_card_server("card", picked, metadata, experiments = all_exp, collections = collections)
-      shiny::observeEvent(card$closed(), picked(NULL), ignoreInit = TRUE)
+      # "Open <other experiment of this study>" on a card without a curated sheet (study_card_missing_ui())
+      shiny::observeEvent(card$study_request(), {
+        r <- card$study_request()
+        if (is.null(r)) return(invisible(NULL))
+        # the table follows the card: the row of the experiment we left would stay selected otherwise,
+        # and clicking it again would send no event (nightly QA review 2026-12-27)
+        i <- match(as.character(r$id)[1], as.character(all_exp$name))
+        DT::selectRows(DT::dataTableProxy("metadata"), if (is.na(i)) NULL else i)
+        picked(list(id = r$id, organism = r$organism, source = if (is.na(i)) "request" else "row"))
+      }, ignoreInit = TRUE, ignoreNULL = TRUE)
+      shiny::observeEvent(card$closed(), {
+        picked(NULL)
+        # the row stays selected in the table after Close, so clicking it again sent no new event and no
+        # card opened (nightly QA 2026-12-27, reproduction note of BUG 1): clear the selection with the card
+        DT::selectRows(DT::dataTableProxy("metadata"), NULL)
+      }, ignoreInit = TRUE)
       card
     }
   )
 }
 
-#' Search key of a study in the Studies table (experiment names start with the BioProject)
+#' Search key of a study in the Studies table
 #'
-#' A GEO / SRA study id is mapped to its BioProject through the sample metadata when the experiment
-#' names do not contain the id itself.
+#' Experiment names start with the study accession of the sheet, which is a GEO, BioProject or SRA id.
+#' An id that no experiment name contains is mapped through the sample metadata to its other ids
+#' (study_accession, BioProject, SRAStudy of the same rows); the first one an experiment name contains is the key
+#' (nightly QA 2026-12-24: a BioProject search of a GEO-named study filtered the table to no rows).
+#' Without such an alias the BioProject (else the id itself) is returned, as before.
 #' @param study character(1) study id (GSE, PRJNA, SRP, ...)
 #' @param metadata data.table with study_accession / BioProject / SRAStudy columns, or NULL
 #' @param experiments character, experiment names
 #' @return character(1)
 #' @keywords internal
 rc_study_search_key <- function(study, metadata = NULL, experiments = character()) {
-  if (any(grepl(study, experiments, fixed = TRUE)) || is.null(metadata) || !"BioProject" %in% names(metadata))
-    return(study)
-  cols <- intersect(c("study_accession", "SRAStudy", "BioProject"), names(metadata))
-  hit <- Reduce(`|`, lapply(cols, function(cl) as.character(metadata[[cl]]) %in% study))
-  bp <- unique(stats::na.omit(as.character(metadata$BioProject[hit])))
+  if (any(grepl(study, experiments, fixed = TRUE)) || is.null(metadata)) return(study)
+  cols <- intersect(c("study_accession", "BioProject", "SRAStudy"), names(metadata))
+  if (!length(cols)) return(study)
+  u <- toupper(study)
+  hit <- Reduce(`|`, lapply(cols, function(cl) toupper(as.character(metadata[[cl]])) %in% u), rep(FALSE, nrow(metadata)))
+  if (!any(hit)) return(study)
+  aliases <- unique(unlist(lapply(cols, function(cl) as.character(metadata[[cl]][hit])), use.names = FALSE))
+  aliases <- aliases[!is.na(aliases) & nzchar(aliases)]
+  named <- aliases[vapply(aliases, function(a) any(grepl(a, experiments, fixed = TRUE)), logical(1))]
+  if (length(named)) return(named[1])
+  bp <- if ("BioProject" %in% cols) unique(stats::na.omit(as.character(metadata$BioProject[hit])))
+  bp <- bp[nzchar(bp)]
   if (length(bp)) bp[1] else study
 }

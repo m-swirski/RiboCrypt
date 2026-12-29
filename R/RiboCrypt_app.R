@@ -178,6 +178,7 @@ RiboCrypt_app <- function(
                                    browser_options[["plot_on_start"]]),
     rc_header_styling(),
     rc_table_css(),
+    rc_table_scroll_script(),  # opening a column filter keeps the horizontal scroll
     rc_header_image(),
     rc_page_group_assets(),  # phase 4: views of one page (Single locus modes, Meta-loci views)
     helper_button_redirect_call(),

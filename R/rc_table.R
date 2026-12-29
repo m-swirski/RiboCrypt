@@ -167,6 +167,15 @@ rc_table_output <- function(id, ...) {
   out
 }
 
+#' Script that keeps the horizontal scroll of all DataTables (included once in the page head)
+#'
+#' Opening a number or factor column filter no longer moves the table to its left end; see
+#' inst/js/rc_table_scroll.js. Works together with the overflow rules of rc_table_css().
+#' @keywords internal
+rc_table_scroll_script <- function() {
+  shiny::tags$script(shiny::HTML(fetchJS("rc_table_scroll.js")))
+}
+
 #' Shared CSS of all DataTables in the app (included once in the page head)
 #' @keywords internal
 rc_table_css <- function() {
@@ -176,6 +185,10 @@ rc_table_css <- function() {
   .dataTables_wrapper { font-size: 13px; color: var(--rc-ink, #253f47); max-width: 100%; }
   .dataTables_wrapper .dataTables_scroll { border: 1px solid var(--rc-border, #e2ebe8); border-radius: 10px; overflow: hidden; }
   .dataTables_wrapper .dataTables_scrollBody { border-bottom: 0 !important; -webkit-overflow-scrolling: touch; }
+  /* DT sets overflow: visible on these while a column filter is open, which resets their scroll offset
+     (inst/js/rc_table_scroll.js floats the filter popup instead) */
+  .dataTables_wrapper .dataTables_scroll, .dataTables_wrapper .dataTables_scrollHead, .dataTables_wrapper .dataTables_scrollFoot { overflow: hidden !important; }
+  .dataTables_wrapper .dataTables_scrollBody { overflow: auto !important; }
   .dataTables_wrapper table.dataTable { margin: 0 !important; border-collapse: collapse !important; width: 100%;
     --bs-table-striped-bg: rgba(33,132,119,.035); --bs-table-hover-bg: rgba(33,132,119,.08);
     --bs-table-active-bg: rgba(33,132,119,.14); --bs-table-border-color: var(--rc-border, #e2ebe8); }
@@ -192,7 +205,9 @@ rc_table_css <- function() {
   /* sortable headers keep room for the sort arrows */
   .dataTables_wrapper table.dataTable thead tr:first-child th.sorting, .dataTables_wrapper table.dataTable thead tr:first-child th.sorting_asc,
   .dataTables_wrapper table.dataTable thead tr:first-child th.sorting_desc { padding-right: 24px !important; }
-  /* scrollX: the hidden sizing copy of the header inside the body must stay zero height */
+  /* scrollX: the hidden sizing copy of the header inside the body must stay zero height; DataTables copies an open
+     filter popup with it, and that copy must not lie over the real filter boxes */
+  .dataTables_wrapper .dataTables_scrollBody .dataTables_sizing, .dataTables_wrapper .dataTables_scrollBody .dataTables_sizing * { visibility: hidden !important; }
   .dataTables_wrapper .dataTables_scrollBody > table > thead > tr > th, .dataTables_wrapper .dataTables_scrollBody > table > thead > tr > td {
     padding-top: 0 !important; padding-bottom: 0 !important; border-top: 0 !important; border-bottom: 0 !important; height: 0 !important;
     line-height: 0 !important; background: transparent !important; }

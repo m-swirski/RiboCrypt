@@ -1,5 +1,14 @@
 # RiboCrypt 1.15.8 (app v2 phase 2, unreleased)
 
+## Tables: filter boxes, horizontal scroll, pinned columns (2026-12-29)
+
+* Select > Library table: typing in a filter box could end the session ("DataTables warning ... Ajax error" on the next
+  request). Unfinished or unsupported text in a number filter (`>=3`, or the first keystrokes of `3 ... 117`) now filters
+  nothing, and text that is not a valid regular expression (`HEK293 (`) is searched literally.
+* All tables: opening a number or factor column filter keeps the horizontal position (it jumped to the left end), and the
+  body follows when the keyboard moves the header.
+* Pinned columns are opaque on striped, hovered and selected rows.
+
 ## Async heatmap daemons: memory options (2026-12-24, load-time work)
 
 * After a task a daemon runs a full `gc()` only when its RSS is above `RiboCrypt.async_gc_above_gb` (default 2 GB,

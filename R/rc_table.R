@@ -221,6 +221,15 @@ rc_table_css <- function() {
     background-color: rgba(33,132,119,.17) !important; box-shadow: inset 3px 0 0 0 var(--rc-accent, #218477) !important; color: inherit !important; }
   .dataTables_wrapper table.dataTable tbody tr.selected > * + * { box-shadow: none !important; }
   .dataTables_wrapper table.dataTable tbody tr.selected a { color: #14574e !important; }
+  /* pinned columns (FixedColumns): the row tint is painted over an opaque ground, else scrolled cells show through */
+  .dataTables_wrapper table.dataTable tbody tr:nth-child(even) { --rc-row-tint: rgba(33,132,119,.03); }
+  .dataTables_wrapper table.dataTable tbody tr:hover { --rc-row-tint: rgba(33,132,119,.08); }
+  .dataTables_wrapper table.dataTable tbody tr.selected, .dataTables_wrapper table.dataTable tbody tr.selected:hover { --rc-row-tint: rgba(33,132,119,.17); }
+  .dataTables_wrapper table.dataTable tbody tr > .dtfc-fixed-left, .dataTables_wrapper table.dataTable tbody tr > .dtfc-fixed-right,
+  .dataTables_wrapper table.dataTable tbody tr:hover > .dtfc-fixed-left, .dataTables_wrapper table.dataTable tbody tr:hover > .dtfc-fixed-right,
+  .dataTables_wrapper table.dataTable tbody tr.selected > .dtfc-fixed-left, .dataTables_wrapper table.dataTable tbody tr.selected > .dtfc-fixed-right,
+  .dataTables_wrapper table.dataTable tbody tr.selected:hover > .dtfc-fixed-left, .dataTables_wrapper table.dataTable tbody tr.selected:hover > .dtfc-fixed-right {
+    background-color: #fff !important; background-image: linear-gradient(var(--rc-row-tint, transparent), var(--rc-row-tint, transparent)) !important; }
   .dataTables_wrapper td.rc-num, .dataTables_wrapper td.dt-right { font-variant-numeric: tabular-nums; font-feature-settings: 'tnum'; }
   .dataTables_wrapper table.dataTable thead th.rc-num { text-align: right; }
   .dataTables_wrapper table.dataTable a { color: var(--rc-accent, #218477); text-decoration: none; font-weight: 500; }

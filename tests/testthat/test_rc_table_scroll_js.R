@@ -15,3 +15,12 @@ test_that("the page head carries the scroll script and the table CSS rules it re
   expect_match(css, "dataTables_sizing \\* \\{ visibility: hidden !important; \\}") # copy of an open popup
   expect_match(css, "dataTables_scrollBody \\{ overflow: auto !important; \\}")
 })
+
+test_that("pinned columns are opaque in every row state", {
+  css <- as.character(rc_table_css())
+  rule <- regmatches(css, regexpr("[^{}]*dtfc-fixed-left[^{}]*\\{[^}]*\\}", css))
+  expect_length(rule, 1L)
+  expect_match(rule, "background-color: #fff !important", fixed = TRUE)
+  for (state in c("tbody tr >", "tr:hover >", "tr.selected >", "tr.selected:hover >"))
+    expect_match(rule, paste(state, ".dtfc-fixed-left"), fixed = TRUE)
+})

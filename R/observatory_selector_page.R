@@ -346,8 +346,11 @@ observatory_selector_data_table_shiny <- function(libraries_df, table_id = "libr
         "  function sendFilters() {",
         "    var global = globalSearchInput().val() || '';",
         "    var columnFilters = [];",
-        "    tableHeaderInputs().each(function(){",
-        "      columnFilters.push($(this).val() || '');",
+        "    tableHeaderInputs().each(function(i){",
+        "      var value = $(this).val() || '';",
+        "      // DT applies only 'min ... max' to a number column (other text marks the box); send what is applied",
+        "      if (numericColumns.has(i) && value.split('...').length !== 2) value = '';",
+        "      columnFilters.push(value);",
         "    });",
         "    Shiny.setInputValue(baseId + '_manual_search', global, {priority: 'event'});",
         "    Shiny.setInputValue(baseId + '_manual_search_columns', columnFilters, {priority: 'event'});",
@@ -541,11 +544,7 @@ observatory_apply_dt_filters <- function(df, global_search, column_searches) {
     row_match <- Reduce(
       `|`,
       lapply(df, function(col) {
-        grepl(
-          global_search,
-          as.character(col),
-          ignore.case = TRUE
-        )
+        observatory_text_match(global_search, col)
       })
     )
     keep <- keep & row_match
@@ -559,9 +558,12 @@ observatory_single_search_value <- function(x) {
   as.character(x[[1]])
 }
 
+# Runs inside observers on every keystroke in a filter box: text that is not (yet) a "min ... max" range filters
+# nothing, as in the table itself. An error here would end the user's session.
 observatory_filter_range <- function(values, search_string) {
-  if (!grepl("[.]{3}", search_string) || length(parts <- strsplit(search_string, "[.]{3}")[[1]]) > 2) {
-    stop("The range of a numeric / date / time column must be of length 2")
+  parts <- strsplit(search_string, "[.]{3}")[[1]]
+  if (!grepl("[.]{3}", search_string) || length(parts) > 2 || !any(nzchar(trimws(parts)))) {
+    return(rep(TRUE, length(values)))
   }
   if (length(parts) == 1) {
     parts <- c(parts, "")
@@ -589,6 +591,13 @@ observatory_filter_range <- function(values, search_string) {
   values >= lower_num & values <= upper_num
 }
 
+# Case-insensitive match; text that is not a valid regular expression (e.g. "HEK293 (") is searched literally
+observatory_text_match <- function(pattern, x) {
+  x <- as.character(x)
+  tryCatch(suppressWarnings(grepl(pattern, x, ignore.case = TRUE)),
+           error = function(e) grepl(tolower(pattern), tolower(x), fixed = TRUE))
+}
+
 observatory_apply_dt_column_filter <- function(column, pattern) {
   pattern <- observatory_single_search_value(pattern)
   if (!nzchar(pattern)) {
@@ -599,11 +608,7 @@ observatory_apply_dt_column_filter <- function(column, pattern) {
     return(observatory_filter_range(column, pattern))
   }
 
-  grepl(
-    pattern,
-    as.character(column),
-    ignore.case = TRUE
-  )
+  observatory_text_match(pattern, column)
 }
 
 observatory_selection_snapshot <- function(

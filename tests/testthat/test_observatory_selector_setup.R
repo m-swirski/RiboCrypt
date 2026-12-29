@@ -803,6 +803,54 @@ test_that("observatory numeric DT filter helper applies range syntax", {
   expect_equal(filtered$Run, "SRR2")
 })
 
+test_that("text that is not a finished number range or regular expression never errors", {
+  df <- data.table::data.table(
+    Run = c("SRR1", "SRR2", "SRR3"), title = c("HEK293 (rep1)", "HeLa", NA), tis = c(1.53, 3.47, NA))
+  runs <- function(title = "", tis = "", global = "")
+    RiboCrypt:::observatory_apply_dt_filters(df, global, c("", title, tis))$Run
+  # every prefix of a typed range, and text the table does not accept: no filter, as shown in the table
+  for (txt in c(">", ">=3", "3", "3 .", "3 ..", "...", " ... ", "1 ... 2 ... 3")) expect_equal(runs(tis = txt), df$Run, info = txt)
+  expect_equal(runs(tis = "3 ..."), "SRR2")
+  expect_equal(runs(tis = "... 3"), "SRR1")
+  expect_equal(runs(tis = "2.96 ... 117.03"), "SRR2")
+  expect_equal(runs(tis = "1.53 ... 3.47"), c("SRR1", "SRR2")) # both ends inclusive
+  # invalid regular expressions are searched as plain text
+  expect_equal(runs(title = "hek293 ("), "SRR1")
+  expect_equal(runs(global = "[rep"), character())
+  expect_equal(runs(title = "hek|hela"), c("SRR1", "SRR2"))
+})
+
+test_that("typing in the filter boxes keeps the session and its selection", {
+  fixture <- make_observatory_selector_fixture()
+  fixture$libraries_df[, tis_peak_strength := c(1.5, 3.5, 1.6, 3.4, 3.0)]
+  fixture$umap_df[, tis_peak_strength := c(1.5, 3.5, 1.6, 3.4, 3.0)]
+  local_mocked_bindings(
+    allsamples_observer_controller = function(input, output, session) invisible(NULL),
+    create_observatory_module = function(meta_experiment_df, libraries_df) {
+      list(get_libraries_data = function(...) libraries_df,
+           get_umap_data = function(...) data.table::copy(fixture$umap_df))
+    }, .package = "RiboCrypt")
+  shiny::testServer(observatory_selector_harness_server,
+    args = list(all_exp = fixture$all_exp, experiment_df = fixture$experiment_df,
+      libraries_df = fixture$libraries_df, browser_options = fixture$browser_options), {
+      session$setInputs(`selector-dff` = "exp-a", `selector-color_by` = "tissue", `selector-go` = 1)
+      session$flushReact()
+      shown <- colnames(RiboCrypt:::observatory_format_libraries_df(fixture$libraries_df))
+      type <- function(column, text) {
+        filters <- rep("", length(shown)); filters[match(column, shown)] <- text
+        session$setInputs(`selector-libraries_data_table_manual_search_columns` = filters)
+        session$flushReact()
+        expect_false(session$isClosed(), info = text)
+        # the snapshot is read by observers without a guard: an error here ended the session
+        expect_error(selected_libraries_snapshot(), NA, info = text)
+        sort(selected_libraries$data_table_selections()[["1"]])
+      }
+      for (txt in c(">", ">=", ">=3")) expect_equal(type("tis_peak_strength", txt), sort(fixture$libraries_df$Run))
+      expect_equal(type("CELL_LINE", "HeLa ("), character())
+      expect_equal(type("tis_peak_strength", "3 ... 117.03"), c("SRR2", "SRR4", "SRR5"))
+    })
+})
+
 test_that("observatory DT filtering treats NA search values as empty filters", {
   df <- data.table::data.table(
     Run = c("SRR1", "SRR2", "SRR3"),

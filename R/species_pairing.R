@@ -226,10 +226,16 @@ rc_species_sync_server <- function(session, v2, rv, df, pairings, default_collec
     pend$tracks <- NULL
     rc_species_set(v2, o)
   }, ignoreInit = TRUE)
+  # The default collection arrives late (Select is prepared in the background): it is no choice of a species. Without
+  # this check it moved Tracks from a link's species without a collection (nothing pending) back to the default one.
+  select_org <- collection_org()
   shiny::observeEvent(v2$collection(), {
     o <- rc_exp_organism(v2$collection())
+    same_species <- identical(o, select_org)
+    select_org <<- o
     if (blocked(pend$collection, o)) return()
     pend$collection <- NULL
+    if (same_species) return()
     rc_species_set(v2, o)
   }, ignoreInit = TRUE)
   shiny::observeEvent(species(), {

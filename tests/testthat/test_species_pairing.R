@@ -183,3 +183,28 @@ test_that("a held collection request whose timer fires after the session ended i
     expect_no_error(later::run_now(0.2))
   })
 })
+
+test_that("the late default collection does not move Tracks from a linked species without a collection", {
+  # link ?dff=all_merged-Bos_taurus: a merged track but no collection; Select loads its human default afterwards
+  pairings <- rc_species_pairings(exps, TRUE)
+  shiny::testServer(function(input, output, session) {
+    v2 <- rc_app_v2_state()
+    rv <- shiny::reactiveValues(genome = "ALL", exp = "all_merged-Bos_taurus")
+    df <- shiny::reactive(rv$exp)
+    shiny::observeEvent(v2$collection_request(), v2$collection(v2$collection_request()$name))
+    rc_species_sync_server(session, v2, rv, df, pairings, default_collection = "all_samples-Homo_sapiens")
+  }, {
+    session$flushReact()
+    v2$collection("all_samples-Homo_sapiens")
+    session$flushReact(); session$flushReact()
+    expect_identical(rv$exp, "all_merged-Bos_taurus")
+    expect_identical(v2$species(), "Bos taurus")
+    # a collection of another species chosen in Select still moves Tracks, also back to the default species
+    v2$collection("all_samples-Mus_musculus")
+    session$flushReact(); session$flushReact()
+    expect_identical(rv$exp, "all_merged-Mus_musculus")
+    v2$collection("all_samples-Homo_sapiens")
+    session$flushReact(); session$flushReact()
+    expect_identical(rv$exp, "all_merged-Homo_sapiens")
+  })
+})

@@ -1,3 +1,9 @@
+# RiboCrypt 1.15.9
+
+* Fix: a link to an experiment of a species without a collection (e.g. `?dff=all_merged-Wolbachia_pipientis`) opened
+  correctly and then changed to the default human gene, when the Select page had loaded its default collection in the
+  background. That late default no longer changes the species; choosing another collection in Select still does.
+
 # RiboCrypt 1.15.8 (app v2 phase 2, unreleased)
 
 ## Tables: filter boxes, horizontal scroll, pinned columns (2026-12-29)

@@ -399,9 +399,26 @@ differential_pair_state <- function(tab, ref, cmp, within = TRUE, across = FALSE
   win <- global_pair_table(tab, ref, cmp, TRUE)
   shared <- data.table::uniqueN(win$study)
   mode <- if (!within) "across" else if (shared > 0L) "within" else if (across) "across" else "blocked"
+  used <- if (mode == "within") win else all
+  n_ref <- sum(used$group == ref); n_cmp <- sum(used$group == cmp)
   list(mode = mode, n_shared = shared, n_within = nrow(win), n_ref = sum(all$group == ref), n_cmp = sum(all$group == cmp),
        n_studies_ref = data.table::uniqueN(all$study[all$group == ref]), n_studies_cmp = data.table::uniqueN(all$study[all$group == cmp]),
-       forced = within && shared == 0L)
+       forced = within && shared == 0L, n_ref_used = n_ref, n_cmp_used = n_cmp,
+       # the rule of differential_custom(): two libraries per arm, and a shared study unless all are of one study
+       testable = min(n_ref, n_cmp) >= 2L && (shared > 0L || data.table::uniqueN(used$study) == 1L))
+}
+
+#' What 'Update plot' computes for two groups: a model only when both arms have replicates and a shared study
+#'
+#' The page named the model also for one library against five, where none is fitted (nightly QA 2026-12-31).
+#' @param st differential_pair_state() or NULL
+#' @param method character(1), short name of the backend
+#' @return character(1)
+#' @keywords internal
+differential_live_text <- function(st, method) {
+  if (is.null(st) || identical(st$mode, "blocked")) return("Ribo-seq CDS counts of the collection, computed live.")
+  if (isTRUE(st$testable)) return(sprintf("Ribo-seq CDS counts of the collection, %s, computed live.", method))
+  "Ribo-seq CDS counts of the collection, effect sizes computed live; no model is fitted."
 }
 
 #' The explanation shown under the selection-groups source
@@ -412,6 +429,9 @@ differential_pair_state_ui <- function(st, ns) {
   if (is.null(st)) return(NULL)
   small <- function(...) shiny::tags$div(class = paste0("rc-diff-pair rc-diff-pair-", st$mode), style = "font-size:12px; line-height:1.45; margin-bottom:6px;", ...)
   caveat <- "Group and study (laboratory, protocol, batch) are then fully confounded, and libraries of one study are not independent replicates: the page returns effect sizes only (no p-values, FDR or significance). Good for ranking candidates, not for claiming regulation."
+  if (st$mode == "within" && isFALSE(st$testable)) return(small(sprintf(
+    "No model: %d vs %d libraries in the %d stud%s holding both groups, so one group has no replicate. Effect sizes only, no p-values.",
+    st$n_cmp_used, st$n_ref_used, st$n_shared, if (st$n_shared == 1L) "y" else "ies")))
   if (st$mode == "within") return(small(sprintf("Model ~ study + group on %d libraries of the %d stud%s holding both groups (the study is a blocking term).",
                                                 st$n_within, st$n_shared, if (st$n_shared == 1L) "y" else "ies")))
   if (st$mode == "blocked") return(small(style = "font-size:12px; line-height:1.45; margin-bottom:6px; color:#a8641a;",
@@ -516,7 +536,9 @@ differential_ui <- function(id) {
       ".rc-diff .btn-group-toggle .btn, .rc-diff .btn-group .btn{padding:3px 12px;font-size:13px}",
       # QA 2026-12-14 04 (inst/js/result_pending.js): a new study / contrast hides the old summary and disables the
       # exports at once, until the new summary is sent
-      ".rc-diff.rc-result-pending .rc-diff-summary > .shiny-html-output{display:none}",
+      # not display:none: Shiny then suspends the summary, which is the output that ends the pending state (a link that
+      # opens on the live source stayed on 'Reading the new contrast...'; nightly QA 2026-12-31)
+      ".rc-diff.rc-result-pending .rc-diff-summary > .shiny-html-output{position:absolute; visibility:hidden}",
       ".rc-diff.rc-result-pending .rc-diff-summary::before{content:'Reading the new contrast...';color:#8f8e88;font-size:12px}",
       ".rc-diff.rc-result-pending [data-rc-pending-action]{pointer-events:none;opacity:.45}"))),
     htmltools::singleton(shiny::includeScript(system.file("js", "result_pending.js", package = "RiboCrypt"))),
@@ -693,6 +715,11 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       shinyWidgets::updateRadioGroupButtons(session, "view", selected = url$dview)
     }) |> shiny::bindEvent(active(), once = TRUE)
 
+    # a link to a live contrast of selection groups opens on that source; the model is still fitted on 'Update plot' only
+    if (identical(url$dsource, "groups")) shiny::observe({
+      shiny::updateRadioButtons(session, "source", selected = "groups")
+    }) |> shiny::bindEvent(active(), once = TRUE)
+
     # Studies: those of the subset when one is active, else all of the collection
     # FDR mode: standard = the default backend (edgeR QL), conservative = limma-voom (its own products)
     fdr_method <- shiny::reactive(if (isTRUE(input$fdr_mode %in% differential_methods())) input$fdr_mode else differential_method())
@@ -828,7 +855,7 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       st <- pair_state()
       shiny::tagList(
         shiny::tags$p(style = "margin:18px 0 4px;", shiny::tags$b(p$cmp), " vs ", shiny::tags$b(p$ref), " (reference). ",
-                      sprintf("Ribo-seq CDS counts of the collection, %s, computed live.", minfo$short)),
+                      differential_live_text(st, minfo$short)),
         differential_pair_state_ui(st, ns))
     })
     custom <- shiny::reactive({
@@ -1022,7 +1049,7 @@ differential_server <- function(id, subset, collection, metadata, pair = shiny::
       i <- index()
       rows <- i[i$measure %in% union(shown(), if (all(c("rna", "ribo") %in% shown())) "te")]
       badge <- if (input$source == "groups") rc_product_badge(list(id = "differential_custom", source = "live", status = "custom", reason = "custom contrast of selection groups",
-                                                                  built_at = NA, path = NA, seconds = NA_real_), prefix = paste0(minfo$short, " · ")) else if (input$source == "atlas")
+                                                                  built_at = NA, path = NA, seconds = NA_real_), prefix = paste0(if (isTRUE(custom()$tested)) minfo$short else "effect sizes only, no model", " · ")) else if (input$source == "atlas")
         rc_product_badge(list(id = "te_atlas_contrasts", source = "live", status = "private", reason = paste0("TE atlas release ", basename(normalizePath(te_atlas_dir)), " (private, not a stable product)"),
                               built_at = NA, path = NA, seconds = NA_real_)) else
         rc_product_badge(study()$index, prefix = paste0(differential_method_info(differential_index_method(i))$short, " · "))

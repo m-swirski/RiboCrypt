@@ -11,7 +11,8 @@ observatory_selection_hint(
   filters,
   state,
   runs = NULL,
-  metadata = NULL
+  metadata = NULL,
+  table = NULL
 )
 
 observatory_selection_hint_basic(event, plot_selection, filters, state)
@@ -28,11 +29,14 @@ observatory_selection_hint_basic(event, plot_selection, filters, state)
 \item{runs}{character, Runs of the current selection (for the smart name)}
 
 \item{metadata}{data.frame of the collection's libraries (for the smart name)}
+
+\item{table}{data.frame shown in the table (its columns are those of `filters$columns`) or NULL}
 }
 \value{
 list(name, description, source). The name is the smart name of the selection
 (rc_selection_smart_name: study, "<study>-sub", "HEK293-sub", ...) when one can be made, except for
-legend clicks (named by the clicked category); otherwise the names above.
+legend clicks (named by the clicked category); otherwise the names above. A part ("-sub") made with column filters
+only names them instead: "PRJNA727298 | tis_peak_strength >= 2.96". The description names every filtered column.
 }
 \description{
 Legend click: the category ("kidney", "Tissue = kidney"); lasso: "Lasso <k>"; box: "Box <k>"; table filter: its terms.

@@ -253,6 +253,9 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
     # Fewer than two groups: a card with an in-place split (workflow spec T13) instead of empty selects.
     # QA 2026-12-14 12: the prompt is shown only for the live selection-groups contrast; with a study contrast the
     # same setup stays one click away (collapsed) instead of a callout above a usable result
+    # The pair of a share link (dref, dcmp, dwithin) is used until the page has its own choice; a choice that is still
+    # possible is kept when the groups are drawn again
+    url <- session$userData$rc_url_query %||% list()
     output$groups_ui <- shiny::renderUI({
       g <- group_names()
       if (length(g) < 2L) {
@@ -271,10 +274,12 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
                           " Split the selection here, or use a study contrast below (they work without groups)."),
             setup)))
       }
+      pair <- global_pair_choice(g, shiny::isolate(input$ref) %||% url$dref, shiny::isolate(input$cmp) %||% url$dcmp)
       shiny::fluidRow(
-        shiny::column(3, shiny::selectInput(ns("ref"), "Reference group", choices = g, selected = g[1])),
-        shiny::column(3, shiny::selectInput(ns("cmp"), "Comparison group", choices = g[-1], selected = g[2])),
-        shiny::column(3, shiny::br(), shiny::checkboxInput(ns("within"), "Within study (studies holding both groups)", TRUE)),
+        shiny::column(3, shiny::selectInput(ns("ref"), "Reference group", choices = g, selected = pair$ref)),
+        shiny::column(3, shiny::selectInput(ns("cmp"), "Comparison group", choices = setdiff(g, pair$ref), selected = pair$cmp)),
+        shiny::column(3, shiny::br(), shiny::checkboxInput(ns("within"), "Within study (studies holding both groups)",
+                                                           shiny::isolate(input$within) %||% !identical(url$dwithin, "0"))),
         shiny::column(3, shiny::div(style = "margin-top:26px;", shiny::uiOutput(ns("fairness")))))
     })
     # Do the compared groups share studies / is the contrast confounded: builder F2's badge
@@ -338,6 +343,18 @@ global_server <- function(id, subset, collection, metadata, browser_options = NU
 
     list(subset_out = shiny::reactive(subset_out()), view_request = de$view_request, gene = de$gene)
   })
+}
+
+#' Reference and comparison group: the wanted ones when the selection has them, else the first two groups
+#' @param groups character, group names (at least two)
+#' @param ref,cmp character(1) or NULL
+#' @return list(ref, cmp), two different groups
+#' @keywords internal
+global_pair_choice <- function(groups, ref = NULL, cmp = NULL) {
+  known <- function(x) is.character(x) && length(x) == 1L && x %in% groups
+  if (!known(cmp)) cmp <- NULL
+  ref <- if (known(ref)) ref else setdiff(groups, cmp)[1]
+  list(ref = ref, cmp = if (!is.null(cmp) && cmp != ref) cmp else setdiff(groups, ref)[1])
 }
 
 #' Groups of libraries from one metadata column (in-place split of the Differential tab)

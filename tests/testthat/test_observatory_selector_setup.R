@@ -766,7 +766,7 @@ test_that("observatory table shows length, search, info, and pagination above ro
   expect_match(init_complete, "Show all", fixed = TRUE)
   expect_match(init_complete, "sendSubsetRuns('reset', [])", fixed = TRUE)
   expect_match(init_complete, 'var baseId = "selector-libraries_data_table";', fixed = TRUE)
-  expect_match(init_complete, "tableHeaderInputs", fixed = TRUE)
+  expect_match(init_complete, "rcTableScroll.applyFilters", fixed = TRUE)
   expect_match(init_complete, "globalSearchInput", fixed = TRUE)
   expect_match(init_complete, "currentPageRuns", fixed = TRUE)
   expect_match(init_complete, "runFromRowApi", fixed = TRUE)

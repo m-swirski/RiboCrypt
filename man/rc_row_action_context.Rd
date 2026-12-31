@@ -8,7 +8,8 @@ rc_row_action_context(
   table,
   cells,
   metadata = NULL,
-  tables = rc_row_action_tables()
+  tables = rc_row_action_tables(),
+  experiments = NULL
 )
 }
 \arguments{
@@ -19,9 +20,12 @@ rc_row_action_context(
 \item{metadata}{sample metadata (Run, ScientificName, BioProject / study_accession, CELL_LINE, TISSUE) or NULL}
 
 \item{tables}{rc_row_action_tables()}
+
+\item{experiments}{experiment table of the app (name, samples) or NULL: number of libraries of a study row}
 }
 \value{
-NULL (unknown table / no id) or list(type, id, title, organism, study, runs, note)
+NULL (unknown table / no id) or list(type, id, title, organism, study, runs, note); a study row also has
+experiment (the full experiment name) and blocked (NULL, or why its libraries cannot be selected)
 }
 \description{
 What a clicked row is (pure)

@@ -28,10 +28,13 @@ study_info_server <- function(id, all_exp, metadata = NULL, request = shiny::rea
       # Server-side paging exported only the 15 rows of the current page (full test 2026-12-02).
       # a pure function of the study list and the initial search (client-side table, no per-session state): the
       # widget is built once and shared by all sessions (bindCache, 0.8 s per new session)
-      studies_key <- rlang::hash(all_exp)
+      studies_table <- rc_studies_table(all_exp, metadata)
+      studies_key <- rlang::hash(studies_table)
       output$metadata <- rc_render_table(
-        rc_table(all_exp, filter = "top", selection = "single", export = TRUE,
-                 options = list(search = list(search = init))), server = FALSE) |>
+        rc_table(studies_table, filter = "top", selection = "single", export = TRUE,
+                 # the other ids of a study are searched but not shown (nor exported)
+                 options = list(search = list(search = init),
+                                columnDefs = list(list(targets = ncol(studies_table) - 1L, visible = FALSE)))), server = FALSE) |>
         shiny::bindCache(studies_key, init)
       shiny::observeEvent(request(), {
         r <- request()
@@ -79,6 +82,34 @@ study_info_server <- function(id, all_exp, metadata = NULL, request = shiny::rea
       card
     }
   )
+}
+
+#' Studies table with the other ids of each study in a last, hidden column
+#'
+#' An experiment is named by one accession (GEO, BioProject or SRA); a search in the table for another id of the same
+#' study found no row (nightly QA 2026-12-31: PRJNA637897 = GSE151959). Every experiment of an accession gets
+#' the ids, whatever its species or library type.
+#' @param all_exp experiment table (column name)
+#' @param metadata sample metadata or NULL
+#' @return data.table, rows and columns of all_exp plus "Other ids"
+#' @keywords internal
+rc_studies_table <- function(all_exp, metadata = NULL) {
+  out <- data.table::copy(data.table::as.data.table(all_exp))
+  study <- toupper(sub("-.*$", "", as.character(out$name)))
+  other <- rep("", nrow(out))
+  cols <- intersect(c("study_accession", "BioProject", "SRAStudy"), names(metadata))
+  if (length(cols) > 1L && nrow(metadata)) {
+    ids <- unique(data.table::as.data.table(metadata)[, cols, with = FALSE])
+    ids <- ids[, lapply(.SD, function(x) { x <- toupper(trimws(as.character(x))); x[is.na(x)] <- ""; x })]
+    long <- data.table::rbindlist(lapply(cols, function(cl) data.table::data.table(
+      id = rep(ids[[cl]], length(cols)), alias = unlist(ids, use.names = FALSE))))
+    long <- unique(long[nzchar(id) & nzchar(alias) & id != alias])[id %in% study]
+    long <- long[, list(alias = paste(alias, collapse = " ")), by = "id"]
+    hit <- match(study, long$id)
+    other[!is.na(hit)] <- long$alias[hit[!is.na(hit)]]
+  }
+  out[["Other ids"]] <- other
+  out[]
 }
 
 #' Search key of a study in the Studies table

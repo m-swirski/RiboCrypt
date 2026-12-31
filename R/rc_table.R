@@ -18,6 +18,73 @@ rc_table_round <- function(x, digits = 3L) {
   x
 }
 
+#' Approximate width in px of text in the table font
+#'
+#' Per-character advance widths of a sans-serif font (em), so a column plan can be made in R from the full table
+#' (the browser only ever holds the current page).
+#' @param x character
+#' @param size font size in px
+#' @return numeric, same length (NA counts as empty)
+#' @keywords internal
+rc_table_text_px <- function(x, size = 13) {
+  x <- as.character(x)
+  x[is.na(x)] <- ""
+  n <- nchar(x, "chars", allowNA = TRUE)
+  n[is.na(n)] <- 0L
+  count <- function(set) n - nchar(gsub(set, "", x, perl = TRUE), "chars", allowNA = TRUE)
+  narrow <- count("[ijlI|.,:;'!()\\[\\] /-]"); wide <- count("[A-HJ-Z_%&@#+=<>]"); extra <- count("[mwMW]")
+  size * (0.57 * n - 0.25 * narrow + 0.11 * wide + 0.25 * extra)
+}
+
+#' Column plan of a table: one width per column, for header, filter row and body
+#'
+#' DataTables sizes the columns from the rows of the current page, so sorting, paging or filtering moved every
+#' column (nightly QA 2026-12-31). A plan is made once from the full table: the width of a column holds its header
+#' (with the sort arrows), its filter box and 95\% of its values, at most `max_px`; longer values end in an
+#' ellipsis and show in full on hover. The pinned columns get their left offset from the same widths, so
+#' header, filter box and cells of a pinned column always stand on top of each other.
+#' @param data data.frame shown in the table
+#' @param pinned integer(1), number of leading columns that stay in view while scrolling sideways
+#' @param max_px,min_px widths in px; `min_num_px`: minimum of a number column (its filter shows "min ... max")
+#' @return list(widths = named integer (px), pinned, left = integer offsets of the pinned columns)
+#' @keywords internal
+rc_table_column_plan <- function(data, pinned = 0L, max_px = 240L, min_px = 84L, min_num_px = 132L) {
+  pinned <- min(as.integer(pinned), length(data))
+  widths <- vapply(seq_along(data), function(j) {
+    v <- data[[j]]; nm <- names(data)[j]
+    num <- is.numeric(v)
+    v <- unique(as.character(v)[!is.na(v)])
+    body <- if (length(v)) stats::quantile(rc_table_text_px(v), 0.95, names = FALSE, type = 1) +
+      if (j <= pinned) 46 else 22 else 0   # a pinned id is also readable whole in its filter box (clear icon included)
+    head <- rc_table_text_px(nm, 12) * 1.08 + 36
+    as.integer(ceiling(max(head, min(max(body, if (num) min_num_px else min_px), max_px))))
+  }, integer(1))
+  names(widths) <- names(data)
+  list(widths = widths, pinned = pinned, left = utils::head(c(0L, cumsum(unname(widths))), pinned))
+}
+
+#' CSS of a column plan for one table
+#' @param plan rc_table_column_plan()
+#' @param id character(1), output id of the table
+#' @return character(1)
+#' @keywords internal
+rc_table_column_plan_css <- function(plan, id) {
+  cell <- function(k, part) sprintf('[id="%s"] .dataTables_scroll table.dataTable > %s > tr > :nth-child(%s):not(.dataTables_empty)', id, part, k)
+  w <- unname(plan$widths)
+  widths <- sprintf("%s, %s { box-sizing: border-box; width: %dpx !important; min-width: %dpx; max-width: %dpx; }",
+                    cell(seq_along(w), "thead"), cell(seq_along(w), "tbody"), w, w, w)
+  k <- seq_len(plan$pinned)
+  pins <- if (length(k)) c(
+    sprintf("%s { position: sticky; left: %dpx; z-index: 3; }", cell(k, "thead"), plan$left),
+    sprintf("%s { position: sticky; left: %dpx; z-index: 2; }", cell(k, "tbody"), plan$left),
+    # a filter box reached with the keyboard stops beside the pinned columns, not under them
+    sprintf('[id="%s"] .dataTables_scrollHead, [id="%s"] .dataTables_scrollBody { scroll-padding-left: %dpx; }', id, id, sum(w[k])))
+  # on a phone three pinned columns are wider than the table: only the first one stays pinned there
+  phone <- if (length(k) > 1L) sprintf("@media (max-width: 767px) { %s, %s { position: static; } [id=\"%s\"] .dataTables_scrollHead, [id=\"%s\"] .dataTables_scrollBody { scroll-padding-left: %dpx; } }",
+    cell("n+2", "thead"), cell("n+2", "tbody"), id, id, w[1])
+  paste(c(widths, pins, phone), collapse = "\n")
+}
+
 #' App table: DT::datatable with the RiboCrypt defaults and skin
 #'
 #' Small tables (<= page_length rows) drop the search box and pager. Numeric columns are right-aligned
@@ -34,12 +101,15 @@ rc_table_round <- function(x, digits = 3L) {
 #' @param options extra DataTables options (override the defaults)
 #' @param extensions extra DT extensions
 #' @param callback DT::JS callback or NULL
+#' @param column_plan NULL (columns sized by the browser from the current page) or rc_table_column_plan():
+#'  fixed widths and pinned leading columns
+#' @param id character(1), output id of the table (needed with `column_plan`)
 #' @param ... passed to DT::datatable (e.g. colnames)
 #' @return a DT htmlwidget
 #' @keywords internal
 rc_table <- function(data, filter = c("none", "top"), selection = "none", page_length = 15L,
                      export = FALSE, digits = 3L, escape = TRUE, options = list(),
-                     extensions = character(), callback = NULL, ...) {
+                     extensions = character(), callback = NULL, column_plan = NULL, id = NULL, ...) {
   filter <- match.arg(filter)
   data <- as.data.frame(data, stringsAsFactors = FALSE)
   if (!is.null(digits)) for (j in which(vapply(data, is.double, logical(1)))) data[[j]] <- rc_table_round(data[[j]], digits)
@@ -64,6 +134,14 @@ rc_table <- function(data, filter = c("none", "top"), selection = "none", page_l
     columnDefs = if (length(numeric_targets)) list(list(targets = numeric_targets, className = "dt-right rc-num")) else list()
   )
   if (length(buttons)) defaults$buttons <- buttons
+  if (!is.null(column_plan)) {
+    stopifnot(is.character(id), length(id) == 1L)
+    # in place before the first draw, so the table is never shown with other widths
+    defaults$preDrawCallback <- DT::JS(sprintf("function(settings) { rcTableScroll.columnPlan(%s, %s); }",
+      jsonlite::toJSON(id, auto_unbox = TRUE), jsonlite::toJSON(rc_table_column_plan_css(column_plan, id), auto_unbox = TRUE)))
+    if (column_plan$pinned > 0L) defaults$columnDefs <- c(defaults$columnDefs,
+      list(list(targets = seq_len(column_plan$pinned) - 1L, className = "rc-pinned")))
+  }
   user_defs <- options$columnDefs
   options$columnDefs <- NULL
   opts <- utils::modifyList(defaults, options)
@@ -199,6 +277,14 @@ rc_table_css <- function() {
   .dataTables_wrapper table.dataTable thead tr:nth-child(2) td { padding: 4px 6px !important; background: #fff; vertical-align: top; }
   .dataTables_wrapper table.dataTable thead tr:nth-child(2) input, .dataTables_wrapper table.dataTable thead tr:nth-child(2) .form-control {
     height: 26px; min-height: 26px; font-size: 12px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--rc-border, #e2ebe8); box-shadow: none; }
+  /* clear icon of a filter box: inside the box at its right end. Without a position it wrapped below the box, where the open
+     slider popup covered it and took the click; the filter row also grew by its height */
+  .dataTables_wrapper table.dataTable thead tr:nth-child(2) .has-feedback {
+    position: relative; z-index: 0 !important; margin-bottom: 0 !important; } /* DT writes z-index 25 on it: it would lie over the pinned boxes */
+  .dataTables_wrapper table.dataTable thead tr:nth-child(2) .has-feedback .form-control { padding-right: 22px; }
+  .dataTables_wrapper table.dataTable thead tr:nth-child(2) .has-feedback .form-control::-webkit-search-cancel-button { display: none; }
+  .dataTables_wrapper table.dataTable thead tr:nth-child(2) .form-control-feedback {
+    position: absolute; top: 0; right: 2px; width: 20px; height: 26px; line-height: 26px; text-align: center; cursor: pointer; z-index: 2; }
   .dataTables_wrapper table.dataTable tbody td { padding: 5px 10px !important; border-top: 1px solid #edf2f0 !important; border-bottom: 0 !important;
     vertical-align: middle; max-width: 30em; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; }
   .dataTables_wrapper table.dataTable tbody tr:first-child td { border-top: 0 !important; }
@@ -221,14 +307,12 @@ rc_table_css <- function() {
     background-color: rgba(33,132,119,.17) !important; box-shadow: inset 3px 0 0 0 var(--rc-accent, #218477) !important; color: inherit !important; }
   .dataTables_wrapper table.dataTable tbody tr.selected > * + * { box-shadow: none !important; }
   .dataTables_wrapper table.dataTable tbody tr.selected a { color: #14574e !important; }
-  /* pinned columns (FixedColumns): the row tint is painted over an opaque ground, else scrolled cells show through */
+  /* pinned columns (rc_table_column_plan()): the row tint is painted over an opaque ground, else scrolled cells show through */
   .dataTables_wrapper table.dataTable tbody tr:nth-child(even) { --rc-row-tint: rgba(33,132,119,.03); }
   .dataTables_wrapper table.dataTable tbody tr:hover { --rc-row-tint: rgba(33,132,119,.08); }
   .dataTables_wrapper table.dataTable tbody tr.selected, .dataTables_wrapper table.dataTable tbody tr.selected:hover { --rc-row-tint: rgba(33,132,119,.17); }
-  .dataTables_wrapper table.dataTable tbody tr > .dtfc-fixed-left, .dataTables_wrapper table.dataTable tbody tr > .dtfc-fixed-right,
-  .dataTables_wrapper table.dataTable tbody tr:hover > .dtfc-fixed-left, .dataTables_wrapper table.dataTable tbody tr:hover > .dtfc-fixed-right,
-  .dataTables_wrapper table.dataTable tbody tr.selected > .dtfc-fixed-left, .dataTables_wrapper table.dataTable tbody tr.selected > .dtfc-fixed-right,
-  .dataTables_wrapper table.dataTable tbody tr.selected:hover > .dtfc-fixed-left, .dataTables_wrapper table.dataTable tbody tr.selected:hover > .dtfc-fixed-right {
+  .dataTables_wrapper table.dataTable tbody tr > .rc-pinned, .dataTables_wrapper table.dataTable tbody tr:hover > .rc-pinned,
+  .dataTables_wrapper table.dataTable tbody tr.selected > .rc-pinned, .dataTables_wrapper table.dataTable tbody tr.selected:hover > .rc-pinned {
     background-color: #fff !important; background-image: linear-gradient(var(--rc-row-tint, transparent), var(--rc-row-tint, transparent)) !important; }
   .dataTables_wrapper td.rc-num, .dataTables_wrapper td.dt-right { font-variant-numeric: tabular-nums; font-feature-settings: 'tnum'; }
   .dataTables_wrapper table.dataTable thead th.rc-num { text-align: right; }

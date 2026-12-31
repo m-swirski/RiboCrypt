@@ -30,6 +30,7 @@ test_that("every level round-trips: state -> link -> parse -> state", {
     rc_view_request("single_locus", NULL, locus = "ENSG00000100219", isoform = "ENST00000216037", organism = "Homo sapiens",
                     target = "ortholog", settings = set(ov = rc_url_pack('{"v":1,"s":{"targets":[]}}'))),
     rc_view_request("global", s, tab = "Differential", settings = set(dstudy = "PRJNA1", dcontrast = "a vs b", dview = "2d", dmeasures = "lfc,te")),
+    rc_view_request("global", s, tab = "Differential", settings = set(dview = "ma", dmeasures = "ribo", dsource = "groups", dref = "High TIS", dcmp = "PRJNA727298-sub", dwithin = "1")),
     rc_view_request("translons", translon = "T1", organism = "Homo sapiens"),
     rc_view_request("qc", run = "SRR1049093", settings = set(qc_mapper = "unique", qc_anchor = "TTS")),
     rc_view_request("qc", settings = set(qc_scope = "subset", qc_grade_by = "study", qc_colour = "INHIBITOR",

@@ -4,7 +4,8 @@
 \alias{rc_view_request_setting_fields}
 \title{Page settings a share link carries (QA 2026-12-12: the link captures the effective view, not only
 the page): Differential study / contrast / plot / measures (dstudy, dcontrast, dview, dmeasures; read
-at start by differential_server()), Heatmap minimum reads per library (min_reads), Stop codons pause
+at start by differential_server()), its live contrast of selection groups (dsource = "groups", dref, dcmp, dwithin; read by
+global_server()), Heatmap minimum reads per library (min_reads), Stop codons pause
 scale (scale), Codon atlas ribosome site (site) and Species comparator (other_species, QA 2026-12-14 01), Gene card Best libraries Top N (top_n). Each is one
 query key of the same name.}
 \usage{
@@ -13,7 +14,8 @@ rc_view_request_setting_fields()
 \description{
 Page settings a share link carries (QA 2026-12-12: the link captures the effective view, not only
 the page): Differential study / contrast / plot / measures (dstudy, dcontrast, dview, dmeasures; read
-at start by differential_server()), Heatmap minimum reads per library (min_reads), Stop codons pause
+at start by differential_server()), its live contrast of selection groups (dsource = "groups", dref, dcmp, dwithin; read by
+global_server()), Heatmap minimum reads per library (min_reads), Stop codons pause
 scale (scale), Codon atlas ribosome site (site) and Species comparator (other_species, QA 2026-12-14 01), Gene card Best libraries Top N (top_n). Each is one
 query key of the same name.
 }

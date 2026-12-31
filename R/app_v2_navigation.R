@@ -320,19 +320,28 @@ rc_metalocus_share_settings <- function(input) {
   out
 }
 
-#' Share-link settings of the Differential tab (study contrasts only; group contrasts are the subset)
+#' Share-link settings of the Differential tab
 #'
+#' Live contrasts of selection groups carry the source and the pair (nightly QA 2026-12-31: their link opened the
+#' study contrasts instead); the groups themselves are the subset of the link.
 #' @param source,study,contrast,view,mx,my,mz input values of differential_server()
-#' @return named list (dstudy, dcontrast, dview, dmeasures), empty for other sources
+#' @param ref,cmp,within input values of global_server(): reference group, comparison group, within study
+#' @return named list (dstudy, dcontrast, dview, dmeasures; groups: dsource, dref, dcmp, dwithin, dview, dmeasures), empty
+#' for other sources (the private atlas is never named in a link)
 #' @keywords internal
-rc_differential_share_settings <- function(source, study, contrast, view = NULL, mx = NULL, my = NULL, mz = NULL) {
+rc_differential_share_settings <- function(source, study, contrast, view = NULL, mx = NULL, my = NULL, mz = NULL,
+                                           ref = NULL, cmp = NULL, within = NULL) {
   ok <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
-  if (!identical(source %||% "study", "study") || !ok(study)) return(list())
+  source <- source %||% "study"
+  groups <- identical(source, "groups")
+  if (!groups && (!identical(source, "study") || !ok(study))) return(list())
   view <- if (ok(view)) view else NULL
   m <- switch(view %||% "volcano", `2d` = list(mx, my), `3d` = list(mx, my, mz), list(mx))
   m <- unlist(Filter(ok, m))
-  s <- list(dstudy = study, dcontrast = if (ok(contrast)) contrast, dview = view,
-            dmeasures = if (length(m)) paste(m, collapse = ","))
+  s <- if (groups) list(dsource = "groups", dref = if (ok(ref)) ref, dcmp = if (ok(cmp)) cmp,
+                        dwithin = if (!is.null(within)) if (isTRUE(within)) "1" else "0") else
+    list(dstudy = study, dcontrast = if (ok(contrast)) contrast)
+  s <- c(s, list(dview = view, dmeasures = if (length(m)) paste(m, collapse = ",")))
   Filter(Negate(is.null), s)
 }
 
@@ -372,7 +381,8 @@ rc_level_current_views <- function(input, state) {
       rc_view_request("global", state$subset(), tab = if (de) "Differential",
                       settings = if (de) rc_differential_share_settings(
                         input[["global-de-source"]], input[["global-de-study"]], input[["global-de-contrast"]],
-                        input[["global-de-view"]], input[["global-de-mx"]], input[["global-de-my"]], input[["global-de-mz"]]))
+                        input[["global-de-view"]], input[["global-de-mx"]], input[["global-de-my"]], input[["global-de-mz"]],
+                        input[["global-ref"]], input[["global-cmp"]], input[["global-within"]]))
     }),
     # phase 3 T5: Select (collection + selection) and Single locus > Tracks (gene, isoform, and the
     # library / selection it shows: the subset of the last track request, else the active subset)

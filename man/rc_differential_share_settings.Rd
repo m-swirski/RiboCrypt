@@ -2,7 +2,7 @@
 % Please edit documentation in R/app_v2_navigation.R
 \name{rc_differential_share_settings}
 \alias{rc_differential_share_settings}
-\title{Share-link settings of the Differential tab (study contrasts only; group contrasts are the subset)}
+\title{Share-link settings of the Differential tab}
 \usage{
 rc_differential_share_settings(
   source,
@@ -11,16 +11,23 @@ rc_differential_share_settings(
   view = NULL,
   mx = NULL,
   my = NULL,
-  mz = NULL
+  mz = NULL,
+  ref = NULL,
+  cmp = NULL,
+  within = NULL
 )
 }
 \arguments{
 \item{source, study, contrast, view, mx, my, mz}{input values of differential_server()}
+
+\item{ref, cmp, within}{input values of global_server(): reference group, comparison group, within study}
 }
 \value{
-named list (dstudy, dcontrast, dview, dmeasures), empty for other sources
+named list (dstudy, dcontrast, dview, dmeasures; groups: dsource, dref, dcmp, dwithin, dview, dmeasures), empty
+for other sources (the private atlas is never named in a link)
 }
 \description{
-Share-link settings of the Differential tab (study contrasts only; group contrasts are the subset)
+Live contrasts of selection groups carry the source and the pair (nightly QA 2026-12-31: their link opened the
+study contrasts instead); the groups themselves are the subset of the link.
 }
 \keyword{internal}

@@ -355,12 +355,21 @@ rc_selection_smart_name <- function(runs, metadata, taken = character()) {
     }
   }
   if (!nzchar(name)) return("")
+  rc_selection_unique_name(name, taken)
+}
+
+#' A group name that is not in use: "HEK293-sub", "HEK293-sub2", ... (at most 56 characters before the number)
+#' @param name character(1)
+#' @param taken character, names already in use
+#' @keywords internal
+rc_selection_unique_name <- function(name, taken = character()) {
   name <- substr(name, 1L, 56L)
   taken <- as.character(taken)
   if (!name %in% taken) return(name)
   k <- 2L
-  while (paste0(name, k) %in% taken) k <- k + 1L
-  paste0(name, k)
+  sep <- if (grepl("[0-9]$", name) && grepl(" ", name)) " #" else ""   # "TIS >= 2.96" + 2 must not read 2.962
+  while (paste0(name, sep, k) %in% taken) k <- k + 1L
+  paste0(name, sep, k)
 }
 
 # ---------------------------------------------------------------------------------- Shiny module

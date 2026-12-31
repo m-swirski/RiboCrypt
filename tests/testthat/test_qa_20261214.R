@@ -17,7 +17,7 @@ test_that("04: the Differential page marks its result inputs, summary and export
   expect_match(ui, "rcResultPending", fixed = TRUE)                       # the script is in the page
   expect_equal(lengths(regmatches(ui, gregexpr("data-rc-pending-action=\"\"", ui, fixed = TRUE))), 4L)  # menu + 3 CSV links (QA 08 full-precision filtered CSV)
   expect_match(ui, '<a id="de-download"[^>]*data-rc-pending-action|data-rc-pending-action[^>]*id="de-download"')
-  expect_match(ui, "rc-result-pending .rc-diff-summary > .shiny-html-output{display:none}", fixed = TRUE)
+  expect_match(ui, "rc-result-pending .rc-diff-summary > .shiny-html-output{position:absolute; visibility:hidden}", fixed = TRUE)
 })
 
 test_that("D1: the Heatmap handoff waits for the heatmap output", {

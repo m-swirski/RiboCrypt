@@ -1,5 +1,17 @@
 # RiboCrypt 1.15.9
 
+* Fix (Data > Studies): the row of a disome (or other) experiment no longer selects the Ribo-seq (monosome) libraries of
+  the same study. When its own libraries are not in the sample table of the app, "Select this study" is disabled and the
+  dialog gives the reason. The dialog title names the library type. The table search finds a study by any of its ids
+  (GEO, BioProject, SRA).
+* Fix (Select > Library table): header, filter boxes and cells share one column plan made from the whole table, so widths
+  no longer change with sorting or paging, and the filter boxes of the pinned columns stay under their headers.
+* Fix (Select > Library table): clearing a filter resets box, slider, rows and the highlighted count together, and the
+  clear icon is no longer covered by the slider. A group made from a filter is named after the filtered column.
+* Fix (Global > Differential): the copied link of a live contrast restores the two groups, the within-study choice, the
+  plot and the measures ('Update plot' still starts the computation), and its status no longer stays on "Reading the new
+  contrast...". The page says "no model" when a group has no replicate.
+
 * Fix: a link to an experiment of a species without a collection (e.g. `?dff=all_merged-Wolbachia_pipientis`) opened
   correctly and then changed to the default human gene, when the Select page had loaded its default collection in the
   background. That late default no longer changes the species; choosing another collection in Select still does.

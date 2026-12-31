@@ -15,6 +15,8 @@ rc_table(
   options = list(),
   extensions = character(),
   callback = NULL,
+  column_plan = NULL,
+  id = NULL,
   ...
 )
 }
@@ -39,6 +41,11 @@ DataTables button definitions}
 \item{extensions}{extra DT extensions}
 
 \item{callback}{DT::JS callback or NULL}
+
+\item{column_plan}{NULL (columns sized by the browser from the current page) or rc_table_column_plan():
+fixed widths and pinned leading columns}
+
+\item{id}{character(1), output id of the table (needed with `column_plan`)}
 
 \item{...}{passed to DT::datatable (e.g. colnames)}
 }

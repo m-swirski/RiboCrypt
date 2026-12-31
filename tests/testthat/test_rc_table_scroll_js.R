@@ -18,9 +18,9 @@ test_that("the page head carries the scroll script and the table CSS rules it re
 
 test_that("pinned columns are opaque in every row state", {
   css <- as.character(rc_table_css())
-  rule <- regmatches(css, regexpr("[^{}]*dtfc-fixed-left[^{}]*\\{[^}]*\\}", css))
+  rule <- regmatches(css, regexpr("[^{}]*rc-pinned[^{}]*\\{[^}]*\\}", css))
   expect_length(rule, 1L)
   expect_match(rule, "background-color: #fff !important", fixed = TRUE)
   for (state in c("tbody tr >", "tr:hover >", "tr.selected >", "tr.selected:hover >"))
-    expect_match(rule, paste(state, ".dtfc-fixed-left"), fixed = TRUE)
+    expect_match(rule, paste(state, ".rc-pinned"), fixed = TRUE)
 })

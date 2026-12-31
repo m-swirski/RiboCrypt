@@ -152,9 +152,11 @@ rc_row_actions_hint <- function(type = c("library", "study")) {
 #' @param cells named list, header -> cell text of the clicked row
 #' @param metadata sample metadata (Run, ScientificName, BioProject / study_accession, CELL_LINE, TISSUE) or NULL
 #' @param tables rc_row_action_tables()
-#' @return NULL (unknown table / no id) or list(type, id, title, organism, study, runs, note)
+#' @param experiments experiment table of the app (name, samples) or NULL: number of libraries of a study row
+#' @return NULL (unknown table / no id) or list(type, id, title, organism, study, runs, note); a study row also has
+#' experiment (the full experiment name) and blocked (NULL, or why its libraries cannot be selected)
 #' @keywords internal
-rc_row_action_context <- function(table, cells, metadata = NULL, tables = rc_row_action_tables()) {
+rc_row_action_context <- function(table, cells, metadata = NULL, tables = rc_row_action_tables(), experiments = NULL) {
   cfg <- tables[[table]]
   if (is.null(cfg) || !length(cells)) return(NULL)
   ok <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
@@ -183,16 +185,20 @@ rc_row_action_context <- function(table, cells, metadata = NULL, tables = rc_row
     if (grepl("^all_", id)) return(list(type = "merged", id = id, title = paste(c(id, organism), collapse = " · "),
       organism = organism, study = NULL, runs = character(),
       note = "This row is a merged track or collection of many studies, not one study."))
-    study <- sub("-.*$", "", id)
-    runs <- character()
-    if (has_meta && length(study_col)) {
-      keep <- Reduce(`|`, lapply(study_col, function(cl) as.character(metadata[[cl]]) %in% study))
-      if (!is.null(organism) && "ScientificName" %in% names(metadata)) keep <- keep & metadata$ScientificName %in% organism
-      runs <- unique(as.character(metadata$Run[keep]))
-    }
-    return(list(type = "study", id = study, title = paste(c(study, organism, paste(length(runs), "libraries")), collapse = " · "),
-                organism = organism, study = study, runs = runs,
-                note = if (!length(runs)) "No library of this study is in the sample table of this app."))
+    # The row is one experiment, not every library of its accession: the study card's lookup enforces the species and
+    # the library type of the name (nightly QA 2026-12-31: a disome row selected the monosome libraries of the study)
+    p <- study_name_parts(id)
+    runs <- if (has_meta) unique(as.character(study_card_rows(id, metadata, organism)$Run)) else character()
+    e <- study_card_experiment(id, experiments)
+    n_exp <- if (!is.null(e) && "samples" %in% names(e)) as.integer(e$samples)[1] else NA_integer_
+    type <- if (length(p$libtype)) if (p$libtype == "DISOME") "Disome" else study_libtype_label(p$libtype)
+    n <- if (length(runs) || is.na(n_exp)) length(runs) else n_exp
+    # why the libraries of this row cannot be used; the actions stay disabled, no other library stands in for them
+    blocked <- if (!length(runs) && length(type)) sprintf(
+      "The %s libraries of this experiment are not in the sample table of this app, which holds the Ribo-seq (monosome) libraries. They cannot be selected here, and the Ribo-seq libraries of the study are not used in their place.", type)
+    return(list(type = "study", id = p$study, title = paste(c(p$study, organism, type, paste(n, if (n == 1L) "library" else "libraries")), collapse = " · "),
+                organism = organism, study = p$study, runs = runs, experiment = id, blocked = blocked,
+                note = blocked %||% if (!length(runs)) "No library of this study is in the sample table of this app."))
   }
   list(type = "gene", id = id, title = id, organism = NULL, study = NULL, runs = character(), note = NULL)
 }
@@ -205,6 +211,7 @@ rc_row_action_targets <- function(ctx) {
   switch(ctx$type,
     library = list(targets = c("qc", "tracks"), labels = NULL),
     study = if (length(ctx$runs)) list(targets = c("select", "qc", "heatmap"), labels = c(select = "Select this study"))
+            else if (!is.null(ctx$blocked)) list(targets = character(), labels = NULL)
             else list(targets = "qc", labels = NULL),
     gene = list(targets = c("tracks", "heatmap"), labels = NULL),
     list(targets = character(), labels = NULL))
@@ -220,6 +227,8 @@ rc_row_action_modal <- function(ctx, filtered = 0L) {
     title = ctx$title, easyClose = TRUE, size = "m",
     if (!is.null(ctx$note)) tags$p(class = "text-muted", ctx$note),
     if (length(t$targets)) rc_open_in_ui(identity, t$targets, labels = t$labels),
+    if (!is.null(ctx$blocked)) tags$button(type = "button", class = "btn btn-outline-secondary btn-sm", disabled = NA,
+                                           title = ctx$blocked, shiny::icon("filter"), "Select this study"),
     # link audit 2026-12-16 (share gap 6): a direct link to this study (accession + organism) from the dialog itself
     if (identical(ctx$type, "study")) tags$div(class = "mt-2", app_share_link_ui("rc_row_share", label = "Copy study link")),
     if (filtered > 0L) tags$div(class = "mt-2", shiny::actionButton("rc_rows_as_selection",
@@ -295,7 +304,7 @@ rc_row_actions_server <- function(input, output, session, state, metadata = NULL
   }
   shiny::observeEvent(input$rc_row_action, {
     a <- input$rc_row_action
-    c0 <- rc_row_action_context(a$table, as.list(a$cells), metadata)
+    c0 <- rc_row_action_context(a$table, as.list(a$cells), metadata, experiments = all_exp)
     shiny::req(c0)
     if (identical(c0$type, "gene")) {  # symbol / gene id / transcript -> transcript of the app gene list
       g <- if (shiny::is.reactive(gene_index)) app_search_gene_matches(c0$id, gene_index(), n = 1L) else NULL
@@ -309,7 +318,7 @@ rc_row_actions_server <- function(input, output, session, state, metadata = NULL
   })
   jump <- function(target) {
     c0 <- ctx()
-    shiny::req(c0)
+    shiny::req(c0, target %in% rc_row_action_targets(c0)$targets)  # an action this row does not offer changes nothing
     # QA 2026-12-13 overnight 08: the remembered gene only when the row's species has it (else a gene of that species)
     locus <- if (target %in% c("tracks", "heatmap")) rc_open_in_locus(c0$organism, default_locus(), collections) else default_locus()
     r <- tryCatch(switch(c0$type,
@@ -328,7 +337,8 @@ rc_row_actions_server <- function(input, output, session, state, metadata = NULL
   })
   app_share_link_server("rc_row_share", request = shiny::reactive({
     c0 <- ctx()
-    if (is.null(c0) || !identical(c0$type, "study")) NULL else study_share_request(c0$study, c0$organism)
+    if (is.null(c0) || !identical(c0$type, "study")) NULL else
+      study_share_request(if (is.null(c0$blocked)) c0$study else c0$experiment, c0$organism)  # reopens this experiment, not its sibling
   }))
   shiny::observeEvent(input$rc_rows_as_selection, {
     c0 <- ctx()

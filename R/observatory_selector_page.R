@@ -139,18 +139,55 @@ rc_select_simple_dependency <- function() {
 #' @param state selection-group state (numbers the lassos)
 #' @param runs character, Runs of the current selection (for the smart name)
 #' @param metadata data.frame of the collection's libraries (for the smart name)
+#' @param table data.frame shown in the table (its columns are those of `filters$columns`) or NULL
 #' @return list(name, description, source). The name is the smart name of the selection
 #' (rc_selection_smart_name: study, "<study>-sub", "HEK293-sub", ...) when one can be made, except for
-#' legend clicks (named by the clicked category); otherwise the names above.
+#' legend clicks (named by the clicked category); otherwise the names above. A part ("-sub") made with column filters
+#' only names them instead: "PRJNA727298 | tis_peak_strength >= 2.96". The description names every filtered column.
 #' @keywords internal
-observatory_selection_hint <- function(event, plot_selection, filters, state, runs = NULL, metadata = NULL) {
+observatory_selection_hint <- function(event, plot_selection, filters, state, runs = NULL, metadata = NULL, table = NULL) {
   hint <- observatory_selection_hint_basic(event, plot_selection, filters, state)
+  named <- observatory_filter_predicates(filters$columns, table)
+  if (length(named)) {
+    global <- observatory_single_search_value(filters$global)
+    text <- paste("able filter:", paste(c(named, if (nzchar(global)) sprintf("search '%s'", global)), collapse = "; "))
+    hint$description <- if (length(plot_selection)) sub("table filter: .*$", paste0("t", gsub("\\", "\\\\", text, fixed = TRUE)), hint$description) else paste0("T", text)
+  }
   if (identical(hint$source, "metadata") || is.null(hint$name)) return(hint)   # legend click names itself
   smart <- if (length(runs) && !is.null(metadata)) {
     tryCatch(rc_selection_smart_name(runs, metadata, rc_selgroups_names(state)), error = function(e) "")
   } else ""
   if (nzchar(smart)) hint$name <- smart
+  if (length(named) && !length(plot_selection) && grepl("-sub[0-9]*$", smart)) {
+    base <- sub("-sub[0-9]*$", "", smart)
+    # a filter that only repeats the name ("BioProject PRJNA727298") says nothing new
+    extra <- named[!endsWith(tolower(named), paste0(" ", tolower(base)))]
+    if (length(extra)) hint$name <- rc_selection_unique_name(paste(c(base, extra), collapse = " | "), rc_selgroups_names(state))
+  }
   hint
+}
+
+#' Column filters of the library table in words ("tis_peak_strength >= 2.96", "GENE HSP70")
+#'
+#' An end of a range that is the end of the column's values is not a limit and is left out.
+#' @param columns character, filter text per column of `table`
+#' @param table data.frame shown in the table or NULL
+#' @return character, one per column filter in use
+#' @keywords internal
+observatory_filter_predicates <- function(columns, table) {
+  if (is.null(table) || !length(columns)) return(character())
+  columns <- observatory_normalize_column_filters(columns, ncol(table))
+  unlist(lapply(which(nzchar(columns)), function(i) {
+    v <- table[[i]]; name <- names(table)[i]; text <- columns[i]
+    if (!is.numeric(v)) return(paste(name, text))
+    ends <- suppressWarnings(as.numeric(trimws(strsplit(text, "...", fixed = TRUE)[[1]])))
+    lower <- ends[1]; upper <- ends[2]
+    all_v <- range(v, na.rm = TRUE, finite = TRUE)
+    if (is.na(lower) || lower <= all_v[1]) lower <- NULL
+    if (is.na(upper) || upper >= all_v[2]) upper <- NULL
+    if (!is.null(lower) && !is.null(upper)) return(sprintf("%s %s to %s", name, format(lower), format(upper)))
+    if (!is.null(lower)) paste(name, ">=", format(lower)) else if (!is.null(upper)) paste(name, "<=", format(upper))
+  }), use.names = FALSE) %||% character()
 }
 
 #' @rdname observatory_selection_hint
@@ -289,7 +326,8 @@ observatory_selector_data_table_shiny <- function(libraries_df, table_id = "libr
     page_length = 15L,
     digits = NULL,
     selection = "multiple",
-    extensions = "FixedColumns",
+    id = table_id,
+    column_plan = rc_table_column_plan(table_df, pinned = left_columns),
     options = list(
       processing = FALSE,
       searching = TRUE,
@@ -302,7 +340,6 @@ observatory_selector_data_table_shiny <- function(libraries_df, table_id = "libr
         infoEmpty = "Showing 0 to 0 out of 0 libraries",
         infoFiltered = "(filtered from _MAX_ total libraries)"
       ),
-      fixedColumns = list(leftColumns = left_columns),
       initComplete = DT::JS(
         "function(settings, json) {",
         "  var table = this.api();",
@@ -311,12 +348,8 @@ observatory_selector_data_table_shiny <- function(libraries_df, table_id = "libr
         sprintf("  var numericColumns = new Set(%s);", jsonlite::toJSON(as.integer(numeric_targets))),
         "  var selectedRuns = new Set();",
         "  var syncingSelection = false;",
-        "  var suppressNextFilterSend = false;",
-        "  function tableHeaderInputs() {",
-        "    return $(table.table().header()).find('tr:eq(1) input');",
-        "  }",
         "  function tableFilterHeaderCells() {",
-        "    return $(table.table().header()).find('tr:eq(1) th');",
+        "    return $(table.table().header()).find('tr:eq(1)').children();",
         "  }",
         "  function globalSearchInput() {",
         "    return $container.find('div.dataTables_filter input, div.dt-search input').first();",
@@ -324,10 +357,11 @@ observatory_selector_data_table_shiny <- function(libraries_df, table_id = "libr
         "  function normalizeFilterLayout() {",
         "    $container.css('overflow-x', 'auto');",
         "    tableFilterHeaderCells().each(function(i) {",
-        "      var $input = $(this).find('input');",
+        "      var $input = $(this).children('div').first().children('input');",
         "      if ($input.length === 0) return;",
-        "      $input.attr('title', table.column(i).header().textContent || '');",
-        "      $input.attr('placeholder', numericColumns.has(i) ? 'filter' : 'search');",
+        "      var name = (table.column(i).header().textContent || '').trim();",
+        "      if (!$input.val()) $input.attr('title', 'Filter ' + name);",
+        "      $input.attr('placeholder', name);   // the box says which column it filters, also when scrolled sideways",
         "      if (numericColumns.has(i)) {",
         "        $input.addClass('observatory-dt-numeric-filter');",
         "      }",
@@ -343,17 +377,13 @@ observatory_selector_data_table_shiny <- function(libraries_df, table_id = "libr
         "  function sendSelectedRuns() {",
         "    Shiny.setInputValue(baseId + '_selected_runs', Array.from(selectedRuns), {priority: 'event'});",
         "  }",
+        "  // The filters DataTables applies (not the text of the boxes): sent after every draw, so the highlighted",
+        "  // libraries always belong to the rows of the table. Shiny drops a value that did not change.",
         "  function sendFilters() {",
-        "    var global = globalSearchInput().val() || '';",
         "    var columnFilters = [];",
-        "    tableHeaderInputs().each(function(i){",
-        "      var value = $(this).val() || '';",
-        "      // DT applies only 'min ... max' to a number column (other text marks the box); send what is applied",
-        "      if (numericColumns.has(i) && value.split('...').length !== 2) value = '';",
-        "      columnFilters.push(value);",
-        "    });",
-        "    Shiny.setInputValue(baseId + '_manual_search', global, {priority: 'event'});",
-        "    Shiny.setInputValue(baseId + '_manual_search_columns', columnFilters, {priority: 'event'});",
+        "    for (var i = 0; i < table.columns().count(); i++) columnFilters.push(table.column(i).search() || '');",
+        "    Shiny.setInputValue(baseId + '_manual_search', table.search() || '');",
+        "    Shiny.setInputValue(baseId + '_manual_search_columns', columnFilters);",
         "  }",
         "  function normalizeRuns(runs) {",
         "    var seen = new Set();",
@@ -472,18 +502,12 @@ observatory_selector_data_table_shiny <- function(libraries_df, table_id = "libr
         "    });",
         "    syncingSelection = false;",
         "  }",
-        "  $container.on('keyup change', 'div.dataTables_filter input', sendFilters);",
-        "  $container.on('keyup change', 'thead tr input', sendFilters);",
         "  $container.on('click', 'tbody tr', function() {",
         "    rememberClickedRowSelection(this);",
         "  });",
         "  table.on('draw.dt', function() {",
         "    normalizeFilterLayout();",
         "    applySelectionToCurrentPage();",
-        "    if (suppressNextFilterSend) {",
-        "      suppressNextFilterSend = false;",
-        "      return;",
-        "    }",
         "    sendFilters();",
         "  });",
         "  installActionButtons();",
@@ -492,23 +516,9 @@ observatory_selector_data_table_shiny <- function(libraries_df, table_id = "libr
         "  Shiny.addCustomMessageHandler('librariesApplyTableFilters', function(message) {",
         "    if (!message || message.table_id !== baseId) return;",
         "    var global = message.global || '';",
-        "    var columns = message.columns || [];",
         "    globalSearchInput().val(global);",
-        "    var $inputs = tableHeaderInputs();",
-        "    $inputs.each(function(i){ $(this).val(columns[i] || ''); });",
-        "    var changed = table.search() !== global;",
-        "    if (changed) table.search(global);",
-        "    for (var idx = 0; idx < table.columns().count(); idx++) {",
-        "      var value = columns[idx] || '';",
-        "      var column = table.column(idx);",
-        "      if (column.search() === value) continue;",
-        "      column.search(value);",
-        "      changed = true;",
-        "    }",
-        "    if (changed) {",
-        "      suppressNextFilterSend = true;",
-        "      table.draw();",
-        "    }",
+        "    // the draw that follows a change reports the new filters",
+        "    if (!rcTableScroll.applyFilters($, table, tableFilterHeaderCells(), message.columns || [], global)) sendFilters();",
         "  });",
         "  Shiny.addCustomMessageHandler('librariesApplyTableSelection', function(message) {",
         "    if (!message || message.table_id !== baseId) return;",
@@ -1398,7 +1408,8 @@ observatory_selector_server <- function(
       suggest = function() observatory_selection_hint(
         shiny::isolate(input$umap_view_selection), shiny::isolate(current_plot_selection()),
         shiny::isolate(current_table_filters()), shiny::isolate(groups$state()),
-        runs = shiny::isolate(current_selection()), metadata = shiny::isolate(libraries_df())))
+        runs = shiny::isolate(current_selection()), metadata = shiny::isolate(libraries_df()),
+        table = shiny::isolate(displayed_libraries_df())))
     # The canvas shows what the server holds: the current selection (table filters change it too) ...
     shiny::observe({
       runs <- current_selection()

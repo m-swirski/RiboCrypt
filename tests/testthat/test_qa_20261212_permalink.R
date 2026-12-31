@@ -28,7 +28,7 @@ test_that("QA-02: the Differential link names study, contrast, plot and measures
   expect_equal(rc_differential_share_settings("study", "GSE1", "c1", "2d", "rna", "disome", "ribo"),
                list(dstudy = "GSE1", dcontrast = "c1", dview = "2d", dmeasures = "rna,disome"))
   expect_equal(rc_differential_share_settings("study", "GSE1", "c1", "volcano", "rna")$dmeasures, "rna")
-  expect_equal(rc_differential_share_settings("groups", "GSE1", "c1", "2d", "rna"), list())
+  expect_equal(rc_differential_share_settings("atlas", "GSE1", "c1", "2d", "rna"), list())
   expect_equal(differential_url_measures("rna,disome"), c("rna", "disome"))
   expect_null(differential_url_measures(NULL))
   shiny::testServer(qa_views_server, {

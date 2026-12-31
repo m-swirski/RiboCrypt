@@ -162,9 +162,25 @@ observatory_selection_hint <- function(event, plot_selection, filters, state, ru
     base <- sub("-sub[0-9]*$", "", smart)
     # a filter that only repeats the name ("BioProject PRJNA727298") says nothing new
     extra <- named[!endsWith(tolower(named), paste0(" ", tolower(base)))]
-    if (length(extra)) hint$name <- rc_selection_unique_name(paste(c(base, extra), collapse = " | "), rc_selgroups_names(state))
+    if (length(extra)) hint$name <- rc_selection_unique_name(observatory_filter_name(base, extra), rc_selgroups_names(state))
   }
   hint
+}
+
+#' Group name of a filtered part of a study: whole filters only, never a cut number ("A >= 33.25" as "A >= 3")
+#' @param base character(1), name of the whole
+#' @param filters character, observatory_filter_predicates()
+#' @param max_chars longest name
+#' @return character(1), filters that do not fit are counted ("PRJNA1 | GENE HSP70 | +2 filters")
+#' @keywords internal
+observatory_filter_name <- function(base, filters, max_chars = 56L) {
+  n <- length(filters)
+  for (k in rev(seq_len(n + 1L) - 1L)) {   # the whole list first, then one filter less at a time
+    rest <- if (k < n) sprintf("+%d filter%s", n - k, if (n - k == 1L) "" else "s")
+    name <- paste(c(base, filters[seq_len(k)], rest), collapse = " | ")
+    if (nchar(name) <= max_chars) return(name)
+  }
+  name
 }
 
 #' Column filters of the library table in words ("tis_peak_strength >= 2.96", "GENE HSP70")
@@ -182,11 +198,13 @@ observatory_filter_predicates <- function(columns, table) {
     if (!is.numeric(v)) return(paste(name, text))
     ends <- suppressWarnings(as.numeric(trimws(strsplit(text, "...", fixed = TRUE)[[1]])))
     lower <- ends[1]; upper <- ends[2]
-    all_v <- range(v, na.rm = TRUE, finite = TRUE)
-    if (is.na(lower) || lower <= all_v[1]) lower <- NULL
-    if (is.na(upper) || upper >= all_v[2]) upper <- NULL
-    if (!is.null(lower) && !is.null(upper)) return(sprintf("%s %s to %s", name, format(lower), format(upper)))
-    if (!is.null(lower)) paste(name, ">=", format(lower)) else if (!is.null(upper)) paste(name, "<=", format(upper))
+    v <- v[is.finite(v)]
+    if (!length(v)) return(NULL)
+    if (is.na(lower) || lower <= min(v)) lower <- NULL
+    if (is.na(upper) || upper >= max(v)) upper <- NULL
+    num <- function(x) format(x, digits = 15, scientific = FALSE)
+    if (!is.null(lower) && !is.null(upper)) return(sprintf("%s %s to %s", name, num(lower), num(upper)))
+    if (!is.null(lower)) paste(name, ">=", num(lower)) else if (!is.null(upper)) paste(name, "<=", num(upper))
   }), use.names = FALSE) %||% character()
 }
 

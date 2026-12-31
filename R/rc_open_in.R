@@ -154,7 +154,8 @@ rc_row_actions_hint <- function(type = c("library", "study")) {
 #' @param tables rc_row_action_tables()
 #' @param experiments experiment table of the app (name, samples) or NULL: number of libraries of a study row
 #' @return NULL (unknown table / no id) or list(type, id, title, organism, study, runs, note); a study row also has
-#' experiment (the full experiment name) and blocked (NULL, or why its libraries cannot be selected)
+#' experiment (the full experiment name), typed (its name states a library type) and blocked (NULL, or why its libraries
+#' cannot be selected)
 #' @keywords internal
 rc_row_action_context <- function(table, cells, metadata = NULL, tables = rc_row_action_tables(), experiments = NULL) {
   cfg <- tables[[table]]
@@ -197,7 +198,7 @@ rc_row_action_context <- function(table, cells, metadata = NULL, tables = rc_row
     blocked <- if (!length(runs) && length(type)) sprintf(
       "The %s libraries of this experiment are not in the sample table of this app, which holds the Ribo-seq (monosome) libraries. They cannot be selected here, and the Ribo-seq libraries of the study are not used in their place.", type)
     return(list(type = "study", id = p$study, title = paste(c(p$study, organism, type, paste(n, if (n == 1L) "library" else "libraries")), collapse = " · "),
-                organism = organism, study = p$study, runs = runs, experiment = id, blocked = blocked,
+                organism = organism, study = p$study, runs = runs, experiment = id, typed = length(type) > 0L, blocked = blocked,
                 note = blocked %||% if (!length(runs)) "No library of this study is in the sample table of this app."))
   }
   list(type = "gene", id = id, title = id, organism = NULL, study = NULL, runs = character(), note = NULL)
@@ -210,7 +211,8 @@ rc_row_action_context <- function(table, cells, metadata = NULL, tables = rc_row
 rc_row_action_targets <- function(ctx) {
   switch(ctx$type,
     library = list(targets = c("qc", "tracks"), labels = NULL),
-    study = if (length(ctx$runs)) list(targets = c("select", "qc", "heatmap"), labels = c(select = "Select this study"))
+    # the QC page opens an accession, so a row of one library type (disome, RNA-seq) would get its sibling there
+    study = if (length(ctx$runs)) list(targets = c("select", if (!isTRUE(ctx$typed)) "qc", "heatmap"), labels = c(select = "Select this study"))
             else if (!is.null(ctx$blocked)) list(targets = character(), labels = NULL)
             else list(targets = "qc", labels = NULL),
     gene = list(targets = c("tracks", "heatmap"), labels = NULL),
@@ -338,7 +340,7 @@ rc_row_actions_server <- function(input, output, session, state, metadata = NULL
   app_share_link_server("rc_row_share", request = shiny::reactive({
     c0 <- ctx()
     if (is.null(c0) || !identical(c0$type, "study")) NULL else
-      study_share_request(if (is.null(c0$blocked)) c0$study else c0$experiment, c0$organism)  # reopens this experiment, not its sibling
+      study_share_request(c0$experiment, c0$organism)  # reopens this experiment, not its sibling
   }))
   shiny::observeEvent(input$rc_rows_as_selection, {
     c0 <- ctx()

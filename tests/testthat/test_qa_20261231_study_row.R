@@ -33,6 +33,19 @@ test_that("with curated disome libraries each row holds exactly its own runs", {
   expect_setequal(row_ctx("GSE145723-homo_sapiens_disome", m)$runs, disome)
   expect_setequal(row_ctx("GSE145723-homo_sapiens", m)$runs, mono)
   expect_equal(row_ctx("GSE145723-homo_sapiens_disome", m)$title, "GSE145723 · Homo sapiens · Disome · 8 libraries")
+  expect_false("qc" %in% rc_row_action_targets(row_ctx("GSE145723-homo_sapiens_disome", m))$targets)   # QC opens an accession
+  expect_true("qc" %in% rc_row_action_targets(row_ctx("GSE145723-homo_sapiens", m))$targets)
+  # the link of a row reopens that row
+  st <- rc_app_v2_state()
+  links <- list()
+  testthat::local_mocked_bindings(app_share_link_server = function(id, request, ...) links[[id]] <<- request)
+  shiny::testServer(function(input, output, session) rc_row_actions_server(input, output, session, st, metadata = m, all_exp = row_exps), {
+    for (nm in row_exps$name) {
+      session$setInputs(rc_row_action = list(table = "study_info-metadata", cells = list(name = nm, organism = "Homo sapiens"), n = stats::runif(1)))
+      r <- shiny::isolate(links$rc_row_share())
+      expect_setequal(study_card_rows(r$study, m, r$organism)$Run, if (grepl("disome", nm)) disome else mono)
+    }
+  })
 })
 
 test_that("server: no action of the disome row reaches the selection, also after the monosome row; the link reopens it", {

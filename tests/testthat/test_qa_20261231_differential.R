@@ -43,3 +43,43 @@ test_that("the summary that ends the pending state is never display:none while p
   expect_length(rule, 1L)
   expect_false(grepl("display", rule, fixed = TRUE)); expect_match(rule, "visibility:hidden", fixed = TRUE)
 })
+
+test_that("opening the link of a live contrast selects the source and the plot", {
+  sent <- function(query) {
+    got <- list()
+    ses <- shiny::MockShinySession$new()
+    ses$userData$rc_url_query <- query
+    ses$sendInputMessage <- function(inputId, message) got[[sub("^.*-", "", inputId)]] <<- if (is.null(message$value)) message$selected else message$value
+    try(shiny::testServer(differential_server, session = ses, args = list(subset = shiny::reactive(NULL), collection = shiny::reactive(shiny::req(FALSE)),
+      metadata = data.table::data.table(Run = "r1", study = "S1"), te_atlas_dir = NULL), session$flushReact()), silent = TRUE)
+    got
+  }
+  testthat::local_mocked_bindings(rc_session_is_cellphone = function(session) FALSE)
+  live <- sent(list(dsource = "groups", dview = "ma"))
+  expect_identical(live$source, "groups"); expect_identical(live$view, "ma")
+  expect_null(sent(list(dview = "ma"))$source)
+})
+
+test_that("opening the link of a live contrast draws its two groups and its within-study choice", {
+  runs <- sprintf("SRR%03d", 1:6)
+  testthat::local_mocked_bindings(
+    global_metrics_load = function(df, qc) data.table::data.table(Run = runs, frame0 = 0.5),
+    global_metrics_key = function(df, qc = NULL) list("test", nrow(df)), global_metrics_path = function(...) "x.fst",
+    differential_server = function(id, ...) list(view_request = shiny::reactive(NULL), gene = shiny::reactive(NULL)),
+    rc_session_is_cellphone = function(session) FALSE)
+  testthat::local_mocked_bindings(event_data = function(...) NULL, .package = "plotly")
+  coll <- methods::new("experiment", experiment = "all_samples-Test_species", organism = "Test species",
+                       resultFolder = withr::local_tempdir(), listData = list(libtype = rep("RFP", 6), Run = runs), nrows = 6L)
+  page <- function(query) {
+    ses <- shiny::MockShinySession$new(); ses$userData$rc_url_query <- query; html <- NULL
+    shiny::testServer(global_server, session = ses, args = list(collection = shiny::reactive(coll),
+      subset = shiny::reactive(rc_subset(list(a = runs[1:2], b = runs[3:4], c = runs[5:6]), "Test species")),
+      metadata = data.frame(Run = runs, BioProject = "S1")), html <<- as.character(output$groups_ui$html))
+    html
+  }
+  chosen <- function(html) sub('.*value="([^"]*)" selected.*', "\\1", regmatches(html, gregexpr('<option value="[^"]*" selected', html))[[1]])
+  link <- page(list(dsource = "groups", dref = "c", dcmp = "b", dwithin = "0"))
+  expect_identical(chosen(link), c("c", "b")); expect_false(grepl('checked="checked"', link, fixed = TRUE))
+  plain <- page(list())
+  expect_identical(chosen(plain), c("a", "b")); expect_true(grepl('checked="checked"', plain, fixed = TRUE))
+})

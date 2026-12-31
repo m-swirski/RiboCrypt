@@ -61,3 +61,20 @@ test_that("an automatic group name states the filtered column", {
   # a drawn selection keeps its own name
   expect_identical(hint(c("", "", "", "", "2.96 ... 117.03", ""), keep, plot = m$Run)$name, "PRJNA727298-sub")
 })
+
+test_that("a filter name holds whole filters and full numbers only (review 2026-12-31)", {
+  f <- c("Frame_usage_0 >= 12.5", "Frame_usage_1 >= 33.25")
+  expect_identical(observatory_filter_name("PRJNA551384", f), "PRJNA551384 | Frame_usage_0 >= 12.5 | +1 filter")
+  expect_identical(observatory_filter_name("P", f), paste(c("P", f), collapse = " | "))
+  expect_identical(observatory_filter_name("P", c(strrep("x", 60), "y")), "P | +2 filters")
+  d <- data.frame(a = c(1, 1e6), b = NA_real_)
+  expect_identical(observatory_filter_predicates(c("100000 ... 1000000", ""), d), "a >= 100000")
+  expect_identical(observatory_filter_predicates(c("1 ... 123456.789", ""), d), "a <= 123456.789")
+  expect_silent(expect_identical(observatory_filter_predicates(c("", "1 ... 2"), d), character()))
+})
+
+test_that("an invalid byte in a value does not stop the table", {
+  bad <- "kidney\xe9"; Encoding(bad) <- "UTF-8"
+  expect_true(all(rc_table_text_px(c(bad, NA, "ok")) >= 0))
+  expect_length(rc_table_column_plan(data.frame(TISSUE = c(bad, "x")))$widths, 1L)
+})

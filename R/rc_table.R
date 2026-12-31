@@ -27,11 +27,10 @@ rc_table_round <- function(x, digits = 3L) {
 #' @return numeric, same length (NA counts as empty)
 #' @keywords internal
 rc_table_text_px <- function(x, size = 13) {
-  x <- as.character(x)
+  x <- iconv(enc2utf8(as.character(x)), "UTF-8", "UTF-8", sub = "?")   # an invalid byte must not stop the table
   x[is.na(x)] <- ""
-  n <- nchar(x, "chars", allowNA = TRUE)
-  n[is.na(n)] <- 0L
-  count <- function(set) n - nchar(gsub(set, "", x, perl = TRUE), "chars", allowNA = TRUE)
+  n <- nchar(x, "chars")
+  count <- function(set) n - nchar(gsub(set, "", x, perl = TRUE), "chars")
   narrow <- count("[ijlI|.,:;'!()\\[\\] /-]"); wide <- count("[A-HJ-Z_%&@#+=<>]"); extra <- count("[mwMW]")
   size * (0.57 * n - 0.25 * narrow + 0.11 * wide + 0.25 * extra)
 }

@@ -25,7 +25,8 @@ rc_row_action_context(
 }
 \value{
 NULL (unknown table / no id) or list(type, id, title, organism, study, runs, note); a study row also has
-experiment (the full experiment name) and blocked (NULL, or why its libraries cannot be selected)
+experiment (the full experiment name), typed (its name states a library type) and blocked (NULL, or why its libraries
+cannot be selected)
 }
 \description{
 What a clicked row is (pure)

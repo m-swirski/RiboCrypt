@@ -24,11 +24,8 @@ query key of the same name.
 \keyword{(preset,}
 \keyword{(rl_value,}
 \keyword{/}
-\keyword{07).}
 \keyword{2026-12-13).}
-\keyword{3,}
 \keyword{Heatmap}
-\keyword{QA}
 \keyword{QA7-F6-A)}
 \keyword{QC}
 \keyword{Read}
@@ -40,6 +37,7 @@ query key of the same name.
 \keyword{e.g.}
 \keyword{end.}
 \keyword{fig6c_v1;}
+\keyword{filter}
 \keyword{grouping}
 \keyword{id}
 \keyword{internal}
@@ -50,10 +48,13 @@ query key of the same name.
 \keyword{packed;}
 \keyword{paper}
 \keyword{preset}
+\keyword{quality}
 \keyword{rc_link_schema()}
+\keyword{reads}
 \keyword{rl_group,}
-\keyword{rl_sort;}
-\keyword{round}
+\keyword{rl_quality).}
+\keyword{rl_reads,}
+\keyword{rl_sort,}
 \keyword{settings}
 \keyword{sort}
 \keyword{the}

@@ -3,7 +3,8 @@
 // One compact JSON payload per collection and embedding is fetched over HTTP (R/umap_payload.R:
 // quantised coordinates, Run ids, every colour-by column). Colouring, legend, labels, hover, lasso / box
 // selection, zoom and the selection-group colouring are done here; the server only receives the 0-based
-// indices of the selected libraries (input <id>_selection) and the chosen colour column (<id>_color).
+// indices of the selected libraries (input <id>_selection) and the chosen colour column (<id>_color). A highlight made
+// before the server confirmed the payload is kept and sent on confirmation (<id>_pending: {n, nonce, dropped?}).
 //
 // Server -> client: Shiny custom message "rcUmap" {id, op: "load", url, gz, key, colorBy} or
 // {id, op: "set", colorBy?, axes?, selection? (indices), groups? ([{id, name, color, idx}])}.
@@ -270,6 +271,9 @@
 
   Widget.prototype.confirm = function () {
     this.provisional = false;
+    // a highlight made on the early paint, sent before "ready": the server answers "ready" with the highlight it holds
+    var held = this.held;
+    if (held && this.data && root.Shiny && Shiny.setInputValue) { this.held = null; Shiny.setInputValue(this.id + "_selection", held, { priority: "event" }); }
     if (this.data && root.Shiny && Shiny.setInputValue) Shiny.setInputValue(this.id + "_ready", { key: this.loadKey, n: this.data.n, nonce: Date.now() }, { priority: "event" });
   };
 
@@ -305,6 +309,8 @@
   };
 
   Widget.prototype.setData = function (data, msg) {
+    // the server replaced the early payload: the held indices belong to another library order, so they are never sent
+    if (this.held) { var lost = this.held; this.held = null; if (lost.n) this.emitPending(0, true); }
     this.data = data; this.selected = new Uint8Array(data.n); this.nSelected = 0; this.groups = []; this.axes = [0, 1];
     this.expanded = false; this.pinned = -1; this.view = null;
     var sel = this.colourSelect; sel.innerHTML = "";
@@ -580,12 +586,17 @@
 
   Widget.prototype.selectedIndices = function () { var out = []; for (var i = 0; i < this.selected.length; i++) if (this.selected[i]) out.push(i); return out; };
 
+  Widget.prototype.emitPending = function (n, dropped) {
+    if (root.Shiny && Shiny.setInputValue) Shiny.setInputValue(this.id + "_pending", { n: n, nonce: this.nonce, dropped: !!dropped }, { priority: "event" });
+  };
+
   Widget.prototype.emitSelection = function (source) {
     this.metrics.selection_sent_at = performance.now();
-    if (!(root.Shiny && Shiny.setInputValue)) return;
     var msg = { idx: this.selectedIndices(), n: this.nSelected, source: source || "plot", nonce: ++this.nonce };
     if (this.pickLabel && this.nSelected) { msg.label = this.pickLabel.label; msg.column = this.pickLabel.column; }
-    if (this.provisional) return;   // not confirmed by the server yet: its Run order is unknown
+    // not confirmed by the server yet (its Run order is unknown): keep the highlight, send it with the confirmation
+    if (this.provisional) { this.held = msg; this.emitPending(this.nSelected); return; }
+    if (!(root.Shiny && Shiny.setInputValue)) return;
     Shiny.setInputValue(this.id + "_selection", msg, { priority: "event" });
   };
 
@@ -712,7 +723,7 @@
       Shiny.addCustomMessageHandler("rcUmap", function (msg) {
         var w = instance(msg.id); if (!w) return;
         if (msg.op === "load") w.load(msg);
-        else if (msg.op === "error") { w.loadKey = null; w.message.textContent = msg.message || "The UMAP is not available."; w.message.style.display = ""; w.message.classList.add("rc-umap-error"); }
+        else if (msg.op === "error") { if (w.held) { w.held = null; w.emitPending(0); } w.loadKey = null; w.message.textContent = msg.message || "The UMAP is not available."; w.message.style.display = ""; w.message.classList.add("rc-umap-error"); }
         else w.set(msg);
       });
     }

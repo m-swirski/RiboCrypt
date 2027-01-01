@@ -12,7 +12,9 @@ rc_selgroups_server(
   metadata = shiny::reactive(NULL),
   select_runs = function(runs) NULL,
   suggest = function() NULL,
-  after_add = function() NULL
+  after_add = function() NULL,
+  ready = shiny::reactive(TRUE),
+  max_wait = 15
 )
 }
 \arguments{
@@ -30,6 +32,11 @@ rc_selgroups_server(
 selection (e.g. the legend category that was clicked, "Lasso 2", the table filter)}
 
 \item{after_add}{function() called after "New group" made a group (the Select page clears the UMAP highlight)}
+
+\item{ready}{reactive logical: FALSE while the saved groups of this collection are being restored or a highlight is
+still on its way from the map. "New group" then waits (at most `max_wait` seconds) and is made after the restored groups.}
+
+\item{max_wait}{numeric(1), seconds}
 }
 \value{
 list(state (reactiveVal), subset (reactive rc_subset or NULL), import(x, append), add(runs, name, source),

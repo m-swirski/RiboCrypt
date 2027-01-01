@@ -418,6 +418,9 @@ rc_selgroups_row <- function(ns, g, has_selection) {
 #' @param metadata reactive data.frame of the collection's libraries (study counts, default names)
 #' @param select_runs function(runs): show these runs as the current selection (UMAP + table)
 #' @param after_add function() called after "New group" made a group (the Select page clears the UMAP highlight)
+#' @param ready reactive logical: FALSE while the saved groups of this collection are being restored or a highlight is
+#' still on its way from the map. "New group" then waits (at most `max_wait` seconds) and is made after the restored groups.
+#' @param max_wait numeric(1), seconds
 #' @param suggest function(): NULL or list(name, description, source) for a group made from the current
 #' selection (e.g. the legend category that was clicked, "Lasso 2", the table filter)
 #' @return list(state (reactiveVal), subset (reactive rc_subset or NULL), import(x, append), add(runs, name, source),
@@ -425,7 +428,8 @@ rc_selgroups_row <- function(ns, g, has_selection) {
 #' @keywords internal
 rc_selgroups_server <- function(id, known_runs, organism, selection = shiny::reactive(NULL),
                                 metadata = shiny::reactive(NULL), select_runs = function(runs) NULL,
-                                suggest = function() NULL, after_add = function() NULL) {
+                                suggest = function() NULL, after_add = function() NULL,
+                                ready = shiny::reactive(TRUE), max_wait = 15) {
   shiny::moduleServer(id, function(input, output, session) {
     state <- shiny::reactiveVal(rc_selgroups_empty())
     notify <- function(text, type = "message") shiny::showNotification(text, type = type, duration = 3)
@@ -457,10 +461,26 @@ rc_selgroups_server <- function(id, known_runs, organism, selection = shiny::rea
       add_current()
     }
 
-    shiny::observeEvent(input$add, {
-      if (!length(current())) return(notify("Highlight libraries first: lasso or box on the UMAP, click a legend entry, or filter the table.", "warning"))
-      if (isTRUE(add_current(input$new_name))) after_add()   # the highlight has done its job: show the groups
+    make_group <- function(name) {
+      if (!length(current())) return(notify(if (isTRUE(ready()))
+        "Highlight libraries first: lasso or box on the UMAP, click a legend entry, or filter the table." else
+        "The page is still loading your last selection, so no group was made. Press New group again in a moment.", "warning"))
+      if (isTRUE(add_current(name))) after_add()   # the highlight has done its job: show the groups
       shiny::updateTextInput(session, "new_name", value = "")
+    }
+    waiting <- shiny::reactiveVal(NULL)   # a "New group" click before the page was ready: list(name, until)
+    shiny::observeEvent(input$add, {
+      if (isTRUE(ready())) return(make_group(input$new_name))
+      if (is.null(waiting())) notify("Loading your last selection first. The new group is made as soon as this is done.")
+      waiting(list(name = input$new_name, until = waiting()$until %||% (as.numeric(Sys.time()) + max_wait)))
+    })
+    shiny::observe({
+      w <- waiting()
+      if (is.null(w)) return()
+      left <- w$until - as.numeric(Sys.time())
+      if (!isTRUE(ready()) && left > 0) return(shiny::invalidateLater(1000 * min(left + 0.05, 1), session))
+      waiting(NULL)
+      shiny::isolate(make_group(w$name))
     })
     shiny::observeEvent(input$clear, state(rc_selgroups_clear(state())))
     shiny::observeEvent(input$action, {
@@ -497,7 +517,8 @@ rc_selgroups_server <- function(id, known_runs, organism, selection = shiny::rea
 
     output$current <- shiny::renderText({
       n <- length(current())
-      if (n) sprintf("%s libraries highlighted", format(n, big.mark = ",")) else "Nothing highlighted"
+      if (n) sprintf("%s libraries highlighted", format(n, big.mark = ",")) else
+        if (isTRUE(ready())) "Nothing highlighted" else "Loading your last selection ..."
     })
     output$list <- shiny::renderUI({
       st <- state()

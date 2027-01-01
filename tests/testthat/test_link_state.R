@@ -35,7 +35,7 @@ test_that("every level round-trips: state -> link -> parse -> state", {
     rc_view_request("qc", run = "SRR1049093", settings = set(qc_mapper = "unique", qc_anchor = "TTS")),
     rc_view_request("qc", settings = set(qc_scope = "subset", qc_grade_by = "study", qc_colour = "INHIBITOR",
                                          qc_hist = "tis_peak_strength", qc_x = "frame0_top", qc_y = "psites_unique")),
-    rc_view_request("qc", tab = "readlengths", settings = set(rl_value = "frame", rl_group = "study", rl_sort = "n")),
+    rc_view_request("qc", tab = "readlengths", settings = set(rl_value = "frame", rl_group = "study", rl_sort = "n", rl_reads = "unique", rl_quality = "strict")),
     rc_view_request("qc", study = "PRJNA231536"),
     rc_view_request("data", study = "PRJNA231536"),
     rc_view_request("codon_atlas", s, tab = "species", settings = set(site = "A", other_species = "saccharomyces_cerevisiae")),

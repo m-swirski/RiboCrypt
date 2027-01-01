@@ -419,5 +419,7 @@ observatory_presets_controller <- function(input, output, session, libraries_df,
   })
   shiny::observeEvent(input$restore_dismiss, notice(NULL))
   shiny::observeEvent(input$restore_undo, { groups$clear(); notice(NULL) })
-  list(presets = counted, notice = notice, armed = armed)
+  # settled: the browser has answered for the open collection (its groups were restored, or there was nothing to restore)
+  list(presets = counted, notice = notice, armed = armed,
+       settled = shiny::reactive({ a <- armed(); !is.null(a) && identical(a, collection()) }))
 }

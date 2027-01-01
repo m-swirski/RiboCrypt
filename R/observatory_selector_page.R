@@ -1266,8 +1266,15 @@ observatory_selector_server <- function(
       rc_umap_view_load(session, "umap_view", payload, color_by = colour)
       timer_done_nice_print(sprintf("-- UMAP payload (%s, %d libraries, %.0f ms build): ", payload$source, payload$n, payload$build_ms), Sys.time())
     }, ignoreNULL = TRUE)
+    umap_settled <- shiny::reactiveVal(0)   # nonce of the last highlight that was applied
     shiny::observeEvent(input$umap_view_selection, {
       current_plot_selection(rc_umap_view_selection_runs(input$umap_view_selection, umap_runs()))
+      umap_settled(as.numeric(input$umap_view_selection$nonce %||% 0))
+    }, ignoreNULL = TRUE)
+    shiny::observeEvent(input$umap_view_pending, {
+      if (isTRUE(input$umap_view_pending$dropped)) shiny::showNotification(
+        "The library map was updated while it loaded, so the highlight was removed. Please highlight the libraries again.",
+        type = "warning", duration = 8)
     }, ignoreNULL = TRUE)
     shiny::observeEvent(input$umap_view_color, {
       umap_colour(input$umap_view_color)
@@ -1417,7 +1424,10 @@ observatory_selector_server <- function(
       runs <- tryCatch(data_table_selection(), error = function(e) NULL)
       if (is.null(runs) || observatory_selection_is_all_merged(runs, libraries_df()$Run)) NULL else as.character(runs)
     })
-    groups <- rc_selgroups_server("groups",
+    presets <- NULL   # set below; read only when the reactive runs
+    groups_ready <- shiny::reactive(!rc_umap_view_is_pending(input$umap_view_pending, umap_settled()) &&
+                                      (is.null(presets) || isTRUE(presets$settled())))
+    groups <- rc_selgroups_server("groups", ready = groups_ready,
       known_runs = shiny::reactive(as.character(libraries_df()$Run)),
       organism = shiny::reactive(as.character(BiocGenerics::organism(meta_experiment_df()))),
       selection = current_selection, metadata = libraries_df,
@@ -1445,7 +1455,7 @@ observatory_selector_server <- function(
     # B2: colour by gene / library metric / QC grade + axis titles; preset chips + last selection per species
     observatory_colour_by_controller(input, output, session, experiment = meta_experiment_df, umap_runs = umap_runs,
                                      embedding = shiny::reactive(input$umap_embedding %||% "2d"), gene = gene)
-    observatory_presets_controller(input, output, session, libraries_df = libraries_df, experiment = meta_experiment_df,
+    presets <- observatory_presets_controller(input, output, session, libraries_df = libraries_df, experiment = meta_experiment_df,
                                    groups = groups, subset_in = subset_in)
 
     selected_libraries_snapshot <- shiny::reactive({

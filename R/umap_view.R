@@ -83,6 +83,18 @@ rc_umap_view_selection_runs <- function(event, all_runs) {
   as.character(all_runs)[unique(idx) + 1L]
 }
 
+#' Is a highlight of the renderer still on its way to the server
+#'
+#' The renderer paints before the server has confirmed the payload. A highlight made in that time is announced
+#' (input `<id>_pending`) and arrives as `<id>_selection` with the same nonce once the payload is confirmed.
+#' @param pending input$<id>_pending (list(n, nonce, dropped)) or NULL
+#' @param settled numeric(1), nonce of the last selection message the server has applied
+#' @return logical(1)
+#' @keywords internal
+rc_umap_view_is_pending <- function(pending, settled = 0) {
+  isTRUE(as.numeric(pending$n %||% 0) > 0) && isTRUE(as.numeric(pending$nonce %||% 0) > settled)
+}
+
 #' Renderer colour column for the legacy `color_by` value of Observatory URLs
 #' @param color_by character, e.g. c("tissue", "cell_line") or "study"
 #' @keywords internal

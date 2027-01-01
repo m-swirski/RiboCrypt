@@ -1345,3 +1345,37 @@ test_that("observatory table JS gets an array of numeric columns even with a sin
   expect_match(init_complete, "new Set\\(\\[[0-9]+\\]\\)")
   expect_false(grepl("new Set\\([0-9]+\\)", init_complete))
 })
+
+test_that("a highlight and New group during start up end as one exact group after the restored ones (QA 2027-01-01)", {
+  fixture <- make_observatory_selector_fixture()
+  source <- withr::local_tempfile(lines = "x")
+  local_mocked_bindings(
+    allsamples_observer_controller = function(...) NULL,
+    create_observatory_module = function(meta_experiment_df, libraries_df) {
+      list(get_libraries_data = function(...) libraries_df, get_umap_data = function(...) data.table::copy(fixture$umap_df))
+    },
+    rc_umap_source_file = function(...) source,
+    rc_umap_payload_session_url = function(...) list(url = "u", gz = FALSE, runs = rev(fixture$libraries_df$Run), source = "test", n = 5L, build_ms = 0),
+    .package = "RiboCrypt")
+  saved <- rc_selgroups_add(rc_selgroups_empty(), c("SRR3", "SRR5"), "saved")
+  for (order in c("restored first", "map first")) {
+    shiny::testServer(observatory_selector_harness_server,
+      args = list(all_exp = fixture$all_exp, experiment_df = fixture$experiment_df, libraries_df = fixture$libraries_df), {
+        json <- rc_select_restore_json(saved, as.character(BiocGenerics::organism(experiment_df)), ORFik::name(experiment_df))
+        reply <- function() session$setInputs(`selector-restore_reply` = list(collection = ORFik::name(experiment_df), json = json, nonce = 1))
+        # positions in payload order (reversed here): 3 and 4 are SRR2 and SRR1
+        arrive <- function() session$setInputs(`selector-umap_view_selection` = list(idx = list(3, 4), n = 2, source = "legend",
+                                                                                     label = "cervix", column = "Tissue", nonce = 1))
+        session$setInputs(`selector-umap_view_pending` = list(n = 2, nonce = 1, dropped = FALSE), `selector-groups-new_name` = "")
+        session$setInputs(`selector-dff` = "exp-a", `selector-color_by` = "tissue", `selector-go` = 1)
+        session$setInputs(`selector-groups-add` = 1)
+        expect_length(selections$groups$state()$groups, 0L)
+        if (order == "map first") { arrive(); reply() } else { reply(); arrive() }
+        session$flushReact()
+        st <- selections$groups$state()
+        expect_identical(rc_selgroups_names(st), c("saved", "cervix"), info = order)
+        expect_identical(st$groups[[1]]$runs, c("SRR3", "SRR5"), info = order)
+        expect_setequal(st$groups[[2]]$runs, c("SRR1", "SRR2"))
+      })
+  }
+})

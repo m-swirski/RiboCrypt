@@ -1,5 +1,12 @@
 # RiboCrypt (unreleased)
 
+* Fix (QC > Read lengths): the copied link carries the active selection (libraries and groups, encoded as in the
+  Collection tab), and the reads (all / unique mappers) and quality filter next to metric, grouping and sort. Before, a
+  link of 429 libraries reopened as the whole collection.
+* Fix (Select): a highlight made on the map while the page still starts is kept and reaches the group panel; before it
+  was dropped without notice. "New group" pressed in that time waits until the last selection is restored and then adds
+  one group from the highlighted libraries; the restored groups stay as they are.
+
 * Fix (Global): leader:CDS, trailer:CDS and CDS totals of a library are looked up by Run id only. Before, a totals file
   without all Run ids but with the same number of libraries was matched by position, which could give a library the
   values of another one without notice. Now a missing Run is named in a warning and set to NA, and a file with no or

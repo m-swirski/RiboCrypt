@@ -26,12 +26,12 @@ rc_view_request_view_fields <- function() c("isoform", "region", "tab", "from")
 #' scale (scale), Codon atlas ribosome site (site) and Species comparator (other_species, QA 2026-12-14 01), Gene card Best libraries Top N (top_n). Each is one
 #' query key of the same name.
 #' @keywords internal
-#' QC Read lengths metric / grouping / sort (rl_value, rl_group, rl_sort; QA round 3, 07).
+#' QC Read lengths metric / grouping / sort / reads / quality filter (rl_value, rl_group, rl_sort, rl_reads, rl_quality).
 #' Heatmap paper preset id (preset, e.g. fig6c_v1; QA7-F6-A) and Heatmap view overrides (hv, packed; 2026-12-13).
 #' The settings of rc_link_schema() (app_link_state.R) are added at the end.
 rc_view_request_setting_fields <- function() c("dstudy", "dcontrast", "dview", "dmeasures",
                                                "dsource", "dref", "dcmp", "dwithin", "min_reads", "scale", "site", "other_species", "top_n",
-                                               "rl_value", "rl_group", "rl_sort", "preset", "hv",
+                                               "rl_value", "rl_group", "rl_sort", "rl_reads", "rl_quality", "preset", "hv",
                                                # link audit 2026-12-16: Translons table (translon_link_state.R), Ortholog
                                                # comparison (ov, packed)
                                                "tsearch", "tcols", "torder", "tside", "tsimple", "ov",

@@ -4,13 +4,19 @@
 \alias{readlength_share_settings}
 \title{Share-link settings of the Read lengths view: only known, non-default choices (short links)}
 \usage{
-readlength_share_settings(value = NULL, group_by = NULL, sort_by = NULL)
+readlength_share_settings(
+  value = NULL,
+  group_by = NULL,
+  sort_by = NULL,
+  mapper = NULL,
+  quality = NULL
+)
 }
 \arguments{
-\item{value, group_by, sort_by}{character(1) or NULL, the module inputs}
+\item{value, group_by, sort_by, mapper, quality}{character(1) or NULL, the module inputs}
 }
 \value{
-named list (rl_value, rl_group, rl_sort)
+named list (rl_value, rl_group, rl_sort, rl_reads, rl_quality)
 }
 \description{
 Share-link settings of the Read lengths view: only known, non-default choices (short links)

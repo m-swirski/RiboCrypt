@@ -4,7 +4,7 @@
 #  - the collection motif tables (meta_collection_tables/meta_collection_table_<anchor>.fst, rows =
 #    positions -300..299, one column per Run): log2 pause at Pro-Pro motifs and stop codons relative
 #    to flanks = the elongation / termination fingerprint of the paper (Supplementary Fig. 2G)
-#  - region totals (QC_STATS/totalCounts_<region>.rds, collection order): leader:CDS, trailer:CDS
+#  - region totals (QC_STATS/totalCounts_<region>.rds, named by Run): leader:CDS, trailer:CDS
 #  - gene-set scores (5'TOP, ISR; Fig. 6) from QC_STATS/countTable_cds.qs: expensive, built offline
 #    by inst/scripts/build_library_metrics.R or on demand.
 
@@ -51,24 +51,44 @@ global_motif_metrics <- function(collection_dir) {
 
 #' Region ratios per library from the stored region totals
 #'
-#' The totals are stored in collection order, so they are matched to `runs` by position.
+#' Totals are looked up by Run id only, never by position. Files without usable Run ids (no names,
+#' library labels, duplicated ids) give a warning and no region metrics; a Run that is missing
+#' from a file gives a warning that names it and NA for that Run.
 #' @param collection_dir character
-#' @param runs character, Run ids in collection order
+#' @param runs character, Run ids of the collection
 #' @return data.table(Run, cds_reads, log2_leader_cds, log2_trailer_cds) or NULL
 #' @keywords internal
 global_region_metrics <- function(collection_dir, runs) {
   f <- file.path(collection_dir, "QC_STATS", paste0("totalCounts_", c("cds", "leaders", "trailers"), ".rds"))
   if (!all(file.exists(f))) return(NULL)
-  tot <- lapply(f, readRDS)
-  # Run-keyed files (rcv2-libsizes, 2026-12-01): match by name. Older label-named files are in
-  # collection order, so they are used positionally only when the lengths agree.
-  if (all(vapply(tot, function(x) all(runs %in% names(x)), logical(1)))) {
-    tot <- lapply(tot, function(x) x[runs])
-  } else if (!all(lengths(tot) == length(runs))) return(NULL)
+  tot <- tryCatch(lapply(f, global_totals_by_run, runs = runs), error = function(e) {
+    warning("Leader:CDS and trailer:CDS are left out: ", conditionMessage(e), call. = FALSE)
+    NULL
+  })
+  if (is.null(tot)) return(NULL)
   ratio <- function(a, b) log2((a + 1) / (b + 1))
   data.table::data.table(Run = runs, cds_reads = unname(tot[[1]]),
                          log2_leader_cds = unname(ratio(tot[[2]], tot[[1]])),
                          log2_trailer_cds = unname(ratio(tot[[3]], tot[[1]])))
+}
+
+#' Region totals of the given Runs, looked up by Run id
+#' @param file rds of a numeric vector named by Run
+#' @param runs character, Run ids
+#' @return unnamed numeric, one value per `runs` (NA, with a warning, for a Run that is not in the file)
+#' @keywords internal
+global_totals_by_run <- function(file, runs) {
+  x <- readRDS(file)
+  ids <- names(x)
+  first <- function(v) paste0(paste(utils::head(v, 5), collapse = ", "), if (length(v) > 5) ", ...")
+  if (!is.numeric(x) || is.null(ids)) stop(basename(file), " has no Run ids", call. = FALSE)
+  dup <- unique(c(ids[duplicated(ids)], runs[duplicated(runs)]))
+  if (length(dup)) stop(basename(file), ": duplicated ids: ", first(dup), call. = FALSE)
+  missing <- runs[!runs %in% ids]
+  if (length(missing) == length(runs)) stop(basename(file), " holds none of the Runs of the collection", call. = FALSE)
+  if (length(missing)) warning(basename(file), ": no total for ", length(missing), " of ", length(runs),
+                               " Runs (set to NA): ", first(missing), call. = FALSE)
+  as.numeric(x[match(runs, ids)])
 }
 
 #' QC table columns used as library metrics (renamed to syntactic names)
@@ -204,7 +224,7 @@ global_collection_counts <- function(df, region = "cds") {
     rc_mem_clear("global_counts") # free the previous collection's matrix before loading
     se <- suppressMessages(ORFik::countTable(df, region, type = "summarized"))
     m <- SummarizedExperiment::assay(se)
-    colnames(m) <- as.character(SummarizedExperiment::colData(se)$Run)
+    colnames(m) <- gene_by_library_table_runs(se, basename(f))  # stops on missing or duplicated Runs
     m
   }, max_n = 1L)
 }

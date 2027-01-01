@@ -1,3 +1,10 @@
+# RiboCrypt (unreleased)
+
+* Fix (Global): leader:CDS, trailer:CDS and CDS totals of a library are looked up by Run id only. Before, a totals file
+  without all Run ids but with the same number of libraries was matched by position, which could give a library the
+  values of another one without notice. Now a missing Run is named in a warning and set to NA, and a file with no or
+  duplicated Run ids gives a warning and no region metrics. The collection count table also has to carry unique Run ids.
+
 # RiboCrypt 1.15.9
 
 * Fix (Data > Studies): the row of a disome (or other) experiment no longer selects the Ribo-seq (monosome) libraries of

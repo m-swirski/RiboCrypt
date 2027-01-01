@@ -21,15 +21,65 @@ test_that("global_motif_metrics and global_region_metrics read collection produc
   expect_equal(m$pause_PP, c(log2(10.5 / 2.5), 0))
   expect_equal(m$pause_TTS, c(0, log2(12.5 / 3.5)))
   expect_null(global_region_metrics(dir, c("SRR1", "SRR2")))
-  for (r in c("cds", "leaders", "trailers")) {
-    saveRDS(c(lib_a = c(cds = 99, leaders = 49, trailers = 9)[[r]], lib_a = 1),
-            file.path(dir, "QC_STATS", paste0("totalCounts_", r, ".rds")))
-  }
-  reg <- global_region_metrics(dir, c("SRR1", "SRR2")) # duplicated names: matched by position
-  expect_equal(reg$log2_leader_cds, c(log2(50 / 100), 0))
-  expect_equal(reg$log2_trailer_cds, c(log2(10 / 100), 0))
-  expect_null(global_region_metrics(dir, "SRR1"))
   expect_null(global_motif_metrics(withr::local_tempdir()))
+})
+
+test_that("region totals are matched by Run id, never by position", {
+  dir <- withr::local_tempdir()
+  dir.create(file.path(dir, "QC_STATS"))
+  runs <- c("SRR1", "SRR2", "SRR3")
+  save_totals <- function(ids) {
+    values <- list(cds = c(99, 199, 399), leaders = c(49, 99, 399), trailers = c(9, 19, 39))
+    for (r in names(values)) saveRDS(stats::setNames(values[[r]], ids), file.path(dir, "QC_STATS", paste0("totalCounts_", r, ".rds")))
+  }
+  save_totals(runs)
+  expect_silent(reg <- global_region_metrics(dir, runs))
+  expect_equal(reg$Run, runs)
+  expect_equal(reg$cds_reads, c(99, 199, 399))
+  expect_equal(reg$log2_leader_cds, log2(c(50 / 100, 100 / 200, 1)))
+  expect_equal(reg$log2_trailer_cds, log2(c(10 / 100, 20 / 200, 40 / 400)))
+
+  # reordered ids, in the request or in one file only
+  expect_equal(global_region_metrics(dir, rev(runs)), reg[3:1])
+  leaders <- file.path(dir, "QC_STATS", "totalCounts_leaders.rds")
+  saveRDS(rev(readRDS(leaders)), leaders)
+  expect_equal(global_region_metrics(dir, runs), reg)
+  expect_equal(global_region_metrics(dir, "SRR2"), reg[2])   # a selection of the collection
+
+  # same length, one id differs: that Run is named and NA, the others keep their own values
+  save_totals(c("SRR9", "SRR1", "SRR2"))
+  w <- testthat::capture_warnings(part <- global_region_metrics(dir, runs))
+  expect_length(w, 3L)
+  expect_match(w, "no total for 1 of 3 Runs.*SRR3")
+  expect_equal(part$cds_reads, c(199, 399, NA))
+  expect_true(is.na(part$log2_leader_cds[3]))
+
+  # same length but library labels, no names, or duplicated ids: no region metrics
+  save_totals(c("RFP_r1", "RFP_r2", "RFP_r3"))
+  expect_warning(expect_null(global_region_metrics(dir, runs)), "none of the Runs")
+  save_totals(NULL)
+  expect_warning(expect_null(global_region_metrics(dir, runs)), "no Run ids")
+  save_totals(c("SRR1", "SRR2", "SRR2"))
+  expect_warning(expect_null(global_region_metrics(dir, runs)), "duplicated ids: SRR2")
+  save_totals(runs)
+  expect_warning(expect_null(global_region_metrics(dir, c("SRR1", "SRR1", "SRR2"))), "duplicated ids: SRR1")
+})
+
+test_that("the collection count matrix takes its column names from the Run ids of the table", {
+  dir <- withr::local_tempdir()
+  count_table <- function(runs) SummarizedExperiment::SummarizedExperiment(
+    list(counts = matrix(1:4, 2, dimnames = list(c("t1", "t2"), c("RFP_r1", "RFP_r1")))),
+    colData = S4Vectors::DataFrame(Run = runs))
+  se <- NULL
+  testthat::local_mocked_bindings(resFolder = function(x) dir, countTable = function(...) se, .package = "ORFik")
+  rc_mem_clear("global_counts")
+  withr::defer(rc_mem_clear("global_counts"))
+  se <- count_table(c("SRR2", "SRR2"))
+  expect_error(global_collection_counts("df"), "missing or duplicated Runs")
+  se <- count_table(c("SRR2", NA))
+  expect_error(global_collection_counts("df"), "missing or duplicated Runs")
+  se <- count_table(c("SRR2", "SRR1"))
+  expect_equal(global_collection_counts("df")["t1", ], c(SRR2 = 1L, SRR1 = 3L))
 })
 
 test_that("QC metrics are renamed, numeric and restricted to the runs", {

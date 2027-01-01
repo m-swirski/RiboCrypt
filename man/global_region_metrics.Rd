@@ -9,12 +9,14 @@ global_region_metrics(collection_dir, runs)
 \arguments{
 \item{collection_dir}{character}
 
-\item{runs}{character, Run ids in collection order}
+\item{runs}{character, Run ids of the collection}
 }
 \value{
 data.table(Run, cds_reads, log2_leader_cds, log2_trailer_cds) or NULL
 }
 \description{
-The totals are stored in collection order, so they are matched to `runs` by position.
+Totals are looked up by Run id only, never by position. Files without usable Run ids (no names,
+library labels, duplicated ids) give a warning and no region metrics; a Run that is missing
+from a file gives a warning that names it and NA for that Run.
 }
 \keyword{internal}

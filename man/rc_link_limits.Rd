@@ -10,8 +10,9 @@ rc_link_limits()
 named integer
 }
 \description{
-json: longest JSON form still written (longer: compact form); link: longest compact form put in a URL; read: longest
-value read from a URL or a stored file (deflate expands at most ~1,000 times, so this also bounds the memory of a
-hostile link); runs: most libraries of a link.
+json: longest JSON form still written (longer: compact form); link: longest compact form put in a URL; url: longest
+share link query (web servers refuse a request line above 8 kB; the rest is left for the address and the display
+settings of Tracks); read: longest value read from a URL; file: longest stored file; unpacked: most bytes a value may
+expand to (deflate can expand 1,000 times, and parsing costs far more than unpacking); runs: most libraries.
 }
 \keyword{internal}

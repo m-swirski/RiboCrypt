@@ -314,10 +314,14 @@ rc_subset_to_json <- function(x) {
 
 #' @keywords internal
 rc_subset_from_json <- function(json, known_runs = NULL) {
-  l <- jsonlite::parse_json(json, simplifyVector = TRUE)  # never fromJSON(): it opens text that is a path or a web address
+  # never fromJSON() (it opens text that is a path or a web address), and no simplifyVector: a link of 1,400 characters
+  # with nested empty arrays kept it busy for 6 minutes
+  l <- jsonlite::parse_json(json, simplifyVector = FALSE)
   if (is.null(l$groups) || is.null(l$organism)) stop("Not a RiboCrypt subset file")
-  groups <- lapply(l$groups, as.character)
-  if (!is.null(l$order) && setequal(l$order, names(groups))) groups <- groups[as.character(l$order)]
+  groups <- lapply(l$groups, function(g) as.character(unlist(g, use.names = FALSE)))
+  if (sum(lengths(groups)) > rc_link_limits()[["runs"]]) stop("Too many libraries")
+  l$order <- as.character(unlist(l$order, use.names = FALSE))
+  if (length(l$order) && setequal(l$order, names(groups))) groups <- groups[l$order]
   if (!is.null(known_runs)) groups <- lapply(groups, intersect, known_runs)
   modality <- if (is.null(l$modality)) "RFP" else as.character(l$modality)[1]
   colours <- if (is.list(l$colours) || is.character(l$colours)) unlist(l$colours) else NULL

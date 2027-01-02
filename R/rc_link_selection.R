@@ -9,12 +9,21 @@
 
 #' Limits of selections in links
 #'
-#' json: longest JSON form still written (longer: compact form); link: longest compact form put in a URL; read: longest
-#' value read from a URL or a stored file (deflate expands at most ~1,000 times, so this also bounds the memory of a
-#' hostile link); runs: most libraries of a link.
+#' json: longest JSON form still written (longer: compact form); link: longest compact form put in a URL; url: longest
+#' share link query (web servers refuse a request line above 8 kB; the rest is left for the address and the display
+#' settings of Tracks); read: longest value read from a URL; file: longest stored file; unpacked: most bytes a value may
+#' expand to (deflate can expand 1,000 times, and parsing costs far more than unpacking); runs: most libraries.
 #' @return named integer
 #' @keywords internal
-rc_link_limits <- function() c(json = 1000L, link = 6000L, read = 60000L, runs = 200000L)
+rc_link_limits <- function() c(json = 1000L, link = 7000L, url = 7400L, read = 8000L, file = 60000L, unpacked = 2000000L, runs = 200000L)
+
+#' Unpack deflated bytes of a link, refused above the size limit before anything is parsed
+#' @keywords internal
+rc_link_inflate <- function(bytes) {
+  out <- memDecompress(bytes, "gzip")
+  if (length(out) > rc_link_limits()[["unpacked"]]) stop("The link content is too large")
+  out
+}
 
 #' Base 128 numbers (low 7 bits first, high bit = more bytes follow), and back
 #' @param v numeric, whole numbers from 0 to 2^53
@@ -100,18 +109,18 @@ rc_link_checksum <- function(bytes) {
   as.raw(strtoi(substring(h, seq(1L, 15L, 2L), seq(2L, 16L, 2L)), 16L))
 }
 
-#' Read the compact form; an error for anything that is not exactly what rc_subset_to_compact() wrote
+#' Read the compact form; an error for anything damaged or inconsistent
 #' @param text character(1)
 #' @param known_runs character or NULL, runs outside it are dropped
 #' @return rc_subset
 #' @keywords internal
 rc_subset_from_compact <- function(text, known_runs = NULL) {
   lim <- rc_link_limits()
-  if (!is.character(text) || length(text) != 1L || is.na(text) || nchar(text) > lim[["read"]] || !startsWith(text, "r1."))
+  if (!is.character(text) || length(text) != 1L || is.na(text) || nchar(text) > lim[["file"]] || !startsWith(text, "r1."))
     stop("Not a library selection")
   raw <- rc_b64url_read(substring(text, 4L))
   if (length(raw) < 10L || !identical(raw[1:8], rc_link_checksum(raw[-(1:8)]))) stop("The library selection is damaged")
-  b <- memDecompress(raw[-(1:8)], "gzip")
+  b <- rc_link_inflate(raw[-(1:8)])
   k <- which(as.integer(b[seq_len(min(8L, length(b)))]) < 128L)[1]
   if (is.na(k)) stop("The library selection is damaged")
   n_head <- rc_varint_read(b[seq_len(k)])
@@ -169,8 +178,9 @@ rc_link_store_file <- function(store, key) {
 
 #' Write a selection to the store
 #'
-#' Only public archive runs (SRR / ERR / DRR) are stored: a selection with any other id is not. Files not opened for
-#' store$days are deleted here; a store that is still full refuses new selections (stored links keep working).
+#' Only archive runs (SRR / ERR / DRR) are stored: a selection with any other id is not. Files not opened for store$days
+#' are deleted here. A full store gives up its least recently opened file, but none opened in the last 30 days: then the
+#' new selection is refused, so a flood of new links cannot remove links that are in use.
 #' @param text character(1), rc_subset_to_compact()
 #' @param runs character, its runs
 #' @param store rc_link_store()
@@ -178,7 +188,7 @@ rc_link_store_file <- function(store, key) {
 #' @return character(1) key, or NULL when it is not stored
 #' @keywords internal
 rc_link_store_put <- function(text, runs, store = rc_link_store(), write = TRUE) {
-  if (is.null(store) || is.null(text) || nchar(text) > rc_link_limits()[["read"]]) return(NULL)
+  if (is.null(store) || is.null(text) || nchar(text) > rc_link_limits()[["file"]]) return(NULL)
   if (!all(grepl("^[SED]RR[0-9]+$", runs))) return(NULL)
   tryCatch({
     key <- rc_link_store_key(text)
@@ -189,9 +199,14 @@ rc_link_store_put <- function(text, runs, store = rc_link_store(), write = TRUE)
     age <- as.numeric(difftime(Sys.time(), file.mtime(files), units = "days"))
     old <- !is.na(age) & age > ifelse(grepl("\\.rcsel$", files), store$days, 1)
     unlink(files[old])
-    if (sum(!old) >= store$max_files) {
-      warning("The link store is full (", sum(!old), " files in ", store$dir, "): selection not stored", call. = FALSE)
-      return(NULL)
+    files <- files[!old]; age <- age[!old]
+    if (length(files) >= store$max_files) {
+      last <- which.max(age)
+      if (!length(last) || age[last] <= 30) {
+        message("The link store is full (", length(files), " files in ", store$dir, "): selection not stored")
+        return(NULL)
+      }
+      unlink(files[last])
     }
     tmp <- tempfile(".rcsel_tmp", tmpdir = store$dir)
     on.exit(unlink(tmp), add = TRUE)
@@ -211,7 +226,7 @@ rc_link_store_get <- function(key, store = rc_link_store()) {
   path <- rc_link_store_file(store, key)
   tryCatch({
     size <- file.size(path)
-    if (is.na(size) || size > rc_link_limits()[["read"]]) return(NULL)
+    if (is.na(size) || size > rc_link_limits()[["file"]]) return(NULL)
     text <- readChar(path, size, useBytes = TRUE)
     if (!identical(rc_link_store_key(text), key)) return(NULL)
     Sys.setFileTime(path, Sys.time())  # expiry counts from the last opening
@@ -264,7 +279,7 @@ rc_link_copy_note <- function(url) {
     "This selection is too large for a link: the link carries only its fingerprint, and a recipient opens all",
     "libraries instead. Share the selection's library list (Select > export) with the link.")))
   if (grepl("[?&]subset=s1\\.", url)) return(list(type = "message", text = sprintf(paste(
-    "This selection is too large for the link itself, so its library list is stored on this server. The link works",
+    "This selection is too large for the link itself, so its library list and group names are stored on this server. The link works",
     "until it has not been opened for %s days."), format(rc_link_store()$days %||% 365))))
   NULL
 }
@@ -283,7 +298,7 @@ rc_link_check_runs <- function(r, runs) {
   gone <- setdiff(all, as.character(runs))
   if (!length(gone)) return(list(request = r, notice = NULL))
   fmt <- function(n) format(n, big.mark = ",")
-  names <- paste0(paste(utils::head(gone, 5L), collapse = ", "), if (length(gone) > 5L) ", ...")
+  names <- paste0(paste(substr(utils::head(gone, 5L), 1L, 30L), collapse = ", "), if (length(gone) > 5L) ", ...")
   kept <- rc_subset_restrict(r$subset, runs)
   r["subset"] <- list(kept)
   list(request = r, notice = if (is.null(kept)) sprintf(paste(
@@ -292,28 +307,48 @@ rc_link_check_runs <- function(r, runs) {
     "%s of the %s libraries of this link %s not in this collection any more (%s). The page shows the other %s."),
     fmt(length(gone)), fmt(length(all)), if (length(gone) == 1L) "is" else "are", names, fmt(length(all) - length(gone))))
 }
-#' Check a link's selection once against the collection it opens
+#' Collection a link's selection belongs to
 #'
-#' The app metadata can list a library that the collection does not have. When the link's collection is loaded, libraries
-#' missing there are named too; when none is left the selection is cleared, with the notice.
+#' A link without a (known) collection= opens the collection of its selection's species, when that is not the default.
+#' @param r rc_view_request or NULL
+#' @param collection character(1) or NULL, collection named in the link (rc_url_collection())
+#' @param collections character, collections of the app
+#' @param default character(1) or NULL, collection that opens without a link
+#' @return character(1) or NULL
+#' @keywords internal
+rc_link_selection_collection <- function(r, collection, collections, default = NULL) {
+  if (!is.null(collection) || !is_rc_view_request(r) || is.null(r$subset)) return(collection)
+  own <- paste0("all_samples-", gsub(" ", "_", r$subset$organism))
+  if (own %in% collections && !own %in% default) own else NULL
+}
+
+#' Check an applied link's selection once against its loaded collection
+#'
+#' The app metadata can list a library that the collection does not have. Call it after the request was applied: when the
+#' collection of the selection's species is loaded, libraries missing there are named and taken out of the selection and
+#' of the request, unless the user has chosen another selection meanwhile.
 #' @param state rc_app_v2_state()
 #' @param r rc_view_request of the link, or NULL
-#' @param collection character(1) or NULL, collection named in the link
+#' @param collection character(1) or NULL, collection the link opens
 #' @keywords internal
 rc_link_collection_check_server <- function(state, r, collection = NULL) {
   if (!is_rc_view_request(r) || is.null(r$subset)) return(invisible(NULL))
   if (is.null(collection)) collection <- paste0("all_samples-", gsub(" ", "_", r$subset$organism))
-  done <- shiny::observe({
+  check <- shiny::observe({
     df <- state$collection()
     shiny::req(!is.null(df), identical(tryCatch(name(df), error = function(e) NULL), collection))
-    done$destroy()
-    checked <- rc_link_check_runs(r, tryCatch(as.character(runIDs(df)), error = function(e) NULL))
+    runs <- tryCatch(as.character(runIDs(df)), error = function(e) NULL)
+    shiny::req(length(runs) > 0L)
+    check$destroy()
+    checked <- rc_link_check_runs(r, runs)
     if (is.null(checked$notice)) return()
-    if (is.null(checked$request$subset) && identical(shiny::isolate(state$subset())$hash, r$subset$hash)) {
-      state$subset(NULL)
-      state$subset_back(NULL)
-    }
+    shiny::isolate({
+      same <- function(x) identical(x$hash, r$subset$hash)
+      if (same(state$subset())) { state$subset(checked$request$subset); state$subset_back(checked$request$subset) }
+      now <- state$request()
+      if (same(now$subset)) { now["subset"] <- list(checked$request$subset); state$request(now) }
+    })
     shiny::showNotification(checked$notice, type = "warning", duration = NULL)
   })
-  invisible(done)
+  invisible(check)
 }

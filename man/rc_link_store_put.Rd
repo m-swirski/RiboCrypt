@@ -19,7 +19,8 @@ rc_link_store_put(text, runs, store = rc_link_store(), write = TRUE)
 character(1) key, or NULL when it is not stored
 }
 \description{
-Only public archive runs (SRR / ERR / DRR) are stored: a selection with any other id is not. Files not opened for
-store$days are deleted here; a store that is still full refuses new selections (stored links keep working).
+Only archive runs (SRR / ERR / DRR) are stored: a selection with any other id is not. Files not opened for store$days
+are deleted here. A full store gives up its least recently opened file, but none opened in the last 30 days: then the
+new selection is refused, so a flood of new links cannot remove links that are in use.
 }
 \keyword{internal}

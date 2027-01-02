@@ -154,6 +154,12 @@ rc_bad_link_notice <- function(query, home = TRUE) {
   if (!level %in% rc_view_levels())
     return(list(text = paste0("This link is not valid here (level '", substr(level, 1L, 30L), "').", where), tab = tab))
   r <- suppressWarnings(rc_view_request_from_query(as.list(query)))
+  # a cut-off link is the usual case: the level still opens, without the selection
+  sel <- query[["subset"]]
+  if (is.null(r) && is.character(sel) && length(sel) == 1L && nzchar(sel) &&
+      inherits(try(rc_link_subset_read(sel), silent = TRUE), "try-error"))
+    return(list(text = paste("The library selection of this link is damaged (the link may have been cut off), so it could not be",
+                             "restored: the page shows all libraries, not the link's selection."), tab = NULL, stay = TRUE))
   if (is.null(r)) return(list(text = paste0("This link is incomplete or damaged (level '", level, "').", where), tab = tab))
   NULL
 }
@@ -166,7 +172,7 @@ rc_bad_link_server <- function(input, session, home = TRUE) {
   notice <- rc_bad_link_notice(shiny::isolate(shiny::getQueryString(session)), home)
   if (is.null(notice)) return(invisible(NULL))
   shiny::observeEvent(input$navbarID, {
-    shiny::showNotification(notice$text, type = "warning", duration = 8, session = session)
+    shiny::showNotification(notice$text, type = "warning", duration = if (isTRUE(notice$stay)) NULL else 8, session = session)
     if (!is.null(notice$tab)) rc_switch_tab(session, notice$tab)
   }, once = TRUE)
   invisible(notice)

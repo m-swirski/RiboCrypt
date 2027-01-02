@@ -2,7 +2,7 @@
 % Please edit documentation in R/rc_link_selection.R
 \name{rc_link_collection_check_server}
 \alias{rc_link_collection_check_server}
-\title{Check a link's selection once against the collection it opens}
+\title{Check an applied link's selection once against its loaded collection}
 \usage{
 rc_link_collection_check_server(state, r, collection = NULL)
 }
@@ -11,10 +11,11 @@ rc_link_collection_check_server(state, r, collection = NULL)
 
 \item{r}{rc_view_request of the link, or NULL}
 
-\item{collection}{character(1) or NULL, collection named in the link}
+\item{collection}{character(1) or NULL, collection the link opens}
 }
 \description{
-The app metadata can list a library that the collection does not have. When the link's collection is loaded, libraries
-missing there are named too; when none is left the selection is cleared, with the notice.
+The app metadata can list a library that the collection does not have. Call it after the request was applied: when the
+collection of the selection's species is loaded, libraries missing there are named and taken out of the selection and
+of the request, unless the user has chosen another selection meanwhile.
 }
 \keyword{internal}

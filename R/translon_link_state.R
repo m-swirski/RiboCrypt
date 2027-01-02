@@ -127,10 +127,10 @@ translon_sidebar_link_state <- function(r, spec) {
   simple <- rc_view_request_setting(r, "tsimple")
   if (is.null(side) && is.null(simple)) return(NULL)
   d <- translon_sidebar_defaults(spec)
-  over <- if (!is.null(side)) tryCatch(jsonlite::parse_json(rc_url_unpack(side), simplifyVector = TRUE)$s, error = function(e) NULL)
+  over <- if (!is.null(side)) tryCatch(jsonlite::parse_json(rc_url_unpack(side), simplifyVector = FALSE)$s, error = function(e) NULL)
   for (k in intersect(names(over), names(d))) {
     v <- over[[k]]
-    d[k] <- list(if (is.list(v) && !length(v)) NULL else v)
+    d[k] <- list(if (is.list(v)) unlist(v) else v)
   }
   d$simplified <- identical(simple, "TRUE")
   d

@@ -47,6 +47,19 @@ test_that("real large selections fit in the link and reopen with the same runs a
   }
 })
 
+test_that("the whole human collection split by tissue fits, and the link stays below the limit of web servers", {
+  h <- d[d$organism == "Homo sapiens", ]
+  s <- rc_subset(split(h$Run, as.character(h$TISSUE)), "Homo sapiens", label = "TISSUE")
+  expect_length(s$groups, 38)
+  url <- app_share_link_url(rc_view_request("global", s), "https://ribocrypt.org", collection = "all_samples-Homo_sapiens", store = TRUE)
+  expect_match(url, "subset=r1.", fixed = TRUE)
+  expect_lt(nchar(url), 7500)
+  expect_identical(app_share_link_parse(url)$request$subset$groups, s$groups)
+  # long settings leave less room for the selection
+  long <- rc_view_request("translons", s, settings = list(tsearch = strrep("a", 2000)))
+  expect_match(app_share_link_url(long), "subset_hash=")
+})
+
 test_that("every page that shares a selection gives it back", {
   s <- sel$human_tissues
   views <- list(rc_view_request("single_locus", s, locus = "ENST00000674920", target = "megabrowser"),
@@ -101,6 +114,11 @@ test_that("damaged and hostile values never give libraries", {
     # the last base64 character can carry unused bits: then the content is unchanged
     if (!is.null(r)) expect_identical(r$subset$hash, pinned[["kidney"]]) else expect_null(r)
   }
+  cut <- rc_bad_link_notice(list(level = "select", subset = substr(ok, 1, 500)))
+  expect_match(cut$text, "may have been cut off")
+  expect_null(cut$tab)
+  expect_true(cut$stay)
+  expect_null(rc_bad_link_notice(list(level = "select", subset = ok)))
   # right checksum, wrong content
   forge <- function(head, rest = raw(0), n = nchar(head)) {
     b <- memCompress(c(rc_varint(n), charToRaw(head), rest), "gzip")
@@ -118,6 +136,20 @@ test_that("damaged and hostile values never give libraries", {
   two <- sub('["x"]', '["x","y"]', h, fixed = TRUE)
   expect_error(rc_subset_from_compact(forge(two, rc_varint(c(5, 1, 0, 7)))))
   expect_error(rc_subset_from_compact(forge(sub('["x"]', '["x","x"]', h, fixed = TRUE), rc_varint(c(5, 1, 0, 1)))))
+})
+
+test_that("small links that expand or nest hugely are refused at once", {
+  pack <- function(x) rc_url_pack(x)
+  forge <- function(rest) { b <- memCompress(rest, "gzip"); paste0("r1.", rc_b64url(c(rc_link_checksum(b), b))) }
+  nested <- pack(paste0('{"organism":"H","groups":{"a":[', strrep("[],", 3e5), "1]}}"))  # 1,400 characters: 6 minutes before
+  bomb <- pack(paste0('{"organism":"H","groups":{"a":[', strrep("1,", 2e6), "1]}}"))
+  for (v in c(nested, bomb, forge(raw(3e6)))) {
+    expect_lt(nchar(v), 8000)
+    t <- system.time(suppressWarnings(rc_view_request_from_query(list(level = "global", subset = v))))[["elapsed"]]
+    expect_lt(t, 5)
+  }
+  expect_error(rc_url_unpack(bomb), "too large")
+  expect_error(rc_link_subset_read(forge(raw(3e6))), "too large")
 })
 
 test_that("text in a link is never opened as a file or a web address", {
@@ -197,6 +229,14 @@ test_that("store: a full store refuses new selections, old files expire, opening
     expect_true(file.exists(file.path(dir, "operator_notes.txt")))
     expect_null(app_share_link_parse(u1)$request$subset)
   })
+  # not expired, but not opened for more than 30 days: gives way when the store is full
+  with_store(RiboCrypt.link_store_max_files = 1, code = function(dir) {
+    u1 <- app_share_link_url(rc_view_request("global", huge), store = TRUE)
+    Sys.setFileTime(list.files(dir, full.names = TRUE), Sys.time() - 31 * 86400)
+    expect_match(app_share_link_url(rc_view_request("global", huge2), store = TRUE), "subset=s1\\.")
+    expect_length(list.files(dir), 1)
+    expect_null(app_share_link_parse(u1)$request$subset)
+  })
 })
 
 test_that("store: a folder that cannot be written falls back to the warning", {
@@ -225,21 +265,32 @@ test_that("a changed collection: missing libraries are named, never replaced", {
   expect_null(rc_link_check_runs(NULL, now)$request)
 })
 
+test_that("a link without a known collection opens the one of its species", {
+  all <- c("all_samples-Homo_sapiens", "all_samples-Mus_musculus")
+  m <- rc_view_request("global", sel$liver)
+  expect_identical(rc_link_selection_collection(m, NULL, all, all[1]), all[2])
+  expect_identical(rc_link_selection_collection(m, all[1], all, all[1]), all[1])
+  expect_null(rc_link_selection_collection(m, NULL, all, all[2]))
+  expect_null(rc_link_selection_collection(m, NULL, all[1], all[1]))
+  expect_null(rc_link_selection_collection(rc_view_request("global"), NULL, all, all[1]))
+})
+
 test_that("the loaded collection is checked once; a selection with no library left is cleared with a notice", {
-  seen <- character(); left <- NULL
+  seen <- character(); left <- asked <- NULL
   testthat::local_mocked_bindings(showNotification = function(ui, ...) seen <<- c(seen, as.character(ui)), .package = "shiny")
   testthat::local_mocked_bindings(runIDs = function(x, ...) x$runs, name = function(x, ...) x$name)
   r <- rc_view_request("global", sel$liver)
-  check <- function(runs) {
+  check <- function(runs, other = NULL) {
     seen <<- character()
     shiny::testServer(function(input, output, session) {
-      v2 <- rc_app_v2_state(); v2$subset(r$subset)
+      v2 <- rc_app_v2_state(); v2$subset(other %||% r$subset); v2$request(r)
       rc_link_collection_check_server(v2, r, "all_samples-Mus_musculus")
     }, {
       v2$collection(list(name = "all_samples-Homo_sapiens", runs = "SRR1")); session$flushReact()
       expect_length(seen, 0)  # another collection is not the link's
+      v2$collection(list(name = "all_samples-Mus_musculus", runs = NULL)); session$flushReact()
       v2$collection(list(name = "all_samples-Mus_musculus", runs = runs)); session$flushReact()
-      left <<- v2$subset()
+      left <<- v2$subset(); asked <<- v2$request()$subset
       v2$collection(list(name = "all_samples-Mus_musculus", runs = "SRR2")); session$flushReact()
     })
     length(seen)
@@ -247,10 +298,13 @@ test_that("the loaded collection is checked once; a selection with no library le
   expect_identical(check(sel$liver$groups$liver), 0L)
   expect_identical(check(sel$liver$groups$liver[-1]), 1L)
   expect_match(seen, "^1 of the 1,441 libraries of this link is not")
-  expect_false(is.null(left))
+  expect_identical(rc_subset_runs(left), sel$liver$groups$liver[-1])
+  expect_identical(asked$hash, left$hash)
   expect_identical(check("SRR1"), 1L)
   expect_match(seen, "^None of the 1,441")
-  expect_null(left)
+  expect_null(left); expect_null(asked)
+  check("SRR1", other = sel$mouse_half)  # the user chose another selection meanwhile
+  expect_identical(left$hash, pinned[["mouse_half"]])
 })
 
 test_that("Copy link says what happened to a large selection, also on Tracks", {

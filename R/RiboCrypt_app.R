@@ -269,9 +269,10 @@ RiboCrypt_app <- function(
     url_request <- rc_view_request_from_url(url_query, url_hash)
     url_collection <- rc_url_collection(url_query, all_exp_meta$name)
     # libraries of the link that this app does not have (a later release) are named and left out, never replaced
-    url_checked <- rc_link_check_runs(url_request, selection_tracks_known_runs_fn(metadata)())
+    url_checked <- rc_link_check_runs(url_request, metadata$Run)
     url_request <- url_checked$request
-    rc_link_collection_check_server(v2, url_request, url_collection)
+    url_collection <- rc_link_selection_collection(url_request, url_collection, all_exp_meta$name,
+                                                   unname(browser_options["default_experiment_meta"]))
     # Old Select > Browse links (#Observatory?obs_state=..., view "browser") open Single locus > Tracks
     # with the same locus and selection groups; their collection opens in Select (rc_legacy_browse_request())
     if (is.null(url_request)) {
@@ -288,6 +289,7 @@ RiboCrypt_app <- function(
         if (!is.null(url_collection)) v2$collection_request(list(name = url_collection, n = 1L))
         if (!is.null(url_request)) {
           rc_apply_view_request(v2, url_request, session)
+          rc_link_collection_check_server(v2, url_request, url_collection)
           notice <- rc_view_request_subset_notice(url_request)  # hash-only selection: say so, never a silent fallback
           for (txt in c(notice, url_checked$notice)) shiny::showNotification(txt, type = "warning", duration = NULL)
         } else if (!is.null(url_fallback)) {

@@ -2,7 +2,7 @@
 % Please edit documentation in R/rc_link_selection.R
 \name{rc_subset_from_compact}
 \alias{rc_subset_from_compact}
-\title{Read the compact form; an error for anything that is not exactly what rc_subset_to_compact() wrote}
+\title{Read the compact form; an error for anything damaged or inconsistent}
 \usage{
 rc_subset_from_compact(text, known_runs = NULL)
 }
@@ -15,6 +15,6 @@ rc_subset_from_compact(text, known_runs = NULL)
 rc_subset
 }
 \description{
-Read the compact form; an error for anything that is not exactly what rc_subset_to_compact() wrote
+Read the compact form; an error for anything damaged or inconsistent
 }
 \keyword{internal}

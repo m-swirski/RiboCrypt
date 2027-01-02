@@ -153,7 +153,7 @@ rc_url_pack <- function(text) {
 rc_url_unpack <- function(x) {
   b64 <- chartr("-_", "+/", x)
   b64 <- paste0(b64, strrep("=", (4L - nchar(b64) %% 4L) %% 4L))
-  rawToChar(memDecompress(jsonlite::base64_dec(b64), "gzip"))
+  rawToChar(rc_link_inflate(jsonlite::base64_dec(b64)))
 }
 
 #' Query parameters of a request
@@ -180,7 +180,8 @@ rc_view_request_to_query <- function(x, max_subset_chars = rc_link_limits()[["li
     if (!is.null(s$anchor)) q["anchor"] <- s$anchor
   }
   if (!is.null(x$subset)) {
-    p <- rc_link_subset_param(x$subset, max_subset_chars, store)
+    rest <- sum(nchar(names(q)) + 2L + nchar(vapply(q, utils::URLencode, character(1), reserved = TRUE, repeated = TRUE)))
+    p <- rc_link_subset_param(x$subset, min(max_subset_chars, rc_link_limits()[["url"]] - rest), store)
     q[names(p)] <- p
   }
   q

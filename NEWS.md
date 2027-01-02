@@ -1,5 +1,14 @@
 # RiboCrypt (unreleased)
 
+* Share links hold large selections: above 1,000 characters the libraries travel in a compact form (sorted run accessions),
+  about 4 times shorter. All human libraries but 10 (6,817) take about 4,400 characters; the limit is now 6,000 (was
+  4,000). The link names the runs themselves, so it does not expire and cannot open other libraries after a new release;
+  runs that are no longer in the collection are named in a notice. Old links keep working.
+* Optional link store for selections that still do not fit: `options(RiboCrypt.link_store = "<existing folder>")` (off by
+  default), `RiboCrypt.link_store_days` (365, counted from the last opening) and `RiboCrypt.link_store_max_files` (5000).
+  Without it such a link carries the fingerprint and the copier is warned, as before.
+* Fix: text inside a link that is a file path or a web address is no longer opened by the JSON reader.
+
 * Fix (QC > Read lengths): the copied link carries the active selection (libraries and groups, encoded as in the
   Collection tab), and the reads (all / unique mappers) and quality filter next to metric, grouping and sort. Before, a
   link of 429 libraries reopened as the whole collection.

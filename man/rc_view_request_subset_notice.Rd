@@ -2,7 +2,7 @@
 % Please edit documentation in R/rc_view_request.R
 \name{rc_view_request_subset_notice}
 \alias{rc_view_request_subset_notice}
-\title{Notice of a link whose library selection could not be restored (hash-only subset, link audit 2026-12-16 P1)}
+\title{Notice of a link whose library selection could not be restored (hash-only or expired stored subset)}
 \usage{
 rc_view_request_subset_notice(r)
 }
@@ -13,6 +13,6 @@ rc_view_request_subset_notice(r)
 character(1) or NULL
 }
 \description{
-Notice of a link whose library selection could not be restored (hash-only subset, link audit 2026-12-16 P1)
+Notice of a link whose library selection could not be restored (hash-only or expired stored subset)
 }
 \keyword{internal}

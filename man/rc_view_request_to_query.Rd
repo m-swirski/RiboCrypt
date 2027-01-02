@@ -4,18 +4,24 @@
 \alias{rc_view_request_to_query}
 \title{Query parameters of a request}
 \usage{
-rc_view_request_to_query(x, max_subset_chars = 4000L)
+rc_view_request_to_query(
+  x,
+  max_subset_chars = rc_link_limits()[["link"]],
+  store = FALSE
+)
 }
 \arguments{
 \item{x}{rc_view_request}
 
 \item{max_subset_chars}{integer}
+
+\item{store}{logical, TRUE when a user copies the link: a larger subset may be written to the link store}
 }
 \value{
 named character
 }
 \description{
-The subset travels as packed JSON when the packed text is at most `max_subset_chars`, else
-only its hash (`subset_hash`; the app resolves it from the session's subsets).
+The subset travels in `subset` (rc_link_subset_param(): JSON, compact or stored form), or, when it is longer than
+`max_subset_chars` and not stored, as its hash only (`subset_hash`; the app resolves it from the session's subsets).
 }
 \keyword{internal}

@@ -314,7 +314,7 @@ rc_subset_to_json <- function(x) {
 
 #' @keywords internal
 rc_subset_from_json <- function(json, known_runs = NULL) {
-  l <- jsonlite::fromJSON(json, simplifyVector = TRUE)
+  l <- jsonlite::parse_json(json, simplifyVector = TRUE)  # never fromJSON(): it opens text that is a path or a web address
   if (is.null(l$groups) || is.null(l$organism)) stop("Not a RiboCrypt subset file")
   groups <- lapply(l$groups, as.character)
   if (!is.null(l$order) && setequal(l$order, names(groups))) groups <- groups[as.character(l$order)]

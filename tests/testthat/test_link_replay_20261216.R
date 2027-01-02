@@ -198,8 +198,9 @@ test_that("3 Studies: the study card's Copy study link opens that study (accessi
 
 # ---------------------------------------------------------------------------------------------- P1 hash-only subsets
 test_that("P1: a hash-only subset that cannot be resolved is marked and announced, never a silent all-libraries view", {
-  runs <- sprintf("SRR%07d", seq_len(3000))
-  big <- rc_subset(list(A = runs[1:1500], B = runs[1501:3000]), "Homo sapiens", label = "large")
+  set.seed(1)
+  runs <- sprintf("SRR%08d", sample.int(3e7, 8000))  # random accessions: too large for any link (real collections fit)
+  big <- rc_subset(list(A = runs[1:4000], B = runs[4001:8000]), "Homo sapiens", label = "large")
   r <- rc_view_request("single_locus", big, locus = "ENST00000674920", target = "megabrowser")
   url <- app_share_link_url(r, "https://ribocrypt.org", collection = "all_samples-Homo_sapiens", explicit_scope = TRUE)
   expect_match(url, "subset_hash=", fixed = TRUE)

@@ -45,7 +45,7 @@ ortholog_link_request <- function(drawn, min_rfp_default = getOption("RiboCrypt.
 ortholog_link_decode <- function(r, min_rfp_default = getOption("RiboCrypt.ortholog_min_rfp", 1000)) {
   ov <- rc_view_request_setting(r, "ov")
   if (is.null(ov)) return(NULL)
-  s <- tryCatch(jsonlite::fromJSON(rc_url_unpack(ov), simplifyVector = FALSE)$s, error = function(e) NULL)
+  s <- tryCatch(jsonlite::parse_json(rc_url_unpack(ov), simplifyVector = FALSE)$s, error = function(e) NULL)
   if (is.null(s)) return(NULL)
   out <- ortholog_link_defaults(min_rfp_default)
   for (k in intersect(names(s), names(out))) {

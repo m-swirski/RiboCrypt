@@ -153,7 +153,7 @@ megabrowser_link_decode <- function(r, default_kmer = 1) {
   preset <- rc_view_request_setting(r, "preset")
   if (!is.null(preset) && !preset %in% names(megabrowser_share_preset_ids())) preset <- NULL
   hv <- rc_view_request_setting(r, "hv")
-  over <- if (!is.null(hv)) tryCatch(jsonlite::fromJSON(rc_url_unpack(hv), simplifyVector = FALSE)$s, error = function(e) NULL)
+  over <- if (!is.null(hv)) tryCatch(jsonlite::parse_json(rc_url_unpack(hv), simplifyVector = FALSE)$s, error = function(e) NULL)
   if (is.null(preset) && !length(over)) return(NULL)
   base <- megabrowser_link_base(preset, default_kmer)
   for (k in intersect(names(over), names(base))) {

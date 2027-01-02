@@ -158,13 +158,14 @@ rc_url_unpack <- function(x) {
 
 #' Query parameters of a request
 #'
-#' The subset travels as packed JSON when the packed text is at most `max_subset_chars`, else
-#' only its hash (`subset_hash`; the app resolves it from the session's subsets).
+#' The subset travels in `subset` (rc_link_subset_param(): JSON, compact or stored form), or, when it is longer than
+#' `max_subset_chars` and not stored, as its hash only (`subset_hash`; the app resolves it from the session's subsets).
 #' @param x rc_view_request
 #' @param max_subset_chars integer
+#' @param store logical, TRUE when a user copies the link: a larger subset may be written to the link store
 #' @return named character
 #' @keywords internal
-rc_view_request_to_query <- function(x, max_subset_chars = 4000L) {
+rc_view_request_to_query <- function(x, max_subset_chars = rc_link_limits()[["link"]], store = FALSE) {
   stopifnot(is_rc_view_request(x))
   q <- c(level = x$level)
   if (!is.null(x$target)) q["target"] <- x$target
@@ -179,8 +180,8 @@ rc_view_request_to_query <- function(x, max_subset_chars = 4000L) {
     if (!is.null(s$anchor)) q["anchor"] <- s$anchor
   }
   if (!is.null(x$subset)) {
-    packed <- rc_url_pack(rc_subset_to_json(x$subset))
-    if (nchar(packed) <= max_subset_chars) q["subset"] <- packed else q["subset_hash"] <- x$subset$hash
+    p <- rc_link_subset_param(x$subset, max_subset_chars, store)
+    q[names(p)] <- p
   }
   q
 }
@@ -208,11 +209,12 @@ rc_view_request_from_query <- function(query, known_runs = NULL, subsets = list(
   }
   tryCatch({
     subset <- if (!is.null(get("subset"))) {
-      rc_subset_from_json(rc_url_unpack(get("subset")), known_runs)
+      rc_link_subset_read(get("subset"), known_runs)
     } else if (!is.null(get("subset_hash"))) subsets[[get("subset_hash")]] else NULL
     # link audit 2026-12-16 (P1): a hash-only subset that this app cannot resolve is marked, so the page says the link's
     # selection was not restored instead of silently showing all libraries
     unresolved <- if (is.null(subset) && !is.null(get("subset_hash")) && is.null(get("subset"))) get("subset_hash")
+    if (is.null(subset) && !is.null(get("subset"))) unresolved <- get("subset")  # stored selection that is gone
     mark <- function(r) { if (!is.null(r) && !is.null(unresolved)) attr(r, "subset_unresolved") <- unresolved; r }
     mark(if (is.null(get("level")) && !is.null(get("motif"))) {
       rc_view_request("meta_loci", subset, locus_set = list(source = "stored", id = get("motif")))
@@ -254,13 +256,17 @@ rc_view_request_from_query <- function(query, known_runs = NULL, subsets = list(
   })
 }
 
-#' Notice of a link whose library selection could not be restored (hash-only subset, link audit 2026-12-16 P1)
+#' Notice of a link whose library selection could not be restored (hash-only or expired stored subset)
 #' @param r rc_view_request or NULL
 #' @return character(1) or NULL
 #' @keywords internal
 rc_view_request_subset_notice <- function(r) {
   h <- attr(r, "subset_unresolved")
   if (is.null(h)) return(NULL)
+  if (startsWith(h, "s1.")) return(paste(
+    "The library selection of this link was stored on the server and is not there any more (not opened for a long time, or",
+    "removed), so it could not be restored: the page shows all libraries of the collection, not the link's selection.",
+    "Ask the sender for a new link."))
   paste("This link's library selection was too large to travel in the link and is not stored on this server, so it",
         "could not be restored: the page shows all libraries of the collection, not the link's selection.")
 }

@@ -256,7 +256,7 @@ rc_browser_share_note <- function(input) {
 #' @noRd
 rc_browser_selection_share_url <- function(input, base, subset, collection = NULL) {
   r <- rc_view_request("single_locus", subset, locus = input$tx, target = "browser")
-  url <- app_share_link_url(r, base = base, collection = collection)
+  url <- app_share_link_url(r, base = base, collection = collection, store = TRUE)  # built only when the link is copied
   display <- strsplit(make_url_from_inputs_parameters(input, go = FALSE, settings = ""), "&", fixed = TRUE)[[1]]
   keys <- sub("=.*$", "", display)
   display <- display[!keys %in% c("gene", "tx", "library", "go", "") & grepl("=.", display)]  # (empty values dropped)

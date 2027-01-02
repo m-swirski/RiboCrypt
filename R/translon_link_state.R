@@ -60,7 +60,7 @@ translon_table_link_state <- function(r, columns) {
   missing <- character()
   cols <- rep("", length(columns))
   if (!is.null(tc)) {
-    f <- tryCatch(jsonlite::fromJSON(rc_url_unpack(tc), simplifyVector = FALSE)$s, error = function(e) NULL)
+    f <- tryCatch(jsonlite::parse_json(rc_url_unpack(tc), simplifyVector = FALSE)$s, error = function(e) NULL)
     for (n in names(f)) {
       i <- match(n, columns)
       if (is.na(i)) missing <- c(missing, n) else cols[i] <- as.character(f[[n]])
@@ -127,7 +127,7 @@ translon_sidebar_link_state <- function(r, spec) {
   simple <- rc_view_request_setting(r, "tsimple")
   if (is.null(side) && is.null(simple)) return(NULL)
   d <- translon_sidebar_defaults(spec)
-  over <- if (!is.null(side)) tryCatch(jsonlite::fromJSON(rc_url_unpack(side), simplifyVector = TRUE)$s, error = function(e) NULL)
+  over <- if (!is.null(side)) tryCatch(jsonlite::parse_json(rc_url_unpack(side), simplifyVector = TRUE)$s, error = function(e) NULL)
   for (k in intersect(names(over), names(d))) {
     v <- over[[k]]
     d[k] <- list(if (is.list(v) && !length(v)) NULL else v)

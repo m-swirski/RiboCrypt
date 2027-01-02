@@ -9,7 +9,7 @@
 #    [&locus_set=<source>:<id>] [&anchor=start|stop]
 #    [&run=<Run>] [&study=<accession>] [&translon=<id>] [&organism=<Genus species>]
 #    [&tab=<page sub-tab>] [&from=<level the user came from>]
-#    [&subset=<gzip+base64url rc_subset JSON> | &subset_hash=<hash> | &scope=all (result link without a subset)]
+#    [&subset=<selection: JSON, compact or stored form, rc_link_selection.R> | &subset_hash=<hash> | &scope=all (result link without a subset)]
 #    [&collection=<experiment name> | &org=<Genus species> (alias, read only)]
 # Old forms that keep working (tests in test_app_share_link.R): "?level=...&target=...", "#MegaBrowser?motif=",
 # old tab hashes (rc_legacy_tab_redirects()), "#Observatory?explorer_recipe=", "#Observatory?obs_state=",
@@ -19,14 +19,16 @@
 #'
 #' @param request rc_view_request
 #' @param collection character, name of the active collection (e.g. "all_samples-Homo_sapiens") or NULL
-#' @param max_subset_chars integer, larger packed subsets travel as their hash only
+#' @param max_subset_chars integer, longest subset value put in the link (rc_link_subset_param())
+#' @param store logical, TRUE when a user copies the link: a larger subset may be written to the link store
 #' @param explicit_scope logical, TRUE for result permalinks (Copy link, CSV "# view", methods): a view
 #'  without a subset gets `scope=all`, so opening it never applies the recipient's saved selection
 #'  (QA round 3, 01). Address-bar URLs keep FALSE: an ordinary entry may resume the last selection.
 #' @return named character
 #' @keywords internal
-app_share_link_query <- function(request, collection = NULL, max_subset_chars = 4000L, explicit_scope = FALSE) {
-  q <- rc_view_request_to_query(request, max_subset_chars = max_subset_chars)
+app_share_link_query <- function(request, collection = NULL, max_subset_chars = rc_link_limits()[["link"]], explicit_scope = FALSE,
+                                 store = FALSE) {
+  q <- rc_view_request_to_query(request, max_subset_chars = max_subset_chars, store = store)
   if (isTRUE(explicit_scope) && !any(c("subset", "subset_hash") %in% names(q))) q["scope"] <- "all"
   if (length(collection) == 1L && !is.na(collection) && nzchar(collection)) q["collection"] <- collection
   q
@@ -38,8 +40,9 @@ app_share_link_query <- function(request, collection = NULL, max_subset_chars = 
 #' @param base character, URL before the query ("" = relative link, as in the tutorial)
 #' @return character URL
 #' @keywords internal
-app_share_link_url <- function(request, base = "", collection = NULL, max_subset_chars = 4000L, explicit_scope = FALSE) {
-  q <- app_share_link_query(request, collection, max_subset_chars, explicit_scope = explicit_scope)
+app_share_link_url <- function(request, base = "", collection = NULL, max_subset_chars = rc_link_limits()[["link"]], explicit_scope = FALSE,
+                               store = FALSE) {
+  q <- app_share_link_query(request, collection, max_subset_chars, explicit_scope = explicit_scope, store = store)
   paste0(sub("[?#].*$", "", base), "?",
          paste(names(q), vapply(q, utils::URLencode, character(1), reserved = TRUE, repeated = TRUE), sep = "=", collapse = "&"))
 }
@@ -116,15 +119,13 @@ app_share_link_server <- function(id, request = shiny::reactive(NULL), collectio
       }
       col <- collection()
       if (!is.null(col) && !is.character(col)) col <- name(col)
-      url <- app_share_link_url(r, base = getHostFromURL(session), collection = col, explicit_scope = TRUE)
+      url <- app_share_link_url(r, base = getHostFromURL(session), collection = col, explicit_scope = TRUE, store = TRUE)
       copied_for <<- r
       preview(tryCatch(rc_share_preview(r), error = function(e) NULL))
-      # link audit 2026-12-16 (P1): a selection too large for the link travels as its hash only, which no fresh visitor
-      # can resolve: say so at copy time
-      if (grepl("[?&]subset_hash=", url)) shiny::showNotification(paste(
-        "This selection is too large for a link: the link carries only its fingerprint, and a recipient opens all",
-        "libraries instead. Share the selection's library list (Select > export) with the link."), type = "warning", duration = 12)
       }
+      # a selection that is stored, or that no recipient can restore (link audit 2026-12-16 P1): say so at copy time
+      large <- rc_link_copy_note(url)
+      if (!is.null(large)) shiny::showNotification(large$text, type = large$type, duration = 12)
       last(url)
       msg <- if (!is.null(note)) tryCatch(note(), error = function(e) NULL)
       if (is.character(msg) && length(msg) == 1L && nzchar(msg)) {
